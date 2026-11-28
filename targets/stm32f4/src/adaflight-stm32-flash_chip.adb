@@ -6,6 +6,7 @@ with Adaflight.Flash_FS;
 with Adaflight.Pins; use Adaflight.Pins;
 with Adaflight.STM32.Failure_Flashes;
 with Adaflight.STM32.GPIO;
+with Adaflight.STM32.Memory;
 with Adaflight.STM32.SPI;
 with Adaflight.STM32.Status_LED;
 with Adaflight.STM32.Time;
@@ -416,7 +417,8 @@ package body Adaflight.STM32.Flash_Chip is
    end Chip_Read;
 
    package Layer is new FD.Layer
-     (SPI_Device            => Chip_Bus,
+     (Config_Bytes          => (if Adaflight.Board.Config_On_Flash_Chip then Adaflight.STM32.Memory.Config_Size else 0),
+      SPI_Device            => Chip_Bus,
       Preinit_CS            => Preinit_CS,
       CS_Free               => CS_Free,
       Attach_Bus            => Attach_Bus,
