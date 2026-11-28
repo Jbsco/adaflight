@@ -17505,3 +17505,18 @@ Under Renode, SPRACINGH7EVO's bring-up image left ADC3 at boost 0, resolution fi
 boost 3 on ADC1. MATEKH743's left ADC3's resolution field at 12 bits. Renode's ADC keeps no sample time and drops
 each injected channel's top bit, so its injected channels read as 2 and 1 on an H730 and 3 and 2 on an H743. No
 H7 board has run either.
+
+## D945. Configuration partition on flash chips (2026-11-28)
+
+A board whose configuration names CONFIG_IN_EXTERNAL_FLASH keeps its settings on its flash chip. Flash layer now
+takes a configuration size as a generic parameter, 0 for none, and gives it a CONFIG partition of whole sectors at
+a chip's end, after any bad block area. Flash filesystem keeps sectors before it. Boards with that define pass
+their configuration region's 8 KB, one sector on each chip adaflight drives.
+
+A configuration larger than its chip's remaining sectors gets no partition, where the reference's start sector
+wraps below 0. Proof's instantiation of the layer passes 8 KB, so partition arithmetic proves with no unproved
+check and no assume.
+
+Board package's `Config_On_Flash_Chip` flag is set for SPRACINGH7EF and three H750 configurations. SPRACINGH7EF's
+chip sits on SPI6, which the flash chip unit does not take yet, so no image that builds today changes. A store
+that writes this partition comes later.
