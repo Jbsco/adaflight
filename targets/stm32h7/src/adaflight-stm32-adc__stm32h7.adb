@@ -219,6 +219,9 @@ package body Adaflight.STM32.ADC is
    begin
       Power_Up (2);
       CCR_3 := CCR_3 or Reference_On or Sensor_On;
+      if (Internal.CR and (Regular_Start or Injected_Start)) = 0 then
+         Internal.CFGR := (Internal.CFGR and not (2#111# * 2 ** 2)) or Bits_12;
+      end if;
       Internal.PCSEL := Internal.PCSEL or 2 ** Reference_Channel or 2 ** Temperature_Channel;
       Internal.SMPR2 := (Internal.SMPR2 and not (7 * 2 ** 24 or 7 * 2 ** 27)) or Cycles_387 * 2 ** 24
         or Cycles_387 * 2 ** 27;
