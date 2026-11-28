@@ -1,7 +1,8 @@
 --  The flash layer over an SPI flash chip driver: the select pin before
 --  initialization, the chip's identification on a 5 MHz clock 50 ms after
---  the bus attaches, its configuration, the partition table with the flash
---  filesystem over the chip's sectors, and the calls the flash filesystem
+--  the bus attaches, its configuration, the partition table with the
+--  board's configuration in the chip's last sectors when it keeps it there
+--  and the flash filesystem over the rest, and the calls the flash filesystem
 --  makes, with a sector erase that waits for the chip and programs trimmed
 --  at the end of the page. The identification's first three bytes go to
 --  the first driver and, when it does not know them, the three bytes after
@@ -13,6 +14,9 @@ with Interfaces;
 with Adaflight.Bytes; use Adaflight.Bytes;
 
 generic
+   --  The configuration's bytes the chip keeps in its last sectors, none
+   --  at 0.
+   Config_Bytes : Natural := 0;
    type SPI_Device is limited private;
    with procedure Preinit_CS (D : in out SPI_Device; Tag : Byte);
    with procedure CS_Free (D : in out SPI_Device; Free : out Boolean);
@@ -48,6 +52,7 @@ package Adaflight.Flash_Device.Layer with SPARK_Mode is
    Unknown_Partition    : constant Byte := 0;
    Flash_FS_Partition   : constant Byte := 2;
    Bad_Block_Partition  : constant Byte := 3;
+   Config_Partition     : constant Byte := 5;
 
    Max_Partitions : constant := 6;
    subtype Partition_Index is Natural range 0 .. Max_Partitions - 1;

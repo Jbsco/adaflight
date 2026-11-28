@@ -58,6 +58,20 @@ package body Adaflight.Flash_Device.Layer with SPARK_Mode is
       if Bad_Blocks >= 0 then
          End_Sector := L.Partitions (Bad_Blocks).Start_Sector - 1;
       end if;
+      if Config_Bytes > 0 and then G.Sector_Size > 0 then
+         declare
+            Bytes   : constant Interfaces.Unsigned_32 := Interfaces.Unsigned_32 (Config_Bytes);
+            Sectors : constant Interfaces.Unsigned_32 :=
+              Bytes / G.Sector_Size + (if Bytes mod G.Sector_Size > 0 then 1 else 0);
+         begin
+            if Sectors <= Interfaces.Unsigned_32 (End_Sector) then
+               Partition_Set
+                 (L, Config_Partition, Interfaces.Unsigned_32 (End_Sector) + 1 - Sectors,
+                  Interfaces.Unsigned_32 (End_Sector));
+               End_Sector := End_Sector - Interfaces.Unsigned_16 (Sectors);
+            end if;
+         end;
+      end if;
       Partition_Set (L, Flash_FS_Partition, 0, Interfaces.Unsigned_32 (End_Sector));
    end Configure_Partitions;
 

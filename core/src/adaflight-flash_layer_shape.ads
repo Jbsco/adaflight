@@ -1,14 +1,15 @@
 pragma SPARK_Mode (On);
 --  The flash layer over the W25N driver's shape, with the M25P16 driver's
---  identification first, and a device that does nothing, the shape the proof
---  covers.
+--  identification first, a device that does nothing and a configuration in
+--  the chip's last sectors, the shape the proof covers.
 with Adaflight.Flash_Device.Layer;
 with Adaflight.Flash_Bus_Steps;
 with Adaflight.M25P16_Shape;
 with Adaflight.W25N_Shape;
 
 package Adaflight.Flash_Layer_Shape is new Adaflight.Flash_Device.Layer
-  (SPI_Device            => Adaflight.Flash_Bus_Steps.Flash_Line,
+  (Config_Bytes          => 8_192,
+   SPI_Device            => Adaflight.Flash_Bus_Steps.Flash_Line,
    Preinit_CS            => Adaflight.Flash_Bus_Steps.Step_Preinit_CS,
    CS_Free               => Adaflight.Flash_Bus_Steps.Step_CS_Free,
    Attach_Bus            => Adaflight.Flash_Bus_Steps.Step_Attach_Bus,
