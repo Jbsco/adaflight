@@ -81,13 +81,15 @@ MAP_H7 = (("RCC_APB1_Reset", 0x5802_4490), ("RCC_APB2_Reset", 0x5802_4498), ("RC
           ("RCC_SYSCFG_Enable", 0x5802_44F4), ("SYSCFG_Enable_Bit", 1),
           ("GPIO_Base", 0x5802_0000), ("EXTI_Base", 0x5800_0000), ("SYSCFG_Base", 0x5800_0400),
           ("DMA1_Base", 0x4002_0000), ("DMA2_Base", 0x4002_0400), ("DMAMUX1_Base", 0x4002_0800),
-          ("OTG_FS_Base", 0x4008_0000), ("USB_Interrupt", 101),
+          ("OTG_FS_Base", 0x4008_0000), ("USB_Interrupt", 101), ("ADC3_Resolution_Bits", 16),
           ("EXTI_IMR", 0x80), ("EXTI_EMR", 0x84), ("EXTI_RTSR", 0x00), ("EXTI_FTSR", 0x04), ("EXTI_SWIER", 0x08),
           ("EXTI_PR", 0x88), ("I2C4_Base", 0x5800_1C00), ("RCC_I2C4_Enable", 0x5802_44F4),
           ("RCC_I2C4_Reset", 0x5802_449C), ("I2C4_Enable_Bit", 7), ("I2C4_Port_B_Function", 6))
 
-# Entries an MCU sets apart from its family's map: an STM32H730's USB is OTG_HS on its full speed PHY.
-MAP_CHANGES = {"STM32H730": {"OTG_FS_Base": 0x4004_0000, "USB_Enable_Bit": 25, "USB_Interrupt": 77}}
+# Entries an MCU sets apart from its family's map: an STM32H730's USB is OTG_HS on its full speed PHY, and its ADC3 a
+# 12-bit converter.
+MAP_CHANGES = {"STM32H730": {"OTG_FS_Base": 0x4004_0000, "USB_Enable_Bit": 25, "USB_Interrupt": 77,
+                             "ADC3_Resolution_Bits": 12}}
 
 
 def ada_number(value: int) -> str:
