@@ -4,12 +4,12 @@ with System.Storage_Elements;
 with Adaflight.STM32.GPIO;
 with Adaflight.STM32.Memory;
 with Adaflight.STM32.Platform;
---  The STM32H743's converters: ADC1 and ADC2 and ADC3 at a quarter of the
---  200 MHz bus clock, each powered up, calibrated and enabled before use,
---  12 bits after 387.5 sample cycles, a continuous scan into a circular DMA
---  stream, and ADC3's injected sequence for the internal reference and the
---  temperature sensor. The factory calibration words are 16-bit readings,
---  shifted to 12 bits.
+--  An STM32H7's converters: ADC1 and ADC2 and ADC3 at a quarter of the bus
+--  clock, each powered up, calibrated and enabled before use, 12 bits after
+--  387.5 sample cycles, a continuous scan into a circular DMA stream, and
+--  ADC3's injected sequence for the internal reference and the temperature
+--  sensor at 12 bits. An H743's factory calibration words are 16-bit
+--  readings, shifted to 12 bits.
 package body Adaflight.STM32.ADC is
    use Adaflight.STM32.Timers;
    use type Interfaces.Unsigned_16;
@@ -68,8 +68,19 @@ package body Adaflight.STM32.ADC is
    Continuous   : constant Unsigned_32 := 2 ** 13;
    Cycles_387   : constant Unsigned_32 := 2#110#;
 
-   Reference_Channel   : constant := 19;
-   Temperature_Channel : constant := 18;
+   --  An STM32H72x or H73x ADC3 is a 12-bit converter: its resolution field
+   --  sits a bit higher with 12 bits at zero, it has no channel preselection
+   --  or boost, its internal channels sit one lower, and its calibration
+   --  words are 12-bit readings.
+   Twelve_Bit_ADC3 : constant Boolean := Adaflight.STM32.Memory.ADC3_Resolution_Bits = 12;
+   Reference_Channel   : constant := (if Twelve_Bit_ADC3 then 18 else 19);
+   Temperature_Channel : constant := (if Twelve_Bit_ADC3 then 17 else 18);
+   Calibration_Shift   : constant := (if Twelve_Bit_ADC3 then 0 else 4);
+   Resolution_Mask : constant array (Device_Number) of Unsigned_32 :=
+     (0 | 1 => 2#111# * 2 ** 2, 2 => (if Twelve_Bit_ADC3 then 2#11# * 2 ** 3 else 2#111# * 2 ** 2));
+   Twelve_Bits : constant array (Device_Number) of Unsigned_32 :=
+     (0 | 1 => Bits_12, 2 => (if Twelve_Bit_ADC3 then 0 else Bits_12));
+   function Preselects (Device : Device_Number) return Boolean is (Device /= 2 or else not Twelve_Bit_ADC3);
 
    Circular : constant Unsigned_32 := 2 ** 8;
    Sizes_16 : constant Unsigned_32 := 2 ** 11 or 2 ** 13;
@@ -78,7 +89,8 @@ package body Adaflight.STM32.ADC is
    --  revision identifier 16#1003# takes its one boost bit above 20 MHz,
    --  revision V halves the clock inside and takes the 12.5 to 25 MHz range.
    function Boost return Unsigned_32 is
-     (if Interfaces.Shift_Right (DBGMCU_IDCODE, 16) <= 16#1003# then 2#01# * 2 ** 8 else 2#10# * 2 ** 8);
+     (if Twelve_Bit_ADC3 then 2#11# * 2 ** 8
+      elsif Interfaces.Shift_Right (DBGMCU_IDCODE, 16) <= 16#1003# then 2#01# * 2 ** 8 else 2#10# * 2 ** 8);
 
    In_Progress : Boolean := False;
    Powered     : array (Device_Number) of Boolean := (others => False);
@@ -133,7 +145,9 @@ package body Adaflight.STM32.ADC is
       R.CR := R.CR and not Deep_Power_Down;
       R.CR := R.CR or Regulator_On;
       delay until Ada.Real_Time."+" (Ada.Real_Time.Clock, Ada.Real_Time.Microseconds (20));
-      R.CR := (R.CR and not Boost_Mask) or Boost;
+      if Preselects (Device) then
+         R.CR := (R.CR and not Boost_Mask) or Boost;
+      end if;
       R.CR := R.CR or Calibrate;
       for Spin in 1 .. 1_000_000 loop
          exit when (R.CR and Calibrate) = 0;
@@ -171,7 +185,9 @@ package body Adaflight.STM32.ADC is
             begin
                GPIO.Enable_Port (Inputs (I).Port);
                GPIO.Set_Analog (Inputs (I));
-               R.PCSEL := R.PCSEL or Interfaces.Shift_Left (1, C);
+               if Preselects (Device) then
+                  R.PCSEL := R.PCSEL or Interfaces.Shift_Left (1, C);
+               end if;
                if C >= 10 then
                   R.SMPR2 := (R.SMPR2 and not Interfaces.Shift_Left (7, 3 * (C - 10)))
                     or Interfaces.Shift_Left (Cycles_387, 3 * (C - 10));
@@ -184,7 +200,7 @@ package body Adaflight.STM32.ADC is
          end if;
       end loop;
       R.SQR1 := Ranks or Unsigned_32 (Count - 1);
-      R.CFGR := Circular_DMA or Bits_12 or Overwrite or Continuous;
+      R.CFGR := Circular_DMA or Twelve_Bits (Device) or Overwrite or Continuous;
       if not Has_Stream or else Taken (Number) then
          return;
       end if;
@@ -216,15 +232,19 @@ package body Adaflight.STM32.ADC is
    function Stream_Number return Natural is (Owned);
 
    procedure Init_Internal is
+      Reference_Slot   : constant := 3 * (Reference_Channel - 10);
+      Temperature_Slot : constant := 3 * (Temperature_Channel - 10);
    begin
       Power_Up (2);
       CCR_3 := CCR_3 or Reference_On or Sensor_On;
       if (Internal.CR and (Regular_Start or Injected_Start)) = 0 then
-         Internal.CFGR := (Internal.CFGR and not (2#111# * 2 ** 2)) or Bits_12;
+         Internal.CFGR := (Internal.CFGR and not Resolution_Mask (2)) or Twelve_Bits (2);
       end if;
-      Internal.PCSEL := Internal.PCSEL or 2 ** Reference_Channel or 2 ** Temperature_Channel;
-      Internal.SMPR2 := (Internal.SMPR2 and not (7 * 2 ** 24 or 7 * 2 ** 27)) or Cycles_387 * 2 ** 24
-        or Cycles_387 * 2 ** 27;
+      if Preselects (2) then
+         Internal.PCSEL := Internal.PCSEL or 2 ** Reference_Channel or 2 ** Temperature_Channel;
+      end if;
+      Internal.SMPR2 := (Internal.SMPR2 and not (7 * 2 ** Reference_Slot or 7 * 2 ** Temperature_Slot))
+        or Cycles_387 * 2 ** Reference_Slot or Cycles_387 * 2 ** Temperature_Slot;
       Internal.JSQR := 1 or Reference_Channel * 2 ** 9 or Temperature_Channel * 2 ** 15;
    end Init_Internal;
 
@@ -246,7 +266,10 @@ package body Adaflight.STM32.ADC is
    function Reference_Sample return Sample is (Sample (Internal.JDR1 and 16#FFF#));
    function Temperature_Sample return Sample is (Sample (Internal.JDR2 and 16#FFF#));
 
-   function Reference_Calibration return Interfaces.Unsigned_16 is (Interfaces.Shift_Right (Vrefint_Cal, 4));
-   function Sensor_Calibration_30 return Interfaces.Unsigned_16 is (Interfaces.Shift_Right (Ts_Cal1, 4));
-   function Sensor_Calibration_110 return Interfaces.Unsigned_16 is (Interfaces.Shift_Right (Ts_Cal2, 4));
+   function Reference_Calibration return Interfaces.Unsigned_16 is
+     (Interfaces.Shift_Right (Vrefint_Cal, Calibration_Shift));
+   function Sensor_Calibration_30 return Interfaces.Unsigned_16 is
+     (Interfaces.Shift_Right (Ts_Cal1, Calibration_Shift));
+   function Sensor_Calibration_110 return Interfaces.Unsigned_16 is
+     (Interfaces.Shift_Right (Ts_Cal2, Calibration_Shift));
 end Adaflight.STM32.ADC;
