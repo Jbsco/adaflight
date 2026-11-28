@@ -17486,3 +17486,22 @@ and `Served` refuses TIM3, as it refuses TIM5.
 All three receivers' edge handlers are now in their images. CRAZYBEEF4SX1280's code grows to 483,705 of 491,520
 bytes, and its interrupt stack is 1,396 of 2,048 bytes. GEPRCF411SX1280, on TIM5, grows by 8 bytes. Boards
 without an ExpressLRS receiver keep their sizes. No board has run a receiver on TIM3 or TIM6 yet.
+
+## D944. H730 ADC3 (2026-11-28)
+
+An STM32H730's ADC3 is a 12-bit converter. Its resolution field sits at bits 4 and 3, where 0 is 12 bits, and it
+has no channel preselection or boost. Its internal reference is channel 18 and its temperature sensor channel 17,
+and its factory calibration words are 12-bit readings. Every H730 configuration reads its battery on ADC3, so the
+H743 values it took before put that converter at 10 bits.
+
+The memory map now names ADC3's full resolution, 16 bits on an H743 and 12 on an H730, and the H7 ADC body takes
+ADC3's channels, calibration shift, resolution value, preselection and boost from it. H730's ADC1 and ADC2 take
+boost 11, since half of their 65 MHz clock is above 25 MHz.
+
+ADC3's internal readings now set 12-bit resolution when no ADC3 scan is running. On an H743 that converter kept its
+reset value of 16 bits, while the readings are taken as 12-bit ones.
+
+Under Renode, SPRACINGH7EVO's bring-up image left ADC3 at boost 0, resolution field 0 and no preselection, with
+boost 3 on ADC1. MATEKH743's left ADC3's resolution field at 12 bits. Renode's ADC keeps no sample time and drops
+each injected channel's top bit, so its injected channels read as 2 and 1 on an H730 and 3 and 2 on an H743. No
+H7 board has run either.
