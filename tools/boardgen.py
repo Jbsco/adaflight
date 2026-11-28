@@ -448,6 +448,7 @@ def generate(config: Path, overrides: dict) -> str:
            ("RX_SPI_LED_Inverted", "True" if "RX_SPI_LED_INVERTED" in defines else "False"),
            ("CC2500_Chip_Detection", "False" if "RX_CC2500_SPI_DISABLE_CHIP_DETECTION" in defines else "True"),
            ("ELRS_Timer", timer_number(defines.get("RX_EXPRESSLRS_TIMER_INSTANCE"))),
+           ("Config_On_Flash_Chip", "True" if "CONFIG_IN_EXTERNAL_FLASH" in defines else "False"),
            ("Default_RX_Feature", rx_feature(defines.get("DEFAULT_RX_FEATURE")))]
     column = max(len(n) for n, _ in tags + defaults)
     for name, define in tags:
