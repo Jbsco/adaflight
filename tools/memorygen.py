@@ -43,6 +43,10 @@ LAYOUTS = {
                   "16#1FF0_9800#", "16#1FF1_E800#", "16#1FF1_E860#"),
     "STM32H730": ("64K", "0x90200000", "8K", "0x90110000", "959K", "0x24000000", "320K", "0x20000000", "128K",
                   "16#1FF0_9800#", "16#1FF1_E800#", "16#1FF1_E860#"),
+    "AT32F435G": ("16K", "0x08004000", "16K", "0x08008000", "992K", "0x20000000", "192K", "0x20000000", "0K",
+                  "16#1FFF_0000#", "16#1FFF_F7E8#", "0"),
+    "AT32F435M": ("16K", "0x08004000", "16K", "0x08008000", "4000K", "0x20000000", "192K", "0x20000000", "0K",
+                  "16#1FFF_0000#", "16#1FFF_F7E8#", "0"),
 }
 
 # Where an image starts when not at the internal flash's start, and the image's length its boot loader hashes.
@@ -57,7 +61,8 @@ CLOCKS = {"STM32F405": (168_000_000, 42_000_000, 84_000_000), "STM32F411": (96_0
           "STM32F446": (168_000_000, 42_000_000, 84_000_000),
           "STM32F722": (216_000_000, 54_000_000, 108_000_000), "STM32F745": (216_000_000, 54_000_000, 108_000_000),
           "STM32F746": (216_000_000, 54_000_000, 108_000_000), "STM32H743": (400_000_000, 100_000_000, 100_000_000),
-          "STM32H730": (520_000_000, 130_000_000, 130_000_000)}
+          "STM32H730": (520_000_000, 130_000_000, 130_000_000),
+          "AT32F435G": (288_000_000, 144_000_000, 144_000_000), "AT32F435M": (288_000_000, 144_000_000, 144_000_000)}
 
 
 # Peripheral addresses and clock enables that move between MCU families, for adaflight-stm32-memory.ads: the reset and
@@ -87,9 +92,11 @@ MAP_H7 = (("RCC_APB1_Reset", 0x5802_4490), ("RCC_APB2_Reset", 0x5802_4498), ("RC
           ("RCC_I2C4_Reset", 0x5802_449C), ("I2C4_Enable_Bit", 7), ("I2C4_Port_B_Function", 6))
 
 # Entries an MCU sets apart from its family's map: an STM32H730's USB is OTG_HS on its full speed PHY, and its ADC3 a
-# 12-bit converter.
+# 12-bit converter. An AT32F435 keeps the F4 map but for its DMA controllers' bases and clock enable.
 MAP_CHANGES = {"STM32H730": {"OTG_FS_Base": 0x4004_0000, "USB_Enable_Bit": 25, "USB_Interrupt": 77,
-                             "ADC3_Resolution_Bits": 12}}
+                             "ADC3_Resolution_Bits": 12},
+               "AT32F435G": {"DMA1_Enable_Bit": 22, "DMA1_Base": 0x4002_6400, "DMA2_Base": 0x4002_6600},
+               "AT32F435M": {"DMA1_Enable_Bit": 22, "DMA1_Base": 0x4002_6400, "DMA2_Base": 0x4002_6600}}
 
 
 def ada_number(value: int) -> str:
