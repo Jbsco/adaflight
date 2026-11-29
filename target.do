@@ -1,7 +1,8 @@
 #!/bin/bash
 # Gate: the STM32F4 image builds, or the STM32F7 one with CRATE=stm32f7, or with CRATE=stm32h7 the STM32H7 one
-# with its bring-up image beside it, whose size is shown. The board package is
-# generated from the pinned board configuration repository (BOARD, CLRACINGF4, KAKUTEF7 or MATEKH743 when
+# with its bring-up image beside it, whose size is shown. With CRATE=at32f4 the AT32F435 bring-up image builds,
+# which so far only blinks the board's LED and is sized, nothing more. The board package is
+# generated from the pinned board configuration repository (BOARD, CLRACINGF4, KAKUTEF7, MATEKH743 or BETAFPVF435 when
 # unset), the build's features from the board's flash size, FLASH_KB and FEATURES, the crate builds
 # in its release profile with the Alire ARM toolchain and the runtime it names or generates, and the
 # image's section sizes and features are shown. Its deepest call paths must fit its main stack. A packed build
@@ -21,6 +22,7 @@ fi
 case "$CRATE" in
     stm32f7) DEFAULT_BOARD=KAKUTEF7 ;;
     stm32h7) DEFAULT_BOARD=MATEKH743 ;;
+    at32f4) DEFAULT_BOARD=BETAFPVF435 ;;
     *) DEFAULT_BOARD=CLRACINGF4 ;;
 esac
 BOARD_NAME="${BOARD:-$DEFAULT_BOARD}"
@@ -79,6 +81,10 @@ ADAFLIGHT_MAVLINK_TELEMETRY="$(python3 ../../tools/featuregen.py --feature MAVLi
     ../../third_party/board-configs/configs "$BOARD_NAME" "${FEATURES:-}")"
 export ADAFLIGHT_MAVLINK_TELEMETRY
 alr -n build --release
+if [ "$CRATE" = at32f4 ]; then
+    alr -n exec -- arm-eabi-size "bin/adaflight_${CRATE}_bring_up"
+    exit 0
+fi
 if [ "$CRATE" = stm32h7 ]; then
     alr -n exec -- arm-eabi-size "bin/adaflight_${CRATE}_bring_up"
 fi
