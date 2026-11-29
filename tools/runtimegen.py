@@ -27,7 +27,8 @@ from boardgen import find_config  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 H7_SOURCES = ROOT / "targets" / "stm32h7" / "runtime-src"
 
-# By MCU: the toolchain runtime, the system clock, the flash latency, and the PLL's P and Q divisors.
+# By MCU: the toolchain runtime, the system clock, the flash latency, and the PLL's P and Q divisors. An AT32F435's
+# last two are its PLL's MS divider and its FR code, the output divided by 2 ** FR.
 PARAMETERS = {"STM32F405": ("light-tasking-stm32f4", 168_000_000, 5, 2, 7),
               "STM32F411": ("light-tasking-stm32f4", 96_000_000, 3, 4, 8),
               "STM32F446": ("light-tasking-stm32f4", 168_000_000, 5, 2, 7),
@@ -35,7 +36,9 @@ PARAMETERS = {"STM32F405": ("light-tasking-stm32f4", 168_000_000, 5, 2, 7),
               "STM32F745": ("light-tasking-stm32f746disco", 216_000_000, 7, 2, 9),
               "STM32F746": ("light-tasking-stm32f746disco", 216_000_000, 7, 2, 9),
               "STM32H743": ("light-tasking-stm32f746disco", 400_000_000, 2, 2, 8),
-              "STM32H730": ("light-tasking-stm32f746disco", 520_000_000, 3, 1, 4)}
+              "STM32H730": ("light-tasking-stm32f746disco", 520_000_000, 3, 1, 4),
+              "AT32F435G": ("light-tasking-stm32f4", 288_000_000, 1, 1, 1),
+              "AT32F435M": ("light-tasking-stm32f4", 288_000_000, 1, 1, 1)}
 
 # The STM32H743's interrupts, number and name, as RM0433 numbers them; numbers not listed are reserved.
 INTERRUPTS_H743 = """
@@ -79,9 +82,30 @@ INTERRUPTS_H730 = """
     USART10 157 I2C5_EV 158 I2C5_ER 159 FDCAN3_IT0 160 FDCAN3_IT1 161 TIM23 162 TIM24
 """
 
+# The AT32F435's interrupts, number and name, as its start-up file lists them; numbers not listed are reserved.
+INTERRUPTS_AT32 = """
+    0 WWDT 1 PVM 2 TAMP_STAMP 3 ERTC_WKUP 4 FLASH 5 CRM 6 EXINT0 7 EXINT1 8 EXINT2 9 EXINT3 10 EXINT4 11
+    EDMA_Stream1 12 EDMA_Stream2 13 EDMA_Stream3 14 EDMA_Stream4 15 EDMA_Stream5 16 EDMA_Stream6 17 EDMA_Stream7
+    18 ADC1_2_3 19 CAN1_TX 20 CAN1_RX0 21 CAN1_RX1 22 CAN1_SE 23 EXINT9_5 24 TMR1_BRK_TMR9 25 TMR1_OVF_TMR10 26
+    TMR1_TRG_HALL_TMR11 27 TMR1_CH 28 TMR2_GLOBAL 29 TMR3_GLOBAL 30 TMR4_GLOBAL 31 I2C1_EVT 32 I2C1_ERR 33
+    I2C2_EVT 34 I2C2_ERR 35 SPI1 36 SPI2_I2S2EXT 37 USART1 38 USART2 39 USART3 40 EXINT15_10 41 ERTCAlarm 42
+    OTGFS1_WKUP 43 TMR8_BRK_TMR12 44 TMR8_OVF_TMR13 45 TMR8_TRG_HALL_TMR14 46 TMR8_CH 47 EDMA_Stream8 48 XMC 49
+    SDIO1 50 TMR5_GLOBAL 51 SPI3_I2S3EXT 52 UART4 53 UART5 54 TMR6_DAC_GLOBAL 55 TMR7_GLOBAL 56 DMA1_Channel1 57
+    DMA1_Channel2 58 DMA1_Channel3 59 DMA1_Channel4 60 DMA1_Channel5 61 EMAC 62 EMAC_WKUP 63 CAN2_TX 64 CAN2_RX0
+    65 CAN2_RX1 66 CAN2_SE 67 OTGFS1 68 DMA1_Channel6 69 DMA1_Channel7 71 USART6 72 I2C3_EVT 73 I2C3_ERR 76
+    OTGFS2_WKUP 77 OTGFS2 78 DVP 81 FPU 82 UART7 83 UART8 84 SPI4 91 QSPI2 92 QSPI1 94 DMAMUX 102 SDIO2 103 ACC
+    104 TMR20_BRK 105 TMR20_OVF 106 TMR20_TRG_HALL 107 TMR20_CH 108 DMA2_Channel1 109 DMA2_Channel2 110
+    DMA2_Channel3 111 DMA2_Channel4 112 DMA2_Channel5 113 DMA2_Channel6 114 DMA2_Channel7
+"""
+AT32_SOURCES = ROOT / "targets" / "at32f4" / "runtime-src"
+
 # By H7 MCU: its interrupts, their count, PLL1's R divisor and the voltage scale for its system clock.
 H7_MCUS = {"STM32H743": (INTERRUPTS_H743, H7_INTERRUPT_COUNT, 5, 1),
            "STM32H730": (INTERRUPTS_H730, 163, 2, 0)}
+
+# Each MCU's interrupts and their count, for its vector table and interrupt names.
+VECTORS = {mcu: values[:2] for mcu, values in H7_MCUS.items()} | {
+    "AT32F435G": (INTERRUPTS_AT32, 115), "AT32F435M": (INTERRUPTS_AT32, 115)}
 
 
 def toolchain_runtime(source_runtime: str) -> Path:
@@ -106,8 +130,8 @@ def h7_pll(hse_hz: int, clock_hz: int, pllp: int) -> tuple:
 
 
 def h7_vectors(f7_handler: str, mcu: str) -> str:
-    """The F7 copy's vector table with the H7 MCU's interrupts in place of the F7's."""
-    interrupts, count = H7_MCUS[mcu][:2]
+    """The copied runtime's vector table with the MCU's interrupts in place of its own."""
+    interrupts, count = VECTORS[mcu]
     names = dict(zip(map(int, interrupts.split()[0::2]), interrupts.split()[1::2]))
     lines = f7_handler.splitlines()
     start = lines.index("\t/* Cortex-M core interrupts */")
@@ -121,8 +145,8 @@ def h7_vectors(f7_handler: str, mcu: str) -> str:
 
 
 def h7_names(mcu: str) -> str:
-    """Ada.Interrupts.Names for the H7 MCU."""
-    interrupts = H7_MCUS[mcu][0]
+    """Ada.Interrupts.Names for the MCU."""
+    interrupts = VECTORS[mcu][0]
     pairs = list(zip(map(int, interrupts.split()[0::2]), interrupts.split()[1::2]))
     width = max(len(name) for _, name in pairs) + len("_Interrupt")
     body = [f"   {(name + '_Interrupt').ljust(width)} : constant Interrupt_ID := {n};" for n, name in pairs]
@@ -182,6 +206,40 @@ end System.BB.Board_Parameters;
     start.write_text(text.replace(check, "        b       end\n" + check))
 
 
+def at32_runtime(out: Path, mcu: str, hse_hz: int, clock_hz: int, pll_ms: int, pll_fr: int) -> None:
+    """Turns the F4 copy in out into the AT32F435's runtime: its PLL from the crystal at clock_hz, its clock setup
+    and interrupt count from targets/at32f4/runtime-src, and its vector table and interrupt names."""
+    divider = 2 ** pll_fr
+    if (clock_hz * pll_ms * divider) % hse_hz:
+        raise SystemExit(f"runtimegen: no PLL multiplier gives {clock_hz} Hz from a {hse_hz} Hz crystal")
+    (out / "gnat" / "s-bbbopa.ads").write_text(f"""--  The {mcu} board parameters, generated by tools/runtimegen.py.
+
+package System.BB.Board_Parameters is
+   pragma No_Elaboration_Code_All;
+   pragma Pure;
+
+   Main_Clock_Frequency : constant := {clock_hz:_};
+   HSE_Clock_Frequency  : constant := {hse_hz:_};
+   PLL_MS               : constant := {pll_ms};
+   PLL_NS               : constant := {clock_hz * pll_ms * divider // hse_hz};
+   PLL_FR               : constant := {pll_fr};
+
+end System.BB.Board_Parameters;
+""")
+    for source in sorted(AT32_SOURCES.rglob("*.ad?")):
+        shutil.copyfile(source, out / source.relative_to(AT32_SOURCES))
+    (out / "gnat" / "s-bbmcpa.adb").unlink()
+    handler = out / "gnarl" / "handler.S"
+    handler.write_text(h7_vectors(handler.read_text(), mcu))
+    (out / "gnarl" / "a-intnam.ads").write_text(h7_names(mcu))
+    stm32 = out / "gnat" / "s-stm32.ads"
+    text = stm32.read_text()
+    sysclk = "subtype SYSCLK_Range is Integer range           1 .. 216_000_000;"
+    if text.count(sysclk) != 1:
+        raise SystemExit(f"runtimegen: the system clock range not found once in {stm32}")
+    stm32.write_text(text.replace(sysclk, sysclk.replace("216_000_000", "288_000_000")))
+
+
 def main() -> None:
     if len(sys.argv) != 4:
         raise SystemExit(__doc__)
@@ -197,9 +255,10 @@ def main() -> None:
     source = toolchain_runtime(source_runtime)
     stamp = out / "adaflight-runtime.stamp"
     wanted = f"{source}\n{mcu}\n{hse_mhz}\n{clock_hz}\n{flash_latency}\n{pllp}\n{pllq}\n"
-    if mcu.startswith("STM32H7"):
+    sources = H7_SOURCES if mcu.startswith("STM32H7") else AT32_SOURCES if mcu.startswith("AT32") else None
+    if sources:
         digest = hashlib.sha256(Path(__file__).read_bytes())
-        for source_file in sorted(H7_SOURCES.rglob("*.ad?")):
+        for source_file in sorted(sources.rglob("*.ad?")):
             digest.update(source_file.read_bytes())
         wanted += digest.hexdigest() + "\n"
     if stamp.exists() and stamp.read_text() == wanted and (out / "adalib" / "libgnat.a").exists():
@@ -211,6 +270,8 @@ def main() -> None:
         shutil.rmtree(out / sub, ignore_errors=True)
     if mcu.startswith("STM32H7"):
         h7_runtime(out, mcu, hse_mhz * 1_000_000, clock_hz, flash_latency, pllp, pllq)
+    elif mcu.startswith("AT32"):
+        at32_runtime(out, mcu, hse_mhz * 1_000_000, clock_hz, pllp, pllq)
     else:
         params = out / "gnat" / "s-bbbopa.ads"
         p = params.read_text()
