@@ -1,7 +1,7 @@
 #!/bin/bash
 # Gate: the STM32F4 image builds, or the STM32F7 one with CRATE=stm32f7, or with CRATE=stm32h7 the STM32H7 one
 # with its bring-up image beside it, whose size is shown. With CRATE=at32f4 the AT32F435 bring-up image builds,
-# which so far only blinks the board's LED and is sized, nothing more. The board package is
+# which so far sends a banner on UART1, echoes it and blinks the board's LED, and is sized, nothing more. The board package is
 # generated from the pinned board configuration repository (BOARD, CLRACINGF4, KAKUTEF7, MATEKH743 or BETAFPVF435 when
 # unset), the build's features from the board's flash size, FLASH_KB and FEATURES, the crate builds
 # in its release profile with the Alire ARM toolchain and the runtime it names or generates, and the

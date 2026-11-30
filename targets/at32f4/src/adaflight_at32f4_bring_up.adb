@@ -1,32 +1,32 @@
---  The AT32F435 image so far: the board's first LED blinks at 1 Hz on the
---  run-time library's clock, which shows its start-up, clock setup and
---  timing working on a board or an emulator.
-with Ada.Real_Time;           use Ada.Real_Time;
-with Interfaces;              use Interfaces;
-with System.Storage_Elements; use System.Storage_Elements;
+--  The AT32F435 image so far: a banner on UART1 at 115200 baud, every byte
+--  received there sent back, and the board's first LED blinking at 1 Hz.
+with Ada.Real_Time; use Ada.Real_Time;
 with Adaflight.Board;
-with Adaflight.Pins;          use Adaflight.Pins;
+with Adaflight.Bytes; use Adaflight.Bytes;
+with Adaflight.STM32.GPIO;
+with Adaflight.STM32.USART; use Adaflight.STM32.USART;
 
 procedure Adaflight_At32f4_Bring_Up is
-   LED  : constant Pin := Adaflight.Board.LED0_Pin;
-   Port : constant Natural := Port_Name'Pos (LED.Port);
-   Bit  : constant Unsigned_32 := 2 ** Natural (LED.Number);
-   GPIO : constant Integer_Address := 16#4002_0000# + 16#400# * Integer_Address (Port);
-
-   CRM_AHBEN1 : Unsigned_32 with Volatile, Import, Address => To_Address (16#4002_3830#);
-   CFGR       : Unsigned_32 with Volatile, Import, Address => To_Address (GPIO);
-   SCR        : Unsigned_32 with Volatile, Import, Address => To_Address (GPIO + 16#18#);
-
-   Next : Time := Clock;
+   Line  : Port := (Which => UART1);
+   Data  : Byte_Array (1 .. 64);
+   Count : Natural;
+   Ticks : Natural := 0;
+   Next  : Time := Clock;
 begin
-   CRM_AHBEN1 := CRM_AHBEN1 or 2 ** Port;
-   CFGR := (CFGR and not (2#11# * Bit * Bit)) or Bit * Bit;
+   Adaflight.STM32.GPIO.Enable_Port (Adaflight.Board.LED0_Pin.Port);
+   Adaflight.STM32.GPIO.Set_Output (Adaflight.Board.LED0_Pin);
+   Init (UART1, 115_200);
+   Put (Line, "adaflight AT32F435" & ASCII.CR & ASCII.LF);
    loop
-      SCR := Bit;
-      Next := Next + Milliseconds (500);
-      delay until Next;
-      SCR := Bit * 2 ** 16;
-      Next := Next + Milliseconds (500);
+      Take (UART1, Data, Count);
+      if Count > 0 then
+         Put (Line, Data (Data'First .. Data'First + Count - 1));
+      end if;
+      Ticks := (Ticks + 1) mod 50;
+      if Ticks = 0 then
+         Adaflight.STM32.GPIO.Toggle (Adaflight.Board.LED0_Pin);
+      end if;
+      Next := Next + Milliseconds (10);
       delay until Next;
    end loop;
 end Adaflight_At32f4_Bring_Up;

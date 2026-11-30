@@ -17548,3 +17548,19 @@ BETAFPVF435's and TBS_LUCID_PRO_FC's bring-up images are 7,440 and 7,448 bytes o
 platform, whose clock controller has the same ready bits, BETAFPVF435's image ran its clock setup and its LED
 changed state every 2 seconds. Renode's system timer runs at 72 MHz against the image's 288 MHz, so each 500 ms
 delay took 2 s.
+
+## D947. AT32F435 UARTs (2026-11-29)
+
+An AT32F435 numbers its timer, USART, SPI, I2C, external interrupt and USB vectors as an STM32F4 does, and its
+USARTs keep F4's register layout and clock enable bits. The AT32 crate now takes F4 units as the F4 crate does,
+built as its image needs them. F4's platform spec reads its clocks from the generated clock package, 288 MHz with
+buses at 144 MHz on an AT32F435.
+
+`tools/runtimegen.py` keeps Artery's interrupt names and adds the F4 runtime's name for each number both name, so
+F4 units attach the same vectors. DMA vectors differ: AT32 has enhanced DMA streams at F4's DMA1 stream numbers
+and channel DMA elsewhere, so an AT32 DMA unit comes later.
+
+The bring-up image sends a banner on UART1 at 115200 baud, echoes what it receives, and blinks its LED through
+the shared GPIO unit. Under Renode's STM32F4 platform, UART1 sent "adaflight AT32F435" and three bytes written to
+it came back. UART pins that F4 lacks, such as USART1's RX on PB3, still take F4's pin tables until AT32 tables
+exist.
