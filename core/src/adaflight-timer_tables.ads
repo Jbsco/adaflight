@@ -7,7 +7,7 @@ with Interfaces; use Interfaces;
 
 package Adaflight.Timer_Tables with SPARK_Mode is
 
-   subtype Timer_Number is Positive range 1 .. 17;
+   subtype Timer_Number is Positive range 1 .. 20;
    subtype Channel_Number is Positive range 1 .. 4;
 
    --  A timer channel on a pin: the pin's tag, the timer, the channel, whether
@@ -21,7 +21,7 @@ package Adaflight.Timer_Tables with SPARK_Mode is
    end record;
 
    --  The most timer channels a table has.
-   Max_Channels : constant := 96;
+   Max_Channels : constant := 109;
 
    --  How many timer channels the table has, and the one at an index from one.
    function Channel_Count return Natural
