@@ -14,7 +14,7 @@ package Adaflight.STM32.Timer_Dispatch is
 
    --  Whether a timer's interrupts can be registered for.
    function Served (T : Timers.Timer_Name) return Boolean is
-     (T /= Timers.TIM5 and then (T /= Timers.TIM3 or else Adaflight.Board.ELRS_Timer /= 3));
+     (T not in Timers.TIM5 | Timers.TIM20 and then (T /= Timers.TIM3 or else Adaflight.Board.ELRS_Timer /= 3));
 
    --  A timer's interrupts given to a procedure, which runs in the handler
    --  and clears the flags it serves, or to none. One procedure per timer.
