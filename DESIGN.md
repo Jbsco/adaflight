@@ -17564,3 +17564,11 @@ The bring-up image sends a banner on UART1 at 115200 baud, echoes what it receiv
 the shared GPIO unit. Under Renode's STM32F4 platform, UART1 sent "adaflight AT32F435" and three bytes written to
 it came back. UART pins that F4 lacks, such as USART1's RX on PB3, still take F4's pin tables until AT32 tables
 exist.
+
+## D948. H730 flash write delay (2026-11-29)
+
+An H7 run-time library set its flash write delay to 2, which the reference's HAL gives for an AXI clock of 185 to
+225 MHz. H730 images run that clock at 260 MHz, so H730 now keeps delay 3, the value at reset. The reference's
+clock setup never writes that field, so its images keep 3 on both parts. H743 images stay at 2 for their 200 MHz.
+A desk review of H730 and AT32F435 register values against the vendor headers raised this point and found no
+mismatch.
