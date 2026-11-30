@@ -17587,3 +17587,12 @@ with no unproved check and no assume, and the proof workflow now proves the AT32
 
 The target timer unit has no TMR20 yet and gives a timer number it lacks TIM1, so an AT32 flight image waits for
 it.
+
+## D950. TIM20 in the timer unit (2026-11-30)
+
+D949's AT32F435 table names TMR20, and the target timer unit gave any timer number it lacked TIM1. Its timer names
+now include TIM20, at 0x4001_4C00 on APB2 with enable bit 20, an advanced timer like TIM1 and TIM8. Timer number 20
+maps to it. `Timer_Dispatch` attaches no TIM20 vector, so `Served` refuses TIM20, as it refuses TIM5.
+
+Arrays indexed by timer name grow by one entry: MATEKH743's code by 40 bytes, GEPRCF411's by 39, and KAKUTEF7's
+and CLRACINGF4's by about 500.
