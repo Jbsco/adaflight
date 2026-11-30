@@ -29,10 +29,10 @@ adaflight_core = "release"
 release.contracts = "no"
 
 # The runtime leaves the linker script to the crate, whose flash layout keeps sector 1 for the
-# configuration store. The core takes the STM32F405's timer and DMA tables until the AT32F435's exist.
+# configuration store. The core takes the AT32F435's timer and DMA tables.
 [gpr-set-externals]
 LOADER = "USER"
-ADAFLIGHT_MCU_FAMILY = "stm32f4"
+ADAFLIGHT_MCU_FAMILY = "at32f4"
 
 # The run-time library is generated beside the crate from the toolchain's STM32F4 runtime, with the
 # AT32F435's clock setup, interrupts and vector table in place of the F4's, the board's crystal and

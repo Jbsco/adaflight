@@ -183,6 +183,11 @@ jobs:
             bash prove.do 2>&1 | tee prove-family-output.log
           grep -q "core 100% proved" prove-family-output.log
           grep -q "(0 pragma Assume, 0 justified" prove-family-output.log
+          rm -rf core/obj/*/gnatprove
+          ADAFLIGHT_MCU_FAMILY=at32f4 PROVE_UNITS="$(cd core/src && ls *__at32f4.adb | tr '\n' ' ')" \
+            bash prove.do 2>&1 | tee prove-family-at32-output.log
+          grep -q "core 100% proved" prove-family-at32-output.log
+          grep -q "(0 pragma Assume, 0 justified" prove-family-at32-output.log
 
   # The nightly run proves every unit of the core, a generic unit through its
   # instantiations, in six shards of about equal source, the first also each MCU
@@ -253,3 +258,8 @@ jobs:
             bash prove.do 2>&1 | tee prove-family-output.log
           grep -q "core 100% proved" prove-family-output.log
           grep -q "(0 pragma Assume, 0 justified" prove-family-output.log
+          rm -rf core/obj/*/gnatprove
+          ADAFLIGHT_MCU_FAMILY=at32f4 PROVE_UNITS="$(cd core/src && ls *__at32f4.adb | tr '\n' ' ')" \
+            bash prove.do 2>&1 | tee prove-family-at32-output.log
+          grep -q "core 100% proved" prove-family-at32-output.log
+          grep -q "(0 pragma Assume, 0 justified" prove-family-at32-output.log

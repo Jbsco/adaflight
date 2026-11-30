@@ -17572,3 +17572,18 @@ An H7 run-time library set its flash write delay to 2, which the reference's HAL
 clock setup never writes that field, so its images keep 3 on both parts. H743 images stay at 2 for their 200 MHz.
 A desk review of H730 and AT32F435 register values against the vendor headers raised this point and found no
 mismatch.
+
+## D949. AT32F435 timer and DMA tables (2026-11-29)
+
+D926's generator now also writes `adaflight-timer_tables__at32f4.adb` from the reference's AT32F435 tables: 109
+timer channels on timers 1 to 14 and 20, each pin's mux, 28 timer channel requests and 23 peripheral device
+requests of its DMA multiplexer. Its DMA multiplexer gives any channel any request, so option N names channel
+N mod 7 + 1 of DMA1 for N below 7, else of DMA2, with the request as its channel field, over 14 options. The core
+project takes this body when `ADAFLIGHT_MCU_FAMILY` is at32f4, which the AT32 crate now sets.
+
+D925's spec takes timer numbers up to 20 for TMR20, and tables of up to 109 channels for the AT32F435's. Both
+bounds size value ranges only, so F4, F7 and H7 images keep their sizes. Each family body proves under its family
+with no unproved check and no assume, and the proof workflow now proves the AT32 body too.
+
+The target timer unit has no TMR20 yet and gives a timer number it lacks TIM1, so an AT32 flight image waits for
+it.
