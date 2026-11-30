@@ -17520,3 +17520,31 @@ check and no assume.
 Board package's `Config_On_Flash_Chip` flag is set for SPRACINGH7EF and three H750 configurations. SPRACINGH7EF's
 chip sits on SPI6, which the flash chip unit does not take yet, so no image that builds today changes. A store
 that writes this partition comes later.
+
+## D946. AT32F435 crate (2026-11-29)
+
+The user chose AT32F435 boards next and left H730 settings storage on the roadmap (desk P12). Thirty-seven board
+configurations name an AT32F435, twenty-five with the 1 MB G part and twelve with the 4 MB M part. No AT32 board
+is on hand.
+
+Most AT32F435 peripherals keep STM32F4 register layouts at STM32F4 addresses: GPIO, USART, SPI, timers, external
+interrupts, system configuration and ADC. Its I2C follows STM32F7's layout. Its clock controller keeps STM32F4's
+register offsets with Artery's own PLL fields. Its flash controller and its DMA, channels with a request
+multiplexer, differ.
+
+`targets/at32f4` builds a first image that blinks a board's first LED at 1 Hz. `tools/runtimegen.py` starts from
+the toolchain's STM32F4 runtime, writes the AT32F435's 115 interrupts as its start-up file lists them, and takes
+clock setup from `targets/at32f4/runtime-src`. That setup puts the LDO at 1.3 V and the flash clock at a third.
+It runs the PLL at 72 times an 8 MHz crystal divided by 2 and switches to 288 MHz in auto step mode, with buses
+at 288 and 144 MHz.
+
+`tools/memorygen.py` keeps 16 KB for vectors at 0x0800_0000, 16 KB of configuration after them, and code from
+0x0800_8000: 992 KB on G and 4,000 KB on M, with 192 KB of RAM. Start-up does not yet program the option byte that
+selects that RAM size. Its memory map keeps F4 addresses but for DMA1 and DMA2, at 0x4002_6400 and 0x4002_6600
+with DMA1's clock at bit 22. An AT32F435 keeps no factory ADC calibration words, so its calibration address is 0
+for now. The core takes F405's timer tables until AT32F435 tables exist.
+
+BETAFPVF435's and TBS_LUCID_PRO_FC's bring-up images are 7,440 and 7,448 bytes of code. Under Renode's STM32F4
+platform, whose clock controller has the same ready bits, BETAFPVF435's image ran its clock setup and its LED
+changed state every 2 seconds. Renode's system timer runs at 72 MHz against the image's 288 MHz, so each 500 ms
+delay took 2 s.

@@ -90,6 +90,9 @@ jobs:
       - name: Build the STM32H7 images
         run: CRATE=stm32h7 BOARD=MATEKH743 bash target.do
 
+      - name: Build the AT32F435 bring-up image
+        run: CRATE=at32f4 BOARD=BETAFPVF435 bash target.do
+
   # The host smoke's four parts, each on a runner of its own.
   host:
     runs-on: ubuntu-latest
