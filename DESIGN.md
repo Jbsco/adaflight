@@ -17596,3 +17596,20 @@ maps to it. `Timer_Dispatch` attaches no TIM20 vector, so `Served` refuses TIM20
 
 Arrays indexed by timer name grow by one entry: MATEKH743's code by 40 bytes, GEPRCF411's by 39, and KAKUTEF7's
 and CLRACINGF4's by about 500.
+
+## D951. DMA unit (2026-11-30)
+
+The user chose a DMA unit with a body per family, so AT32F435 channel DMA can follow the reference (desk P37).
+`Adaflight.STM32.DMA` gives drivers a stream's clock and request, its flags, and its stop, reset, setup, start and
+transfer count. A setup names direction, sizes, memory increment, circular mode, priority, transfer complete
+interrupt and FIFO use. Its first body drives F4, F7 and H7 stream registers as drivers did.
+
+The LED strip, the transponder output and both ADC scans now go through it. Each keeps its register writes but
+two: a reset FIFO control register is written 0 in place of 0x20, whose set bit is read-only status, and a scan
+writes its stream's registers in another order while the stream is off. Motors and the H7 bring-up image keep
+their stream registers for now: bidirectional DShot reworks its streams inside their interrupts, which a second
+slice moves with the interrupt dispatch.
+
+MATEKH743's code grows by 8 bytes, GEPRCF411's by 43, and KAKUTEF7's and CLRACINGF4's by about 250. Under Renode,
+MATEKH743's bring-up image read 2048 for 1.65 V on PC0 before and after, with the same ADC, DMA stream and DMAMUX
+register values.
