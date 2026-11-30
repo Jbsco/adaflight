@@ -40,7 +40,7 @@ project Adaflight_Core is
    IBus_Telemetry : Switch := external ("ADAFLIGHT_IBUS_TELEMETRY", "on");
    MAVLink_Telemetry : Switch := external ("ADAFLIGHT_MAVLINK_TELEMETRY", "on");
    --  The MCU family's timer and DMA tables: STM32F405's, which F4, F7 and host builds take, or STM32H743's.
-   type Family_Type is ("stm32f4", "stm32h7");
+   type Family_Type is ("stm32f4", "stm32h7", "at32f4");
    MCU_Family : Family_Type := external ("ADAFLIGHT_MCU_FAMILY", "stm32f4");
    Excluded := ();
    case Debug_Values is
@@ -153,9 +153,11 @@ project Adaflight_Core is
    end case;
    case MCU_Family is
       when "stm32f4" =>
-         Excluded := Excluded & ("adaflight-timer_tables__stm32h7.adb");
+         Excluded := Excluded & ("adaflight-timer_tables__stm32h7.adb", "adaflight-timer_tables__at32f4.adb");
       when "stm32h7" =>
-         Excluded := Excluded & ("adaflight-timer_tables.adb");
+         Excluded := Excluded & ("adaflight-timer_tables.adb", "adaflight-timer_tables__at32f4.adb");
+      when "at32f4" =>
+         Excluded := Excluded & ("adaflight-timer_tables.adb", "adaflight-timer_tables__stm32h7.adb");
    end case;
    for Excluded_Source_Files use Excluded;
 
@@ -273,6 +275,8 @@ project Adaflight_Core is
             null;
          when "stm32h7" =>
             for Body ("Adaflight.Timer_Tables") use "adaflight-timer_tables__stm32h7.adb";
+         when "at32f4" =>
+            for Body ("Adaflight.Timer_Tables") use "adaflight-timer_tables__at32f4.adb";
       end case;
    end Naming;
 
