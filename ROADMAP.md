@@ -29,11 +29,11 @@ Silver with no assume, and pass the gates on `main`.
   `docs/building.md` lists what each board size leaves out.
 - Phase 7, in progress. Targets. `targets/stm32f4` builds STM32F405, STM32F411 and STM32F446 images,
   `targets/stm32f7` STM32F7 images. `targets/stm32h7` builds STM32H743 and STM32H730 flight images, and
-  `targets/at32f4` an AT32F435 bring-up image, none run on a board yet. `targets/host` runs flight software on
+  `targets/at32f4` AT32F435 flight images, none run on a board yet. `targets/host` runs flight software on
   host, with UARTs and USB on TCP ports. Drivers cover SPI, I2C, DMA, timers, USB, flash, SD card, ADC on DMA,
   and DShot on timers and bit-banged on GPIO ports. 512 KB boards pack initialized data and start-up code.
-  Left: AT32F435 flight images, STM32H750 boards, H730 settings storage, board runs, other families, and USB mass
-  storage.
+  Left: AT32F435 SPI pins and RAM option byte, STM32H750 boards, H730 settings storage, board runs, other
+  families, and USB mass storage.
 - Phase 8, in progress. Tooling. adaflight-configurator, the upstream configurator with adaflight's
   changes, builds and flashes from an adaflight checkout and shows a fit view for boards short of flash.
   `tools/dfu` flashes over DFU on Linux, and `tools/msp` sends MSP requests and backs up a configuration.
