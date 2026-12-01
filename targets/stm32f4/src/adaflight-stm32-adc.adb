@@ -185,6 +185,8 @@ package body Adaflight.STM32.ADC is
    function Temperature_Sample return Sample is (Sample (Regs.JDR2 and 16#FFF#));
 
    function Reference_Calibration return Interfaces.Unsigned_16 is (Vrefint_Cal);
-   function Sensor_Calibration_30 return Interfaces.Unsigned_16 is (Ts_Cal1);
-   function Sensor_Calibration_110 return Interfaces.Unsigned_16 is (Ts_Cal2);
+   function Sensor_Calibration_Base return Interfaces.Unsigned_16 is (Ts_Cal1);
+   function Sensor_Calibration_High return Interfaces.Unsigned_16 is (Ts_Cal2);
+   function Sensor_Base_Temperature return Interfaces.Integer_32 is (30);
+   function Takes_Stored_Calibration return Boolean is (True);
 end Adaflight.STM32.ADC;

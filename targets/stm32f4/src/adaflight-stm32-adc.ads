@@ -46,8 +46,12 @@ package Adaflight.STM32.ADC is
    function Temperature_Sample return Sample;
 
    --  The chip's calibration words: the reference reading at 3.3 V, and the
-   --  sensor readings at 30 and 110 degrees.
+   --  sensor readings at the base temperature and 80 degrees above it.
    function Reference_Calibration return Interfaces.Unsigned_16;
-   function Sensor_Calibration_30 return Interfaces.Unsigned_16;
-   function Sensor_Calibration_110 return Interfaces.Unsigned_16;
+   function Sensor_Calibration_Base return Interfaces.Unsigned_16;
+   function Sensor_Calibration_High return Interfaces.Unsigned_16;
+   --  The base temperature in degrees, and whether stored calibration
+   --  settings take the place of the chip's words.
+   function Sensor_Base_Temperature return Interfaces.Integer_32;
+   function Takes_Stored_Calibration return Boolean;
 end Adaflight.STM32.ADC;
