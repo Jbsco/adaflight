@@ -1,6 +1,6 @@
 --  DMA for the drivers: a stream's clock and request, its flags, and its
 --  stop, reset, setup, start and transfer count, on the stream registers of
---  an STM32F4, F7 or H7.
+--  an STM32F4, F7 or H7, or on an AT32F435's channels.
 with Ada.Interrupts;
 with Interfaces; use Interfaces;
 with Adaflight.STM32.Timers;

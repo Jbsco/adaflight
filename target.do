@@ -1,7 +1,8 @@
 #!/bin/bash
 # Gate: the STM32F4 image builds, or the STM32F7 one with CRATE=stm32f7, or with CRATE=stm32h7 the STM32H7 one
 # with its bring-up image beside it, whose size is shown. With CRATE=at32f4 the AT32F435 bring-up image builds,
-# which so far sends a banner on UART1, echoes it and blinks the board's LED, and is sized, nothing more. The board package is
+# which so far sends a banner on UART1, echoes it and blinks the board's LED, and is sized, and its DMA body, which no
+# unit of the bring-up image uses yet, compiles on its own. The board package is
 # generated from the pinned board configuration repository (BOARD, CLRACINGF4, KAKUTEF7, MATEKH743 or BETAFPVF435 when
 # unset), the build's features from the board's flash size, FLASH_KB and FEATURES, the crate builds
 # in its release profile with the Alire ARM toolchain and the runtime it names or generates, and the
@@ -83,6 +84,7 @@ export ADAFLIGHT_MAVLINK_TELEMETRY
 alr -n build --release
 if [ "$CRATE" = at32f4 ]; then
     alr -n exec -- arm-eabi-size "bin/adaflight_${CRATE}_bring_up"
+    alr -n exec -- gprbuild -q -P adaflight_at32f4.gpr -c -u adaflight-stm32-dma__at32f4.adb
     exit 0
 fi
 if [ "$CRATE" = stm32h7 ]; then

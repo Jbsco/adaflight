@@ -26,9 +26,10 @@ package body Adaflight.STM32.DMA is
 
    procedure Clear_Flags (S : Stream) renames Timers.Clear_Flags;
 
-   procedure Await (S : Stream; Spins : Positive; Stopped : out Boolean) is
+   procedure Stop (S : Stream; Spins : Positive; Stopped : out Boolean) is
       R : Stream_Registers with Import, Address => Stream_Address (S);
    begin
+      Halt (S);
       Stopped := False;
       for Spin in 1 .. Spins loop
          if (R.CR and EN) = 0 then
@@ -36,19 +37,12 @@ package body Adaflight.STM32.DMA is
             exit;
          end if;
       end loop;
-   end Await;
-
-   procedure Stop (S : Stream; Spins : Positive; Stopped : out Boolean) is
-   begin
-      Halt (S);
-      Await (S, Spins, Stopped);
    end Stop;
 
    procedure Stop (S : Stream; Spins : Positive) is
-      Stopped : Boolean;
-      pragma Unreferenced (Stopped);
    begin
-      Stop (S, Spins, Stopped);
+      Halt (S);
+      Wait_Stopped (S, Spins);
    end Stop;
 
    procedure Halt (S : Stream) is
@@ -58,10 +52,11 @@ package body Adaflight.STM32.DMA is
    end Halt;
 
    procedure Wait_Stopped (S : Stream; Spins : Positive) is
-      Stopped : Boolean;
-      pragma Unreferenced (Stopped);
+      R : Stream_Registers with Import, Address => Stream_Address (S);
    begin
-      Await (S, Spins, Stopped);
+      for Spin in 1 .. Spins loop
+         exit when (R.CR and EN) = 0;
+      end loop;
    end Wait_Stopped;
 
    procedure Reset (S : Stream) is

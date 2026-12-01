@@ -17630,3 +17630,19 @@ MATEKH743's code grows by 168 bytes and GEPRCF411's by 210. KAKUTEF7's shrinks b
 Renode, CLRACINGF4's runtime handler table after start-up lists equal interrupts and objects before and after, each
 DMA stream interrupt on its slot's handler. No flight image reached motor start-up under Renode, so DShot transfers
 were not compared there.
+
+## D953. AT32F435 channel DMA body (2026-11-30)
+
+The AT32F435 image takes its own `Adaflight.STM32.DMA` body, named in its crate's naming package, for channel DMA
+with a request multiplexer. A stream there is a controller, a channel from 1 to 7 and a multiplexer request, as the
+timer tables already give it (D949). Enabling a channel turns on its controller clock, the multiplexer table and the
+channel's request. Setup writes channel control, count and addresses. Flags come from a status register with four
+bits per channel and clear through its clear register.
+
+The controller clocks are bits 22 and 24, so this body keeps its own enable in place of the timer unit's, which
+counts up from the first controller's bit. Channel DMA has no FIFO, so a setup's FIFO choice has no effect here. The
+motor slot table names DMA1 channels 1 to 7 and then DMA2's, with their interrupts.
+
+No unit of the AT32F435 bring-up image uses DMA yet, so its build gate compiles this body on its own. With no AT32
+board at hand and no Renode model of channel DMA, its register values were checked against the device header only.
+Stop waits in both bodies no longer pass an output marked unreferenced, which drew a compiler warning since D951.
