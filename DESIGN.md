@@ -17699,3 +17699,15 @@ I2C2 on PB9 and I2C3 on PB13.
 Its timing register is written by the routine F7 uses, from a 144 MHz bus clock. Its filter is written while the
 peripheral is off, then the enable bit, so the F7 start and restart write one extra control word of 0. No unit of
 the bring-up image uses I2C yet, so its build gate compiles both bodies on their own.
+
+## D958. AT32F435 USB (2026-12-01)
+
+The AT32F435's OTG FS controller keeps STM32F4's core: same base, interrupt 67, clock enable bit, core and device
+register offsets, turnaround value of 5, and power-down and VBUS-ignore bits in its general configuration register.
+Its image runs the F4 USB body, which now starts its family's USB clock before its controller clock, as F7's body
+does. An F4 has nothing to start there.
+
+An AT32F435 body of that clock unit sets its PLL divider to six for 48 MHz from 288 MHz, and a build at another
+system clock fails to compile. The reference's USB stack on this chip uses other FIFO sizes; F4's layout is kept,
+which fits the same FIFO memory. F4's body also sets its read-only PHY select bit, which is reserved here. No unit of
+the bring-up image uses USB yet, so its build gate compiles both bodies on their own.
