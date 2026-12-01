@@ -17687,3 +17687,15 @@ chip words on STM32 parts only.
 Sensor word names no longer carry 30 and 110. Its datasheet prints a slope of -4.13 mV per degree in a formula over
 (V25 - VTS), and its curve rises with temperature, so readings grow with temperature. Internal ADC vectors now cover an
 AT32F435 build of the oracle with base 25, with fixed and drawn factors.
+
+## D957. AT32F435 I2C (2026-12-01)
+
+The AT32F435's I2C keeps STM32F7 register order and bit layout, so its image runs the F7 I2C body. A private child
+unit, `Adaflight.STM32.I2C.Family`, gives that body two family details: a bus pin's alternate function and the
+length of its digital noise filter. STM32F7 and H7 keep AF4, their own I2C4 port B function and no digital filter.
+On the AT32F435 the filter is 15 clock cycles, and pins take AF4 except AF8 for I2C1 on PA9 and PA10, and AF7 for
+I2C2 on PB9 and I2C3 on PB13.
+
+Its timing register is written by the routine F7 uses, from a 144 MHz bus clock. Its filter is written while the
+peripheral is off, then the enable bit, so the F7 start and restart write one extra control word of 0. No unit of
+the bring-up image uses I2C yet, so its build gate compiles both bodies on their own.
