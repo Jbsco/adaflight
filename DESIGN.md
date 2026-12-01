@@ -17722,3 +17722,14 @@ this image.
 
 All 37 AT32F435 board configurations build their default image. None has run on a board. SPI pin functions and the
 RAM size option byte, which the reference programs at start, still follow F4 and the chip's default.
+
+## D960. AT32F435 SPI (2026-12-01)
+
+The SPI body takes three family details from a private child unit, `Adaflight.STM32.SPI.Family`: a bus pin's
+alternate function, whether a bus runs from a clock half of SPI1's, and a highest SPI clock. STM32F4 keeps AF5, AF6
+for SPI3, halved divisors on SPI2 and SPI3, and no cap. On the AT32F435 every bus runs from 144 MHz, so no divisor is
+halved, and a divisor is chosen for at most 36 MHz, which is also the most a divisor reports. Its pins take AF5, or AF6
+on SPI3 and SPI4, with AF4, AF6 and AF7 on pins the F4 lacks.
+
+The AT32F435 image of D959 halved divisors on SPI2 and SPI3 as on the F4, which ran those buses at twice the clock a
+device asked for.
