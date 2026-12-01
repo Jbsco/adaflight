@@ -2546,7 +2546,8 @@ package body Adaflight.STM32.Flight is
       Internal_Cal :=
         (Vrefint_Cal => Word (A.Vref_Int_Calibration, Adaflight.STM32.ADC.Reference_Calibration),
          Ts_Cal1     => Integer_32'Min (4_095, Cal1),
-         Ts_Slope_K  => Integer_32'Max (-10_000, Integer_32'Min (10_000, Slope)));
+         Ts_Slope_K  => Integer_32'Max (-10_000, Integer_32'Min (10_000, Slope)),
+         Base_Temperature => 30);
       Adaflight.Internal_ADC.Init (Internal);
       for Pass in 1 .. 9 loop
          declare
