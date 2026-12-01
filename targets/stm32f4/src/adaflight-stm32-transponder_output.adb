@@ -1,6 +1,7 @@
 with System.Storage_Elements;
 with Adaflight.CLI_Resources;
 with Adaflight.STM32.ADC;
+with Adaflight.STM32.DMA;
 with Adaflight.STM32.GPIO;
 with Adaflight.STM32.LED_Strip;
 with Adaflight.STM32.Motors;
@@ -22,8 +23,6 @@ package body Adaflight.STM32.Transponder_Output is
    Stream  : DMA_Stream;
 
    PL_High  : constant Unsigned_32 := 2 * 2 ** 16;
-   PSIZE_16 : constant Unsigned_32 := 2 ** 11;
-   MSIZE_16 : constant Unsigned_32 := 2 ** 13;
 
    Load_Wait_Us : constant := 30_000;
 
@@ -75,7 +74,6 @@ package body Adaflight.STM32.Transponder_Output is
    --  transmission starts the timer.
    procedure Configure (P : Core.Provider) is
       Regs     : Timer_Registers with Import, Address => Timer_Base (Channel.Timer);
-      DMA      : Stream_Registers with Import, Address => Stream_Address (Stream);
       Clock    : constant Unsigned_32 := Timer_Clock_Hz (Channel.Timer);
       Prescale : constant Unsigned_16 := Core.Prescaler (Clock, P);
       Period   : constant Unsigned_16 := Core.Period (Clock, Prescale, P);
@@ -88,11 +86,8 @@ package body Adaflight.STM32.Transponder_Output is
       GPIO.Enable_Port (Channel.Where.Port);
       GPIO.Set_Alternate (Channel.Where, Channel.AF, GPIO.Down, Rate => GPIO.High);
       Enable_Clock (Channel.Timer);
-      Enable_DMA (Stream);
-      DMA.CR := DMA.CR and not EN;
-      for Count in 1 .. 100_000 loop
-         exit when (DMA.CR and EN) = 0;
-      end loop;
+      DMA.Enable (Stream);
+      DMA.Stop (Stream, 100_000);
       Regs.CR1 := Regs.CR1 and not CEN;
       Set_Time_Base (Channel.Timer, Unsigned_32 (Period), Unsigned_32 (Prescale));
       Set_Output_Compare (Channel, 0, Inverted => False);
@@ -101,25 +96,17 @@ package body Adaflight.STM32.Transponder_Output is
       end if;
       Regs.CCER :=
         Regs.CCER or Shift_Left (Unsigned_32'(if Channel.N then 2#0100# else 2#0001#), 4 * (Channel.Channel - 1));
-      DMA.CR := 0;
-      DMA.NDTR := 0;
-      DMA.PAR := 0;
-      DMA.M0AR := 0;
-      DMA.M1AR := 0;
-      DMA.FCR := 16#21#;
-      Clear_Flags (Stream);
-      DMA.CR := Request_Bits (Stream) or PL_High or MSIZE_16 or PSIZE_16 or MINC or DIR_M2P;
-      DMA.FCR := DMA.FCR and not (DMDIS or 2#11#);
-      DMA.PAR := CCR_Value (Channel.Timer, Channel.Channel);
-      DMA.M0AR := Unsigned_32 (System.Storage_Elements.To_Integer (Toggles.Buffer'Address));
+      DMA.Reset (Stream);
+      DMA.Clear_Flags (Stream);
+      DMA.Configure
+        (Stream, (Toward => DMA.To_Peripheral, Peripheral_Size => DMA.Bits_16, Memory_Size => DMA.Bits_16,
+                  others => <>),
+         0, CCR_Value (Channel.Timer, Channel.Channel),
+         Unsigned_32 (System.Storage_Elements.To_Integer (Toggles.Buffer'Address)));
       Regs.DIER := Regs.DIER or Shift_Left (1, 8 + Channel.Channel);
    end Configure;
 
-   function Ready return Boolean is
-      DMA : Stream_Registers with Import, Address => Stream_Address (Stream);
-   begin
-      return Taken and then (DMA.CR and EN) = 0;
-   end Ready;
+   function Ready return Boolean is (Taken and then not DMA.Running (Stream));
 
    procedure Load (Data : Core.Code) is
       Start : constant Unsigned_32 := Adaflight.STM32.Time.Micros;
@@ -135,16 +122,15 @@ package body Adaflight.STM32.Transponder_Output is
 
    procedure Transmit is
       Regs : Timer_Registers with Import, Address => Timer_Base (Channel.Timer);
-      DMA  : Stream_Registers with Import, Address => Stream_Address (Stream);
    begin
       if not Ready then
          return;
       end if;
-      Clear_Flags (Stream);
-      DMA.NDTR := Unsigned_32 (Toggles.Length);
+      DMA.Clear_Flags (Stream);
+      DMA.Set_Count (Stream, Toggles.Length);
       Regs.CNT := 0;
       Regs.CR1 := Regs.CR1 or CEN;
-      DMA.CR := DMA.CR or EN;
+      DMA.Start (Stream);
    end Transmit;
 
    function Stream_Number return Natural is (if Taken then Number (Stream) else 0);

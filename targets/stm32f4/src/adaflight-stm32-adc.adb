@@ -1,6 +1,7 @@
 with Adaflight.STM32.Memory;
 with System;
 with System.Storage_Elements;
+with Adaflight.STM32.DMA;
 with Adaflight.STM32.GPIO;
 with Adaflight.STM32.Platform;
 package body Adaflight.STM32.ADC is
@@ -63,8 +64,6 @@ package body Adaflight.STM32.ADC is
    Continuous : constant Unsigned_32 := 2 ** 1;
    DMA_On     : constant Unsigned_32 := 2 ** 8;
    DMA_Repeat : constant Unsigned_32 := 2 ** 9;
-   Circular   : constant Unsigned_32 := 2 ** 8;
-   Sizes_16   : constant Unsigned_32 := 2 ** 11 or 2 ** 13;
 
    In_Progress : Boolean := False;
 
@@ -142,24 +141,14 @@ package body Adaflight.STM32.ADC is
       if not Has_Stream or else Taken (Number) then
          return;
       end if;
-      declare
-         S : Stream_Registers with Import, Address => Stream_Address (Stream);
-      begin
-         Enable_DMA (Stream);
-         S.CR := 0;
-         for Spin in 1 .. 1_000 loop
-            exit when (S.CR and EN) = 0;
-         end loop;
-         Clear_Flags (Stream);
-         S.NDTR := 0;
-         S.FCR := 0;
-         S.PAR := Base (Device) + 16#4C#;
-         S.M0AR := Unsigned_32 (System.Storage_Elements.To_Integer (Results'Address));
-         S.NDTR := Unsigned_32 (Count);
-         S.CR := Request_Bits (Stream) or PL_High or Sizes_16
-           or (if Count > 1 then MINC else 0) or Circular;
-         S.CR := S.CR or EN;
-      end;
+      DMA.Enable (Stream);
+      DMA.Stop (Stream, 1_000);
+      DMA.Clear_Flags (Stream);
+      DMA.Configure
+        (Stream, (Toward => DMA.From_Peripheral, Peripheral_Size => DMA.Bits_16, Memory_Size => DMA.Bits_16,
+                  Memory_Increment => Count > 1, Circular => True, others => <>),
+         Count, Base (Device) + 16#4C#, Unsigned_32 (System.Storage_Elements.To_Integer (Results'Address)));
+      DMA.Start (Stream);
       Owned := Number;
       R.CR2 := R.CR2 or Start;
    end Start_Scan;
