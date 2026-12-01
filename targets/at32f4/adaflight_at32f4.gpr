@@ -5,13 +5,15 @@ project Adaflight_At32f4 is
    for Target use "arm-eabi";
    for Runtime ("Ada") use Project'Project_Dir & "runtime";
 
-   --  The F4 crate's units, built as the image needs them, with the F4 main, the F4 stream DMA body and the
-   --  bodies of the units a build stubs for the features it leaves out excluded.
+   --  The F4 crate's units, built as the image needs them, with the F4 main, the F4 stream DMA and flash store
+   --  bodies and the bodies of the units a build stubs for the features it leaves out excluded.
    for Source_Dirs use ("src/", "../stm32f4/src/", "gen/", "config/");
    for Excluded_Source_Files use
-     ("adaflight_stm32f4.adb", "adaflight-stm32-dma.adb") & Adaflight_Feature_Units.Excluded;
+     ("adaflight_stm32f4.adb", "adaflight-stm32-dma.adb", "adaflight-stm32-flash.adb")
+     & Adaflight_Feature_Units.Excluded;
    package Naming is
       for Body ("Adaflight.STM32.DMA") use "adaflight-stm32-dma__at32f4.adb";
+      for Body ("Adaflight.STM32.Flash") use "adaflight-stm32-flash__at32f4.adb";
       for Body ("Adaflight.STM32.Menu") use Adaflight_Feature_Units.Menu_Body;
       for Body ("Adaflight.STM32.SD") use Adaflight_Feature_Units.SD_Body;
       for Body ("Adaflight.STM32.SD_SDIO") use Adaflight_Feature_Units.SD_SDIO_Body;
