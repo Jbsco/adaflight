@@ -17675,3 +17675,15 @@ This chip has no factory words for its temperature sensor. Its reference word re
 both sensor words return 0 until temperature scaling for this family exists. No unit of the bring-up image reads
 these converters yet, so its build gate compiles this body beside its DMA and flash store bodies. Register values
 were checked against device header and vendor library calibration sequence only.
+
+## D956. AT32F435 temperature scaling (2026-12-01)
+
+Internal temperature takes its base temperature from its calibration: 30 degrees on STM32 parts, whose factory words
+are readings at 30 and 110 degrees, and 25 degrees on the AT32F435. An AT32F435 has no factory words, so its ADC body
+gives fixed ones from its datasheet's 1.27 V at 25 degrees and 4.13 mV per degree. They are 1575 at its base, 1985 at
+80 degrees above for a slope factor of 195, and 1489 for its reference at 3.3 V. Stored calibration settings replace
+chip words on STM32 parts only.
+
+Sensor word names no longer carry 30 and 110. Its datasheet prints a slope of -4.13 mV per degree in a formula over
+(V25 - VTS), and its curve rises with temperature, so readings grow with temperature. Internal ADC vectors now cover an
+AT32F435 build of the oracle with base 25, with fixed and drawn factors.
