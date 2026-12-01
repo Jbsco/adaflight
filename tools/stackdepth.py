@@ -153,7 +153,8 @@ def show(f: str, frame: dict, indirect: dict, dynamic: dict) -> None:
 
 # The crates whose sources make an image, by the crate directory its file sits under: a package that a crate earlier
 # in the list provides is read from that crate alone.
-CRATES = {"stm32f4": ("stm32f4",), "stm32f7": ("stm32f7", "stm32f4"), "stm32h7": ("stm32h7", "stm32f7", "stm32f4")}
+CRATES = {"stm32f4": ("stm32f4",), "stm32f7": ("stm32f7", "stm32f4"), "stm32h7": ("stm32h7", "stm32f7", "stm32f4"),
+          "at32f4": ("at32f4", "stm32f7", "stm32f4")}
 crates = ("stm32f4", "stm32f7")
 
 

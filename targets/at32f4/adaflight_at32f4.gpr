@@ -43,7 +43,7 @@ project Adaflight_At32f4 is
    for Object_Dir use "obj/" & Adaflight_At32f4_Config.Build_Profile;
    for Create_Missing_Dirs use "True";
    for Exec_Dir use "bin";
-   for Main use ("adaflight_at32f4_bring_up.adb");
+   for Main use ("adaflight_at32f4.adb", "adaflight_at32f4_bring_up.adb");
 
    package Compiler is
       for Local_Configuration_Pragmas use "gen/adaflight-checks.adc";

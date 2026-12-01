@@ -17711,3 +17711,14 @@ An AT32F435 body of that clock unit sets its PLL divider to six for 48 MHz from 
 system clock fails to compile. The reference's USB stack on this chip uses other FIFO sizes; F4's layout is kept,
 which fits the same FIFO memory. F4's body also sets its read-only PHY select bit, which is reserved here. No unit of
 the bring-up image uses USB yet, so its build gate compiles both bodies on their own.
+
+## D959. AT32F435 flight image (2026-12-01)
+
+The AT32F435 crate builds a flight image, its main as F4's, with its bring-up image beside it. Its build gate now
+runs full image checks: section sizes, features, and a stack check that reads this crate's sources first, then F7's
+and F4's. Every unit flight software takes already has an AT32F435 body or an F4 one that matches this chip's
+registers, so F4 flight code compiles unchanged. Bodies that compiled on their own before now compile as part of
+this image.
+
+All 37 AT32F435 board configurations build their default image. None has run on a board. SPI pin functions and the
+RAM size option byte, which the reference programs at start, still follow F4 and the chip's default.
