@@ -92,11 +92,14 @@ MAP_H7 = (("RCC_APB1_Reset", 0x5802_4490), ("RCC_APB2_Reset", 0x5802_4498), ("RC
           ("RCC_I2C4_Reset", 0x5802_449C), ("I2C4_Enable_Bit", 7), ("I2C4_Port_B_Function", 6))
 
 # Entries an MCU sets apart from its family's map: an STM32H730's USB is OTG_HS on its full speed PHY, and its ADC3 a
-# 12-bit converter. An AT32F435 keeps the F4 map but for its DMA controllers' bases and clock enable.
+# 12-bit converter. An AT32F435 keeps the F4 map but for its DMA controllers' bases and clock enable, and adds its
+# flash page size.
 MAP_CHANGES = {"STM32H730": {"OTG_FS_Base": 0x4004_0000, "USB_Enable_Bit": 25, "USB_Interrupt": 77,
                              "ADC3_Resolution_Bits": 12},
-               "AT32F435G": {"DMA1_Enable_Bit": 22, "DMA1_Base": 0x4002_6400, "DMA2_Base": 0x4002_6600},
-               "AT32F435M": {"DMA1_Enable_Bit": 22, "DMA1_Base": 0x4002_6400, "DMA2_Base": 0x4002_6600}}
+               "AT32F435G": {"DMA1_Enable_Bit": 22, "DMA1_Base": 0x4002_6400, "DMA2_Base": 0x4002_6600,
+                             "Flash_Page_Size": 2048},
+               "AT32F435M": {"DMA1_Enable_Bit": 22, "DMA1_Base": 0x4002_6400, "DMA2_Base": 0x4002_6600,
+                             "Flash_Page_Size": 4096}}
 
 
 def ada_number(value: int) -> str:
@@ -147,7 +150,9 @@ __flash_size = {code_len};
     if not output.exists() or output.read_text() != out:
         output.write_text(out)
     changes = MAP_CHANGES.get(mcu, {})
-    entries = [(name, changes.get(name, value)) for name, value in (MAP_H7 if mcu.startswith("STM32H7") else MAP_F4_F7)]
+    base = MAP_H7 if mcu.startswith("STM32H7") else MAP_F4_F7
+    entries = [(name, changes.get(name, value)) for name, value in base]
+    entries += [(name, value) for name, value in changes.items() if name not in dict(base)]
     width = max(len(name) for name, _ in entries)
     peripherals = "\n".join(f"   {name.ljust(width)} : constant := {ada_number(value)};" for name, value in entries)
     ada = output.parent / "adaflight-stm32-memory.ads"

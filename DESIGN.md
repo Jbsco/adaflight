@@ -17646,3 +17646,16 @@ motor slot table names DMA1 channels 1 to 7 and then DMA2's, with their interrup
 No unit of the AT32F435 bring-up image uses DMA yet, so its build gate compiles this body on its own. With no AT32
 board at hand and no Renode model of channel DMA, its register values were checked against the device header only.
 Stop waits in both bodies no longer pass an output marked unreferenced, which drew a compiler warning since D951.
+
+## D954. AT32F435 configuration store (2026-11-30)
+
+The AT32F435 image takes its own `Adaflight.STM32.Flash` body for its configuration region at 0x08004000. A write
+unlocks flash bank 1, clears its done and error flags, erases pages that data covers, and programs words with
+programming enabled around each one. Programming and protection error flags decide its result, and bank 1 locks
+again after a write. STM32 bodies erase their whole sector first. Waits on a busy flag have no bound, as in the
+STM32F4 body, and no data cache needs a reset after a write.
+
+Memory generation gives each AT32F435 a flash page size, 2 KB on G parts and 4 KB on M parts, as an entry added to
+its F4 map. No unit of the bring-up image writes this store yet, so its build gate compiles this body beside its DMA
+body. With no AT32 board and no Renode model of its flash controller, register values were checked against device
+header and vendor library erase and program sequences.
