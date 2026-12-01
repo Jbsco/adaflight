@@ -1,6 +1,6 @@
 --  The STM32F7's I2C as a master: the bus clock from the platform through
---  the timing register, the pins on the alternate function in open drain
---  with pull-ups, a register read as a write of the register with the
+--  the timing register, the family's digital filter, the pins on the
+--  family's alternate function in open drain with pull-ups, a register read as a write of the register with the
 --  transfer kept open and a read of the bytes ended automatically, and a
 --  register write as one two-byte transfer ended automatically. A missing
 --  acknowledge or a wait past the timeout fails the transfer and restarts
@@ -12,9 +12,9 @@ with Adaflight.STM32.GPIO;
 with Adaflight.STM32.Platform;
 with Adaflight.STM32.Time;
 with Adaflight.STM32.Memory;
+with Adaflight.STM32.I2C.Family;
 package body Adaflight.STM32.I2C is
    package GPIO renames Adaflight.STM32.GPIO;
-   use type Adaflight.Pins.Port_Name;
    subtype Unsigned_32 is Interfaces.Unsigned_32;
    use type Interfaces.Unsigned_32;
    function Shift_Left (Value : Unsigned_32; Amount : Natural) return Unsigned_32 renames Interfaces.Shift_Left;
@@ -58,12 +58,6 @@ package body Adaflight.STM32.I2C is
      with Volatile, Import, Address => System'To_Address (Adaflight.STM32.Memory.RCC_I2C4_Enable);
    RCC_I2C4_RSTR : Unsigned_32
      with Volatile, Import, Address => System'To_Address (Adaflight.STM32.Memory.RCC_I2C4_Reset);
-   --  A bus pin's alternate function: AF4, and the family's own for I2C4 on
-   --  port B.
-   function Alternate_Function (B : Bus; P : Adaflight.Pins.Pin) return GPIO.Alternate_Function is
-     (if B = I2C4 and then P.Port = Adaflight.Pins.Port_B then Adaflight.STM32.Memory.I2C4_Port_B_Function
-      else 4);
-
    Enable       : constant Unsigned_32 := 2 ** 0;
    Read_Request : constant Unsigned_32 := 2 ** 10;
    Start        : constant Unsigned_32 := 2 ** 13;
@@ -77,6 +71,16 @@ package body Adaflight.STM32.I2C is
    Busy                      : constant Unsigned_32 := 2 ** 15;
 
    Running : array (Bus) of Boolean := (others => False);
+
+   --  The digital filter, written while the peripheral is off, then the
+   --  peripheral on.
+   procedure Switch_On (B : Bus) is
+      Regs   : Registers with Import, Address => Base (B);
+      Filter : constant Unsigned_32 := Shift_Left (Unsigned_32 (Family.Digital_Filter), 8);
+   begin
+      Regs.CR1 := Filter;
+      Regs.CR1 := Filter or Enable;
+   end Switch_On;
 
    procedure Init (B : Bus; SCL, SDA : Adaflight.Pins.Pin) is
       Regs : Registers with Import, Address => Base (B);
@@ -92,13 +96,13 @@ package body Adaflight.STM32.I2C is
       end if;
       GPIO.Enable_Port (SCL.Port);
       GPIO.Enable_Port (SDA.Port);
-      GPIO.Set_Alternate (SCL, Alternate_Function (B, SCL), GPIO.Up);
+      GPIO.Set_Alternate (SCL, Family.Alternate_Function (B, SCL), GPIO.Up);
       GPIO.Set_Open_Drain (SCL);
-      GPIO.Set_Alternate (SDA, Alternate_Function (B, SDA), GPIO.Up);
+      GPIO.Set_Alternate (SDA, Family.Alternate_Function (B, SDA), GPIO.Up);
       GPIO.Set_Open_Drain (SDA);
       Regs.CR1 := 0;
       Regs.TIMINGR := Adaflight.I2C_Timing.Timing (Adaflight.STM32.Platform.APB1_Hz, Speed_KHz, 0);
-      Regs.CR1 := Enable;
+      Switch_On (B);
       Running (B) := True;
    end Init;
 
@@ -128,7 +132,7 @@ package body Adaflight.STM32.I2C is
          end if;
          if Adaflight.STM32.Time.Micros - Since > Timeout_Us then
             Regs.CR1 := 0;
-            Regs.CR1 := Enable;
+            Switch_On (B);
             OK := False;
             return;
          end if;
