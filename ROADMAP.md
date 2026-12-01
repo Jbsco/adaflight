@@ -63,4 +63,4 @@ Each Betaflight source area at commit af0638839, the commit the vectors were rec
 - **pg, config, cli, msp**: ported
 - **blackbox, osd, cms, telemetry, io**: ported
 - **drivers, target, build, msc**: sensor, radio, OSD chip, display, flash and SD card drivers, the DShot protocol and its command queue, and USB mass storage ported. Bus, timer, DMA, UART and USB drivers are written for STM32F4 and F7 in Phase 7
-- **platform** (STM32, AT32, APM32, PICO, ESP32, SITL): STM32F4, STM32F7 and the host target in Phase 7, STM32H7 started. AT32, APM32, PICO and ESP32 not started
+- **platform** (STM32, AT32, APM32, PICO, ESP32, SITL): STM32F4, STM32F7 and the host target in Phase 7, STM32H7 and AT32F435 started. APM32, PICO and ESP32 not started

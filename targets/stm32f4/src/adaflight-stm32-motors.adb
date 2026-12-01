@@ -1,4 +1,3 @@
-with Ada.Interrupts.Names;
 with Adaflight.CLI_Resources;
 with Interfaces;
 with System;
@@ -7,6 +6,7 @@ with Adaflight.Board;
 with Adaflight.DShot;
 with Adaflight.DShot_Debug;
 with Adaflight.STM32.Debug_Values;
+with Adaflight.STM32.DMA;
 with Adaflight.Pins; use Adaflight.Pins;
 with Adaflight.PWM_Output;
 with Adaflight.STM32.GPIO;
@@ -60,8 +60,6 @@ package body Adaflight.STM32.Motors is
    Deadtime_Us : Integer_32 := 0;
    Stream_Slot : array (1 .. 2, 0 .. 7) of Integer range -1 .. 7 := (others => (others => -1));
    type Motor_Flags_Array is array (Motor_Slot) of Boolean;
-   TCIE        : constant Unsigned_32 := 2 ** 4;
-   DIR_Bits    : constant Unsigned_32 := 2#11# * 2 ** 6;
 
    --  A channel in input capture at both edges, its filter at two samples
    --  without a prescaler, the timer counting to its top.
@@ -119,9 +117,6 @@ package body Adaflight.STM32.Motors is
    BB_Samples : array (BB.Port_Index) of aliased Sample_Buffer := (others => (others => 0))
      with Linker_Section => Adaflight.STM32.Platform.DMA_Section;
 
-   PSIZE_16     : constant Unsigned_32 := 2 ** 11;
-   PL_Very_High : constant Unsigned_32 := 3 * 2 ** 16;
-
    function Address_Of (A : System.Address) return Unsigned_32 is
      (Unsigned_32 (System.Storage_Elements.To_Integer (A)));
 
@@ -148,23 +143,23 @@ package body Adaflight.STM32.Motors is
       --  each pacer timer's requests on.
       procedure BB_Start;
    private
-      procedure Complete (Controller : Positive; Stream : Natural);
-      procedure BB_Complete (Controller : Positive; Stream : Natural);
+      procedure Complete (K : DMA.Slot_Index);
+      procedure BB_Complete (S : DMA.Stream);
       procedure BB_To_Input (G : BB.Port_Index);
-      procedure DMA1_0 with Attach_Handler => Ada.Interrupts.Names.DMA1_Stream0_Interrupt;
-      procedure DMA1_1 with Attach_Handler => Ada.Interrupts.Names.DMA1_Stream1_Interrupt;
-      procedure DMA1_2 with Attach_Handler => Ada.Interrupts.Names.DMA1_Stream2_Interrupt;
-      procedure DMA1_3 with Attach_Handler => Ada.Interrupts.Names.DMA1_Stream3_Interrupt;
-      procedure DMA1_4 with Attach_Handler => Ada.Interrupts.Names.DMA1_Stream4_Interrupt;
-      procedure DMA1_5 with Attach_Handler => Ada.Interrupts.Names.DMA1_Stream5_Interrupt;
-      procedure DMA1_6 with Attach_Handler => Ada.Interrupts.Names.DMA1_Stream6_Interrupt;
-      procedure DMA1_7 with Attach_Handler => Ada.Interrupts.Names.DMA1_Stream7_Interrupt;
-      procedure DMA2_1 with Attach_Handler => Ada.Interrupts.Names.DMA2_Stream1_Interrupt;
-      procedure DMA2_2 with Attach_Handler => Ada.Interrupts.Names.DMA2_Stream2_Interrupt;
-      procedure DMA2_3 with Attach_Handler => Ada.Interrupts.Names.DMA2_Stream3_Interrupt;
-      procedure DMA2_4 with Attach_Handler => Ada.Interrupts.Names.DMA2_Stream4_Interrupt;
-      procedure DMA2_6 with Attach_Handler => Ada.Interrupts.Names.DMA2_Stream6_Interrupt;
-      procedure DMA2_7 with Attach_Handler => Ada.Interrupts.Names.DMA2_Stream7_Interrupt;
+      procedure Slot_1 with Attach_Handler => DMA.Slot_Vector (1);
+      procedure Slot_2 with Attach_Handler => DMA.Slot_Vector (2);
+      procedure Slot_3 with Attach_Handler => DMA.Slot_Vector (3);
+      procedure Slot_4 with Attach_Handler => DMA.Slot_Vector (4);
+      procedure Slot_5 with Attach_Handler => DMA.Slot_Vector (5);
+      procedure Slot_6 with Attach_Handler => DMA.Slot_Vector (6);
+      procedure Slot_7 with Attach_Handler => DMA.Slot_Vector (7);
+      procedure Slot_8 with Attach_Handler => DMA.Slot_Vector (8);
+      procedure Slot_9 with Attach_Handler => DMA.Slot_Vector (9);
+      procedure Slot_10 with Attach_Handler => DMA.Slot_Vector (10);
+      procedure Slot_11 with Attach_Handler => DMA.Slot_Vector (11);
+      procedure Slot_12 with Attach_Handler => DMA.Slot_Vector (12);
+      procedure Slot_13 with Attach_Handler => DMA.Slot_Vector (13);
+      procedure Slot_14 with Attach_Handler => DMA.Slot_Vector (14);
       Inputs       : Motor_Flags_Array := (others => False);
       Switch_Stamp : Unsigned_32 := 0;
       BB_Waiting   : Group_Flags := (others => False);
@@ -190,29 +185,19 @@ package body Adaflight.STM32.Motors is
 
       procedure BB_To_Output (G : BB.Port_Index; Done : out Boolean) is
          H    : Group_Hardware renames Groups (G);
-         S    : Stream_Registers with Import, Address => Stream_Address (H.Stream);
          Regs : Timer_Registers with Import, Address => Timer_Base (H.Timer);
          Port : GPIO.Port_Registers with Import, Address => GPIO.Port_Base (H.Port);
       begin
-         S.CR := S.CR and not EN;
-         Done := False;
-         for Spin in 1 .. 100 loop
-            if (S.CR and EN) = 0 then
-               Done := True;
-               exit;
-            end if;
-         end loop;
+         DMA.Stop (H.Stream, 100, Done);
          if not Done then
             return;
          end if;
          Port.BSRR := H.Idle;
          Port.MODER := (Port.MODER and not H.Mode_Mask) or H.Mode_Output;
-         S.CR := Request_Bits (H.Stream) or PL_High or MSIZE_32 or PSIZE_32 or MINC or DIR_M2P
-           or TCIE;
-         S.FCR := DMDIS;
-         S.NDTR := BB.Buffer_Length;
-         S.PAR := Address_Of (GPIO.Port_Base (H.Port)) + 16#18#;
-         S.M0AR := Address_Of (BB_Frames (G)'Address);
+         DMA.Configure
+           (H.Stream, (Toward => DMA.To_Peripheral, Peripheral_Size => DMA.Bits_32, Memory_Size => DMA.Bits_32,
+                       Complete_IRQ => True, FIFO => True, others => <>),
+            BB.Buffer_Length, Address_Of (GPIO.Port_Base (H.Port)) + 16#18#, Address_Of (BB_Frames (G)'Address));
          Regs.ARR := BB_Setup.Output_Period;
          BB_Input (G) := False;
       end BB_To_Output;
@@ -221,20 +206,18 @@ package body Adaflight.STM32.Motors is
       --  into its samples, the pacer restarted at the input period.
       procedure BB_To_Input (G : BB.Port_Index) is
          H    : Group_Hardware renames Groups (G);
-         S    : Stream_Registers with Import, Address => Stream_Address (H.Stream);
          Regs : Timer_Registers with Import, Address => Timer_Base (H.Timer);
          Port : GPIO.Port_Registers with Import, Address => GPIO.Port_Base (H.Port);
       begin
          Port.MODER := Port.MODER and not H.Mode_Mask;
-         S.CR := Request_Bits (H.Stream) or PL_Very_High or MSIZE_32 or PSIZE_16 or MINC
-           or TCIE;
-         S.FCR := DMDIS;
-         S.NDTR := Adaflight.DShot.Max_Samples;
-         S.PAR := Address_Of (GPIO.Port_Base (H.Port)) + 16#10#;
-         S.M0AR := Address_Of (BB_Samples (G)'Address);
+         DMA.Configure
+           (H.Stream, (Toward => DMA.From_Peripheral, Peripheral_Size => DMA.Bits_16, Memory_Size => DMA.Bits_32,
+                       Priority => DMA.Very_High, Complete_IRQ => True, FIFO => True, others => <>),
+            Adaflight.DShot.Max_Samples, Address_Of (GPIO.Port_Base (H.Port)) + 16#10#,
+            Address_Of (BB_Samples (G)'Address));
          Regs.CNT := 0;
          Regs.ARR := BB_Setup.Input_Period;
-         S.CR := S.CR or EN;
+         DMA.Start (H.Stream);
          BB_Input (G) := True;
       end BB_To_Input;
 
@@ -242,31 +225,27 @@ package body Adaflight.STM32.Motors is
       --  cleared; a transfer error leaves the stream for the next update to
       --  reload. With bidirectional DShot an output's end turns the group to
       --  input with its request on, and an input's end ends the wait.
-      procedure BB_Complete (Controller : Positive; Stream : Natural) is
-         Shifts : constant array (0 .. 3) of Natural := (0, 6, 16, 22);
-         Status : Unsigned_32 with Volatile, Import,
-           Address => System'To_Address (DMA_Base (Controller) + (if Stream < 4 then 16#00# else 16#04#));
+      procedure BB_Complete (S : DMA.Stream) is
       begin
          for G in 0 .. BB_Setup.Used_Ports - 1 loop
-            if Groups (G).Running and then Groups (G).Stream.Controller = Controller
-              and then Groups (G).Stream.Stream = Stream
+            if Groups (G).Running and then Groups (G).Stream.Controller = S.Controller
+              and then Groups (G).Stream.Stream = S.Stream
             then
                declare
                   H     : Group_Hardware renames Groups (G);
-                  S     : Stream_Registers with Import, Address => Stream_Address (H.Stream);
                   Regs  : Timer_Registers with Import, Address => Timer_Base (H.Timer);
                   Error : Boolean;
                begin
-                  S.CR := S.CR and not EN;
+                  DMA.Halt (H.Stream);
                   Regs.DIER := Regs.DIER and not H.Request;
-                  Error := (Status and Shift_Left (2#1000#, Shifts (Stream mod 4))) /= 0;
-                  Clear_Flags (H.Stream);
+                  Error := DMA.Transfer_Error (H.Stream);
+                  DMA.Clear_Flags (H.Stream);
                   if Error then
                      BB_Reload (G) := True;
                   elsif Bidir then
                      if BB_Input (G) then
                         BB_Waiting (G) := False;
-                        S.CR := S.CR and not EN;
+                        DMA.Halt (H.Stream);
                      else
                         BB_To_Input (G);
                         BB_Waiting (G) := True;
@@ -295,11 +274,7 @@ package body Adaflight.STM32.Motors is
                   BB_To_Output (G, Done);
                end if;
                if Done then
-                  declare
-                     S : Stream_Registers with Import, Address => Stream_Address (Groups (G).Stream);
-                  begin
-                     S.CR := S.CR or EN;
-                  end;
+                  DMA.Start (Groups (G).Stream);
                end if;
             end if;
          end loop;
@@ -313,58 +288,53 @@ package body Adaflight.STM32.Motors is
          end loop;
       end BB_Start;
 
-      procedure Complete (Controller : Positive; Stream : Natural) is
-         Shifts : constant array (0 .. 3) of Natural := (0, 6, 16, 22);
-         Status : Unsigned_32 with Volatile, Import,
-           Address => System'To_Address (DMA_Base (Controller) + (if Stream < 4 then 16#00# else 16#04#));
-         Slot   : constant Integer := Stream_Slot (Controller, Stream);
+      procedure Complete (K : DMA.Slot_Index) is
+         S    : constant DMA.Stream := DMA.Slot_Stream (K);
+         Slot : constant Integer := Stream_Slot (S.Controller, S.Stream);
       begin
          if BB_On then
-            BB_Complete (Controller, Stream);
+            BB_Complete (S);
             return;
          end if;
-         if Slot < 0 or else (Status and Shift_Left (16#20#, Shifts (Stream mod 4))) = 0 then
+         if Slot < 0 or else not DMA.Transfer_Complete (S) then
             return;
          end if;
          declare
             O    : Output renames Outputs (Slot);
             Regs : Timer_Registers with Import, Address => Timer_Base (O.Timer);
-            S    : Stream_Registers with Import, Address => Stream_Address (O.Stream);
          begin
-            S.CR := S.CR and not EN;
+            DMA.Halt (O.Stream);
             Regs.DIER := Regs.DIER and not O.Source;
-            for Count in 1 .. 1_000 loop
-               exit when (S.CR and EN) = 0;
-            end loop;
-            Clear_Flags (O.Stream);
+            DMA.Wait_Stopped (O.Stream, 1_000);
+            DMA.Clear_Flags (O.Stream);
             if Bidir then
-               S.CR := S.CR and not (DIR_Bits or TCIE);
+               DMA.Set_Toward (O.Stream, DMA.From_Peripheral, Complete_IRQ => False);
                Inputs (Slot) := True;
                if Switch_Stamp = 0 then
                   Switch_Stamp := Adaflight.STM32.Time.Micros;
                end if;
                Input_Capture (O);
-               S.NDTR := Input_Length;
-               S.CR := S.CR or EN;
+               DMA.Set_Count (O.Stream, Input_Length);
+               DMA.Start (O.Stream);
                Regs.DIER := Regs.DIER or O.Source;
             end if;
          end;
       end Complete;
 
-      procedure DMA1_0 is begin Complete (1, 0); end DMA1_0;
-      procedure DMA1_1 is begin Complete (1, 1); end DMA1_1;
-      procedure DMA1_2 is begin Complete (1, 2); end DMA1_2;
-      procedure DMA1_3 is begin Complete (1, 3); end DMA1_3;
-      procedure DMA1_4 is begin Complete (1, 4); end DMA1_4;
-      procedure DMA1_5 is begin Complete (1, 5); end DMA1_5;
-      procedure DMA1_6 is begin Complete (1, 6); end DMA1_6;
-      procedure DMA1_7 is begin Complete (1, 7); end DMA1_7;
-      procedure DMA2_1 is begin Complete (2, 1); end DMA2_1;
-      procedure DMA2_2 is begin Complete (2, 2); end DMA2_2;
-      procedure DMA2_3 is begin Complete (2, 3); end DMA2_3;
-      procedure DMA2_4 is begin Complete (2, 4); end DMA2_4;
-      procedure DMA2_6 is begin Complete (2, 6); end DMA2_6;
-      procedure DMA2_7 is begin Complete (2, 7); end DMA2_7;
+      procedure Slot_1 is begin Complete (1); end Slot_1;
+      procedure Slot_2 is begin Complete (2); end Slot_2;
+      procedure Slot_3 is begin Complete (3); end Slot_3;
+      procedure Slot_4 is begin Complete (4); end Slot_4;
+      procedure Slot_5 is begin Complete (5); end Slot_5;
+      procedure Slot_6 is begin Complete (6); end Slot_6;
+      procedure Slot_7 is begin Complete (7); end Slot_7;
+      procedure Slot_8 is begin Complete (8); end Slot_8;
+      procedure Slot_9 is begin Complete (9); end Slot_9;
+      procedure Slot_10 is begin Complete (10); end Slot_10;
+      procedure Slot_11 is begin Complete (11); end Slot_11;
+      procedure Slot_12 is begin Complete (12); end Slot_12;
+      procedure Slot_13 is begin Complete (13); end Slot_13;
+      procedure Slot_14 is begin Complete (14); end Slot_14;
    end Capture;
 
    Used    : array (Timer_Name) of Boolean := (others => False);
@@ -482,24 +452,14 @@ package body Adaflight.STM32.Motors is
    --  register, with its transfer complete interrupt for bidirectional DShot.
    procedure Stream_Output (Slot : Motor_Slot) is
       O      : Output renames Outputs (Slot);
-      Stream : Stream_Registers with Import, Address => Stream_Address (O.Stream);
    begin
-      Stream.CR := Stream.CR and not EN;
-      for Count in 1 .. 1_000 loop
-         exit when (Stream.CR and EN) = 0;
-      end loop;
-      Stream.CR := 0;
-      Stream.NDTR := 0;
-      Stream.PAR := 0;
-      Stream.M0AR := 0;
-      Stream.M1AR := 0;
-      Stream.FCR := 16#21#;
-      Clear_Flags (O.Stream);
-      Stream.CR := Request_Bits (O.Stream) or PL_High or MSIZE_32 or PSIZE_32 or MINC
-        or DIR_M2P or (if Bidir then TCIE else 0);
-      Stream.FCR := DMDIS;
-      Stream.PAR := CCR_Value (O.Timer, O.Channel);
-      Stream.M0AR := Unsigned_32 (System.Storage_Elements.To_Integer (Buffers (Slot)'Address));
+      DMA.Stop (O.Stream, 1_000);
+      DMA.Reset (O.Stream);
+      DMA.Clear_Flags (O.Stream);
+      DMA.Configure
+        (O.Stream, (Toward => DMA.To_Peripheral, Peripheral_Size => DMA.Bits_32, Memory_Size => DMA.Bits_32,
+                    Complete_IRQ => Bidir, FIFO => True, others => <>),
+         0, CCR_Value (O.Timer, O.Channel), Unsigned_32 (System.Storage_Elements.To_Integer (Buffers (Slot)'Address)));
    end Stream_Output;
 
    --  One motor's output as the reference configures it: the pin on the
@@ -512,7 +472,6 @@ package body Adaflight.STM32.Motors is
       New_Timer : Boolean)
    is
       Regs   : Timer_Registers with Import, Address => Timer_Base (E.Timer);
-      Stream : Stream_Registers with Import, Address => Stream_Address (S);
    begin
       GPIO.Enable_Port (E.Where.Port);
       GPIO.Set_Alternate (E.Where, E.AF, (if Inverted then GPIO.Down else GPIO.Up), Rate => GPIO.High);
@@ -536,11 +495,8 @@ package body Adaflight.STM32.Motors is
          Source => Shift_Left (1, 8 + E.Channel), Stream => S, N => E.N, Low => Inverted /= Bidir, AF => E.AF);
       Output_Compare (Outputs (Slot));
       Sources (E.Timer) := Sources (E.Timer) and not Outputs (Slot).Source;
-      Stream.CR := Stream.CR and not EN;
-      for Count in 1 .. 100_000 loop
-         exit when (Stream.CR and EN) = 0;
-      end loop;
-      Enable_DMA (S);
+      DMA.Stop (S, 100_000);
+      DMA.Enable (S);
       Stream_Output (Slot);
       Stream_Slot (S.Controller, S.Stream) := Slot;
       Regs.CR1 := Regs.CR1 or CEN;
@@ -688,7 +644,7 @@ package body Adaflight.STM32.Motors is
       end;
       Regs.CCER := (Regs.CCER and not Shift_Left (2#1111#, Base)) or Shift_Left (2#0011#, Base);
       Regs.CR1 := Regs.CR1 or CEN;
-      Enable_DMA (Groups (G).Stream);
+      DMA.Enable (Groups (G).Stream);
    end Start_Group;
 
    procedure Post_Init (C : Adaflight.Config_Groups.Configuration; Strip_Stream : Natural; ADC_Stream : Natural) is
@@ -957,7 +913,6 @@ package body Adaflight.STM32.Motors is
       Slot   : constant Motor_Slot := Index;
       O      : Output renames Outputs (Slot);
       Regs   : Timer_Registers with Import, Address => Timer_Base (O.Timer);
-      Stream : Stream_Registers with Import, Address => Stream_Address (O.Stream);
       Packet : Unsigned_16 :=
         Adaflight.DShot.Frame (Adaflight.DShot.Frame_Value (Unsigned_16'Min (Value, 2_047)),
                                Request_Telemetry => Request, Inverted_Checksum => Bidir);
@@ -978,13 +933,10 @@ package body Adaflight.STM32.Motors is
       Buffers (Slot) (16) := 0;
       Buffers (Slot) (17) := 0;
       Regs.DIER := Regs.DIER and not O.Source;
-      Stream.CR := Stream.CR and not EN;
-      for Count in 1 .. 1_000 loop
-         exit when (Stream.CR and EN) = 0;
-      end loop;
-      Clear_Flags (O.Stream);
-      Stream.NDTR := Buffer_Size;
-      Stream.CR := Stream.CR or EN;
+      DMA.Stop (O.Stream, 1_000);
+      DMA.Clear_Flags (O.Stream);
+      DMA.Set_Count (O.Stream, Buffer_Size);
+      DMA.Start (O.Stream);
       Sources (O.Timer) := Sources (O.Timer) or O.Source;
    end Send_Frame;
 
@@ -1000,12 +952,11 @@ package body Adaflight.STM32.Motors is
       C := (others => <>);
       for M in 0 .. Driven - 1 loop
          declare
-            S    : Stream_Registers with Import, Address => Stream_Address (Outputs (M).Stream);
-            Left : constant Unsigned_32 := S.NDTR and 16#FFFF#;
+            Left : constant Natural := DMA.Remaining (Outputs (M).Stream);
          begin
             C (M).Input := Capture.Input (M);
             C (M).Deadtime := Deadtime_Us;
-            C (M).Edges := (if Left >= Input_Length then 0 else Input_Length - Natural (Left));
+            C (M).Edges := (if Left >= Input_Length then 0 else Input_Length - Left);
             for K in C (M).Buffer'Range loop
                C (M).Buffer (K) := Buffers (M) (K);
             end loop;

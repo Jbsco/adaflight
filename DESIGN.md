@@ -17613,3 +17613,20 @@ slice moves with the interrupt dispatch.
 MATEKH743's code grows by 8 bytes, GEPRCF411's by 43, and KAKUTEF7's and CLRACINGF4's by about 250. Under Renode,
 MATEKH743's bring-up image read 2048 for 1.65 V on PC0 before and after, with the same ADC, DMA stream and DMAMUX
 register values.
+
+## D952. Motor streams on DMA unit (2026-11-30)
+
+Motor outputs now drive their streams through `Adaflight.STM32.DMA`. This covers timer DShot, bidirectional DShot's
+turn to input capture inside the transfer complete interrupt, and the bit-banged groups' output and input transfers.
+The unit gains transfer complete and transfer error flags, a direction change that keeps the rest of a stream's
+setup, and a wait for a halted stream to stop.
+
+The motor interrupt handlers take their vectors and streams from a slot table in the unit body, so the AT32F435
+body can name its own channels and interrupts. Each handler passes its slot number to the shared completion.
+Register writes stay as they were but one: a motor stream's setup writes a transfer count of 0 after a reset that
+already left it 0.
+
+MATEKH743's code grows by 168 bytes and GEPRCF411's by 210. KAKUTEF7's shrinks by 32 and CLRACINGF4's by 40. Under
+Renode, CLRACINGF4's runtime handler table after start-up lists equal interrupts and objects before and after, each
+DMA stream interrupt on its slot's handler. No flight image reached motor start-up under Renode, so DShot transfers
+were not compared there.
