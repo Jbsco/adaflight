@@ -1,9 +1,8 @@
 --  The SPI buses of the STM32F405 as masters in mode 3 unless a device sets
 --  mode 0, eight bits, most significant bit first, with the select pins
 --  driven by the devices: a polled full duplex transfer, and the clock
---  divisor from a clock of 84 MHz.
---  SPI2 and SPI3 run from a bus clock of half that, so their divisor is
---  halved to give the same SPI clock.
+--  divisor from the bus clock of SPI1. Where the family runs a bus from a
+--  clock of half that, its divisor is halved to give the same SPI clock.
 with Interfaces;
 with Adaflight.Bytes; use Adaflight.Bytes;
 with Adaflight.Pins; use Adaflight.Pins;

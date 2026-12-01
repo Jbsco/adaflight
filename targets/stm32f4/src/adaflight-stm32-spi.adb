@@ -2,6 +2,7 @@ with System;
 with System.Address_To_Access_Conversions;
 with Adaflight.STM32.GPIO;
 with Adaflight.STM32.Memory;
+with Adaflight.STM32.SPI.Family;
 package body Adaflight.STM32.SPI is
    use type Interfaces.Unsigned_16;
    use type Interfaces.Unsigned_32;
@@ -62,9 +63,6 @@ package body Adaflight.STM32.SPI is
    Transmit_Empty     : constant Unsigned_32 := 2 ** 1;
    Busy               : constant Unsigned_32 := 2 ** 7;
 
-   Function_Of : constant array (Bus) of GPIO.Alternate_Function :=
-     (SPI1 | SPI2 | SPI4 | SPI5 | SPI6 => 5, SPI3 => 6);
-
    Running : array (Bus) of Boolean := (others => False);
 
    procedure Init (B : Bus; SCK, SDI, SDO : Pin) is
@@ -82,9 +80,9 @@ package body Adaflight.STM32.SPI is
       GPIO.Enable_Port (SCK.Port);
       GPIO.Enable_Port (SDI.Port);
       GPIO.Enable_Port (SDO.Port);
-      GPIO.Set_Alternate (SCK, Function_Of (B), GPIO.Down);
-      GPIO.Set_Alternate (SDI, Function_Of (B), GPIO.Up);
-      GPIO.Set_Alternate (SDO, Function_Of (B));
+      GPIO.Set_Alternate (SCK, Family.Function_Of (B, SCK), GPIO.Down);
+      GPIO.Set_Alternate (SDI, Family.Function_Of (B, SDI), GPIO.Up);
+      GPIO.Set_Alternate (SDO, Family.Function_Of (B, SDO));
       Regs (B).CR2 := 0;
       Regs (B).CR1 := Master or Clock_Idle_High or Clock_Phase_Second or Software_Select or Internal_Select
         or Shift_Left (2, Rate_Shift);
@@ -95,10 +93,11 @@ package body Adaflight.STM32.SPI is
    function Started (B : Bus) return Boolean is (Running (B));
 
    function Divider (Hz : Unsigned_32) return Unsigned_16 is
+      Wanted  : constant Unsigned_32 := Unsigned_32'Min (Hz, Family.Max_Hz);
       Clock   : Unsigned_32 := Bus_Clock_Hz / 2;
       Divisor : Unsigned_16 := 2;
    begin
-      while Clock > Hz and then Divisor < 256 loop
+      while Clock > Wanted and then Divisor < 256 loop
          Divisor := Divisor * 2;
          Clock := Clock / 2;
       end loop;
@@ -106,10 +105,10 @@ package body Adaflight.STM32.SPI is
    end Divider;
 
    function Clock_Of (Divisor : Unsigned_16) return Unsigned_32 is
-     (Bus_Clock_Hz / Unsigned_32 (Unsigned_16'Max (1, Divisor)));
+     (Unsigned_32'Min (Family.Max_Hz, Bus_Clock_Hz / Unsigned_32 (Unsigned_16'Max (1, Divisor))));
 
    procedure Set_Divisor (B : Bus; Divisor : Unsigned_16) is
-      Halved  : constant Unsigned_16 := (if B in SPI2 | SPI3 then Divisor / 2 else Divisor);
+      Halved  : constant Unsigned_16 := (if Family.Half_Clock (B) then Divisor / 2 else Divisor);
       Bounded : constant Unsigned_16 := Unsigned_16'Max (2, Unsigned_16'Min (256, Halved));
       Bits    : Unsigned_32 := 0;
       Rest    : Unsigned_16 := Bounded / 4;
