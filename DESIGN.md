@@ -17733,3 +17733,14 @@ on SPI3 and SPI4, with AF4, AF6 and AF7 on pins the F4 lacks.
 
 The AT32F435 image of D959 halved divisors on SPI2 and SPI3 as on the F4, which ran those buses at twice the clock a
 device asked for.
+
+## D961. AT32F435 SRAM size option (2026-12-01)
+
+The AT32F435 image checks its SRAM size option before flight software starts. A chip set to anything but 192 KB, the
+size its layout uses and the setting with 448 KB of flash without wait states, has its user system data erased and
+this option written, then restarts. Erasing clears the other user options to their erased values. The access key
+that turns read protection off is written back when protection was off and the erase reported no error. Each wait is
+bounded by spins.
+
+No AT32 board is at hand and Renode models no option bytes, so this code was checked against device header and
+vendor library sequences only. A chip that ran the reference is already set to 192 KB and skips it.
