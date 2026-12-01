@@ -34,16 +34,17 @@ package Adaflight.Internal_ADC with SPARK_Mode is
    end record
      with Dynamic_Predicate => Moving_Average.Sum = Window_Sum (Moving_Average.Values);
 
-   Reference_Mv     : constant := 3300;
-   Cal1_Temperature : constant := 30;
+   Reference_Mv : constant := 3300;
 
    --  The chip's calibration: the reference reading at the calibration
-   --  supply, the temperature sensor reading at thirty degrees, and the
-   --  slope in thousandths of a degree per count.
+   --  supply, the temperature sensor reading at the base temperature, the
+   --  slope in thousandths of a degree per count, and the base temperature
+   --  in degrees.
    type Calibration is record
-      Vrefint_Cal : Integer_32 range 0 .. 65_535 := 1489;
-      Ts_Cal1     : Integer_32 range 0 .. 4095 := 940;
-      Ts_Slope_K  : Integer_32 range -10_000 .. 10_000 := 307;
+      Vrefint_Cal      : Integer_32 range 0 .. 65_535 := 1489;
+      Ts_Cal1          : Integer_32 range 0 .. 4095 := 940;
+      Ts_Slope_K       : Integer_32 range -10_000 .. 10_000 := 307;
+      Base_Temperature : Integer_32 range 0 .. 255 := 30;
    end record;
 
    --  Values a debug recorder reads after a pass: that one ran and its two

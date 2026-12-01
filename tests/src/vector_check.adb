@@ -11344,14 +11344,15 @@ procedure Vector_Check is
    begin
       if Name = "adcinit" then
          ADC_Seq := Int (2);
-         ADC_Cal := (Vrefint_Cal => Interfaces.Integer_32 (Int (3)),
-                     Ts_Cal1     => Interfaces.Integer_32 (Int (4)),
-                     Ts_Slope_K  => Interfaces.Integer_32 (Int (5)));
+         ADC_Cal := (Vrefint_Cal      => Interfaces.Integer_32 (Int (3)),
+                     Ts_Cal1          => Interfaces.Integer_32 (Int (4)),
+                     Ts_Slope_K       => Interfaces.Integer_32 (Int (5)),
+                     Base_Temperature => Interfaces.Integer_32 (Int (6)));
          Init (ADC_Sampler);
          for I in 0 .. 8 loop
-            Process (ADC_Sampler, ADC_Cal, ADC_Value (Int (6 + 2 * I)), ADC_Value (Int (7 + 2 * I)));
+            Process (ADC_Sampler, ADC_Cal, ADC_Value (Int (7 + 2 * I)), ADC_Value (Int (8 + 2 * I)));
          end loop;
-         Expect_State (24);
+         Expect_State (25);
       elsif Name = "adcstep" then
          if Int (2) /= ADC_Seq then
             Put_Line ("internal ADC step without its start");

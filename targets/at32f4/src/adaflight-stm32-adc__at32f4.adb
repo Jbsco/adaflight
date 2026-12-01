@@ -213,9 +213,13 @@ package body Adaflight.STM32.ADC is
    function Reference_Sample return Sample is (Sample (Regs.JDR1 and 16#FFF#));
    function Temperature_Sample return Sample is (Sample (Regs.JDR2 and 16#FFF#));
 
-   --  The reading the internal reference gives at a 3.3 V supply. The chip
-   --  has no temperature sensor words, so both read 0.
+   --  The chip has no calibration words: the reference reading at 3.3 V,
+   --  and the sensor's 1.27 V at 25 degrees and its 4.13 mV per degree as
+   --  readings at 25 degrees and 80 degrees above, which the stored
+   --  calibration settings do not replace.
    function Reference_Calibration return Interfaces.Unsigned_16 is (1_489);
-   function Sensor_Calibration_30 return Interfaces.Unsigned_16 is (0);
-   function Sensor_Calibration_110 return Interfaces.Unsigned_16 is (0);
+   function Sensor_Calibration_Base return Interfaces.Unsigned_16 is (1_575);
+   function Sensor_Calibration_High return Interfaces.Unsigned_16 is (1_985);
+   function Sensor_Base_Temperature return Interfaces.Integer_32 is (25);
+   function Takes_Stored_Calibration return Boolean is (False);
 end Adaflight.STM32.ADC;

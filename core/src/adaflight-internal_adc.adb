@@ -39,7 +39,7 @@ package body Adaflight.Internal_ADC with SPARK_Mode is
    function Compute_Temperature (Cal : Calibration; Sample : ADC_Value; Vref_Mv : Unsigned_16) return Integer_16 is
       Scaled  : constant Integer_32 range 0 .. 4095 * 65_535 / Reference_Mv :=
         Integer_32 (Interfaces.Integer_64 (Sample) * Interfaces.Integer_64 (Vref_Mv) / Reference_Mv);
-      Degrees : constant Integer_32 := ((Scaled - Cal.Ts_Cal1) * Cal.Ts_Slope_K + 500) / 1000 + Cal1_Temperature;
+      Degrees : constant Integer_32 := ((Scaled - Cal.Ts_Cal1) * Cal.Ts_Slope_K + 500) / 1000 + Cal.Base_Temperature;
    begin
       return Wrapped_16 (Degrees);
    end Compute_Temperature;

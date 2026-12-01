@@ -2529,24 +2529,26 @@ package body Adaflight.STM32.Flight is
       Adaflight.STM32.ADC.Start_Internal;
    end Run_ADC_Internal;
 
-   --  The internal channels with the stored calibration overrides or the
-   --  chip's words, then nine passes of the task to fill the averages, each
+   --  The internal channels with the stored calibration overrides, where the
+   --  chip takes them, or the chip's words, then nine passes of the task to fill the averages, each
    --  after at most a millisecond's wait for its conversion. The slope takes the processor's zero quotient for equal sensor readings
    --  and holds to the internal ADC unit's bound.
    procedure Init_Internal_ADC is
       A    : Adaflight.Config_Groups.Adc_Config_Record renames Config.Adc_Config;
+      Takes : constant Boolean := Adaflight.STM32.ADC.Takes_Stored_Calibration;
       function Word (Stored, Chip : Unsigned_16) return Integer_32 is
-        (Integer_32 (if Stored /= 0 then Stored else Chip));
-      Cal1  : constant Integer_32 := Word (A.Temp_Sensor_Calibration1, Adaflight.STM32.ADC.Sensor_Calibration_30);
-      Cal2  : constant Integer_32 := Word (A.Temp_Sensor_Calibration2, Adaflight.STM32.ADC.Sensor_Calibration_110);
-      Slope : constant Integer_32 := (if Cal2 = Cal1 then 0 else (110 - 30) * 1_000 / (Cal2 - Cal1));
+        (Integer_32 (if Takes and then Stored /= 0 then Stored else Chip));
+      Cal1  : constant Integer_32 := Word (A.Temp_Sensor_Calibration1, Adaflight.STM32.ADC.Sensor_Calibration_Base);
+      Cal2  : constant Integer_32 := Word (A.Temp_Sensor_Calibration2, Adaflight.STM32.ADC.Sensor_Calibration_High);
+      Slope : constant Integer_32 := (if Cal2 = Cal1 then 0 else 80 * 1_000 / (Cal2 - Cal1));
       Busy  : Boolean;
    begin
       Adaflight.STM32.ADC.Init_Internal;
       Internal_Cal :=
         (Vrefint_Cal => Word (A.Vref_Int_Calibration, Adaflight.STM32.ADC.Reference_Calibration),
          Ts_Cal1     => Integer_32'Min (4_095, Cal1),
-         Ts_Slope_K  => Integer_32'Max (-10_000, Integer_32'Min (10_000, Slope)));
+         Ts_Slope_K  => Integer_32'Max (-10_000, Integer_32'Min (10_000, Slope)),
+         Base_Temperature => Adaflight.STM32.ADC.Sensor_Base_Temperature);
       Adaflight.Internal_ADC.Init (Internal);
       for Pass in 1 .. 9 loop
          declare
