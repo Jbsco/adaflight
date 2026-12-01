@@ -17659,3 +17659,19 @@ Memory generation gives each AT32F435 a flash page size, 2 KB on G parts and 4 K
 its F4 map. No unit of the bring-up image writes this store yet, so its build gate compiles this body beside its DMA
 body. With no AT32 board and no Renode model of its flash controller, register values were checked against device
 header and vendor library erase and program sequences.
+
+## D955. AT32F435 ADC body (2026-11-30)
+
+The AT32F435 image takes its own `Adaflight.STM32.ADC` body. Its converters keep STM32F4 register order, so this
+body keeps the F4 scan: external inputs in a regular scan on circular DMA, internal reference and temperature in an
+injected pair on ADC1. The reference reads internal channels in its regular scan instead.
+
+Before a conversion each converter gets a clock of HCLK/4 (72 MHz at 288 MHz), a wait for its ready flag after
+power-on, and a calibration in two steps, with each wait bounded by spins. Converters oversample by four with a
+shift of two on both channel groups, so results stay 12-bit. Sample time code 7 means 640.5 cycles here and 480 on
+an F4.
+
+This chip has no factory words for its temperature sensor. Its reference word returns 1489, a reading at 3.3 V, and
+both sensor words return 0 until temperature scaling for this family exists. No unit of the bring-up image reads
+these converters yet, so its build gate compiles this body beside its DMA and flash store bodies. Register values
+were checked against device header and vendor library calibration sequence only.
