@@ -17792,3 +17792,19 @@ records debug values.
 The PID task in the Renode benchmark runs 14,619 instructions against 18,678 before, and flight tasks run 20,027
 instructions per gyro sample against 24,165. The motor update stage drops from 32 us to 15 us at 100 MIPS, and flight
 loops per second rise from 1,636 to 1,996. The budget drops to 20,500.
+
+## D965. Flight log values gathered only while logging (2026-12-02)
+
+On every PID loop the flight unit built recorder facts: gyro, accelerometer, compass and attitude values, a copy of GPS
+readings, debug values and slow frame flags. The recorder's update then gathered each PID term, setpoint, RC command,
+motor, ERPM and servo value before its state machine ran. Core recorder code reads those values only in
+`Log_Iteration`, which runs when an update starts paused or running. Starting a log reads battery voltage, arming beep
+time, flight mode flags and log conditions. Header states read the GPS feature flag.
+
+A new `Logging` function is true while the recorder is paused or running, and frame values are built and gathered only
+then. Only a recorder update moves it into either state, after facts for that pass are set, so each logged frame sees
+values it saw before. Builds without a recorder answer `False`.
+
+Under Renode, PID task runs drop from 14,619 to 12,989 instructions, and flight tasks from 20,027 to 18,228
+instructions per gyro sample. Flight loops per second rise from 1,996 to 2,390. Budget drops to 18,700, and OMNIBUSF4
+image grows by 380 bytes.

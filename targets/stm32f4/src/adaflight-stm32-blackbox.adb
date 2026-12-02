@@ -110,6 +110,12 @@ package body Adaflight.STM32.Blackbox is
       In_Flight.Now_Ms := F.Now_Ms;
       In_Flight.Arming_Beep_Time_Us := F.Arming_Beep_Us;
       In_Flight.Battery_Voltage := F.Battery_Voltage;
+      In_Flight.Slow.Flight_Mode_Flags := F.Slow.Flight_Mode_Flags;
+      In_Flight.GPS_Feature := F.GPS_Feature;
+      In_Flight.Conditions := F.Conditions;
+      if not Logging then
+         return;
+      end if;
       In_Flight.Main.Gyro_Filtered := F.Gyro_Filtered;
       In_Flight.Main.Gyro_Raw := F.Gyro_Raw;
       In_Flight.Main.Acc := F.Acc;
@@ -126,9 +132,9 @@ package body Adaflight.STM32.Blackbox is
       In_Flight.Main.Debug := F.Debug;
       In_Flight.Slow := F.Slow;
       In_Flight.GPS := F.GPS;
-      In_Flight.GPS_Feature := F.GPS_Feature;
-      In_Flight.Conditions := F.Conditions;
    end Set_Facts;
+
+   function Logging return Boolean is (L.State in Core.Paused | Core.Running);
 
    function Needs_Info return Boolean is
      (L.State in Core.Prepare_Log_File .. Core.Send_Sysinfo and then not Info_Set);
@@ -231,6 +237,39 @@ package body Adaflight.STM32.Blackbox is
       end case;
    end Chip_Device;
 
+   --  The flight frame's values, which the recorder reads only while it logs.
+   procedure Gather_Frame (Motors : Natural) is
+   begin
+      for A in Adaflight.Axes.Axis loop
+         declare
+            T : constant Adaflight.PID_Controller.Terms := Adaflight.STM32.Control.Terms (A);
+            K : constant Core.Axis := Adaflight.Axes.Axis'Pos (A);
+         begin
+            In_Flight.Main.PID_P (K) := Logged (T.P);
+            In_Flight.Main.PID_I (K) := Logged (T.I);
+            In_Flight.Main.PID_D (K) := Logged (T.D);
+            In_Flight.Main.PID_F (K) := Logged (T.F);
+            In_Flight.Main.PID_S (K) := Logged (T.S);
+            In_Flight.Main.Setpoint (K) := Logged (Adaflight.STM32.Control.Previous_Setpoint (A));
+         end;
+      end loop;
+      for Ch in 0 .. 3 loop
+         In_Flight.Main.RC_Command (Ch) := Logged (Adaflight.STM32.Pilot.Command (Ch));
+      end loop;
+      In_Flight.Main.Throttle := Float'Max (-1_000.0, Float'Min (1_000.0, Adaflight.STM32.Control.Throttle));
+      In_Flight.Main.Motor := (others => 0.0);
+      for M in 0 .. Motors - 1 loop
+         In_Flight.Main.Motor (M) := Logged (Adaflight.STM32.Control.Motors (M));
+      end loop;
+      for M in 0 .. Motors - 1 loop
+         In_Flight.Main.ERPM (M) := Adaflight.STM32.DShot_Output.Erpm (M);
+      end loop;
+      In_Flight.Main.Motor_Output_Low := Logged (Adaflight.STM32.Control.Output_Low);
+      for X in Core.Servo_Index loop
+         In_Flight.Main.Servo (X) := Adaflight.STM32.Control.Servo (X);
+      end loop;
+   end Gather_Frame;
+
    --  The log step: the device's room and state, what the controller and
    --  the mixer hold, the boxes, then the recorder's iteration; the port
    --  returns to the MSP when the log closes and leaves it when it opens.
@@ -261,34 +300,9 @@ package body Adaflight.STM32.Blackbox is
             Erased          => True,
             Shared_MSP_Port => Shared);
       end if;
-      for A in Adaflight.Axes.Axis loop
-         declare
-            T : constant Adaflight.PID_Controller.Terms := Adaflight.STM32.Control.Terms (A);
-            K : constant Core.Axis := Adaflight.Axes.Axis'Pos (A);
-         begin
-            In_Flight.Main.PID_P (K) := Logged (T.P);
-            In_Flight.Main.PID_I (K) := Logged (T.I);
-            In_Flight.Main.PID_D (K) := Logged (T.D);
-            In_Flight.Main.PID_F (K) := Logged (T.F);
-            In_Flight.Main.PID_S (K) := Logged (T.S);
-            In_Flight.Main.Setpoint (K) := Logged (Adaflight.STM32.Control.Previous_Setpoint (A));
-         end;
-      end loop;
-      for Ch in 0 .. 3 loop
-         In_Flight.Main.RC_Command (Ch) := Logged (Adaflight.STM32.Pilot.Command (Ch));
-      end loop;
-      In_Flight.Main.Throttle := Float'Max (-1_000.0, Float'Min (1_000.0, Adaflight.STM32.Control.Throttle));
-      In_Flight.Main.Motor := (others => 0.0);
-      for M in 0 .. Motors - 1 loop
-         In_Flight.Main.Motor (M) := Logged (Adaflight.STM32.Control.Motors (M));
-      end loop;
-      for M in 0 .. Motors - 1 loop
-         In_Flight.Main.ERPM (M) := Adaflight.STM32.DShot_Output.Erpm (M);
-      end loop;
-      In_Flight.Main.Motor_Output_Low := Logged (Adaflight.STM32.Control.Output_Low);
-      for X in Core.Servo_Index loop
-         In_Flight.Main.Servo (X) := Adaflight.STM32.Control.Servo (X);
-      end loop;
+      if Logging then
+         Gather_Frame (Motors);
+      end if;
       In_Flight.Conditions.Motors := Header.Motor_Count'Min (Header.Motor_Count'Last, Motors);
       Core.Update (L, C, In_Flight, Buffer, Stream);
       Flush;
