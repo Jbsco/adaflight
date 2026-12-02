@@ -17780,3 +17780,15 @@ ones below each limit, with no mismatch.
 
 Flight tasks in the Renode benchmark run 24,165 instructions per gyro sample against 24,911 before, and flight loops per
 second rise from 1,540 to 1,636. The budget drops to 24,700. The OMNIBUSF4 image grows by 560 bytes.
+
+## D964. DShot capture read only with telemetry on (2026-12-02)
+
+Every motor update read the timer DShot captures before writing the motors. With bidirectional DShot off, the default,
+that read cleared an eight-motor capture array twice, copied each motor's edge buffer, read the capture protected object
+per motor and called `Read_Replies`, which returns at once without telemetry. `Leave_Input` then saw no motor processed
+and changed nothing. The read now starts only when bidirectional DShot is on. The bit-banged read is unchanged, since it
+records debug values.
+
+The PID task in the Renode benchmark runs 14,619 instructions against 18,678 before, and flight tasks run 20,027
+instructions per gyro sample against 24,165. The motor update stage drops from 32 us to 15 us at 100 MIPS, and flight
+loops per second rise from 1,636 to 1,996. The budget drops to 20,500.
