@@ -134,18 +134,13 @@ package body Adaflight.STM32.DShot_Output is
       Adaflight.DShot_Debug.Record_Read (Adaflight.STM32.Debug_Values.State, Read_Counts);
    end Read_Ports;
 
-   procedure Read_Telemetry (Done : out Boolean) is
+   procedure Read_Captures (Done : out Boolean) is
       C         : Adaflight.DShot.Captures;
       Stamp     : Interfaces.Unsigned_32;
       Commands  : Adaflight.DShot.Command_List;
       Processed : Adaflight.DShot.Motor_Total;
       Now_Ms    : constant Interfaces.Unsigned_32 := Adaflight.STM32.Time.Millis;
    begin
-      if Adaflight.STM32.Motors.Bitbang_On then
-         Read_Ports;
-         Done := True;
-         return;
-      end if;
       Adaflight.STM32.Motors.Captures (C, Stamp);
       for M in Motor_Index loop
          Commands (M) := Get_Current (Queue, M);
@@ -154,6 +149,16 @@ package body Adaflight.STM32.DShot_Output is
         (Telemetry_State, Read_Counts, Quality, C, Driven, Adaflight.STM32.Motors.Telemetry_On, Commands,
          Adaflight.STM32.Time.Micros, Now_Ms, Stamp, Processed, Done);
       Adaflight.STM32.Motors.Leave_Input (Processed, Done);
+   end Read_Captures;
+
+   procedure Read_Telemetry (Done : out Boolean) is
+   begin
+      Done := True;
+      if Adaflight.STM32.Motors.Bitbang_On then
+         Read_Ports;
+      elsif Adaflight.STM32.Motors.Telemetry_On then
+         Read_Captures (Done);
+      end if;
    end Read_Telemetry;
 
    procedure Update_Telemetry is
