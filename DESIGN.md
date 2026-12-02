@@ -17744,3 +17744,23 @@ bounded by spins.
 
 No AT32 board is at hand and Renode models no option bytes, so this code was checked against device header and
 vendor library sequences only. A chip that ran the reference is already set to 192 KB and skips it.
+
+## D962. Flight loop benchmark under Renode (2026-12-02)
+
+`tools/bench/bench.py` runs the OMNIBUSF4 image under Renode on GitHub's hosted runners after the target job builds it.
+It fails that job when the flight loop costs more than its budget of instructions per gyro sample.
+
+Renode's STM32F4 platform lacks the F405's core coupled RAM, where protected objects live. Their priority ceilings read
+zero there, and the first protected call raised Program_Error. The bench platform maps that RAM, adds Renode's DWT
+cycle counter and stubs the USB core. A small MPU6000 model on SPI1 (`tools/bench/MPU6000.cs`) answers the gyro probe,
+takes chip select from PA4 and pulses data ready on PC4 at 8 kHz, so gyro, filter and PID tasks run.
+
+Hooks on each call of the flight unit's Run_Task count the instructions each gyro, filter and PID task run executes,
+interrupts included. Over half an emulated second the script reports those counts, their sum per gyro sample and the
+flight loops per second, with equal results on every run. We chose the task counts over total instructions per gyro
+sample, because the scheduler spins between passes and the total only restates the loop rate. That total moved 6%
+between two builds that differed by one compare.
+
+Renode runs one instruction per cycle without flash wait states, so the stage times printed beside the counts are
+about a third of a board's. On a Mini Magnum 2 board this image runs its PID task in 193 us against the reference's
+34 us. The budget starts at 25,500 instructions per gyro sample against 24,911 today, and speed work lowers it.
