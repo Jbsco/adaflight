@@ -112,7 +112,7 @@ package Adaflight.STM32.Control is
    --  audio as the pass's conditions name them; Asked is what the runaway
    --  check asked.
    procedure Pass
-     (I : Inputs; Sensed : Adaflight.Arming.Inputs; Channels : Adaflight.RC_Command.Channel_Values;
+     (I : Inputs; Gyro_Abs : Adaflight.Arming.Axis_Rates_Dps; Channels : Adaflight.RC_Command.Channel_Values;
       Resets_Yaw, Log_Device, CLI_Open, PID_Audio : Boolean; Asked : out Adaflight.Arming.Outputs);
    --  Whether the mixer's throttle step changed on the last pass, which
    --  moves the gyro's dynamic lowpass, and the throttle it moved to.

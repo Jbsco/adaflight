@@ -2868,6 +2868,15 @@ package body Adaflight.STM32.Flight is
       end case;
    end Check;
 
+   function Gyro_Abs return Adaflight.Arming.Axis_Rates_Dps is
+      R : Adaflight.Arming.Axis_Rates_Dps;
+   begin
+      for A in Adaflight.Axes.Axis loop
+         R (A) := Natural (Float'Min (65_535.0, abs Gyro_State.Filtered (A)));
+      end loop;
+      return R;
+   end Gyro_Abs;
+
    --  What the arming logic senses on the board: the link and the failsafe,
    --  the attitude within the small angle once established or no
    --  accelerometer, the calibrations, the GPS and the altitude estimate, no
@@ -2904,9 +2913,7 @@ package body Adaflight.STM32.Flight is
       Sensed.Bitbang_OK := Adaflight.STM32.Motors.Bitbang_OK;
       Sensed.Late_Permille := Scheduler.CPU_Percentage_Late (Sched);
       Sensed.PID_Sums := Adaflight.STM32.Control.PID_Sums;
-      for A in Adaflight.Axes.Axis loop
-         Sensed.Gyro_Abs_Dps (A) := Natural (Float'Min (65_535.0, abs Gyro_State.Filtered (A)));
-      end loop;
+      Sensed.Gyro_Abs_Dps := Gyro_Abs;
       Sensed.Deflection_Abs := Adaflight.STM32.Pilot.Deflections;
       Sensed.CMS_In_Menu := Adaflight.STM32.Menu.Open;
       Sensed.CLI_Mode := Session.Open;
@@ -3358,7 +3365,7 @@ package body Adaflight.STM32.Flight is
          Adaflight.STM32.Control.Set_Servo_Config (Config);
       end if;
       Adaflight.STM32.Control.Pass
-        (I, Sense (Channels), Channels,
+        (I, Gyro_Abs, Channels,
          Resets_Yaw  => Adaflight.Core_Loop.Resets_Yaw
                           (Adaflight.STM32.Pilot.Sticks_Arm, Channels (Adaflight.RC_Command.Throttle_Channel),
                            Natural (Config.Rx_Config.Mincheck), Mode, Config.Servo_Config.Tri_Unarmed_Servo /= 0),
