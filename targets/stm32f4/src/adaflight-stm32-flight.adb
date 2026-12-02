@@ -3222,50 +3222,59 @@ package body Adaflight.STM32.Flight is
    function Log_Inputs (Now_Us : Unsigned_32) return Adaflight.STM32.Blackbox.Facts is
       pragma Unreferenced (Now_Us);
       F : Adaflight.STM32.Blackbox.Facts;
-      G : constant Adaflight.STM32.GPS.Readings := Adaflight.STM32.GPS.Current;
       Profile : Adaflight.PID_Profile.Profile renames Adaflight.STM32.Pilot.Profile.all;
-      Mag     : constant Adaflight.Vectors.Vector3 := Adaflight.STM32.Compass.Field;
+
+      procedure Frame_Facts is
+         G   : constant Adaflight.STM32.GPS.Readings := Adaflight.STM32.GPS.Current;
+         Mag : constant Adaflight.Vectors.Vector3 := Adaflight.STM32.Compass.Field;
+      begin
+         F.VBat_Latest := Unsigned_16 (Natural'Min (65_535, Bat.Voltage.Unfiltered));
+         F.Amperage := Integer_32'Max (-2 ** 31, Integer_32'Min (2 ** 31 - 1, Integer_32 (Bat.Current.Amperage)));
+         F.RSSI := Adaflight.STM32.Radio.RSSI;
+         for A in Adaflight.Axes.Axis loop
+            F.Gyro_Filtered (Adaflight.Axes.Axis'Pos (A)) :=
+              Float'Max (-1.0e6, Float'Min (1.0e6, Gyro_State.Filtered (A)));
+            F.Gyro_Raw (Adaflight.Axes.Axis'Pos (A)) :=
+              Float'Max (-1.0e6, Float'Min (1.0e6, Gyro_State.Downsampled (A)));
+         end loop;
+         F.Acc := (0 => Float'Max (-1.0e6, Float'Min (1.0e6, Acc_State.Acc.X)),
+                   1 => Float'Max (-1.0e6, Float'Min (1.0e6, Acc_State.Acc.Y)),
+                   2 => Float'Max (-1.0e6, Float'Min (1.0e6, Acc_State.Acc.Z)));
+         F.Mag := (0 => Float'Max (-1.0e6, Float'Min (1.0e6, Mag.X)),
+                   1 => Float'Max (-1.0e6, Float'Min (1.0e6, Mag.Y)),
+                   2 => Float'Max (-1.0e6, Float'Min (1.0e6, Mag.Z)));
+         F.Quaternion_W := Att_State.Reported.W;
+         F.Quaternion_XYZ := (0 => Att_State.Reported.X, 1 => Att_State.Reported.Y, 2 => Att_State.Reported.Z);
+         F.Slow :=
+           (Flight_Mode_Flags        => Box_Word,
+            State_Flags              => (if G.Fix_Home then 1 else 0) or (if G.Fix then 2 else 0)
+                                        or (if G.Fix_Ever then 4 else 0),
+            Failsafe_Phase           => Adaflight.STM32.Radio.Failsafe_Phase,
+            RX_Signal_Received       => Adaflight.STM32.Radio.Receiving,
+            RX_Flight_Channels_Valid => Adaflight.STM32.Radio.Flight_Channels_Valid);
+         F.GPS :=
+           (Home          => G.Home,
+            Position      => (Lat => G.Latitude, Lon => G.Longitude, Alt_Cm => G.Altitude_Cm),
+            Num_Sat       => G.Satellites,
+            Speed_3D      => G.Speed_3D,
+            Ground_Speed  => G.Ground_Speed,
+            Ground_Course => G.Ground_Course,
+            Vel_N         => G.Velocity.North,
+            Vel_E         => G.Velocity.East,
+            Vel_D         => G.Velocity.Down,
+            Time_Ms       => G.Time_Ms,
+            Epoch         => GPS_Epoch,
+            Use_3D_Speed  => G.Use_3D_Speed);
+         F.Surface_Raw := Adaflight.STM32.Rangefinder.Raw_Altitude_Cm;
+         F.Baro_Alt := Integer_32 (Float'Max (-2.0e9, Float'Min (2.0e9, Adaflight.STM32.Baro.Altitude_Cm)));
+         F.Airspeed := Float'Max (-1.0e6, Float'Min (1.0e6, Adaflight.STM32.Pitot.Airspeed_Cm_S));
+         F.Diff_Pressure := Float'Max (-1.0e6, Float'Min (1.0e6, Adaflight.STM32.Pitot.Diff_Pressure_Pa));
+         F.Debug := Adaflight.Blackbox.Debug_Values (Adaflight.STM32.Debug_Values.State.Data);
+      end Frame_Facts;
    begin
       F.Now_Ms := Adaflight.STM32.Time.Millis;
       F.Arming_Beep_Us := Adaflight.Beeper.Arming_Beep_Time (Beep);
       F.Battery_Voltage := Unsigned_16 (Natural'Min (65_535, Bat.Voltage.Display_Filtered));
-      F.VBat_Latest := Unsigned_16 (Natural'Min (65_535, Bat.Voltage.Unfiltered));
-      F.Amperage := Integer_32'Max (-2 ** 31, Integer_32'Min (2 ** 31 - 1, Integer_32 (Bat.Current.Amperage)));
-      F.RSSI := Adaflight.STM32.Radio.RSSI;
-      for A in Adaflight.Axes.Axis loop
-         F.Gyro_Filtered (Adaflight.Axes.Axis'Pos (A)) :=
-           Float'Max (-1.0e6, Float'Min (1.0e6, Gyro_State.Filtered (A)));
-         F.Gyro_Raw (Adaflight.Axes.Axis'Pos (A)) :=
-           Float'Max (-1.0e6, Float'Min (1.0e6, Gyro_State.Downsampled (A)));
-      end loop;
-      F.Acc := (0 => Float'Max (-1.0e6, Float'Min (1.0e6, Acc_State.Acc.X)),
-                1 => Float'Max (-1.0e6, Float'Min (1.0e6, Acc_State.Acc.Y)),
-                2 => Float'Max (-1.0e6, Float'Min (1.0e6, Acc_State.Acc.Z)));
-      F.Mag := (0 => Float'Max (-1.0e6, Float'Min (1.0e6, Mag.X)),
-                1 => Float'Max (-1.0e6, Float'Min (1.0e6, Mag.Y)),
-                2 => Float'Max (-1.0e6, Float'Min (1.0e6, Mag.Z)));
-      F.Quaternion_W := Att_State.Reported.W;
-      F.Quaternion_XYZ := (0 => Att_State.Reported.X, 1 => Att_State.Reported.Y, 2 => Att_State.Reported.Z);
-      F.Slow :=
-        (Flight_Mode_Flags        => Box_Word,
-         State_Flags              => (if G.Fix_Home then 1 else 0) or (if G.Fix then 2 else 0)
-                                     or (if G.Fix_Ever then 4 else 0),
-         Failsafe_Phase           => Adaflight.STM32.Radio.Failsafe_Phase,
-         RX_Signal_Received       => Adaflight.STM32.Radio.Receiving,
-         RX_Flight_Channels_Valid => Adaflight.STM32.Radio.Flight_Channels_Valid);
-      F.GPS :=
-        (Home          => G.Home,
-         Position      => (Lat => G.Latitude, Lon => G.Longitude, Alt_Cm => G.Altitude_Cm),
-         Num_Sat       => G.Satellites,
-         Speed_3D      => G.Speed_3D,
-         Ground_Speed  => G.Ground_Speed,
-         Ground_Course => G.Ground_Course,
-         Vel_N         => G.Velocity.North,
-         Vel_E         => G.Velocity.East,
-         Vel_D         => G.Velocity.Down,
-         Time_Ms       => G.Time_Ms,
-         Epoch         => GPS_Epoch,
-         Use_3D_Speed  => G.Use_3D_Speed);
       F.GPS_Feature := Adaflight.STM32.GPS.Enabled;
       F.Conditions.Has_Servos := Adaflight.STM32.Control.Uses_Servos;
       F.Conditions.DShot_Telemetry := Adaflight.STM32.Motors.Telemetry_On;
@@ -3273,11 +3282,6 @@ package body Adaflight.STM32.Flight is
       F.Conditions.Mag_Present := Adaflight.STM32.Compass.Detected;
       F.Conditions.Baro_Present := Adaflight.STM32.Baro.Detected;
       F.Conditions.Rangefinder_Present := Adaflight.STM32.Rangefinder.Detected;
-      F.Surface_Raw := Adaflight.STM32.Rangefinder.Raw_Altitude_Cm;
-      F.Baro_Alt := Integer_32 (Float'Max (-2.0e9, Float'Min (2.0e9, Adaflight.STM32.Baro.Altitude_Cm)));
-      F.Airspeed := Float'Max (-1.0e6, Float'Min (1.0e6, Adaflight.STM32.Pitot.Airspeed_Cm_S));
-      F.Diff_Pressure := Float'Max (-1.0e6, Float'Min (1.0e6, Adaflight.STM32.Pitot.Diff_Pressure_Pa));
-      F.Debug := Adaflight.Blackbox.Debug_Values (Adaflight.STM32.Debug_Values.State.Data);
       F.Conditions.RSSI_Configured := Adaflight.STM32.Radio.RSSI_Configured;
       F.Conditions.Debug_Active := Config.System_Config.Debug_Mode /= 0;
       F.Conditions.Voltage_Meter := Bat_Settings.Voltage_Meter;
@@ -3285,6 +3289,10 @@ package body Adaflight.STM32.Flight is
       for A in Adaflight.Axes.Axis loop
          F.Conditions.PID_D (Adaflight.Axes.Axis'Pos (A)) := Integer_32 (Profile.Gains (A).D);
       end loop;
+      F.Slow.Flight_Mode_Flags := Box_Word;
+      if Adaflight.STM32.Blackbox.Logging then
+         Frame_Facts;
+      end if;
       return F;
    end Log_Inputs;
 

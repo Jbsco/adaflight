@@ -14,6 +14,8 @@ package body Adaflight.STM32.Blackbox is
 
    procedure Set_Facts (F : Facts) is null;
 
+   function Logging return Boolean is (False);
+
    function Needs_Info return Boolean is (False);
 
    procedure Set_Info (I : Adaflight.Blackbox_Header.Sysinfo) is null;
