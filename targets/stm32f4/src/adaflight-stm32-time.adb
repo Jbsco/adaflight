@@ -46,10 +46,77 @@ package body Adaflight.STM32.Time is
       return Q;
    end Divide;
 
-   function Millis return Unsigned_32 is
-     (Unsigned_32 (Divide (Divide (Ticks (Clock), Ticks_Per_Us), 1_000) mod 2 ** 32));
+   --  Division by a constant as a shift and a multiplication, exact below Limit.
+   type Reciprocal is record
+      Exact : Boolean;
+      Limit : Unsigned_64;
+      Shift : Natural;
+      Times : Unsigned_64;
+      K     : Natural;
+   end record;
 
-   function Micros return Unsigned_32 is (Unsigned_32 (Divide (Ticks (Clock), Ticks_Per_Us) mod 2 ** 32));
+   function Reciprocal_Of (D : Unsigned_32) return Reciprocal is
+      Odd   : Unsigned_32 := D;
+      Shift : Natural := 0;
+      Bits  : Natural := 0;
+   begin
+      while Odd mod 2 = 0 loop
+         Odd := Odd / 2;
+         Shift := Shift + 1;
+      end loop;
+      while Shift_Left (Unsigned_32 (1), Bits) < Odd loop
+         Bits := Bits + 1;
+      end loop;
+      declare
+         L : constant Natural := Natural'Min (52, 63 + Shift - Bits);
+         K : constant Natural := L - Shift + Bits;
+      begin
+         if K < 33 then
+            return (Exact => False, Limit => 0, Shift => 0, Times => 0, K => 33);
+         end if;
+         return (Exact => True, Limit => Shift_Left (Unsigned_64 (1), L), Shift => Shift, K => K,
+                 Times => (Shift_Left (Unsigned_64 (1), K) + Unsigned_64 (Odd) - 1) / Unsigned_64 (Odd));
+      end;
+   end Reciprocal_Of;
+
+   --  Bits K and up of the 128-bit product of X and M, K from 33 to 63.
+   function Multiply_High (X, M : Unsigned_64; K : Natural) return Unsigned_64 is
+      X0   : constant Unsigned_64 := X and 16#FFFF_FFFF#;
+      X1   : constant Unsigned_64 := Shift_Right (X, 32);
+      M0   : constant Unsigned_64 := M and 16#FFFF_FFFF#;
+      M1   : constant Unsigned_64 := Shift_Right (M, 32);
+      P00  : constant Unsigned_64 := X0 * M0;
+      P01  : constant Unsigned_64 := X0 * M1;
+      P10  : constant Unsigned_64 := X1 * M0;
+      Mid  : constant Unsigned_64 := Shift_Right (P00, 32) + (P01 and 16#FFFF_FFFF#) + (P10 and 16#FFFF_FFFF#);
+      Low  : constant Unsigned_64 := (P00 and 16#FFFF_FFFF#) or Shift_Left (Mid, 32);
+      High : constant Unsigned_64 := X1 * M1 + Shift_Right (P01, 32) + Shift_Right (P10, 32) + Shift_Right (Mid, 32);
+   begin
+      return Shift_Left (High, 64 - K) or Shift_Right (Low, K);
+   end Multiply_High;
+
+   Per_Us : constant Reciprocal := Reciprocal_Of (Ticks_Per_Us);
+   Per_Ms : constant Reciprocal := Reciprocal_Of (Ticks_Per_Us * 1_000);
+
+   function Fast (N : Unsigned_64; R : Reciprocal) return Boolean is (R.Exact and then N < R.Limit);
+
+   function Millis return Unsigned_32 is
+      N : constant Unsigned_64 := Ticks (Clock);
+   begin
+      if Fast (N, Per_Ms) then
+         return Unsigned_32 (Multiply_High (Shift_Right (N, Per_Ms.Shift), Per_Ms.Times, Per_Ms.K) mod 2 ** 32);
+      end if;
+      return Unsigned_32 (Divide (Divide (N, Ticks_Per_Us), 1_000) mod 2 ** 32);
+   end Millis;
+
+   function Micros return Unsigned_32 is
+      N : constant Unsigned_64 := Ticks (Clock);
+   begin
+      if Fast (N, Per_Us) then
+         return Unsigned_32 (Multiply_High (Shift_Right (N, Per_Us.Shift), Per_Us.Times, Per_Us.K) mod 2 ** 32);
+      end if;
+      return Unsigned_32 (Divide (N, Ticks_Per_Us) mod 2 ** 32);
+   end Micros;
 
    function Cycle_Count return Unsigned_32 is (DWT_CYCCNT);
 

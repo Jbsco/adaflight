@@ -17764,3 +17764,19 @@ between two builds that differed by one compare.
 Renode runs one instruction per cycle without flash wait states, so the stage times printed beside the counts are
 about a third of a board's. On a Mini Magnum 2 board this image runs its PID task in 193 us against the reference's
 34 us. The budget starts at 25,500 instructions per gyro sample against 24,911 today, and speed work lowers it.
+
+## D963. Clock ticks divided by reciprocal multiplication (2026-12-02)
+
+`Micros` and `Millis` divide the run-time clock's 64-bit tick count by ticks per microsecond or per millisecond. The
+long division in 16-bit digits costs four hardware divides and its loop at every call, and in a Renode profile of the
+OMNIBUSF4 image it took 10.7% of all instructions executed. Both functions now shift the tick count right by the
+divisor's factor of two and multiply by a 64-bit reciprocal of its odd part, rounded up, keeping bits K and up of the
+128-bit product. Each reciprocal is computed once at elaboration from the clock's tick rate.
+
+The product is exact below a limit of 2 ** 52 ticks, or 2 ** 51 where the reciprocal would need a 64-bit shift. At 168
+MHz that limit is 310 days of uptime, and above it the long division answers. A host program ran this code against plain
+division for 40 divisors, tick rates from 16 to 550 MHz per microsecond and per millisecond, on edge values and random
+ones below each limit, with no mismatch.
+
+Flight tasks in the Renode benchmark run 24,165 instructions per gyro sample against 24,911 before, and flight loops per
+second rise from 1,540 to 1,636. The budget drops to 24,700. The OMNIBUSF4 image grows by 560 bytes.
