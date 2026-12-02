@@ -52,6 +52,22 @@ jobs:
       - name: Build the OMNIBUSF4 image
         run: BOARD=OMNIBUSF4 bash target.do
 
+      - name: Cache Renode
+        uses: actions/cache@v4
+        with:
+          path: ~/renode
+          key: renode-1.17.0-linux-portable
+
+      - name: Benchmark the OMNIBUSF4 flight loop under Renode
+        run: |
+          if [ ! -x ~/renode/renode ]; then
+            mkdir -p ~/renode
+            curl -sSL https://github.com/renode/renode/releases/download/v1.17.0/renode-1.17.0.linux-portable.tar.gz \
+              | tar xz --strip-components=1 -C ~/renode
+          fi
+          cd targets/stm32f4 && alr -n exec -- python3 ../../tools/bench/bench.py --renode ~/renode/renode \
+            --budget 25500 bin/adaflight_stm32f4
+
       - name: Build the STM32F411 image
         run: BOARD=GEPRCF411 bash target.do
 
