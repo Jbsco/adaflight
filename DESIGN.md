@@ -17912,3 +17912,10 @@ sizes. `Encode` keeps its 512-byte frames for the OSD and VTX paths. The larger 
 184 bytes on OMNIBUSF4 and by 544 bytes on BETAFPVF435. With the smaller flash operation lists (D973), F405 and
 AT32F435 stacks shrink from 40 KB to 36 KB. The deepest start path then leaves 5,824 bytes beyond the 1,024-byte
 margin on OMNIBUSF4 and 5,848 on BETAFPVF435. OMNIBUSF4 code grows by 64 bytes.
+
+## D975. Linked memcpy check (2026-12-05)
+
+`target.do` now fails an ARM build whose `memcpy` is not the 308-byte routine from `asm/` (D968). The bench budget
+catches a fallback to libgnat's routine only in the OMNIBUSF4 image it runs. The check runs in every target build. A
+build without `--undefined=memcpy` linked libgnat's 78-byte routine and failed it. OMNIBUSF4 and MATEKH743 builds
+pass it.
