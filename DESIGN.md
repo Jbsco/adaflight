@@ -17808,3 +17808,16 @@ values it saw before. Builds without a recorder answer `False`.
 Under Renode, PID task runs drop from 14,619 to 12,989 instructions, and flight tasks from 20,027 to 18,228
 instructions per gyro sample. Flight loops per second rise from 1,996 to 2,390. Budget drops to 18,700, and OMNIBUSF4
 image grows by 380 bytes.
+
+## D966. Runaway check fed gyro rates instead of full arming inputs (2026-12-02)
+
+Each PID loop built a full arming inputs record for the control unit: link and failsafe flags, calibrations, GPS,
+scheduler load, stick deflections and more, with a DShot streaming check during power-on grace. In the PID loop only
+runaway takeoff prevention reads it, and that check uses absolute gyro rates and PID sums alone. Control fills PID sums
+itself. `Control.Pass` now takes absolute gyro rates, built by `Gyro_Abs` from filtered gyro data at the same point in
+the loop, and arming inputs are sensed only in receiver task passes. DShot's first-command delay still clears through
+those passes and motor writes.
+
+Under Renode, PID task runs drop from 12,989 to 11,245 instructions, and flight tasks from 18,228 to 16,604
+instructions per gyro sample. Flight loops per second rise from 2,390 to 2,762. Budget drops to 17,000, and OMNIBUSF4
+image grows by 32 bytes.

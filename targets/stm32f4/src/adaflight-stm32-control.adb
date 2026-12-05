@@ -400,11 +400,11 @@ package body Adaflight.STM32.Control is
       Blackbox_Update => Run_Blackbox);
 
    procedure Pass
-     (I : Inputs; Sensed : Adaflight.Arming.Inputs; Channels : Adaflight.RC_Command.Channel_Values;
+     (I : Inputs; Gyro_Abs : Adaflight.Arming.Axis_Rates_Dps; Channels : Adaflight.RC_Command.Channel_Values;
       Resets_Yaw, Log_Device, CLI_Open, PID_Audio : Boolean; Asked : out Adaflight.Arming.Outputs) is
    begin
       Current := I;
-      Control.Sensed := Sensed;
+      Sensed.Gyro_Abs_Dps := Gyro_Abs;
       Control.Channels := Channels;
       Step := (others => <>);
       Step_Changed := False;
