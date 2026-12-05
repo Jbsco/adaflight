@@ -104,6 +104,9 @@ package Adaflight.MSP_Port with SPARK_Mode is
    subtype Payload_Size is Natural range 0 .. Max_Payload;
    subtype Frame_Index is Natural range 0 .. Max_Frame - 1;
    subtype Frame_Buffer is Byte_Array (Frame_Index);
+   subtype Header_Index is Natural range 0 .. Max_Header - 1;
+   subtype Header_Buffer is Byte_Array (Header_Index);
+   subtype Trailer_Buffer is Byte_Array (0 .. Max_Trailer - 1);
 
    --  The header carries the start, the framing letter, the direction, then
    --  the version 1 size and command (with the jumbo size when the size byte
