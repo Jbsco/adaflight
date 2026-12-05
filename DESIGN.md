@@ -17854,3 +17854,12 @@ copies of 148 to 232 bytes take 0.56 to 0.60 of libgnat's instructions, and misa
 Under Renode, PID task runs drop from 10,587 to 10,116 instructions, and flight tasks from 15,945 to 15,363
 instructions per gyro sample. Budget drops to 15,750, below what a silent fallback to libgnat's routine would cost.
 OMNIBUSF4 image grows by 274 bytes.
+
+## D969. Reciprocal multiply inlined into board time (2026-12-05)
+
+PC samples of the OMNIBUSF4 image under Renode put 10.7% of its time in `Micros`, `Multiply_High` and the run-time
+clock, against 7.1% in the PID controller. `Multiply_High`, the 128-bit product behind `Micros` and `Millis` (D963),
+was a separate call each time. It is now always inlined into both, for 32 bytes more code.
+
+Under Renode, PID task runs drop from 10,116 to 9,929 instructions, gyro and filter task runs by about 32 each, and
+flight tasks from 15,363 to 15,115 instructions per gyro sample. Budget drops to 15,500.
