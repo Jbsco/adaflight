@@ -80,7 +80,7 @@ package body Adaflight.STM32.Time is
    end Reciprocal_Of;
 
    --  Bits K and up of the 128-bit product of X and M, K from 33 to 63.
-   function Multiply_High (X, M : Unsigned_64; K : Natural) return Unsigned_64 is
+   function Multiply_High (X, M : Unsigned_64; K : Natural) return Unsigned_64 with Inline_Always is
       X0   : constant Unsigned_64 := X and 16#FFFF_FFFF#;
       X1   : constant Unsigned_64 := Shift_Right (X, 32);
       M0   : constant Unsigned_64 := M and 16#FFFF_FFFF#;
