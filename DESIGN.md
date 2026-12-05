@@ -17863,3 +17863,13 @@ was a separate call each time. It is now always inlined into both, for 32 bytes 
 
 Under Renode, PID task runs drop from 10,116 to 9,929 instructions, gyro and filter task runs by about 32 each, and
 flight tasks from 15,363 to 15,115 instructions per gyro sample. Budget drops to 15,500.
+
+## D970. DShot timer buffer filled by nibble (2026-12-05)
+
+Each DShot frame went into its motor's timer buffer one bit at a time, a branch per bit that compiled to ten
+instructions, 160 per motor. Bit times are constants, so a 16-entry table in flash now has each nibble's four bit
+times as bytes, and the frame fills its buffer in four steps of four stores. A host program compared both fills over
+all 65,536 frame values without a mismatch. Bit-banged output is unchanged.
+
+Under Renode, PID task runs drop from 9,929 to 9,649 instructions, and flight tasks from 15,115 to 14,836
+instructions per gyro sample. Budget drops to 15,200, and OMNIBUSF4 image grows by 120 bytes.
