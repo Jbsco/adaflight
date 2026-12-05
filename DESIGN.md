@@ -17821,3 +17821,16 @@ those passes and motor writes.
 Under Renode, PID task runs drop from 12,989 to 11,245 instructions, and flight tasks from 18,228 to 16,604
 instructions per gyro sample. Flight loops per second rise from 2,390 to 2,762. Budget drops to 17,000, and OMNIBUSF4
 image grows by 32 bytes.
+
+## D967. MSP motor view filled when MSP is served (2026-12-03)
+
+Each PID loop converted every motor output to its MSP form, DShot's external value or a truncated pulse width, and
+copied motor enable flags into the MSP views. Only the MSP motor reply reads those view fields, and every MSP command
+passes through `Refresh_Views` first, from the serial task or the receiver link's telemetry tunnel. The conversion now
+runs there. Tasks never preempt each other, so control's motor outputs at that point are those the last PID loop
+left, and replies are unchanged.
+
+Under Renode, PID task runs drop from 11,245 to 10,587 instructions, and flight tasks from 16,604 to 15,945
+instructions per gyro sample. Budget drops to 16,350, and OMNIBUSF4 image shrinks by 320 bytes. Flight loops per
+second under Renode fell from 2,762 to 2,402. That seems to come from the serial task, which now runs the conversion
+and which Renode's fast image clock runs far more often than a board does.
