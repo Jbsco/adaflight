@@ -255,7 +255,7 @@ package body Adaflight.MSP_Port with SPARK_Mode is
 
    --  A reply's header for a payload of N bytes, from the start of Into.
    procedure Put_Header (Version : Framing; Command : Command_Code; Flags : Byte; Error : Boolean;
-                         N : Payload_Size; Into : out Header_Buffer)
+                         N : Reply_Payload_Size; Into : out Header_Buffer)
      with Pre => (if Version = V1 then Command <= 255)
    is
       --  The version 2 header: the flags, the command, and the size, low byte first.
@@ -353,8 +353,8 @@ package body Adaflight.MSP_Port with SPARK_Mode is
    end Encode;
 
    procedure Encode_In_Place (Version : Framing; Command : Command_Code; Flags : Byte; Error : Boolean;
-                              Buffer : in out Byte_Array; Payload_Length : Payload_Size; Length : out Positive) is
-      N    : constant Payload_Size := Payload_Length;
+                              Buffer : in out Byte_Array; Payload_Length : Reply_Payload_Size; Length : out Positive) is
+      N    : constant Reply_Payload_Size := Payload_Length;
       H    : constant Positive := Header_Length (Version, N);
       TL   : constant Positive := Trailer_Length (Version);
       Head : Header_Buffer;

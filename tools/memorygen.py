@@ -130,7 +130,8 @@ def main() -> None:
     ccm_line = f"  ccm     (rw) : ORIGIN = {ccm}, LENGTH = {ccm_len}\n" if ccm_len != "0K" else ""
     aliases = ('REGION_ALIAS("ccm", sram12)\nREGION_ALIAS("ccm_da", sram12)\n' if ccm_len == "0K"
                else 'REGION_ALIAS("ccm_da", ccm)\n')
-    stack = "32K" if mcu in ("STM32F411", "STM32F446") else "40K"
+    stack = ("32K" if mcu in ("STM32F411", "STM32F446") else "36K" if mcu == "STM32F405" or mcu.startswith("AT32F435")
+             else "40K")
     core_hz, apb1_hz, apb2_hz = CLOCKS[mcu]
     base, exst = IMAGE_BASES.get(mcu, ("0x08000000", None))
     exst_line = f"__exst_image_size = {exst};\n" if exst else ""

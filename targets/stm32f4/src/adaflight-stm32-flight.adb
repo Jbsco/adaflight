@@ -441,7 +441,11 @@ package body Adaflight.STM32.Flight is
       else Adaflight.STM32.USART.Number'Val (Adaflight.STM32.Serial.Line'Pos (S) - 1));
    Consumed : Natural;
    Event    : Adaflight.MSP_Port.Event;
-   Reply    : Adaflight.Bytes.Byte_Array (0 .. Adaflight.MSP_Port.Max_Frame - 1) := (others => 0);
+   --  A reply's room: a flash read's whole reply on builds with long MSP replies, as on the USB port.
+   Reply_Room : constant := (if Adaflight.Build_Features.Long_MSP_Replies then Adaflight.MSP_Port.Max_Reply_Payload
+                             else MSP.Max_Reply_Length);
+   Reply    : Adaflight.Bytes.Byte_Array
+     (0 .. Adaflight.MSP_Port.Max_Header + Reply_Room + Adaflight.MSP_Port.Max_Trailer - 1) := (others => 0);
    Stream   : Adaflight.Stream_Buffers.Stream;
    Result   : MSP.Result;
    Effects  : MSP.Effects;
@@ -1558,13 +1562,13 @@ package body Adaflight.STM32.Flight is
    --  tunnel is marked as such.
    procedure Process_Command
      (Command : Unsigned_16; Request : Adaflight.Bytes.Byte_Array; Source : Adaflight.MSP_Control_In.Link;
-      From_Display_Port : Boolean; From_Telemetry : Boolean)
+      From_Display_Port : Boolean; From_Telemetry : Boolean; Room : Positive)
    is
       Unused_Success : Boolean;
       Asked          : Adaflight.Arming.Outputs;
    begin
       Env.Now_Us := Now_Ms * 1000;
-      Adaflight.Stream_Buffers.Init (Stream, 0, MSP.Max_Reply_Length);
+      Adaflight.Stream_Buffers.Init (Stream, 0, Room);
       Ctx.OSD_Port := Adaflight.STM32.OSD.Port_Present;
       Ctx.Font_Write_Taken := Adaflight.STM32.OSD.Font_Write_Taken;
       Ctx.Log := Adaflight.STM32.Blackbox.Recorder;
@@ -1633,7 +1637,7 @@ package body Adaflight.STM32.Flight is
             S      : FR.State;
             Length : Natural;
          begin
-            FR.Start (S, FR.Parse (Request), MSP.Max_Reply_Length, Adaflight.STM32.Flash_Chip.Summary.Size, Reply);
+            FR.Start (S, FR.Parse (Request), Room, Adaflight.STM32.Flash_Chip.Summary.Size, Reply);
             while FR.Next_Count (S) > 0 loop
                declare
                   Data  : Adaflight.Bytes.Byte_Array (0 .. FR.Next_Count (S) - 1);
@@ -1809,7 +1813,9 @@ package body Adaflight.STM32.Flight is
          From_Display_Port =>
            Display_On_UART and then Line_Serial (L) /= Adaflight.STM32.Serial.VCP
            and then Adaflight.STM32.USART."=" (UART_Of (Line_Serial (L)), Display_UART),
-         From_Telemetry    => False);
+         From_Telemetry    => False,
+         Room              => (if Line_Serial (L) = Adaflight.STM32.Serial.VCP then Reply_Room
+                               else MSP.Max_Reply_Length));
       if Effects.Peripheral.VTX_Ready and then Adaflight.STM32.VTX.MSP_Running
         and then Line_Serial (L) /= Adaflight.STM32.Serial.VCP
         and then Adaflight.STM32.USART."=" (UART_Of (Line_Serial (L)), Adaflight.STM32.VTX.MSP_Port)
@@ -2119,7 +2125,7 @@ package body Adaflight.STM32.Flight is
       Refresh_Views;
       Process_Command
         (Command, Request, Source => Adaflight.MSP_Allocation.Max_Ports, From_Display_Port => False,
-         From_Telemetry => True);
+         From_Telemetry => True, Room => MSP.Max_Reply_Length);
       if Effects.Peripheral.VTX_Ready then
          Adaflight.STM32.VTX.MSP_Link_Ready;
       end if;

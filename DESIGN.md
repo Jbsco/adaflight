@@ -17896,3 +17896,19 @@ still fits its 1 KB.
 Vector checks pass with that bound; they fail at 32, where one recorded write lists more. On OMNIBUSF4 the flash write
 path's stack need falls from 27,412 to below 24,044 bytes. With flash storage for USB mass storage, the deepest start
 path falls from 37,704 to 30,016 bytes, which is the OSD path. OMNIBUSF4 code shrinks by 184 bytes.
+
+## D974. Long MSP replies for flash reads (2026-12-05)
+
+With long MSP replies, an MSP reply on the USB port has 4,112 bytes of room: a flash read's 4,096 data bytes and its
+16 bytes of information. The build feature is on where the flight log goes to a flash chip. STM32F411 and STM32F446
+builds leave it out, as they leave out the flight log, which does not fit their flash.
+
+Replies on serial ports and through the receiver link's tunnel keep 512 bytes. A serial port's frame goes through a
+256-byte transmit ring that the serial task fills as it empties, and a 4,112-byte frame at 115,200 baud would stall
+that task for about 360 ms.
+
+`MSP_Port.Encode_In_Place` (D971) now takes payloads up to 4,112 bytes, and its frame length functions take those
+sizes. `Encode` keeps its 512-byte frames for the OSD and VTX paths. The larger reply buffer overflowed main RAM by
+184 bytes on OMNIBUSF4 and by 544 bytes on BETAFPVF435. With the smaller flash operation lists (D973), F405 and
+AT32F435 stacks shrink from 40 KB to 36 KB. The deepest start path then leaves 5,824 bytes beyond the 1,024-byte
+margin on OMNIBUSF4 and 5,848 on BETAFPVF435. OMNIBUSF4 code grows by 64 bytes.
