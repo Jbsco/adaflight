@@ -2059,6 +2059,17 @@ package body Adaflight.STM32.Flight is
       Env.Status.OSD_Port := Adaflight.STM32.OSD.Port_Present;
       Adaflight.STM32.OSD.Dimensions (Env.Status.OSD_Columns, Env.Status.OSD_Rows);
       Report_Battery;
+      Ctx.Out_Views.State.Motors.Enabled := Adaflight.STM32.Motors.Enabled;
+      for M in Adaflight.MSP_Out.Motor_Index loop
+         Ctx.Out_Views.State.Motors.Motor_Enabled (M) := Adaflight.STM32.Motors.Motor_Enabled (M);
+         Ctx.Out_Views.State.Motors.External (M) :=
+           (if Adaflight.MSP_Motor_In."=" (Adaflight.STM32.Motors.Device, Adaflight.MSP_Motor_In.DShot)
+            then Unsigned_16 (Adaflight.DShot.To_External
+                                (Adaflight.STM32.Control.Motors (M),
+                                 (Runtime_Features and Adaflight.Config_Fix.Feature_3D) /= 0))
+            else Unsigned_16
+                   (Float'Truncation (Float'Max (0.0, Float'Min (65_535.0, Adaflight.STM32.Control.Motors (M))))));
+      end loop;
    end Refresh_Views;
 
    --  The MSP transmitter's configuration frame, pushed as an MSP version 2
@@ -3381,17 +3392,6 @@ package body Adaflight.STM32.Flight is
          Adaflight.Gyro_Filters.Update_Dynamic_Lowpass
            (Gyro_State, Gyro_Settings, Adaflight.STM32.Control.Throttle_Step);
       end if;
-      Ctx.Out_Views.State.Motors.Enabled := Adaflight.STM32.Motors.Enabled;
-      for M in Adaflight.MSP_Out.Motor_Index loop
-         Ctx.Out_Views.State.Motors.Motor_Enabled (M) := Adaflight.STM32.Motors.Motor_Enabled (M);
-         Ctx.Out_Views.State.Motors.External (M) :=
-           (if Adaflight.MSP_Motor_In."=" (Adaflight.STM32.Motors.Device, Adaflight.MSP_Motor_In.DShot)
-            then Unsigned_16 (Adaflight.DShot.To_External
-                                (Adaflight.STM32.Control.Motors (M),
-                                 (Runtime_Features and Adaflight.Config_Fix.Feature_3D) /= 0))
-            else Unsigned_16
-                   (Float'Truncation (Float'Max (0.0, Float'Min (65_535.0, Adaflight.STM32.Control.Motors (M))))));
-      end loop;
    end Run_Control;
 
    --  The receiver task's state machine: the rate ignored on every step but
