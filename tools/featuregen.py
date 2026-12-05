@@ -16,9 +16,9 @@ checks off when Board_Checks is off, itcm_load.ld, which names where an STM32F7 
 and the linker scripts' RAM sections, where an STM32F4 build packs its
 initialized data and elaboration code only and keeps its tables in flash. A feature
 with a negative size is on below that size instead. Debug values are off in a build of 512 KB or less, for the
-room its drivers take. An STM32F411 or STM32F446 build leaves the servos, the GPS and the flight log out. A
-board whose default receiver is a FlySky one builds the FlySky receivers in place of the CC2500 families where flash is
-short. A 512 KB board whose configuration names a compass, a barometer and a flash chip leaves the GPS out, since
+room its drivers take. An STM32F411 or STM32F446 build leaves the servos, the GPS, the flight log and long MSP
+replies out. A board whose default receiver is a FlySky one builds the FlySky receivers in place of the CC2500 families
+where flash is short. A 512 KB board whose configuration names a compass, a barometer and a flash chip leaves the GPS out, since
 a board's own hardware comes before a peripheral its owner may not have. The output is deterministic for the same inputs, so a build regenerates it without a diff. The --feature
 form prints on or off for one feature, which a build passes to the core project.
 The --json form prints the board's MCU, flash size and crate, and each feature with its description, its default
@@ -51,6 +51,8 @@ FEATURES = [
     ("Blackbox", 1024, "The flight log, or below that size when the board's configuration names a flash chip. An "
                        "STM32F411 or STM32F446 build leaves it out."),
     ("Mass_Storage", None, "The USB mass storage mode, which shows the flash chip's flight logs as a disk."),
+    ("Long_MSP_Replies", 0, "Room for a flash read's whole MSP reply on the USB port, in a build that logs to a flash "
+                            "chip. An STM32F411 or STM32F446 build leaves it out."),
     ("Servos", 0, "The servo outputs and the servo mixer, which an STM32F411 or STM32F446 build leaves out."),
     ("GPS", 0, "The GPS with its rescue, its holds and the position estimate, which an STM32F411 or STM32F446 build "
                "and a 512 KB board with a compass, a barometer and a flash chip of its own leave "
@@ -107,6 +109,7 @@ def selection(flash_kb: int, changes: str, defines: frozenset = frozenset(), mcu
         chosen["Servos"] = False
         chosen["GPS"] = False
         chosen["Blackbox"] = False
+        chosen["Long_MSP_Replies"] = False
     # A board's own hardware comes before an external peripheral: 512 KB have no room for the GPS beside a
     # compass, a barometer and a flash chip with its flight log.
     if flash_kb <= 512 and all(chosen[name] for name in ("Compass", "Barometer", "Flash_Chip")):
@@ -138,6 +141,9 @@ def selection(flash_kb: int, changes: str, defines: frozenset = frozenset(), mcu
     if not chosen["Blackbox"]:
         for name in ("SD_Card", "Flash_Chip", "Mass_Storage"):
             chosen[name] = False
+    # Long MSP replies are for flash reads, so a build without the flash chip keeps the short ones.
+    if not chosen["Flash_Chip"]:
+        chosen["Long_MSP_Replies"] = False
     # Each optical flow sensor brings a rangefinder, so a build without rangefinders has no optical flow.
     if not chosen["Rangefinder"]:
         chosen["Optical_Flow"] = False
