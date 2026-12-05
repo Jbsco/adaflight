@@ -70,7 +70,7 @@ package Adaflight.Flash_FS with SPARK_Mode is
       Report  : Boolean := False;
    end record;
 
-   Max_Ops   : constant := 600;
+   Max_Ops   : constant := 64;
    Data_Size : constant := 1_024;
    type Op_List is array (1 .. Max_Ops) of Op;
    type Data_Bytes is array (0 .. Data_Size - 1) of Unsigned_8;
