@@ -5,7 +5,8 @@ project Adaflight_Stm32f4 is
    for Target use "arm-eabi";
    for Runtime ("Ada") use Project'Project_Dir & "runtime";
 
-   for Source_Dirs use ("src/", "gen/", "config/");
+   for Languages use ("Ada", "Asm_Cpp");
+   for Source_Dirs use ("src/", "asm/", "gen/", "config/");
    --  The bodies of the units a build stubs for the features it leaves out.
    for Excluded_Source_Files use Adaflight_Feature_Units.Excluded;
    package Naming is
@@ -49,6 +50,7 @@ project Adaflight_Stm32f4 is
    package Linker is
       for Switches ("Ada") use
         ("-flto", "-flto-partition=one", "-Os", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
+         "-Wl,--undefined=memcpy",
          "-Wl,--enable-non-contiguous-regions", "-Wl,--no-warn-rwx-segments",
          "-L" & Project'Project_Dir & "gen",
          "-T", Project'Project_Dir & "ld/adaflight-stm32f4.ld",
