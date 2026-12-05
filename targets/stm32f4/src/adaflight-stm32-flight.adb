@@ -441,13 +441,12 @@ package body Adaflight.STM32.Flight is
       else Adaflight.STM32.USART.Number'Val (Adaflight.STM32.Serial.Line'Pos (S) - 1));
    Consumed : Natural;
    Event    : Adaflight.MSP_Port.Event;
-   Reply    : Adaflight.Bytes.Byte_Array (0 .. MSP.Max_Reply_Length - 1) := (others => 0);
+   Reply    : Adaflight.Bytes.Byte_Array (0 .. Adaflight.MSP_Port.Max_Frame - 1) := (others => 0);
    Stream   : Adaflight.Stream_Buffers.Stream;
    Result   : MSP.Result;
    Effects  : MSP.Effects;
    VTX_Table_Stale : Boolean := False;
    MSP_Reboot_Required : Boolean := False;
-   Frame    : Adaflight.MSP_Port.Frame_Buffer := (others => 0);
    Frame_Length : Positive := 1;
    --  The first enabled gyro's report, and that gyro's position.
    Gyro_Report  : Adaflight.STM32.Gyro.Report;
@@ -1565,7 +1564,7 @@ package body Adaflight.STM32.Flight is
       Asked          : Adaflight.Arming.Outputs;
    begin
       Env.Now_Us := Now_Ms * 1000;
-      Adaflight.Stream_Buffers.Init (Stream, 0, Reply'Length);
+      Adaflight.Stream_Buffers.Init (Stream, 0, MSP.Max_Reply_Length);
       Ctx.OSD_Port := Adaflight.STM32.OSD.Port_Present;
       Ctx.Font_Write_Taken := Adaflight.STM32.OSD.Font_Write_Taken;
       Ctx.Log := Adaflight.STM32.Blackbox.Recorder;
@@ -1634,7 +1633,7 @@ package body Adaflight.STM32.Flight is
             S      : FR.State;
             Length : Natural;
          begin
-            FR.Start (S, FR.Parse (Request), Reply'Length, Adaflight.STM32.Flash_Chip.Summary.Size, Reply);
+            FR.Start (S, FR.Parse (Request), MSP.Max_Reply_Length, Adaflight.STM32.Flash_Chip.Summary.Size, Reply);
             while FR.Next_Count (S) > 0 loop
                declare
                   Data  : Adaflight.Bytes.Byte_Array (0 .. FR.Next_Count (S) - 1);
@@ -1817,9 +1816,9 @@ package body Adaflight.STM32.Flight is
       then
          Adaflight.STM32.VTX.MSP_Link_Ready;
       end if;
-      Adaflight.MSP_Port.Encode (Port.Version, Port.Command_Id, Port.Flags, Result = MSP.Error,
-                                 Reply (0 .. Stream.Next - 1), Frame, Frame_Length);
-      Adaflight.STM32.Serial.Put (Replies (L), Frame (0 .. Frame_Length - 1));
+      Adaflight.MSP_Port.Encode_In_Place (Port.Version, Port.Command_Id, Port.Flags, Result = MSP.Error,
+                                          Reply, Stream.Next, Frame_Length);
+      Adaflight.STM32.Serial.Put (Replies (L), Reply (0 .. Frame_Length - 1));
       if Effects.Passthrough = MSP.Serial_Forward then
          Adaflight.STM32.Passthrough.Port_Forward
            (Left  => Interfaces.Integer_32 (Effects.Passthrough_Argument),

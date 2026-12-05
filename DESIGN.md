@@ -17873,3 +17873,14 @@ all 65,536 frame values without a mismatch. Bit-banged output is unchanged.
 
 Under Renode, PID task runs drop from 9,929 to 9,649 instructions, and flight tasks from 15,115 to 14,836
 instructions per gyro sample. Budget drops to 15,200, and OMNIBUSF4 image grows by 120 bytes.
+
+## D971. MSP replies framed in their reply buffer (2026-12-05)
+
+A serial MSP reply was built in one 512-byte buffer and copied with its header and checksums into a second,
+526-byte frame buffer before going out. `MSP_Port.Encode` now builds its header and checksums through shared steps.
+New `Encode_In_Place` uses them to frame a payload where it lies: it takes the checksums, moves the payload up past
+the header and writes header and checksums around it. The reply buffer grows to a frame's length and the frame
+buffer goes, which frees 512 bytes of OMNIBUSF4 RAM for a larger reply room. A reply's room stays 512 bytes.
+
+Vector checks run `Encode_In_Place` beside `Encode` on every recorded MSP serial frame, and its frames match. The unit
+proves without assumptions. OMNIBUSF4 code grows by 232 bytes.

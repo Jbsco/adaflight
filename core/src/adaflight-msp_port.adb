@@ -253,38 +253,38 @@ package body Adaflight.MSP_Port with SPARK_Mode is
    -- Encode --
    ------------
 
-   procedure Encode (Version : Framing; Command : Command_Code; Flags : Byte; Error : Boolean;
-                     Payload : Byte_Array; Frame : out Frame_Buffer; Length : out Positive) is
-      N : constant Payload_Size := Payload'Length;
-      H : constant Positive := Header_Length (Version, N);
-
+   --  A reply's header for a payload of N bytes, from the start of Into.
+   procedure Put_Header (Version : Framing; Command : Command_Code; Flags : Byte; Error : Boolean;
+                         N : Payload_Size; Into : out Header_Buffer)
+     with Pre => (if Version = V1 then Command <= 255)
+   is
       --  The version 2 header: the flags, the command, and the size, low byte first.
-      procedure Put_V2_Header (First : Frame_Index)
+      procedure Put_V2_Header (First : Header_Index)
         with Pre => First <= Max_Header - V2_Header_Size
       is
       begin
-         Frame (First) := Flags;
-         Frame (First + 1) := Byte (Command mod 256);
-         Frame (First + 2) := Byte (Command / 256);
-         Frame (First + 3) := Byte (N mod 256);
-         Frame (First + 4) := Byte (N / 256);
+         Into (First) := Flags;
+         Into (First + 1) := Byte (Command mod 256);
+         Into (First + 2) := Byte (Command / 256);
+         Into (First + 3) := Byte (N mod 256);
+         Into (First + 4) := Byte (N / 256);
       end Put_V2_Header;
 
    begin
-      Frame := (others => 0);
-      Frame (0) := Dollar;
-      Frame (1) := (if Version = V2_Native then Character'Pos ('X') else Character'Pos ('M'));
-      Frame (2) := (if Error then Character'Pos ('!') else Character'Pos ('>'));
+      Into := (others => 0);
+      Into (0) := Dollar;
+      Into (1) := (if Version = V2_Native then Character'Pos ('X') else Character'Pos ('M'));
+      Into (2) := (if Error then Character'Pos ('!') else Character'Pos ('>'));
 
       case Version is
          when V1 =>
-            Frame (4) := Byte (Command);
+            Into (4) := Byte (Command);
             if N >= Jumbo_Limit then
-               Frame (3) := Jumbo_Limit;
-               Frame (5) := Byte (N mod 256);
-               Frame (6) := Byte (N / 256);
+               Into (3) := Jumbo_Limit;
+               Into (5) := Byte (N mod 256);
+               Into (6) := Byte (N / 256);
             else
-               Frame (3) := Byte (N);
+               Into (3) := Byte (N);
             end if;
 
          when V2_Over_V1 =>
@@ -293,14 +293,14 @@ package body Adaflight.MSP_Port with SPARK_Mode is
             declare
                V1_Size : constant Natural := V2_Header_Size + N + 1;
             begin
-               Frame (4) := V2_Frame_Id;
+               Into (4) := V2_Frame_Id;
                if V1_Size >= Jumbo_Limit then
-                  Frame (3) := Jumbo_Limit;
-                  Frame (5) := Byte (V1_Size mod 256);
-                  Frame (6) := Byte (V1_Size / 256);
+                  Into (3) := Jumbo_Limit;
+                  Into (5) := Byte (V1_Size mod 256);
+                  Into (6) := Byte (V1_Size / 256);
                   Put_V2_Header (3 + V1_Header_Size + Jumbo_Header_Size);
                else
-                  Frame (3) := Byte (V1_Size);
+                  Into (3) := Byte (V1_Size);
                   Put_V2_Header (3 + V1_Header_Size);
                end if;
             end;
@@ -308,31 +308,66 @@ package body Adaflight.MSP_Port with SPARK_Mode is
          when V2_Native =>
             Put_V2_Header (3);
       end case;
+   end Put_Header;
 
+   --  The checksums that close a reply, over its header's checked bytes and its payload.
+   function Trailer (Version : Framing; Header : Header_Buffer; H : Positive; Payload : Byte_Array)
+     return Trailer_Buffer
+     with Pre => H in 5 .. Max_Header
+   is
+      T : Trailer_Buffer := (others => 0);
+   begin
+      case Version is
+         when V1 =>
+            T (0) := CRC8_Xor_Update (CRC8_Xor_Update (0, Header (3 .. H - 1)), Payload);
+
+         when V2_Over_V1 =>
+            T (0) := CRC8_Update (CRC8_Update (0, Header (H - V2_Header_Size .. H - 1), DVB_S2_Polynomial),
+                                  Payload, DVB_S2_Polynomial);
+            T (1) := CRC8_Xor_Update (CRC8_Xor_Update (0, Header (3 .. H - 1)), Payload) xor T (0);
+
+         when V2_Native =>
+            T (0) := CRC8_Update (CRC8_Update (0, Header (3 .. H - 1), DVB_S2_Polynomial),
+                                  Payload, DVB_S2_Polynomial);
+      end case;
+      return T;
+   end Trailer;
+
+   procedure Encode (Version : Framing; Command : Command_Code; Flags : Byte; Error : Boolean;
+                     Payload : Byte_Array; Frame : out Frame_Buffer; Length : out Positive) is
+      N    : constant Payload_Size := Payload'Length;
+      H    : constant Positive := Header_Length (Version, N);
+      TL   : constant Positive := Trailer_Length (Version);
+      Head : Header_Buffer;
+      T    : Trailer_Buffer;
+   begin
+      Put_Header (Version, Command, Flags, Error, N, Head);
+      T := Trailer (Version, Head, H, Payload);
+      Frame := (others => 0);
+      Frame (0 .. H - 1) := Head (0 .. H - 1);
       for I in 0 .. N - 1 loop
          Frame (H + I) := Payload (Payload'First + I);
       end loop;
-
-      case Version is
-         when V1 =>
-            Frame (H + N) := CRC8_Xor_Update (CRC8_Xor_Update (0, Frame (3 .. H - 1)), Payload);
-
-         when V2_Over_V1 =>
-            declare
-               CRC : constant Byte :=
-                 CRC8_Update (CRC8_Update (0, Frame (H - V2_Header_Size .. H - 1), DVB_S2_Polynomial),
-                              Payload, DVB_S2_Polynomial);
-            begin
-               Frame (H + N) := CRC;
-               Frame (H + N + 1) := CRC8_Xor_Update (CRC8_Xor_Update (0, Frame (3 .. H - 1)), Payload) xor CRC;
-            end;
-
-         when V2_Native =>
-            Frame (H + N) := CRC8_Update (CRC8_Update (0, Frame (3 .. H - 1), DVB_S2_Polynomial),
-                                          Payload, DVB_S2_Polynomial);
-      end case;
-
-      Length := H + N + Trailer_Length (Version);
+      Frame (H + N .. H + N + TL - 1) := T (0 .. TL - 1);
+      Length := H + N + TL;
    end Encode;
+
+   procedure Encode_In_Place (Version : Framing; Command : Command_Code; Flags : Byte; Error : Boolean;
+                              Buffer : in out Byte_Array; Payload_Length : Payload_Size; Length : out Positive) is
+      N    : constant Payload_Size := Payload_Length;
+      H    : constant Positive := Header_Length (Version, N);
+      TL   : constant Positive := Trailer_Length (Version);
+      Head : Header_Buffer;
+      T    : Trailer_Buffer;
+   begin
+      Put_Header (Version, Command, Flags, Error, N, Head);
+      T := Trailer (Version, Head, H, Buffer (0 .. N - 1));
+      for I in reverse 0 .. N - 1 loop
+         Buffer (H + I) := Buffer (I);
+      end loop;
+      Buffer (0 .. H - 1) := Head (0 .. H - 1);
+      Buffer (H + N .. H + N + TL - 1) := T (0 .. TL - 1);
+      Length := H + N + TL;
+   end Encode_In_Place;
 
 end Adaflight.MSP_Port;
