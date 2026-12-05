@@ -29,6 +29,25 @@ package body Adaflight.STM32.Motors is
    Bit_0      : constant := 7;
    Bit_1      : constant := 14;
    Buffer_Size : constant := 18;
+   --  Each nibble of a frame as its four bit times, highest bit first.
+   type Nibble_Times is array (0 .. 3) of Unsigned_8;
+   Nibble_Bits : constant array (Unsigned_16 range 0 .. 15) of Nibble_Times :=
+     (0  => (Bit_0, Bit_0, Bit_0, Bit_0),
+      1  => (Bit_0, Bit_0, Bit_0, Bit_1),
+      2  => (Bit_0, Bit_0, Bit_1, Bit_0),
+      3  => (Bit_0, Bit_0, Bit_1, Bit_1),
+      4  => (Bit_0, Bit_1, Bit_0, Bit_0),
+      5  => (Bit_0, Bit_1, Bit_0, Bit_1),
+      6  => (Bit_0, Bit_1, Bit_1, Bit_0),
+      7  => (Bit_0, Bit_1, Bit_1, Bit_1),
+      8  => (Bit_1, Bit_0, Bit_0, Bit_0),
+      9  => (Bit_1, Bit_0, Bit_0, Bit_1),
+      10 => (Bit_1, Bit_0, Bit_1, Bit_0),
+      11 => (Bit_1, Bit_0, Bit_1, Bit_1),
+      12 => (Bit_1, Bit_1, Bit_0, Bit_0),
+      13 => (Bit_1, Bit_1, Bit_0, Bit_1),
+      14 => (Bit_1, Bit_1, Bit_1, Bit_0),
+      15 => (Bit_1, Bit_1, Bit_1, Bit_1));
    Input_Length : constant := Adaflight.DShot.Input_Length;
 
    --  A motor's buffer: a frame's slots, then with bidirectional DShot the
@@ -913,7 +932,7 @@ package body Adaflight.STM32.Motors is
       Slot   : constant Motor_Slot := Index;
       O      : Output renames Outputs (Slot);
       Regs   : Timer_Registers with Import, Address => Timer_Base (O.Timer);
-      Packet : Unsigned_16 :=
+      Packet : constant Unsigned_16 :=
         Adaflight.DShot.Frame (Adaflight.DShot.Frame_Value (Unsigned_16'Min (Value, 2_047)),
                                Request_Telemetry => Request, Inverted_Checksum => Bidir);
    begin
@@ -926,9 +945,15 @@ package body Adaflight.STM32.Motors is
       if not O.Configured then
          return;
       end if;
-      for I in 0 .. 15 loop
-         Buffers (Slot) (I) := (if (Packet and 16#8000#) /= 0 then Bit_1 else Bit_0);
-         Packet := Shift_Left (Packet, 1);
+      for N in 0 .. 3 loop
+         declare
+            Times : Nibble_Times renames Nibble_Bits (Shift_Right (Packet, 12 - 4 * N) and 15);
+         begin
+            Buffers (Slot) (4 * N) := Unsigned_32 (Times (0));
+            Buffers (Slot) (4 * N + 1) := Unsigned_32 (Times (1));
+            Buffers (Slot) (4 * N + 2) := Unsigned_32 (Times (2));
+            Buffers (Slot) (4 * N + 3) := Unsigned_32 (Times (3));
+         end;
       end loop;
       Buffers (Slot) (16) := 0;
       Buffers (Slot) (17) := 0;
