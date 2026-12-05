@@ -17884,3 +17884,15 @@ buffer goes, which frees 512 bytes of OMNIBUSF4 RAM for a larger reply room. A r
 
 Vector checks run `Encode_In_Place` beside `Encode` on every recorded MSP serial frame, and its frames match. The unit
 proves without assumptions. OMNIBUSF4 code grows by 232 bytes.
+
+## D973. Flash operation lists sized to their batches (2026-12-05)
+
+A flash file system output listed up to 600 device operations with 1 KB of program data, about 15 KB, and each flash
+chip procedure that drives the file system keeps one on its stack. One call never lists that many. A program step
+adds at most two operations, a flush three and a read four, and writes on the board go in 256-byte pieces, about a
+dozen operations per batch. The list now has room for 64, so each output takes about 2.6 KB, and a batch's program data
+still fits its 1 KB.
+
+Vector checks pass with that bound; they fail at 32, where one recorded write lists more. On OMNIBUSF4 the flash write
+path's stack need falls from 27,412 to below 24,044 bytes. With flash storage for USB mass storage, the deepest start
+path falls from 37,704 to 30,016 bytes, which is the OSD path. OMNIBUSF4 code shrinks by 184 bytes.
