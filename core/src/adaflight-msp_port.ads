@@ -132,6 +132,15 @@ package Adaflight.MSP_Port with SPARK_Mode is
      with Pre  => Payload'Length <= Max_Payload and then (if Version = V1 then Command <= 255),
           Post => Length = Frame_Length (Version, Payload'Length);
 
+   --  The same reply frame built where its payload lies: the payload at the
+   --  start of Buffer moves up past its header, and the frame is
+   --  Buffer (0 .. Length - 1).
+   procedure Encode_In_Place (Version : Framing; Command : Command_Code; Flags : Byte; Error : Boolean;
+                              Buffer : in out Byte_Array; Payload_Length : Payload_Size; Length : out Positive)
+     with Pre  => (if Version = V1 then Command <= 255)
+                  and then Buffer'First = 0 and then Buffer'Length >= Max_Frame,
+          Post => Length = Frame_Length (Version, Payload_Length);
+
    --  A frame goes out when the transmit buffer is empty, whatever its
    --  length, or when the frame fits the free room.
    function May_Send (Length : Natural; Buffer_Empty : Boolean; Free : Natural) return Boolean is

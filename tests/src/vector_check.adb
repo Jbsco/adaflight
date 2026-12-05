@@ -7031,6 +7031,20 @@ procedure Vector_Check is
                      Encode (MSP_Serial_Port.Version, Cmd,
                              (if Sel = 3 then Byte ((Unsigned_32 (Cmd) xor 16#5A#) mod 256) else 0),
                              Error => Result = 2, Payload => Payload (0 .. Len - 1), Frame => Frame, Length => Length);
+                     declare
+                        In_Place : Byte_Array (0 .. Max_Frame - 1) := (others => 0);
+                        In_Len   : Positive := 1;
+                     begin
+                        In_Place (0 .. Len - 1) := Payload (0 .. Len - 1);
+                        Encode_In_Place (MSP_Serial_Port.Version, Cmd,
+                                         (if Sel = 3 then Byte ((Unsigned_32 (Cmd) xor 16#5A#) mod 256) else 0),
+                                         Error => Result = 2, Buffer => In_Place, Payload_Length => Len,
+                                         Length => In_Len);
+                        Record_Int (Name & ".in_place_length", Integer_64 (Length), Integer_64 (In_Len));
+                        Record_Int (Name & ".in_place_hash",
+                                    Integer_64 (FNV_Update (FNV_Offset_Basis, Frame (0 .. Length - 1))),
+                                    Integer_64 (FNV_Update (FNV_Offset_Basis, In_Place (0 .. In_Len - 1))));
+                     end;
                      if May_Send (Length, Tx_Empty, Tx_Free) then
                         Tx_Len := Length;
                         Hdr_Len := Header_Length (MSP_Serial_Port.Version, Len);
