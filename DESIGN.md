@@ -17834,3 +17834,23 @@ Under Renode, PID task runs drop from 11,245 to 10,587 instructions, and flight 
 instructions per gyro sample. Budget drops to 16,350, and OMNIBUSF4 image shrinks by 320 bytes. Flight loops per
 second under Renode fell from 2,762 to 2,402. That seems to come from the serial task, which now runs the conversion
 and which Renode's fast image clock runs far more often than a board does.
+
+## D968. newlib Cortex-M memcpy on ARM targets (2026-12-05)
+
+ARM images link with `-nolibc`, so their `memcpy` came from the light runtime's libgnat: 78 bytes, one word per
+iteration when both pointers are word aligned and one byte at a time otherwise. `targets/stm32f4/asm/` now has newlib
+4.4.0's `memcpy-armv7m.S` with `arm_asm.h` and `arm-acle-compat.h`, unchanged from the upstream tarball and under ARM's
+BSD-3 license in each file's header. Assembled for a Cortex-M4 it equals the toolchain's own libc member, 308 bytes,
+with no instruction differing.
+
+We take that file directly, since newlib's `memcpy.S` wrapper picks a size variant under `-Os`. F4, F7, H7 and
+AT32F435 crates assemble it, and `--undefined=memcpy` makes the linker take it from the project archive ahead of
+libgnat. Host images keep their own `memcpy`.
+
+A Renode bench checked both routines against a byte loop, without a mismatch. It covered every pair of source and
+destination offsets 0 to 7, lengths 0 to 300 and 30 longer ones up to 1,100, guard bytes and return value. Aligned
+copies of 148 to 232 bytes take 0.56 to 0.60 of libgnat's instructions, and misaligned ones 0.11 to 0.5.
+
+Under Renode, PID task runs drop from 10,587 to 10,116 instructions, and flight tasks from 15,945 to 15,363
+instructions per gyro sample. Budget drops to 15,750, below what a silent fallback to libgnat's routine would cost.
+OMNIBUSF4 image grows by 274 bytes.
