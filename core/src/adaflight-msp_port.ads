@@ -102,6 +102,9 @@ package Adaflight.MSP_Port with SPARK_Mode is
    Max_Trailer : constant := 2;
    Max_Frame   : constant := Max_Header + Max_Payload + Max_Trailer;
    subtype Payload_Size is Natural range 0 .. Max_Payload;
+   --  A reply framed in place may be as long as a flash read's reply.
+   Max_Reply_Payload : constant := 4112;
+   subtype Reply_Payload_Size is Natural range 0 .. Max_Reply_Payload;
    subtype Frame_Index is Natural range 0 .. Max_Frame - 1;
    subtype Frame_Buffer is Byte_Array (Frame_Index);
    subtype Header_Index is Natural range 0 .. Max_Header - 1;
@@ -113,7 +116,7 @@ package Adaflight.MSP_Port with SPARK_Mode is
    --  reads 255), the version 2 flags, command and size, or both. In the
    --  combined framing the jumbo size follows the version 1 header and the
    --  version 2 header follows it.
-   function Header_Length (Version : Framing; Payload : Payload_Size) return Positive is
+   function Header_Length (Version : Framing; Payload : Reply_Payload_Size) return Positive is
      (case Version is
         when V1         => (if Payload >= Jumbo_Limit then 7 else 5),
         when V2_Over_V1 => (if Payload + V2_Header_Size + 1 >= Jumbo_Limit then 12 else 10),
@@ -121,7 +124,7 @@ package Adaflight.MSP_Port with SPARK_Mode is
 
    function Trailer_Length (Version : Framing) return Positive is (if Version = V2_Over_V1 then 2 else 1);
 
-   function Frame_Length (Version : Framing; Payload : Payload_Size) return Positive is
+   function Frame_Length (Version : Framing; Payload : Reply_Payload_Size) return Positive is
      (Header_Length (Version, Payload) + Payload + Trailer_Length (Version));
 
    --  The reply frame in the request's framing: an error reply carries the
@@ -136,9 +139,9 @@ package Adaflight.MSP_Port with SPARK_Mode is
    --  start of Buffer moves up past its header, and the frame is
    --  Buffer (0 .. Length - 1).
    procedure Encode_In_Place (Version : Framing; Command : Command_Code; Flags : Byte; Error : Boolean;
-                              Buffer : in out Byte_Array; Payload_Length : Payload_Size; Length : out Positive)
+                              Buffer : in out Byte_Array; Payload_Length : Reply_Payload_Size; Length : out Positive)
      with Pre  => (if Version = V1 then Command <= 255)
-                  and then Buffer'First = 0 and then Buffer'Length >= Max_Frame,
+                  and then Buffer'First = 0 and then Buffer'Length >= Max_Header + Payload_Length + Max_Trailer,
           Post => Length = Frame_Length (Version, Payload_Length);
 
    --  A frame goes out when the transmit buffer is empty, whatever its
