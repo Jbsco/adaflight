@@ -17992,3 +17992,13 @@ on every run.
 
 Under Renode, OMNIBUSF4 PID task runs drop from 7,879 to 7,537 instructions, and flight tasks from 12,718 to 12,380
 per gyro sample. Code shrinks by 368 bytes.
+
+## D982. Box word packed only when the recorder can act (2026-12-06)
+
+Each PID run packed 32 mode boxes into the flight log facts' mode flags, also while the recorder was idle. Its core
+reads those flags only at a log's start and while logging, and both follow an update where the recorder is not idle.
+The idle condition of D980 is now a board function, and the facts take a fresh box word only when it is false. Mode
+boxes and arming change in other tasks, so both uses of that condition agree within one run.
+
+Under Renode, OMNIBUSF4 PID task runs drop from 7,537 to 7,348 instructions, and flight tasks from 12,380 to 12,181
+per gyro sample. Code grows by 568 bytes.

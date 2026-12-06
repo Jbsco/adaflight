@@ -54,6 +54,9 @@ package Adaflight.STM32.Blackbox is
    procedure Set_Facts (F : Facts);
    --  Whether the recorder writes flight frames, paused or running.
    function Logging return Boolean;
+   --  Whether the recorder can do nothing on an update: stopped in normal
+   --  mode with no test-mode start pending, disarmed, and the erase box off.
+   function Idle return Boolean;
    --  Whether the header waits for the system information, which the flight
    --  builds from the configuration once per log.
    function Needs_Info return Boolean;

@@ -15,6 +15,7 @@ package body Adaflight.STM32.Blackbox is
    procedure Set_Facts (F : Facts) is null;
 
    function Logging return Boolean is (False);
+   function Idle return Boolean is (True);
 
    function Needs_Info return Boolean is (False);
 
