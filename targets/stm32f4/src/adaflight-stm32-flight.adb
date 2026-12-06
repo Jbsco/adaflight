@@ -3311,7 +3311,9 @@ package body Adaflight.STM32.Flight is
       for A in Adaflight.Axes.Axis loop
          F.Conditions.PID_D (Adaflight.Axes.Axis'Pos (A)) := Integer_32 (Profile.Gains (A).D);
       end loop;
-      F.Slow.Flight_Mode_Flags := Box_Word;
+      if not Adaflight.STM32.Blackbox.Idle then
+         F.Slow.Flight_Mode_Flags := Box_Word;
+      end if;
       if Adaflight.STM32.Blackbox.Logging then
          Frame_Facts;
       end if;

@@ -137,6 +137,11 @@ package body Adaflight.STM32.Blackbox is
 
    function Logging return Boolean is (L.State in Core.Paused | Core.Running);
 
+   function Idle return Boolean is
+     (L.State = Core.Stopped and then C.Mode = Core.Normal and then not L.Started_In_Test_Mode
+      and then not Adaflight.STM32.Pilot.Armed
+      and then not Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Blackbox_Erase));
+
    function Needs_Info return Boolean is
      (L.State in Core.Prepare_Log_File .. Core.Send_Sysinfo and then not Info_Set);
 
@@ -315,10 +320,7 @@ package body Adaflight.STM32.Blackbox is
          end if;
       end Finish_Update;
    begin
-      if L.State = Core.Stopped and then C.Mode = Core.Normal and then not L.Started_In_Test_Mode
-        and then not Adaflight.STM32.Pilot.Armed
-        and then not Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Blackbox_Erase)
-      then
+      if Idle then
          Finish_Update;
          return;
       end if;
