@@ -17955,3 +17955,14 @@ Under Renode, flight tasks drop from 14,260 to 13,286 instructions per gyro samp
 come from fewer cycles per instruction, which Renode does not model. STM32F7 and H7 builds run their hot code from
 ITCM, where D659 found no gain from `-O2` on a Talon, and AT32F435 builds are unmeasured, so the feature stays off on
 those.
+
+## D979. DShot nibbles filled from a word table (2026-12-06)
+
+A DShot frame's 16 timer slots came from a table of bytes, widened one slot at a time in a loop over the four
+nibbles, with the slot index computed for each store. The table now has a 32-bit word per slot, and the four nibbles
+are filled by an inlined procedure with constant offsets, so each slot is one load and one store. The buffer keeps
+its volatile components, since DMA reads it.
+
+Under Renode, OMNIBUSF4 PID task runs drop from 8,445 to 8,294
+instructions, and flight tasks from 13,286 to 13,142 per gyro sample. Code grows by 192 bytes, the table's wider
+entries.
