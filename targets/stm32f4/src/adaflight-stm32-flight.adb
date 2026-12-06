@@ -3214,10 +3214,8 @@ package body Adaflight.STM32.Flight is
       Active : constant Adaflight.Modes.Mask := Adaflight.STM32.Pilot.Active_Boxes;
       Word   : Unsigned_32 := 0;
    begin
-      for B in Adaflight.Modes.Box loop
-         if Adaflight.Modes.Box'Pos (B) < 32 and then Active (B) then
-            Word := Word or Shift_Left (1, Adaflight.Modes.Box'Pos (B));
-         end if;
+      for B in Adaflight.Modes.Box'First .. Adaflight.Modes.Box'Val (31) loop
+         Word := Word or Shift_Left (Unsigned_32 (Boolean'Pos (Active (B))), Adaflight.Modes.Box'Pos (B));
       end loop;
       return Word;
    end Box_Word;
@@ -3241,10 +3239,11 @@ package body Adaflight.STM32.Flight is
       return (if Seconds in 0 .. Integer_64 (Unsigned_32'Last) then Unsigned_32 (Seconds) else 0);
    end GPS_Epoch;
 
-   --  What the log reads from the flight before the pass.
-   function Log_Inputs (Now_Us : Unsigned_32) return Adaflight.STM32.Blackbox.Facts is
-      pragma Unreferenced (Now_Us);
-      F : Adaflight.STM32.Blackbox.Facts;
+   --  What the log reads from the flight before the pass, filled in place.
+   Facts_Now : Adaflight.STM32.Blackbox.Facts;
+
+   procedure Update_Log_Facts is
+      F : Adaflight.STM32.Blackbox.Facts renames Facts_Now;
       Profile : Adaflight.PID_Profile.Profile renames Adaflight.STM32.Pilot.Profile.all;
 
       procedure Frame_Facts is
@@ -3316,8 +3315,7 @@ package body Adaflight.STM32.Flight is
       if Adaflight.STM32.Blackbox.Logging then
          Frame_Facts;
       end if;
-      return F;
-   end Log_Inputs;
+   end Update_Log_Facts;
 
    --  The servo mixer's values in the MSP servo reply.
    procedure Show_Servos is
@@ -3334,7 +3332,8 @@ package body Adaflight.STM32.Flight is
       Asked    : Adaflight.Arming.Outputs;
       Trims    : Adaflight.Config_Groups.Integer_16_List_2 renames Config.Accelerometer_Config.Accelerometer_Trims;
    begin
-      Adaflight.STM32.Blackbox.Set_Facts (Log_Inputs (Before));
+      Update_Log_Facts;
+      Adaflight.STM32.Blackbox.Set_Facts (Facts_Now);
       if Adaflight.STM32.Blackbox.Needs_Info then
          Adaflight.STM32.Blackbox.Set_Info (Adaflight.Blackbox_Info.Sysinfo_Of
            (Config, Log_Facts, Wing => Adaflight.Build_Features.Wing));

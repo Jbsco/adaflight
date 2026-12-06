@@ -17928,3 +17928,13 @@ Motor values in a DShot write, and the gyro counts kept for the raw readings rep
 keeps the helper's bound. A host check over every finite float found no difference from the old results in either
 path. Under Renode, OMNIBUSF4 flight tasks drop from 14,842 to 14,748 instructions per gyro sample, and its code
 shrinks by 120 bytes.
+
+## D977. Flight log facts filled in place (2026-12-05)
+
+Each PID run built the flight log's facts as a 232-byte record with every field at its default, then returned it by
+value to the board's log. The facts now live in one record that each run fills in place. The log reads the fields
+that every run writes, and the rest only while logging, when every run writes them too.
+
+The box word packs the first 32 mode boxes with one shift each, without a branch per box and without testing the
+other boxes. Under Renode, OMNIBUSF4 PID task runs drop from 9,596 to 9,110 instructions, and flight tasks from
+14,748 to 14,260 instructions per gyro sample. Code grows by 128 bytes and RAM by 232 bytes.
