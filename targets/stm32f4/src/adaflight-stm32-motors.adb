@@ -30,7 +30,7 @@ package body Adaflight.STM32.Motors is
    Bit_1      : constant := 14;
    Buffer_Size : constant := 18;
    --  Each nibble of a frame as its four bit times, highest bit first.
-   type Nibble_Times is array (0 .. 3) of Unsigned_8;
+   type Nibble_Times is array (0 .. 3) of Unsigned_32;
    Nibble_Bits : constant array (Unsigned_16 range 0 .. 15) of Nibble_Times :=
      (0  => (Bit_0, Bit_0, Bit_0, Bit_0),
       1  => (Bit_0, Bit_0, Bit_0, Bit_1),
@@ -945,16 +945,21 @@ package body Adaflight.STM32.Motors is
       if not O.Configured then
          return;
       end if;
-      for N in 0 .. 3 loop
-         declare
+      declare
+         procedure Put_Nibble (N : Natural) with Inline_Always is
             Times : Nibble_Times renames Nibble_Bits (Shift_Right (Packet, 12 - 4 * N) and 15);
          begin
-            Buffers (Slot) (4 * N) := Unsigned_32 (Times (0));
-            Buffers (Slot) (4 * N + 1) := Unsigned_32 (Times (1));
-            Buffers (Slot) (4 * N + 2) := Unsigned_32 (Times (2));
-            Buffers (Slot) (4 * N + 3) := Unsigned_32 (Times (3));
-         end;
-      end loop;
+            Buffers (Slot) (4 * N) := Times (0);
+            Buffers (Slot) (4 * N + 1) := Times (1);
+            Buffers (Slot) (4 * N + 2) := Times (2);
+            Buffers (Slot) (4 * N + 3) := Times (3);
+         end Put_Nibble;
+      begin
+         Put_Nibble (0);
+         Put_Nibble (1);
+         Put_Nibble (2);
+         Put_Nibble (3);
+      end;
       Buffers (Slot) (16) := 0;
       Buffers (Slot) (17) := 0;
       Regs.DIER := Regs.DIER and not O.Source;
