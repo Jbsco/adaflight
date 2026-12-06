@@ -106,14 +106,17 @@ package Adaflight.STM32.Control is
    function Chirp_Repeat_Total return Natural;
    function Chirp_Repeat_Current return Natural;
    function Chirp_Series_Finished return Boolean;
-   --  One PID loop pass: the yaw reset when the sticks ask for it, the RC
-   --  command, the controller with the runaway check, the mix, and the
-   --  servos when the mixer drives them, with the flight log and the PID
-   --  audio as the pass's conditions name them; Asked is what the runaway
-   --  check asked.
+   --  The next pass's inputs, which the flight fills in place, and what
+   --  the runaway check asked on the last pass.
+   Next : Inputs;
+   Step : Adaflight.Arming.Outputs;
+   --  One PID loop pass over Next: the yaw reset when the sticks ask for
+   --  it, the RC command, the controller with the runaway check, the mix,
+   --  and the servos when the mixer drives them, with the flight log and
+   --  the PID audio as the pass's conditions name them.
    procedure Pass
-     (I : Inputs; Gyro_Abs : Adaflight.Arming.Axis_Rates_Dps; Channels : Adaflight.RC_Command.Channel_Values;
-      Resets_Yaw, Log_Device, CLI_Open, PID_Audio : Boolean; Asked : out Adaflight.Arming.Outputs);
+     (Gyro_Abs : Adaflight.Arming.Axis_Rates_Dps; Channels : Adaflight.RC_Command.Channel_Values;
+      Resets_Yaw, Log_Device, CLI_Open, PID_Audio : Boolean);
    --  Whether the mixer's throttle step changed on the last pass, which
    --  moves the gyro's dynamic lowpass, and the throttle it moved to.
    function Throttle_Step_Changed return Boolean;
