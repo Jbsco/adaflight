@@ -18012,3 +18012,11 @@ to 7,237 instructions, and flight tasks from 12,181 to 12,077 per gyro sample. C
 
 Library-level mixer and controller input records, filled in place like D981's, made each PID run 32 instructions
 longer and code 776 bytes larger, so those inputs stay locals.
+
+## D984. Proof selection by code changes (2026-12-06)
+
+A pull request's proof job proved every core unit whose file changed, and every dependent of a changed
+specification. A comment edit in a widely used specification such as `Maths` therefore sent most of the core to
+proof, although a comment cannot undo a proof. The selection now compares each changed file's Ada text with its fork
+point, without comments and with spacing collapsed, and leaves out a file that matches. A branch that changes
+`Lerp`'s body and the comments in `maths.ads` selects one unit, against 70 before.
