@@ -8,7 +8,8 @@ nightly run; with --shard k/n, the k-th of n groups of about equal source, count
 generic's source for its instantiation; with --shards, the number of groups the selection
 needs for a group to cover no more source than one of the nightly run's six, each with a
 unit. A naming variant (a stem with a double underscore), which the core project takes in
-place of its default by a scenario variable, is left out.
+place of its default by a scenario variable, is left out. A file whose Ada text, comments
+and spacing aside, matches its fork point counts as unchanged.
 Usage: changed-units.py <base-ref> | --all [--shard k/n | --shards]."""
 import pathlib
 import re
@@ -53,6 +54,21 @@ if base == "--all":
 else:
     changed = subprocess.run(["git", "diff", "--name-only", f"{base}...HEAD"],
                              check=True, capture_output=True, text=True).stdout.split()
+    fork = subprocess.run(["git", "merge-base", base, "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+
+    def flat(text):
+        """Ada text without comments, its spacing collapsed."""
+        return " ".join(re.sub(r"--[^\n]*", "", text).split())
+
+    def same_code(name):
+        """Whether a file's Ada text, comments and spacing aside, is what it was at the fork point."""
+        old = subprocess.run(["git", "show", f"{fork}:{name}"], capture_output=True, text=True)
+        path = pathlib.Path(name)
+        if old.returncode != 0 or not path.exists():
+            return False
+        return flat(old.stdout) == flat(path.read_text())
+
+    changed = [name for name in changed if not same_code(name)]
 selected = {pathlib.Path(c).stem for c in changed
             if c.startswith("core/src/") and c.endswith((".ads", ".adb")) and "__" not in pathlib.Path(c).stem}
 
