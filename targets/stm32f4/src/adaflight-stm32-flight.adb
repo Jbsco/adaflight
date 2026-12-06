@@ -2750,9 +2750,9 @@ package body Adaflight.STM32.Flight is
 
    --  A filtered rate as the raw readings reply's counts.
    function Counts (Rate : Float) return Integer_16 is
-      Scaled : constant Float := Float'Unbiased_Rounding (Rate / Gyro_Settings.Scale);
+      Scaled : constant Float := Rate / Gyro_Settings.Scale;
    begin
-      return Integer_16 (Float'Max (-32_768.0, Float'Min (32_767.0, Scaled)));
+      return Integer_16 (Adaflight.Maths.Round_Half_Even (Float'Max (-32_768.0, Float'Min (32_767.0, Scaled))));
    end Counts;
 
    --  The dynamic notch's deferred step between two readings of the clock,

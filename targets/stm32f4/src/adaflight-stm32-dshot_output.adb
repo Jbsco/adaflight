@@ -2,6 +2,7 @@ with Adaflight.DShot_Bitbang;
 with Adaflight.DShot_Debug;
 with Adaflight.STM32.Debug_Values;
 with Adaflight.DShot_Command.Blocking_Run;
+with Adaflight.Maths;
 with Adaflight.MSP_Motor_In;
 with Adaflight.STM32.Motors;
 with Adaflight.STM32.Time;
@@ -289,7 +290,7 @@ package body Adaflight.STM32.DShot_Output is
          declare
             Clamped : constant Float := Float'Max (0.0, Float'Min (2_047.0, Float (Values (M))));
          begin
-            Write_Int (Queue, M, Interfaces.Unsigned_16 (Float'Unbiased_Rounding (Clamped)));
+            Write_Int (Queue, M, Interfaces.Unsigned_16 (Adaflight.Maths.Round_Half_Even (Clamped)));
          end;
       end loop;
       if Adaflight.STM32.Motors.Bitbang_On then
