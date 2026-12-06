@@ -18002,3 +18002,13 @@ boxes and arming change in other tasks, so both uses of that condition agree wit
 
 Under Renode, OMNIBUSF4 PID task runs drop from 7,537 to 7,348 instructions, and flight tasks from 12,380 to 12,181
 per gyro sample. Code grows by 568 bytes.
+
+## D983. Motor DMA streams restarted in one call (2026-12-06)
+
+Each DShot frame stopped its motor's stream, waited for it to stop, cleared its flags, set its count and started it
+again in five calls, each finding the stream's registers again. A restart call now does all five on one register
+block, and the AT32F435 body composes it from its own calls. Under Renode, OMNIBUSF4 PID task runs drop from 7,348
+to 7,237 instructions, and flight tasks from 12,181 to 12,077 per gyro sample. Code shrinks by 56 bytes.
+
+Library-level mixer and controller input records, filled in place like D981's, made each PID run 32 instructions
+longer and code 776 bytes larger, so those inputs stay locals.

@@ -47,6 +47,9 @@ package Adaflight.STM32.DMA is
    procedure Start (S : Stream) with Inline;
    --  A new count of transfers for a stopped stream.
    procedure Set_Count (S : Stream; Count : Natural) with Inline;
+   --  A stream started again with a new count of transfers: off, a wait of
+   --  at most Spins reads for it to stop, its flags cleared, the count, on.
+   procedure Restart (S : Stream; Count : Natural; Spins : Positive);
    function Running (S : Stream) return Boolean with Inline;
    function Remaining (S : Stream) return Natural with Inline;
    --  A stream's transfer complete and transfer error flags.
