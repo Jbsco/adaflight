@@ -22,6 +22,7 @@ package body Adaflight.STM32.Blackbox is
    use type Interfaces.Unsigned_32;
    use type Adaflight.Blackbox_Header.Device_Kind;
    use type Adaflight.Blackbox.Log_State;
+   use type Adaflight.Blackbox.Log_Mode;
    use type Adaflight.STM32.USART.Number;
    package Core renames Adaflight.Blackbox;
    package Header renames Adaflight.Blackbox_Header;
@@ -274,9 +275,53 @@ package body Adaflight.STM32.Blackbox is
    --  the mixer hold, the boxes, then the recorder's iteration; the port
    --  returns to the MSP when the log closes and leaves it when it opens.
    procedure Update is
-      Motors  : constant Natural := Natural'Min (Core.Motor_Count, Adaflight.STM32.Control.Motor_Count);
-      Ignored : Boolean;
+      Motors : constant Natural := Natural'Min (Core.Motor_Count, Adaflight.STM32.Control.Motor_Count);
+
+      procedure Finish_Update is
+         Ignored : Boolean;
+      begin
+         Flush;
+         if L.State = Core.Stopped or else L.State = Core.Disabled then
+            Info_Set := False;
+         end if;
+         if L.Writer.Flushes /= Header_Flushes then
+            Header_Flushes := L.Writer.Flushes;
+            if C.Device = Header.Flash then
+               Adaflight.STM32.Flash_Chip.Flush (True, Ignored);
+            end if;
+         end if;
+         if L.Flush_Requests /= Flushes then
+            Flushes := L.Flush_Requests;
+            if C.Device = Header.Flash then
+               Adaflight.STM32.Flash_Chip.Flush (False, Ignored);
+            end if;
+         end if;
+         if L.Erase_Requests /= Erases then
+            Erases := L.Erase_Requests;
+            if C.Device = Header.Flash then
+               Adaflight.STM32.Flash_Chip.Erase_Completely;
+            end if;
+         end if;
+         if L.Closes /= Closes then
+            Closes := L.Closes;
+            Held := False;
+            if C.Device = Header.Flash then
+               Adaflight.STM32.Flash_Chip.Close;
+            end if;
+         end if;
+         if L.Opens /= Opens then
+            Opens := L.Opens;
+            Held := Shared;
+         end if;
+      end Finish_Update;
    begin
+      if L.State = Core.Stopped and then C.Mode = Core.Normal and then not L.Started_In_Test_Mode
+        and then not Adaflight.STM32.Pilot.Armed
+        and then not Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Blackbox_Erase)
+      then
+         Finish_Update;
+         return;
+      end if;
       In_Flight.Now_Us := Adaflight.STM32.Time.Micros;
       In_Flight.Armed := Adaflight.STM32.Pilot.Armed;
       In_Flight.Blackbox_Box := Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Blackbox);
@@ -305,39 +350,7 @@ package body Adaflight.STM32.Blackbox is
       end if;
       In_Flight.Conditions.Motors := Header.Motor_Count'Min (Header.Motor_Count'Last, Motors);
       Core.Update (L, C, In_Flight, Buffer, Stream);
-      Flush;
-      if L.State = Core.Stopped or else L.State = Core.Disabled then
-         Info_Set := False;
-      end if;
-      if L.Writer.Flushes /= Header_Flushes then
-         Header_Flushes := L.Writer.Flushes;
-         if C.Device = Header.Flash then
-            Adaflight.STM32.Flash_Chip.Flush (True, Ignored);
-         end if;
-      end if;
-      if L.Flush_Requests /= Flushes then
-         Flushes := L.Flush_Requests;
-         if C.Device = Header.Flash then
-            Adaflight.STM32.Flash_Chip.Flush (False, Ignored);
-         end if;
-      end if;
-      if L.Erase_Requests /= Erases then
-         Erases := L.Erase_Requests;
-         if C.Device = Header.Flash then
-            Adaflight.STM32.Flash_Chip.Erase_Completely;
-         end if;
-      end if;
-      if L.Closes /= Closes then
-         Closes := L.Closes;
-         Held := False;
-         if C.Device = Header.Flash then
-            Adaflight.STM32.Flash_Chip.Close;
-         end if;
-      end if;
-      if L.Opens /= Opens then
-         Opens := L.Opens;
-         Held := Shared;
-      end if;
+      Finish_Update;
    end Update;
 
    procedure Disarmed (Reason : Adaflight.Arming.Disarm_Reason; Now_Us, Now_Ms : Interfaces.Unsigned_32) is
