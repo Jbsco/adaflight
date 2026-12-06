@@ -17938,3 +17938,20 @@ that every run writes, and the rest only while logging, when every run writes th
 The box word packs the first 32 mode boxes with one shift each, without a branch per box and without testing the
 other boxes. Under Renode, OMNIBUSF4 PID task runs drop from 9,596 to 9,110 instructions, and flight tasks from
 14,748 to 14,260 instructions per gyro sample. Code grows by 128 bytes and RAM by 232 bytes.
+
+## D978. Flight loop units built for speed on large F4 boards (2026-12-05)
+
+STM32F4 images built every unit for size. On STM32F4 boards of 1024 KB or more, the speed units build feature now
+builds 15 core units at `-O2`: scheduler, PID controller, filters, mixer and their helpers. Nine board units go the
+same way: motor output, DMA, timers, time, control, SPI and the gyro. Every other unit stays at `-Os`, and 512 KB
+builds are unchanged.
+
+On a Mini Magnum 2 (OMNIBUSF4, STM32F405 at 168 MHz, USB power), the flight loop runs at 4,651 Hz against 3,569 Hz.
+The PID task averages 95 µs against 110 µs. In PID loop debug mode the controller takes 27.5 µs against 31.6 µs and
+the motor update 33.0 µs against 43.0 µs. Code grows by 21.8 KB. A whole image at `-O2` reached 4,634 Hz for 104.6
+KB more code. The 15 core units alone reached 4,427 Hz for 15.5 KB.
+
+Under Renode, flight tasks drop from 14,260 to 13,286 instructions per gyro sample, so most of the gain appears to
+come from fewer cycles per instruction, which Renode does not model. STM32F7 and H7 builds run their hot code from
+ITCM, where D659 found no gain from `-O2` on a Talon, and AT32F435 builds are unmeasured, so the feature stays off on
+those.
