@@ -17919,3 +17919,12 @@ margin on OMNIBUSF4 and 5,848 on BETAFPVF435. OMNIBUSF4 code grows by 64 bytes.
 catches a fallback to libgnat's routine only in the OMNIBUSF4 image it runs. The check runs in every target build. A
 build without `--undefined=memcpy` linked libgnat's 78-byte routine and failed it. OMNIBUSF4 and MATEKH743 builds
 pass it.
+
+## D976. Core rounding on flight paths (2026-12-05)
+
+Motor values in a DShot write, and the gyro counts kept for the raw readings reply, rounded through the runtime's
+`Float'Unbiased_Rounding`. That 232-byte routine ran once per motor and once per axis in each loop. Both now use
+`Maths.Round_Half_Even`, which converts inline and corrects ties to even. The counts clamp before they round, which
+keeps the helper's bound. A host check over every finite float found no difference from the old results in either
+path. Under Renode, OMNIBUSF4 flight tasks drop from 14,842 to 14,748 instructions per gyro sample, and its code
+shrinks by 120 bytes.
