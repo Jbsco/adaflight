@@ -28,6 +28,9 @@ BOARD_NAME="${BOARD:-$DEFAULT_BOARD}"
 ADAFLIGHT_DEBUG_VALUES="$(python3 ../../tools/featuregen.py --feature Debug_Values ../../third_party/board-configs/configs \
     "$BOARD_NAME" "${FEATURES:-}")"
 export ADAFLIGHT_DEBUG_VALUES
+ADAFLIGHT_SPEED_UNITS="$(python3 ../../tools/featuregen.py --feature Speed_Units ../../third_party/board-configs/configs \
+    "$BOARD_NAME" "${FEATURES:-}")"
+export ADAFLIGHT_SPEED_UNITS
 ADAFLIGHT_FLIGHT_PLAN="$(python3 ../../tools/featuregen.py --feature Flight_Plan ../../third_party/board-configs/configs \
     "$BOARD_NAME" "${FEATURES:-}")"
 export ADAFLIGHT_FLIGHT_PLAN

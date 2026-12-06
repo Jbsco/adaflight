@@ -81,6 +81,8 @@ FEATURES = [
     ("Wing", None, "The wing build: fixed-wing flight in place of the multirotor-only features."),
     ("Flight_Plan", None, "The flight plan: its waypoint command and its map on the OSD."),
     ("Board_Checks", 1024, "The run-time checks of the board crate."),
+    ("Speed_Units", None, "The flight loop's units built for speed beside the rest built for size, on STM32F4 boards of "
+                          "1024 KB or more."),
     ("Packed_Data", -1024, "Named tables, strings and initialized data kept compressed in flash, unpacked at start "
                            "(STM32F7)."),
 ]
@@ -122,6 +124,8 @@ def selection(flash_kb: int, changes: str, defines: frozenset = frozenset(), mcu
     if flysky_default and flash_kb < 1024:
         chosen["FlySky_Receiver"] = True
         chosen["CC2500_Receiver"] = False
+    # STM32F4 code runs from flash with wait states, where the flight loop's units built for speed run faster.
+    chosen["Speed_Units"] = mcu.startswith("STM32F4") and flash_kb >= 1024
     # The SDIO card needs an SDMMC controller port, which H7 builds have.
     chosen["SDIO_Card"] = mcu.startswith("STM32H7") and "SDIO_DEVICE" in defines
     by_key = {name.lower(): name for name, _, _ in FEATURES}
