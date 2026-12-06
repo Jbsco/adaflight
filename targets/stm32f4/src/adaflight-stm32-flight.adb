@@ -3214,10 +3214,8 @@ package body Adaflight.STM32.Flight is
       Active : constant Adaflight.Modes.Mask := Adaflight.STM32.Pilot.Active_Boxes;
       Word   : Unsigned_32 := 0;
    begin
-      for B in Adaflight.Modes.Box loop
-         if Adaflight.Modes.Box'Pos (B) < 32 and then Active (B) then
-            Word := Word or Shift_Left (1, Adaflight.Modes.Box'Pos (B));
-         end if;
+      for B in Adaflight.Modes.Box'First .. Adaflight.Modes.Box'Val (31) loop
+         Word := Word or Shift_Left (Unsigned_32 (Boolean'Pos (Active (B))), Adaflight.Modes.Box'Pos (B));
       end loop;
       return Word;
    end Box_Word;
