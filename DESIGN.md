@@ -17981,3 +17981,14 @@ condition requires to be clear already.
 
 On a Mini Magnum 2, PID subprocesses fall from 7.9 to 2.7 µs. Under Renode, OMNIBUSF4 PID task runs drop from 8,294
 to 7,879 instructions, and flight tasks from 13,142 to 12,718 per gyro sample. Code grows by 16 bytes.
+
+## D981. Control pass inputs filled in place (2026-12-06)
+
+Each PID run built control pass inputs as a fresh record from defaults, then its pass copied them into its own
+state and copied a runaway check's step back out to flight. Inputs now live in one visible record that flight fills
+in place, and flight applies that step where its pass leaves it. Every reader of those inputs runs inside a pass,
+after flight has filled them. Every field is written on each run except launch inputs, which only wing builds write,
+on every run.
+
+Under Renode, OMNIBUSF4 PID task runs drop from 7,879 to 7,537 instructions, and flight tasks from 12,718 to 12,380
+per gyro sample. Code shrinks by 368 bytes.
