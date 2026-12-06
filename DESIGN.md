@@ -17966,3 +17966,18 @@ its volatile components, since DMA reads it.
 Under Renode, OMNIBUSF4 PID task runs drop from 8,445 to 8,294
 instructions, and flight tasks from 13,286 to 13,142 per gyro sample. Code grows by 192 bytes, the table's wider
 entries.
+
+## D980. Blackbox inputs gathered only when the recorder can act (2026-12-06)
+
+Each PID run gathered recorder inputs (clock, arming, three mode boxes, device state) and ran its core, also with
+the log stopped. A stopped recorder in normal mode only starts on arming or erases on the erase box. Board's update
+now returns early while the log is stopped in normal mode, no test-mode start is pending, and neither arming nor
+erase box is on. That path still drains its ring and services flush, erase, close and open requests, which a disarm
+can raise as a log stops.
+
+Nothing outside that update reads the inputs it skips. Core's free-space field is written only there and read only
+while logging. Setting a full device's state to stopped again changes nothing but the test-mode flag, which the
+condition requires to be clear already.
+
+On a Mini Magnum 2, PID subprocesses fall from 7.9 to 2.7 µs. Under Renode, OMNIBUSF4 PID task runs drop from 8,294
+to 7,879 instructions, and flight tasks from 13,142 to 12,718 per gyro sample. Code grows by 16 bytes.
