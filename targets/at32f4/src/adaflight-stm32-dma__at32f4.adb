@@ -132,6 +132,14 @@ package body Adaflight.STM32.DMA is
       R.DTCNT := Unsigned_32 (Count);
    end Set_Count;
 
+   procedure Restart (S : Stream; Count : Natural; Spins : Positive) is
+   begin
+      Stop (S, Spins);
+      Clear_Flags (S);
+      Set_Count (S, Count);
+      Start (S);
+   end Restart;
+
    function Running (S : Stream) return Boolean is
       R : Channel_Registers with Import, Address => Channel_Address (S);
    begin

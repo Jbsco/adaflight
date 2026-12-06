@@ -963,10 +963,7 @@ package body Adaflight.STM32.Motors is
       Buffers (Slot) (16) := 0;
       Buffers (Slot) (17) := 0;
       Regs.DIER := Regs.DIER and not O.Source;
-      DMA.Stop (O.Stream, 1_000);
-      DMA.Clear_Flags (O.Stream);
-      DMA.Set_Count (O.Stream, Buffer_Size);
-      DMA.Start (O.Stream);
+      DMA.Restart (O.Stream, Buffer_Size, Spins => 1_000);
       Sources (O.Timer) := Sources (O.Timer) or O.Source;
    end Send_Frame;
 
