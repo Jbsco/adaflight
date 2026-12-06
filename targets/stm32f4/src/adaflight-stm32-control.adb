@@ -38,10 +38,9 @@ package body Adaflight.STM32.Control is
    Stabilised   : Boolean := False;
    Iterm_Reset  : Boolean := True;
    Anti_Gravity : Boolean := False;
-   Current      : Inputs;
+   Current      : Inputs renames Next;
    Sensed       : Adaflight.Arming.Inputs;
    Channels     : Adaflight.RC_Command.Channel_Values := (others => 1_500.0);
-   Step         : Adaflight.Arming.Outputs;
    Step_Changed : Boolean := False;
    Last_Step    : Integer range -1 .. Adaflight.Mixer.Dyn_LPF_Throttle_Steps := -1;
    Servo_Settings : Adaflight.Servo_Mixer.Settings;
@@ -400,10 +399,9 @@ package body Adaflight.STM32.Control is
       Blackbox_Update => Run_Blackbox);
 
    procedure Pass
-     (I : Inputs; Gyro_Abs : Adaflight.Arming.Axis_Rates_Dps; Channels : Adaflight.RC_Command.Channel_Values;
-      Resets_Yaw, Log_Device, CLI_Open, PID_Audio : Boolean; Asked : out Adaflight.Arming.Outputs) is
+     (Gyro_Abs : Adaflight.Arming.Axis_Rates_Dps; Channels : Adaflight.RC_Command.Channel_Values;
+      Resets_Yaw, Log_Device, CLI_Open, PID_Audio : Boolean) is
    begin
-      Current := I;
       Sensed.Gyro_Abs_Dps := Gyro_Abs;
       Control.Channels := Channels;
       Step := (others => <>);
@@ -413,7 +411,6 @@ package body Adaflight.STM32.Control is
         ((Wing_Launch => Adaflight.Build_Features.Wing),
          (Resets_Yaw => Resets_Yaw, Uses_Servos => Servo_State.Uses_Servos, Log_Device => Log_Device,
           CLI_Open => CLI_Open, PID_Audio => PID_Audio));
-      Asked := Step;
    end Pass;
 
    function Held (Value : Float) return Adaflight.Mixer.Motor_Value is

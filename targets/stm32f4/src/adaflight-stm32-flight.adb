@@ -3328,8 +3328,7 @@ package body Adaflight.STM32.Flight is
    procedure Run_Control (Before : Unsigned_32) is
       Channels : constant Adaflight.RC_Command.Channel_Values := Flight_Channels;
       Mode     : constant Adaflight.Mixer_Init.Mixer_Mode := Adaflight.STM32.Pilot.Mixer_Mode;
-      I        : Adaflight.STM32.Control.Inputs;
-      Asked    : Adaflight.Arming.Outputs;
+      I        : Adaflight.STM32.Control.Inputs renames Adaflight.STM32.Control.Next;
       Trims    : Adaflight.Config_Groups.Integer_16_List_2 renames Config.Accelerometer_Config.Accelerometer_Trims;
    begin
       Update_Log_Facts;
@@ -3380,15 +3379,14 @@ package body Adaflight.STM32.Flight is
          Adaflight.STM32.Control.Set_Servo_Config (Config);
       end if;
       Adaflight.STM32.Control.Pass
-        (I, Gyro_Abs, Channels,
+        (Gyro_Abs, Channels,
          Resets_Yaw  => Adaflight.Core_Loop.Resets_Yaw
                           (Adaflight.STM32.Pilot.Sticks_Arm, Channels (Adaflight.RC_Command.Throttle_Channel),
                            Natural (Config.Rx_Config.Mincheck), Mode, Config.Servo_Config.Tri_Unarmed_Servo /= 0),
          Log_Device  => Adaflight.STM32.Blackbox.Device_Set,
          CLI_Open    => Session.Open,
-         PID_Audio   => Adaflight.STM32.Pilot.PID_Audio_Present,
-         Asked       => Asked);
-      Apply (Asked);
+         PID_Audio   => Adaflight.STM32.Pilot.PID_Audio_Present);
+      Apply (Adaflight.STM32.Control.Step);
       if Adaflight.STM32.Control.Uses_Servos then
          Show_Servos;
       end if;
