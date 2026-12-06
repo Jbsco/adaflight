@@ -280,9 +280,8 @@ package body Adaflight.Maths with SPARK_Mode is
    ----------
 
    function Lerp (From : Signal; To : Signal; K : Unit_Interval) return Signal is
-      R : constant Float := From + K * (To - From);
    begin
-      return Float'Max (-Signal_Bound, Float'Min (Signal_Bound, R));
+      return From + K * (To - From);
    end Lerp;
 
    ---------------

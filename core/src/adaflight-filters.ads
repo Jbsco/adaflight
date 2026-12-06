@@ -2,7 +2,7 @@
 --
 --  Each filter is a record holding its coefficients and its state. Apply
 --  advances the state by one sample and returns the output. The state of
---  every recursive filter is saturated at the Signal bound by Lerp or by
+--  every recursive filter stays within the Signal bound, through Lerp or
 --  Constrain_F, so a filter output is a Signal by type and no filter can
 --  produce an infinity whatever its input history.
 
