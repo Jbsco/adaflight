@@ -7,8 +7,8 @@ The image starts on Renode's STM32F4 platform with the core coupled RAM mapped, 
 core stub. Hooks on each call of the flight unit's Run_Task count the instructions each gyro, filter and PID task run
 executes. After start-up the debug values are set to the PID loop mode, and over half an emulated second the script
 reports the instructions per task run, their sum per gyro sample, the flight loops per second and the median of each
-of the PID loop's four stage times. Stage times run at 100 MIPS, so they are about a third of a board's. With --budget
-the run fails when the sum per gyro sample exceeds it.
+of the PID loop's four stage times. Stage times run at 100 MIPS. With --budget the run fails when the sum per gyro
+sample exceeds it.
 """
 import argparse
 import os
