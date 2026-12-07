@@ -2,6 +2,7 @@ with Ada.Real_Time; use Ada.Real_Time;
 with Ada.Unchecked_Conversion;
 with Interfaces; use Interfaces;
 with System;
+with System.Machine_Code;
 package body Adaflight.STM32.Time is
    --  The debug exception and monitor control register enables the trace
    --  unit whose cycle counter the data watchpoint block keeps.
@@ -14,11 +15,40 @@ package body Adaflight.STM32.Time is
    Trace_Enable         : constant Unsigned_32 := 2 ** 24;
    Cycle_Counter_Enable : constant Unsigned_32 := 1;
 
+   --  Microseconds at a cycle count, to which Micros adds the cycles since.
+   --  The pair moves with interrupts off, before the 32-bit count can wrap
+   --  past it, and is in use from Init on.
+   Anchor_Us     : Unsigned_32 := 0 with Volatile;
+   Anchor_Cycles : Unsigned_32 := 0 with Volatile;
+   Anchored      : Boolean := False with Volatile;
+   Stale_Cycles  : constant := 2 ** 31;
+
+   function Clock_Micros return Unsigned_32;
+
+   function Mask_Interrupts return Unsigned_32 is
+      Was : Unsigned_32;
+   begin
+      System.Machine_Code.Asm
+        ("mrs %0, primask" & ASCII.LF & ASCII.HT & "cpsid i",
+         Outputs => Unsigned_32'Asm_Output ("=r", Was), Volatile => True);
+      return Was;
+   end Mask_Interrupts;
+
+   procedure Restore_Interrupts (Was : Unsigned_32) is
+   begin
+      System.Machine_Code.Asm ("msr primask, %0", Inputs => Unsigned_32'Asm_Input ("r", Was), Volatile => True);
+   end Restore_Interrupts;
+
    procedure Init is
+      Was : constant Unsigned_32 := Mask_Interrupts;
    begin
       DEMCR := DEMCR or Trace_Enable;
       DWT_CYCCNT := 0;
       DWT_CTRL := DWT_CTRL or Cycle_Counter_Enable;
+      Anchor_Cycles := 0;
+      Anchor_Us := Clock_Micros;
+      Anchored := True;
+      Restore_Interrupts (Was);
    end Init;
 
    --  The runtime clock counts ticks from zero at boot, in the 64-bit word
@@ -109,20 +139,69 @@ package body Adaflight.STM32.Time is
       return Unsigned_32 (Divide (Divide (N, Ticks_Per_Us), 1_000) mod 2 ** 32);
    end Millis;
 
-   function Micros return Unsigned_32 is
+   function Clock_Micros return Unsigned_32 is
       N : constant Unsigned_64 := Ticks (Clock);
    begin
       if Fast (N, Per_Us) then
          return Unsigned_32 (Multiply_High (Shift_Right (N, Per_Us.Shift), Per_Us.Times, Per_Us.K) mod 2 ** 32);
       end if;
       return Unsigned_32 (Divide (N, Ticks_Per_Us) mod 2 ** 32);
+   end Clock_Micros;
+
+   --  The anchor moved up to the last whole microsecond.
+   procedure Refresh is
+      Was   : constant Unsigned_32 := Mask_Interrupts;
+      Whole : constant Unsigned_32 := (DWT_CYCCNT - Anchor_Cycles) / Cycles_Per_Us;
+   begin
+      Anchor_Cycles := Anchor_Cycles + Whole * Cycles_Per_Us;
+      Anchor_Us := Anchor_Us + Whole;
+      Restore_Interrupts (Was);
+   end Refresh;
+
+   function Micros return Unsigned_32 is
+      Us     : Unsigned_32;
+      Cycles : Unsigned_32;
+   begin
+      if not Anchored then
+         return Clock_Micros;
+      end if;
+      loop
+         Us := Anchor_Us;
+         Cycles := DWT_CYCCNT - Anchor_Cycles;
+         exit when Us = Anchor_Us;
+      end loop;
+      if Cycles >= Stale_Cycles then
+         Refresh;
+         return Anchor_Us + (DWT_CYCCNT - Anchor_Cycles) / Cycles_Per_Us;
+      end if;
+      return Us + Cycles / Cycles_Per_Us;
    end Micros;
+
+   procedure Resync is
+      Was : Unsigned_32;
+      Now : Unsigned_32;
+   begin
+      if not Anchored then
+         return;
+      end if;
+      Now := Clock_Micros;
+      Was := Mask_Interrupts;
+      declare
+         Counted : constant Unsigned_32 := Anchor_Us + (DWT_CYCCNT - Anchor_Cycles) / Cycles_Per_Us;
+      begin
+         --  The count never steps back: the later of the two.
+         Anchor_Us := (if Now - Counted < 2 ** 31 then Now else Counted);
+         Anchor_Cycles := DWT_CYCCNT;
+      end;
+      Restore_Interrupts (Was);
+   end Resync;
 
    function Cycle_Count return Unsigned_32 is (DWT_CYCCNT);
 
    procedure Delay_Ms (Ms : Natural) is
    begin
       delay until Clock + Milliseconds (Ms);
+      Resync;
    end Delay_Ms;
 
    procedure Delay_Us (Us : Natural) is
