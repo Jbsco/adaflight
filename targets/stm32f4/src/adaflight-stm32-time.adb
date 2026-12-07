@@ -15,15 +15,40 @@ package body Adaflight.STM32.Time is
    Trace_Enable         : constant Unsigned_32 := 2 ** 24;
    Cycle_Counter_Enable : constant Unsigned_32 := 1;
 
-   --  Microseconds at a cycle count, to which Micros adds the cycles since.
-   --  The pair moves with interrupts off, before the 32-bit count can wrap
-   --  past it, and is in use from Init on.
+   --  Microseconds at a cycle count, to which Micros adds the cycles since,
+   --  and the same instant as whole milliseconds and the microseconds past
+   --  them. The anchor moves with interrupts off, before the 32-bit count can
+   --  wrap past it, and is in use from Init on. Each move changes Generation.
    Anchor_Us     : Unsigned_32 := 0 with Volatile;
    Anchor_Cycles : Unsigned_32 := 0 with Volatile;
+   Anchor_Ms     : Unsigned_32 := 0 with Volatile;
+   Anchor_Sub_Us : Unsigned_32 range 0 .. 999 := 0 with Volatile;
+   Generation    : Unsigned_32 := 0 with Volatile;
    Anchored      : Boolean := False with Volatile;
    Stale_Cycles  : constant := 2 ** 31;
 
    procedure Clock_Sample (Total_Us : out Unsigned_64; Cycles : out Unsigned_32);
+
+   --  The anchor at a count of all microseconds since boot.
+   procedure Set_Anchor (Total_Us : Unsigned_64; Cycles : Unsigned_32) is
+   begin
+      Anchor_Us := Unsigned_32 (Total_Us mod 2 ** 32);
+      Anchor_Ms := Unsigned_32 ((Total_Us / 1_000) mod 2 ** 32);
+      Anchor_Sub_Us := Unsigned_32 (Total_Us mod 1_000);
+      Anchor_Cycles := Cycles;
+      Generation := Generation + 1;
+   end Set_Anchor;
+
+   --  The anchor moved up by whole microseconds.
+   procedure Advance_Anchor (Whole : Unsigned_32; Cycles : Unsigned_32) is
+      Sub : constant Unsigned_32 := Anchor_Sub_Us + Whole;
+   begin
+      Anchor_Us := Anchor_Us + Whole;
+      Anchor_Ms := Anchor_Ms + Sub / 1_000;
+      Anchor_Sub_Us := Sub mod 1_000;
+      Anchor_Cycles := Cycles;
+      Generation := Generation + 1;
+   end Advance_Anchor;
 
    function Mask_Interrupts return Unsigned_32 is
       Was : Unsigned_32;
@@ -50,8 +75,7 @@ package body Adaflight.STM32.Time is
          Cycles : Unsigned_32;
       begin
          Clock_Sample (Total, Cycles);
-         Anchor_Us := Unsigned_32 (Total mod 2 ** 32);
-         Anchor_Cycles := Cycles;
+         Set_Anchor (Total, Cycles);
       end;
       Anchored := True;
       Restore_Interrupts (Was);
@@ -136,14 +160,14 @@ package body Adaflight.STM32.Time is
 
    function Fast (N : Unsigned_64; R : Reciprocal) return Boolean is (R.Exact and then N < R.Limit);
 
-   function Millis return Unsigned_32 is
+   function Clock_Millis return Unsigned_32 is
       N : constant Unsigned_64 := Ticks (Clock);
    begin
       if Fast (N, Per_Ms) then
          return Unsigned_32 (Multiply_High (Shift_Right (N, Per_Ms.Shift), Per_Ms.Times, Per_Ms.K) mod 2 ** 32);
       end if;
       return Unsigned_32 (Divide (Divide (N, Ticks_Per_Us), 1_000) mod 2 ** 32);
-   end Millis;
+   end Clock_Millis;
 
    function Total_Us_Of (N : Unsigned_64) return Unsigned_64 is
      (if Fast (N, Per_Us) then Multiply_High (Shift_Right (N, Per_Us.Shift), Per_Us.Times, Per_Us.K)
@@ -168,10 +192,32 @@ package body Adaflight.STM32.Time is
       Was   : constant Unsigned_32 := Mask_Interrupts;
       Whole : constant Unsigned_32 := (DWT_CYCCNT - Anchor_Cycles) / Cycles_Per_Us;
    begin
-      Anchor_Cycles := Anchor_Cycles + Whole * Cycles_Per_Us;
-      Anchor_Us := Anchor_Us + Whole;
+      Advance_Anchor (Whole, Anchor_Cycles + Whole * Cycles_Per_Us);
       Restore_Interrupts (Was);
    end Refresh;
+
+   function Millis return Unsigned_32 is
+      Ms     : Unsigned_32;
+      Sub    : Unsigned_32;
+      Cycles : Unsigned_32;
+      Seen   : Unsigned_32;
+   begin
+      if not Anchored then
+         return Clock_Millis;
+      end if;
+      loop
+         loop
+            Seen := Generation;
+            Ms := Anchor_Ms;
+            Sub := Anchor_Sub_Us;
+            Cycles := DWT_CYCCNT - Anchor_Cycles;
+            exit when Seen = Generation;
+         end loop;
+         exit when Cycles < Stale_Cycles;
+         Refresh;
+      end loop;
+      return Ms + (Sub + Cycles / Cycles_Per_Us) / 1_000;
+   end Millis;
 
    function Micros return Unsigned_32 is
       Us     : Unsigned_32;
@@ -208,15 +254,12 @@ package body Adaflight.STM32.Time is
          Elapsed : constant Unsigned_32 := Cycles - Anchor_Cycles;
          Whole   : constant Unsigned_32 := (if Elapsed < Stale_Cycles then Elapsed / Cycles_Per_Us else 0);
          Counted : constant Unsigned_32 := Anchor_Us + Whole;
-         Now     : constant Unsigned_32 := Unsigned_32 (Total mod 2 ** 32);
       begin
          --  The count never steps back: the later of the two.
-         if Now - Counted < 2 ** 31 then
-            Anchor_Us := Now;
-            Anchor_Cycles := Cycles;
+         if Unsigned_32 (Total mod 2 ** 32) - Counted < 2 ** 31 then
+            Set_Anchor (Total, Cycles);
          else
-            Anchor_Us := Counted;
-            Anchor_Cycles := Anchor_Cycles + Whole * Cycles_Per_Us;
+            Advance_Anchor (Whole, Anchor_Cycles + Whole * Cycles_Per_Us);
          end if;
       end;
       Restore_Interrupts (Was);
