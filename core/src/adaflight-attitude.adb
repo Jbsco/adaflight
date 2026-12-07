@@ -1,5 +1,6 @@
 with Interfaces; use type Interfaces.Integer_32;
 with Adaflight.Clock;
+with Adaflight.Maths.Saturation;
 
 package body Adaflight.Attitude with SPARK_Mode is
    use Vectors;
@@ -11,8 +12,7 @@ package body Adaflight.Attitude with SPARK_Mode is
    Decidegrees_Per_Radian : constant Float := 1_800.0 / Pi;
    Angle_Divisor          : constant Float := 900.0 * Pi / 2.0;
 
-   function Saturate_Signal (X : Float) return Signal is
-     (Constrain_F (X, -Signal_Bound, Signal_Bound));
+   function Saturate_Signal (X : Float) return Signal renames Adaflight.Maths.Saturation.Saturate;
 
    function Saturate_Component (X : Float) return Component is
      (Constrain_F (X, -Component_Bound, Component_Bound));

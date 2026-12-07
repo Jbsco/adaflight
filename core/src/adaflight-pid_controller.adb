@@ -1,13 +1,13 @@
 with Ada.Numerics.Elementary_Functions;
 with Adaflight.PWL;
 with Adaflight.Clock;
+with Adaflight.Maths.Saturation;
 
 package body Adaflight.PID_Controller with SPARK_Mode is
 
    use type Interfaces.Unsigned_32;
 
-   function Saturate (X : Float) return Signal is
-     (Constrain_F (X, -Signal_Bound, Signal_Bound));
+   function Saturate (X : Float) return Signal renames Adaflight.Maths.Saturation.Saturate;
 
    type Term_Kind is (Term_P, Term_D);
 

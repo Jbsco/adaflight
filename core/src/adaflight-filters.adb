@@ -1,3 +1,4 @@
+with Adaflight.Maths.Saturation;
 package body Adaflight.Filters with SPARK_Mode is
 
    Two_Pi : constant Float := 2.0 * Pi;
@@ -20,7 +21,7 @@ package body Adaflight.Filters with SPARK_Mode is
      with Inline, Post => V in Signal
    is
    begin
-      V := Constrain_F (V, -Signal_Bound, Signal_Bound);
+      V := Adaflight.Maths.Saturation.Saturate (V);
    end Saturate;
 
    --------------

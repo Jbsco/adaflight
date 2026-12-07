@@ -1,3 +1,4 @@
+with Adaflight.Maths.Saturation;
 package body Adaflight.Dyn_Notch with SPARK_Mode is
    use type SDFT.Magnitudes;
 
@@ -5,8 +6,7 @@ package body Adaflight.Dyn_Notch with SPARK_Mode is
    OSD_Min_Throttle : constant := 20;
    Floor_Min_Hz     : constant Float := 60.0;
 
-   function Saturate (X : Float) return Signal is
-     (Constrain_F (X, -Signal_Bound, Signal_Bound));
+   function Saturate (X : Float) return Signal renames Adaflight.Maths.Saturation.Saturate;
 
    --  A spectral value read within the power bound.
    function Bounded (X : Float) return Power is
