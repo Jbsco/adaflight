@@ -42,6 +42,7 @@ package body Adaflight.STM32.Gyro_Chip is
       CS     : Pin := Adaflight.Board.Gyro_1_CS_Pin;
       Line   : Pin := Adaflight.Board.Gyro_1_EXTI_Pin;
       Rx     : Byte_Array (0 .. 15) := (others => 0);
+      Filled : Natural range 0 .. 16 := 0;
       Offset : Natural range 0 .. 1 := 1;
       Failed : Boolean := False;
    end record;
@@ -323,10 +324,15 @@ package body Adaflight.STM32.Gyro_Chip is
 
    procedure Start_Sequence (D : in out Device; Data : Byte_Array; Completion : Boolean) is
       pragma Unreferenced (Completion);
+      Count : constant Natural := Data'Length;
    begin
       Select_Chip (D);
-      SPI.Transfer (D.Bus, Data, D.Rx);
+      SPI.Transfer (D.Bus, Data, D.Rx (0 .. Count - 1));
       Deselect_Chip (D);
+      if Count < D.Filled then
+         D.Rx (Count .. D.Filled - 1) := (others => 0);
+      end if;
+      D.Filled := Count;
    end Start_Sequence;
 
    procedure Wait (D : in out Device) is
@@ -340,6 +346,15 @@ package body Adaflight.STM32.Gyro_Chip is
    --  at 0, its dummy byte at 1 and the data from 2.
    procedure Fetch (D : in out Device; Data : out Byte_Array) is
    begin
+      if Data'Length = D.Rx'Length and then D.Offset = 1 then
+         declare
+            Received : constant Byte_Array (0 .. 14) := D.Rx (0 .. 14);
+         begin
+            Data (Data'First) := 0;
+            Data (Data'First + 1 .. Data'Last) := Received;
+         end;
+         return;
+      end if;
       Data := (others => 0);
       for I in D.Rx'Range loop
          exit when Data'First + I + D.Offset > Data'Last;
