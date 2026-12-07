@@ -18048,3 +18048,15 @@ On a Mini Magnum 2, `Micros` divided by 1,000 equalled `Millis` in all 300 sampl
 fell from 79 to 83 µs to 74 to 75 µs, with stages at 0.6, 24.3, 29.4 and 2.1 µs. Under Renode, OMNIBUSF4 flight tasks
 drop from 11,186 to 10,355 instructions per gyro sample. Bench notes no longer give a board ratio for 100 MIPS stage
 times, which that ratio no longer fits.
+
+## D987. Signal saturation with one comparison (2026-12-07)
+
+Attitude, dynamic notch, RC command, PID controller and filters each held values to the Signal bound with their own
+copy of a `Constrain_F` call, two comparisons on every call. One expression function in a new child package,
+`Maths.Saturation.Saturate`, now passes a value whose magnitude is within the bound after one comparison, and
+otherwise returns the bound of its sign. Each unit renames or calls it, so the rule is written once. Results are
+the same for every value, and the six units prove without assumptions.
+
+The child package leaves `maths.ads` unchanged, so pull request proofs select those six units alone. Under Renode,
+OMNIBUSF4 flight tasks drop from 10,355 to 10,208 instructions per gyro sample. On an earlier base, removing these
+saturations outright saved about 390 instructions per gyro sample, which bounds what more this path could give.
