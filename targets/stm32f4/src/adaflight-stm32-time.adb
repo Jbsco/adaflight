@@ -23,7 +23,7 @@ package body Adaflight.STM32.Time is
    Anchored      : Boolean := False with Volatile;
    Stale_Cycles  : constant := 2 ** 31;
 
-   function Clock_Micros return Unsigned_32;
+   procedure Clock_Sample (Total_Us : out Unsigned_64; Cycles : out Unsigned_32);
 
    function Mask_Interrupts return Unsigned_32 is
       Was : Unsigned_32;
@@ -45,8 +45,14 @@ package body Adaflight.STM32.Time is
       DEMCR := DEMCR or Trace_Enable;
       DWT_CYCCNT := 0;
       DWT_CTRL := DWT_CTRL or Cycle_Counter_Enable;
-      Anchor_Cycles := 0;
-      Anchor_Us := Clock_Micros;
+      declare
+         Total  : Unsigned_64;
+         Cycles : Unsigned_32;
+      begin
+         Clock_Sample (Total, Cycles);
+         Anchor_Us := Unsigned_32 (Total mod 2 ** 32);
+         Anchor_Cycles := Cycles;
+      end;
       Anchored := True;
       Restore_Interrupts (Was);
    end Init;
@@ -139,14 +145,23 @@ package body Adaflight.STM32.Time is
       return Unsigned_32 (Divide (Divide (N, Ticks_Per_Us), 1_000) mod 2 ** 32);
    end Millis;
 
-   function Clock_Micros return Unsigned_32 is
-      N : constant Unsigned_64 := Ticks (Clock);
+   function Total_Us_Of (N : Unsigned_64) return Unsigned_64 is
+     (if Fast (N, Per_Us) then Multiply_High (Shift_Right (N, Per_Us.Shift), Per_Us.Times, Per_Us.K)
+      else Divide (N, Ticks_Per_Us));
+
+   function Clock_Micros return Unsigned_32 is (Unsigned_32 (Total_Us_Of (Ticks (Clock)) mod 2 ** 32));
+
+   --  The runtime clock's whole microseconds since boot, and the cycle count
+   --  read next less the cycles the clock had counted past that microsecond.
+   procedure Clock_Sample (Total_Us : out Unsigned_64; Cycles : out Unsigned_32) is
+      N      : constant Unsigned_64 := Ticks (Clock);
+      Count  : constant Unsigned_32 := DWT_CYCCNT;
+      Past   : Unsigned_32;
    begin
-      if Fast (N, Per_Us) then
-         return Unsigned_32 (Multiply_High (Shift_Right (N, Per_Us.Shift), Per_Us.Times, Per_Us.K) mod 2 ** 32);
-      end if;
-      return Unsigned_32 (Divide (N, Ticks_Per_Us) mod 2 ** 32);
-   end Clock_Micros;
+      Total_Us := Total_Us_Of (N);
+      Past := Unsigned_32 (N - Total_Us * Unsigned_64 (Ticks_Per_Us));
+      Cycles := Count - Past * Cycles_Per_Us / Ticks_Per_Us;
+   end Clock_Sample;
 
    --  The anchor moved up to the last whole microsecond.
    procedure Refresh is
@@ -178,20 +193,31 @@ package body Adaflight.STM32.Time is
    end Micros;
 
    procedure Resync is
-      Was : Unsigned_32;
-      Now : Unsigned_32;
+      Was    : Unsigned_32;
+      Total  : Unsigned_64;
+      Cycles : Unsigned_32;
    begin
       if not Anchored then
          return;
       end if;
-      Now := Clock_Micros;
       Was := Mask_Interrupts;
+      Clock_Sample (Total, Cycles);
       declare
-         Counted : constant Unsigned_32 := Anchor_Us + (DWT_CYCCNT - Anchor_Cycles) / Cycles_Per_Us;
+         --  A sample within a microsecond of the anchor can fall a few
+         --  cycles before it, which counts as none.
+         Elapsed : constant Unsigned_32 := Cycles - Anchor_Cycles;
+         Whole   : constant Unsigned_32 := (if Elapsed < Stale_Cycles then Elapsed / Cycles_Per_Us else 0);
+         Counted : constant Unsigned_32 := Anchor_Us + Whole;
+         Now     : constant Unsigned_32 := Unsigned_32 (Total mod 2 ** 32);
       begin
          --  The count never steps back: the later of the two.
-         Anchor_Us := (if Now - Counted < 2 ** 31 then Now else Counted);
-         Anchor_Cycles := DWT_CYCCNT;
+         if Now - Counted < 2 ** 31 then
+            Anchor_Us := Now;
+            Anchor_Cycles := Cycles;
+         else
+            Anchor_Us := Counted;
+            Anchor_Cycles := Anchor_Cycles + Whole * Cycles_Per_Us;
+         end if;
       end;
       Restore_Interrupts (Was);
    end Resync;
