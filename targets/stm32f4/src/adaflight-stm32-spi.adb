@@ -127,18 +127,23 @@ package body Adaflight.STM32.SPI is
    end Set_Mode;
 
    procedure Transfer (B : Bus; Tx : Byte_Array; Rx : out Byte_Array) is
-      R : constant Conversions.Object_Pointer := Regs (B);
+      R        : constant Conversions.Object_Pointer := Regs (B);
+      Count    : constant Natural := Tx'Length;
+      Sent     : constant Byte_Array (1 .. Count) with Import, Address => Tx'Address;
+      Received : Byte_Array (1 .. Count) with Import, Address => Rx (Rx'First .. Rx'First + Count - 1)'Address;
    begin
-      Rx := (others => 0);
-      for I in Tx'Range loop
+      for I in 1 .. Count loop
          while (R.SR and Transmit_Empty) = 0 loop
             null;
          end loop;
-         R.DR := Unsigned_32 (Tx (I));
+         R.DR := Unsigned_32 (Sent (I));
          while (R.SR and Receive_Not_Empty) = 0 loop
             null;
          end loop;
-         Rx (Rx'First + (I - Tx'First)) := Byte (R.DR and 16#FF#);
+         Received (I) := Byte (R.DR and 16#FF#);
+      end loop;
+      for I in Rx'First + Count .. Rx'Last loop
+         Rx (I) := 0;
       end loop;
       while (R.SR and Busy) /= 0 loop
          null;

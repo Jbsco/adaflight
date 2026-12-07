@@ -2730,14 +2730,17 @@ package body Adaflight.STM32.Flight is
    --  filters' accumulation, and the core loop's cadence.
    procedure Run_Gyro is
       Raw      : Adaflight.STM32.Gyro.Axis_Values;
-      Raws     : Adaflight.Gyro_Filters.Raw_Samples := (others => (0, 0, 0));
-      Read     : Adaflight.Gyro_Filters.Gyro_Flags := (others => False);
+      Raws     : Adaflight.Gyro_Filters.Raw_Samples;
+      Read     : Adaflight.Gyro_Filters.Gyro_Flags;
       Finished : Boolean;
    begin
-      for G in 0 .. Gyro_Count - 1 loop
-         if Gyro_Settings.Enabled (G) then
+      for G in Raws'Range loop
+         if G < Gyro_Count and then Gyro_Settings.Enabled (G) then
             Adaflight.STM32.Gyro.Read_Gyro (G, Raw, Read (G));
             Raws (G) := (Integer (Raw (0)), Integer (Raw (1)), Integer (Raw (2)));
+         else
+            Read (G) := False;
+            Raws (G) := (0, 0, 0);
          end if;
       end loop;
       Adaflight.Gyro_Filters.Accumulate (Gyro_State, Gyro_Settings, Raws, Read, Finished);
