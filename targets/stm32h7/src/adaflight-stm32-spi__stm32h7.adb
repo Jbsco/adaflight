@@ -163,7 +163,9 @@ package body Adaflight.STM32.SPI is
       R     : constant Conversions.Object_Pointer := Regs (B);
       First : Integer := Tx'First;
    begin
-      Rx := (others => 0);
+      for I in Rx'First + Tx'Length .. Rx'Last loop
+         Rx (I) := 0;
+      end loop;
       while First <= Tx'Last loop
          declare
             Last : constant Integer :=
