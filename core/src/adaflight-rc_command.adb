@@ -1,13 +1,13 @@
 with Interfaces; use type Interfaces.Unsigned_32;
 with Adaflight.Clock;
 with Adaflight.PID_Profile;
+with Adaflight.Maths.Saturation;
 
 package body Adaflight.RC_Command with SPARK_Mode is
 
    Min_Smoothing_Cutoff_Hz : constant Float := 15.0;
 
-   function Saturate_Signal (X : Float) return Signal is
-     (Constrain_F (X, -Signal_Bound, Signal_Bound));
+   function Saturate_Signal (X : Float) return Signal renames Adaflight.Maths.Saturation.Saturate;
 
    --  A quotient whose divisor the caller has kept away from zero.
    function Bounded_Ratio (N : Float; D : Float) return Float
