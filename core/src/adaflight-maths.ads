@@ -73,10 +73,9 @@ package Adaflight.Maths with SPARK_Mode, Pure is
      with Pre  => X >= 0.0,
           Post => Sqrt_Non_Negative'Result >= 0.0;
 
-   --  Convex combination of two Signals. The result is saturated at the
-   --  Signal bound: in exact arithmetic it lies between From and To, and the
-   --  saturation only absorbs the rounding of the last operation at the
-   --  bound itself, which no physical signal reaches.
+   --  Convex combination of two Signals. It stays within the Signal bound
+   --  without saturation: the bound is a power of two, so the rounding of
+   --  each operation cannot carry the result past it.
    function Lerp (From : Signal; To : Signal; K : Unit_Interval) return Signal
      with Inline_Always;
 

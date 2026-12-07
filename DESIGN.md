@@ -18020,3 +18020,14 @@ specification. A comment edit in a widely used specification such as `Maths` the
 proof, although a comment cannot undo a proof. The selection now compares each changed file's Ada text with its fork
 point, without comments and with spacing collapsed, and leaves out a file that matches. A branch that changes
 `Lerp`'s body and the comments in `maths.ads` selects one unit, against 70 before.
+
+## D985. Signal interpolation without a clamp (2026-12-06)
+
+`Maths.Lerp` computed `From + K * (To - From)` and then clamped it to the Signal bound, in every stage of every PT1,
+PT2 and PT3 filter. GNATprove proves the unclamped result within that bound for Signals and a unit interval: the bound
+is a power of two, 2**32, so rounding cannot carry a convex combination past it. `Lerp` now returns that expression,
+with the same results wherever the clamp never acted, which is every vector.
+
+Under Renode, OMNIBUSF4 flight tasks drop from 12,077 to 11,186 instructions per gyro sample, and PID task runs from
+7,237 to 6,502. Code shrinks by 5.4 KB. On a Mini Magnum 2, a scratch image without any Signal clamp ran the PID
+task at 77 to 78 µs against 86 µs, which bounds what the remaining clamps can give.
