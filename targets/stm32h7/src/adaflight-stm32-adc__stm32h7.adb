@@ -5,6 +5,7 @@ with Adaflight.STM32.DMA;
 with Adaflight.STM32.GPIO;
 with Adaflight.STM32.Memory;
 with Adaflight.STM32.Platform;
+with Adaflight.STM32.Time;
 --  An STM32H7's converters: ADC1 and ADC2 and ADC3 at a quarter of the bus
 --  clock, each powered up, calibrated and enabled before use, 12 bits after
 --  387.5 sample cycles, a continuous scan into a circular DMA stream, and
@@ -144,6 +145,7 @@ package body Adaflight.STM32.ADC is
       R.CR := R.CR and not Deep_Power_Down;
       R.CR := R.CR or Regulator_On;
       delay until Ada.Real_Time."+" (Ada.Real_Time.Clock, Ada.Real_Time.Microseconds (20));
+      Adaflight.STM32.Time.Resync;
       if Preselects (Device) then
          R.CR := (R.CR and not Boost_Mask) or Boost;
       end if;

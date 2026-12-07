@@ -244,6 +244,7 @@ package body Adaflight.STM32.Passthrough is
          end if;
          if not Moved then
             delay until Ada.Real_Time.Clock + Ada.Real_Time.Microseconds (100);
+            Adaflight.STM32.Time.Resync;
          end if;
       end loop;
    end Forward;

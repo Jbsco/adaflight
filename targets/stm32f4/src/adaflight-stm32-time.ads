@@ -1,7 +1,7 @@
---  The time base of the STM32F405 at 168 MHz: milliseconds and microseconds
---  since boot from the runtime clock, the core's cycle counter for the
---  scheduler and the microsecond intervals, and the two delays the drivers
---  take.
+--  The time base of the STM32F405 at 168 MHz: milliseconds since boot from
+--  the runtime clock, microseconds from the core's cycle counter, which the
+--  scheduler and the microsecond intervals also read, and the two delays
+--  the drivers take.
 with Interfaces;
 with Adaflight.STM32.Platform;
 package Adaflight.STM32.Time is
@@ -12,6 +12,9 @@ package Adaflight.STM32.Time is
    procedure Init;
    function Millis return Interfaces.Unsigned_32;
    function Micros return Interfaces.Unsigned_32;
+   --  The microsecond count set again from the runtime clock, after a wait
+   --  in which the core slept and the cycle counter stood still.
+   procedure Resync;
    function Cycle_Count return Interfaces.Unsigned_32;
    function Micros_To_Cycles (Micros : Interfaces.Unsigned_32) return Interfaces.Unsigned_32 is
      (Micros * Cycles_Per_Us);
