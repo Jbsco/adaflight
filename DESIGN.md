@@ -18031,3 +18031,20 @@ with the same results wherever the clamp never acted, which is every vector.
 Under Renode, OMNIBUSF4 flight tasks drop from 12,077 to 11,186 instructions per gyro sample, and PID task runs from
 7,237 to 6,502. Code shrinks by 5.4 KB. On a Mini Magnum 2, a scratch image without any Signal clamp ran the PID
 task at 77 to 78 µs against 86 µs, which bounds what the remaining clamps can give.
+
+## D986. Microseconds from the cycle counter (2026-12-06)
+
+`Micros` read the runtime clock, which joins a SysTick count to a base its interrupt keeps, and divided those ticks
+by 168. A flight loop calls it dozens of times per gyro sample. It now adds whole microseconds of the core's cycle
+counter since an anchor to that anchor's microseconds. Both anchor words are read twice without a lock, so an
+interrupt that moves them forces another read. An anchor moves up with interrupts off once the counter is half a
+wrap past it, before a 32-bit count can wrap. `Millis` still reads the runtime clock.
+
+A cycle counter stops while its core sleeps. Each wait that can sleep (millisecond delays, four-way and passthrough
+polls, H7 converter start) sets the anchor again from the runtime clock, and the count never steps back. Host
+images' `Resync` does nothing.
+
+On a Mini Magnum 2, `Micros` divided by 1,000 equalled `Millis` in all 300 samples of a check image. PID task time
+fell from 79 to 83 µs to 74 to 75 µs, with stages at 0.6, 24.3, 29.4 and 2.1 µs. Under Renode, OMNIBUSF4 flight tasks
+drop from 11,186 to 10,355 instructions per gyro sample. Bench notes no longer give a board ratio for 100 MIPS stage
+times, which that ratio no longer fits.
