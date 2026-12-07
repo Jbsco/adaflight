@@ -18060,3 +18060,19 @@ the same for every value, and the six units prove without assumptions.
 The child package leaves `maths.ads` unchanged, so pull request proofs select those six units alone. Under Renode,
 OMNIBUSF4 flight tasks drop from 10,355 to 10,208 instructions per gyro sample. On an earlier base, removing these
 saturations outright saved about 390 instructions per gyro sample, which bounds what more this path could give.
+
+## D988. Polled gyro read without buffer clears (2026-12-07)
+
+A polled SPI transfer cleared its whole receive buffer, then indexed both arrays through their own bounds for every
+byte, and those bounds were loaded again after each register access. `Transfer` now clocks bytes through two views
+that share one fixed range, checked once where they are declared, and clears only receive bytes past its sent
+count. STM32F4 and STM32F7 bodies change this way. STM32H7's chunked loop stays, with that tail clear.
+
+A gyro device records how many bytes its last transfer filled and clears only bytes a shorter transfer leaves
+behind, so bytes past a transfer still read zero. `Fetch` copies a full 16-byte request at offset 1 in one move,
+and other shapes keep its byte loop. Gyro task code sets each position's sample and flag inside its loop in place
+of clearing both arrays first.
+
+Under Renode, OMNIBUSF4's gyro task drops from 1,707 to 1,373 instructions per run, and flight tasks from 10,208
+to 9,875 per gyro sample. On a Mini Magnum 2, gyro task time read 16 µs in three readings against 18 to 20 µs
+before, with raw accelerometer and gyro means unchanged over 100 samples.
