@@ -484,11 +484,5 @@ package body Adaflight.STM32.Control is
    function Crash_Recovery_Active return Boolean is (Adaflight.PID_Controller.Crash_Recovery_Active (Ctl));
 
    function PID_Sums return Adaflight.Arming.Axis_Sums is
-      Sums : Adaflight.Arming.Axis_Sums := (others => 0.0);
-   begin
-      for A in Adaflight.Axes.Axis loop
-         Sums (A) := Float'Max (-2.0 ** 32, Float'Min (2.0 ** 32, Ctl.Data (A).Sum));
-      end loop;
-      return Sums;
-   end PID_Sums;
+     (Ctl.Data (Adaflight.Axes.Roll).Sum, Ctl.Data (Adaflight.Axes.Pitch).Sum, Ctl.Data (Adaflight.Axes.Yaw).Sum);
 end Adaflight.STM32.Control;
