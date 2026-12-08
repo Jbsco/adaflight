@@ -353,7 +353,8 @@ package body Adaflight.STM32.Flight is
       LED0_Tag              => Adaflight.Board.LED0_Tag,
       LED1_Tag              => Adaflight.Board.LED1_Tag,
       LED2_Tag              => Adaflight.Board.LED2_Tag,
-      LED_Inversion         => Adaflight.Board.LED_Inversion);
+      LED_Inversion         => Adaflight.Board.LED_Inversion,
+      PID_Denom             => Adaflight.Board.Default_PID_Process_Denom);
 
    --  The gyros the board reads.
    Gyro_Count : constant Positive := Adaflight.Board.Gyro_Count;
