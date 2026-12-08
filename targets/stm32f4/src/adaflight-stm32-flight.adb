@@ -1902,6 +1902,8 @@ package body Adaflight.STM32.Flight is
       and then Adaflight.STM32.OSD.Peripheral (UART_Of (Line_Serial (L))));
 
    procedure Refresh_Views;
+   procedure Report_Pilot;
+   procedure Report_Channels;
 
    --  A port's bytes through its MSP framing, which evaluates the other data
    --  while disarmed; the command line entered there takes the port.
@@ -2091,6 +2093,8 @@ package body Adaflight.STM32.Flight is
       for I in Adaflight.MSP_Out.Axis loop
          Ctx.Out_Views.State.IMU.Gyro_Dps (I) := Counts (Gyro_State.Filtered (Adaflight.Axes.Axis'Val (I)));
       end loop;
+      Report_Pilot;
+      Report_Channels;
    end Refresh_Views;
 
    --  The MSP transmitter's configuration frame, pushed as an MSP version 2
@@ -3206,6 +3210,17 @@ package body Adaflight.STM32.Flight is
       Ctx.Control.Armed := Adaflight.STM32.Pilot.Armed;
    end Report_Pilot;
 
+   --  The receiver's channels into the replies.
+   procedure Report_Channels is
+   begin
+      Ctx.Out_Views.State.RC.Count :=
+        Natural'Min (Adaflight.STM32.Radio.Channel_Count, Adaflight.MSP_Out.Channel_Count);
+      for I in 0 .. Ctx.Out_Views.State.RC.Count - 1 loop
+         Ctx.Out_Views.State.RC.Channels (I) :=
+           Float'Max (0.0, Float'Min (65_535.0, Adaflight.STM32.Radio.Channel (I)));
+      end loop;
+   end Report_Channels;
+
    --  The flight channels of the receiver, as the arming logic and the core
    --  loop read them.
    function Flight_Channels return Adaflight.RC_Command.Channel_Values is
@@ -3736,7 +3751,6 @@ package body Adaflight.STM32.Flight is
             end if;
       end case;
       Apply (Asked);
-      Report_Pilot;
       --  A composite device's joystick report from the receiver's channels,
       --  after the arming status and while disarmed.
       if Config.Usb_Dev_Config.Type_Value = Composite_Type
@@ -3762,12 +3776,6 @@ package body Adaflight.STM32.Flight is
          Adaflight.Receiver_Debug.Record_State_Time (Adaflight.STM32.Debug_Values.State, RX_State, Left_Step);
       end;
       Scheduler.Set_Next_State_Time (Sched, Next);
-      Ctx.Out_Views.State.RC.Count :=
-        Natural'Min (Adaflight.STM32.Radio.Channel_Count, Adaflight.MSP_Out.Channel_Count);
-      for I in 0 .. Ctx.Out_Views.State.RC.Count - 1 loop
-         Ctx.Out_Views.State.RC.Channels (I) :=
-           Float'Max (0.0, Float'Min (65_535.0, Adaflight.STM32.Radio.Channel (I)));
-      end loop;
    end Run_Receiver;
 
    --  The RC statistics task: the throttle's share and the full throttle
