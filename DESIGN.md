@@ -18093,3 +18093,23 @@ On a Mini Magnum 2, `Micros` fell between a runtime clock read before it and one
 check image, and `Millis` equalled `Micros` divided by 1,000 in all of them. PID task time read 71 to 73 µs against
 73 to 75 µs before, at loop rates of 7,153 to 7,321 Hz. Under Renode, OMNIBUSF4 flight tasks drop from 9,875 to
 9,818 instructions per gyro sample.
+
+## D990. Inputs bounded by type without clamps (2026-12-07)
+
+Control and mixer inputs clamped values to their fields' ranges with `Float'Max` and `Float'Min`. GNAT's forms of
+those attributes return the other operand for a NaN, so each clamp also compared a value with itself, and on boards
+with run-time checks a range check followed.
+
+Some of those values already have their field's range by type. Stick deflections and their magnitudes come from RC
+command fields typed -1 to 1 and 0 to 1, and the pilot unit now returns them in subtypes of those ranges. Controller,
+mixer, position hold and wing launch inputs take them as they are. PID sums are the controller's Signal values, and
+the arming inputs that take them have Signal's range. The throttle channel that the control pass keeps is typed as a
+channel value, the mixer field's range.
+
+Clamps on values typed as plain Float stay, among them setpoints, feedforward, maximum rates, throttle command and
+launch throttle.
+
+Under Renode, OMNIBUSF4 flight tasks drop from 9,818 to 9,429 instructions per gyro sample. That is 389 over the 15
+values the PID task no longer clamps, about 26 each. The image shrinks by 1,264 bytes. On a Mini Magnum 2, PID task
+time read 65 to 69 µs against 71 to 73 µs before, at loop rates of 7,616 to 7,669 Hz. Controller and motor stages
+read 23.1 and 27.8 µs against 24.4 and 30.1 µs.
