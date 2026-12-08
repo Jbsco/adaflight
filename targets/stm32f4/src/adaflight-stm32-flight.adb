@@ -1994,6 +1994,13 @@ package body Adaflight.STM32.Flight is
    --  What the command line's waypoint status reports of the executor.
    function Plan_Status return CLI.Navigation_Status;
 
+   --  A filtered rate as the raw readings reply's counts.
+   function Counts (Rate : Float) return Integer_16 is
+      Scaled : constant Float := Rate / Gyro_Settings.Scale;
+   begin
+      return Integer_16 (Adaflight.Maths.Round_Half_Even (Float'Max (-32_768.0, Float'Min (32_767.0, Scaled))));
+   end Counts;
+
    procedure Refresh_Views is
    begin
       Now_Ms := Adaflight.STM32.Time.Millis;
@@ -2073,6 +2080,9 @@ package body Adaflight.STM32.Flight is
                                  (Runtime_Features and Adaflight.Config_Fix.Feature_3D) /= 0))
             else Unsigned_16
                    (Float'Truncation (Float'Max (0.0, Float'Min (65_535.0, Adaflight.STM32.Control.Motors (M))))));
+      end loop;
+      for I in Adaflight.MSP_Out.Axis loop
+         Ctx.Out_Views.State.IMU.Gyro_Dps (I) := Counts (Gyro_State.Filtered (Adaflight.Axes.Axis'Val (I)));
       end loop;
    end Refresh_Views;
 
@@ -2750,13 +2760,6 @@ package body Adaflight.STM32.Flight is
       Adaflight.Core_Loop.Gyro_Sampled (Cadence, Loop_Ratio);
    end Run_Gyro;
 
-   --  A filtered rate as the raw readings reply's counts.
-   function Counts (Rate : Float) return Integer_16 is
-      Scaled : constant Float := Rate / Gyro_Settings.Scale;
-   begin
-      return Integer_16 (Adaflight.Maths.Round_Half_Even (Float'Max (-32_768.0, Float'Min (32_767.0, Scaled))));
-   end Counts;
-
    --  The dynamic notch's deferred step between two readings of the clock,
    --  with its debug values.
    procedure Time_Notch_Step with No_Inline is
@@ -2769,9 +2772,8 @@ package body Adaflight.STM32.Flight is
 
    --  The filter task: the DShot telemetry's replies decoded, then the
    --  loop's filtering with the motors' frequencies and without the
-   --  throttle yet, then the filtered rates into the raw readings reply.
-   --  While the notch's step time debug mode is selected, the notch's step
-   --  runs after the filtering, timed.
+   --  throttle yet. While the notch's step time debug mode is selected, the
+   --  notch's step runs after the filtering, timed.
    procedure Run_Filter (Now_Us : Scheduler.Time_Us) is
       Time_Step  : constant Boolean :=
         Adaflight.Debug.Selected (Adaflight.STM32.Debug_Values.State, Adaflight.Debug.FFT_Time);
@@ -2795,9 +2797,6 @@ package body Adaflight.STM32.Flight is
       Adaflight.Gyro_Debug.Record_Filter
         (Adaflight.STM32.Debug_Values.State, Gyro_State, Gyro_Settings.Debug_Axis, Natural'Min (100, Sched.Average_Load_Percent));
       Adaflight.Gyro_Debug.Record_Multi (Adaflight.STM32.Debug_Values.State, Gyro_State, Gyro_Settings);
-      for I in Adaflight.MSP_Out.Axis loop
-         Ctx.Out_Views.State.IMU.Gyro_Dps (I) := Counts (Gyro_State.Filtered (Adaflight.Axes.Axis'Val (I)));
-      end loop;
    end Run_Filter;
 
    --  The attitude task: the estimate from the attitude lowpass of the gyro,
