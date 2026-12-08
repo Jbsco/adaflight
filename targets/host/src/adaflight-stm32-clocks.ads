@@ -4,4 +4,7 @@ package Adaflight.STM32.Clocks is
    Core_Hz : constant := 168_000_000;
    APB1_Hz : constant := 42_000_000;
    APB2_Hz : constant := 84_000_000;
+   --  The smallest default of the PID loop's divider of the gyro rate. The
+   --  host has room for the loop at the gyro rate.
+   PID_Denom_Floor : constant := 1;
 end Adaflight.STM32.Clocks;

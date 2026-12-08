@@ -192,6 +192,7 @@ package body Adaflight.Board_Info with SPARK_Mode is
             C.Msp_Config.Msp_Uart (Natural (S) - 1) := Interfaces.Integer_8 (Slots (S));
          end loop;
       end;
+      C.Pid_Config.Pid_Process_Denom := H.PID_Denom;
    end Reset_Config;
 
    procedure Persist_Information (C : in out Configuration; Board : in out State) is

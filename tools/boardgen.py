@@ -381,6 +381,7 @@ def generate(config: Path, overrides: dict) -> str:
                                                                              "CURRENT_METER_VIRTUAL")]),
                 ("Default_Voltage_Meter_Scale", number(defines.get("DEFAULT_VOLTAGE_METER_SCALE"), 110)),
                 ("Default_Current_Meter_Scale", number(defines.get("DEFAULT_CURRENT_METER_SCALE"), 400)),
+                ("Default_PID_Process_Denom", number(defines.get("DEFAULT_PID_PROCESS_DENOM"), 1)),
                 ("Gyro_1_SPI_Device", spi_device(defines.get("GYRO_1_SPI_INSTANCE", ""))),
                 ("Gyro_SPI", "True" if any(d in defines for d in SPI_GYROS) else "False"),
                 ("Gyro_1_Align", gyro_alignment(defines, 1)[0]),

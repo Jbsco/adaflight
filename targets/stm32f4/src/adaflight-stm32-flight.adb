@@ -105,6 +105,7 @@ with Adaflight.Servo_Mixer;
 with Adaflight.STM32.ADC;
 with Adaflight.STM32.Baro;
 with Adaflight.STM32.Camera_Control;
+with Adaflight.STM32.Clocks;
 with Adaflight.STM32.Pitot;
 with Adaflight.STM32.Compass;
 with Adaflight.STM32.MT;
@@ -353,7 +354,9 @@ package body Adaflight.STM32.Flight is
       LED0_Tag              => Adaflight.Board.LED0_Tag,
       LED1_Tag              => Adaflight.Board.LED1_Tag,
       LED2_Tag              => Adaflight.Board.LED2_Tag,
-      LED_Inversion         => Adaflight.Board.LED_Inversion);
+      LED_Inversion         => Adaflight.Board.LED_Inversion,
+      PID_Denom             =>
+        Unsigned_8'Max (Adaflight.Board.Default_PID_Process_Denom, Adaflight.STM32.Clocks.PID_Denom_Floor));
 
    --  The gyros the board reads.
    Gyro_Count : constant Positive := Adaflight.Board.Gyro_Count;

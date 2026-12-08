@@ -163,6 +163,8 @@ package Adaflight.Board_Info with SPARK_Mode is
       MSP_UART              : Serial_Port := -1;
       MSP_Other_UART        : Serial_Port := -1;
       MSP_Display_Port_UART : Serial_Port := -1;
+      --  The PID loop's divider of the gyro rate.
+      PID_Denom             : Interfaces.Unsigned_8 := 1;
    end record;
 
    type State is record
