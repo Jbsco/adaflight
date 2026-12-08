@@ -387,8 +387,9 @@ package Adaflight.Scheduler with SPARK_Mode is
 
    --  One task's turn in the selection: aged, or signaled by its check
    --  function, which ran between Needs_Check and this call and ended at
-   --  Check_End_Us; then held as the selection when it outranks the current
-   --  one and fits, or is aged enough, or is the serial task.
+   --  Check_End_Us, read only when Check_Result is true; then held as the
+   --  selection when it outranks the current one and fits, or is aged
+   --  enough, or is the serial task.
    procedure Consider (
       S            : in out State;
       C            : Settings;
@@ -396,7 +397,16 @@ package Adaflight.Scheduler with SPARK_Mode is
       Check_Result : Boolean;
       Check_End_Us : Time_Us
    )
-     with Pre => Q < S.Queue_Size;
+     with Pre  => Q < S.Queue_Size,
+          Post => S.Queue_Size = S.Queue_Size'Old;
+
+   --  The turns of the queued tasks from position Q on that need no check.
+   --  Q comes back at the first task whose check must run, or at the queue's
+   --  size.
+   procedure Consider_Unchecked (S : in out State; C : Settings; Q : in out Queue_Count)
+     with Pre  => Q <= S.Queue_Size,
+          Post => S.Queue_Size = S.Queue_Size'Old and then Q in Q'Old .. S.Queue_Size
+                  and then (Q = S.Queue_Size or else Needs_Check (S, Q));
 
    --  The third cycle reading times the checks; Selected says whether a task
    --  was held.

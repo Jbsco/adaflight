@@ -6317,6 +6317,7 @@ package body Adaflight.STM32.Flight is
       Run_It   : Boolean;
       Due      : Boolean;
       Now      : Unsigned_32;
+      Q        : Scheduler.Queue_Count := 0;
       Start_Us : constant Unsigned_32 := Adaflight.STM32.Time.Micros;
    begin
       Adaflight.STM32.MCU.Simulator_Poll;
@@ -6374,13 +6375,13 @@ package body Adaflight.STM32.Flight is
       Now := Adaflight.STM32.Time.Cycle_Count;
       Scheduler.Begin_Selection (Sched, Sched_Settings, Now, Adaflight.STM32.Time.Micros, Proceed);
       if Proceed then
-         for Q in 0 .. Sched.Queue_Size - 1 loop
-            if Scheduler.Needs_Check (Sched, Q) then
-               Check (Scheduler.Queued (Sched, Q), Scheduler.Check_Delta (Sched, Q), Due);
-               Scheduler.Consider (Sched, Sched_Settings, Q, Due, Adaflight.STM32.Time.Micros);
-            else
-               Scheduler.Consider (Sched, Sched_Settings, Q, False, 0);
-            end if;
+         loop
+            Scheduler.Consider_Unchecked (Sched, Sched_Settings, Q);
+            exit when Q >= Sched.Queue_Size;
+            Check (Scheduler.Queued (Sched, Q), Scheduler.Check_Delta (Sched, Q), Due);
+            Scheduler.Consider
+              (Sched, Sched_Settings, Q, Due, (if Due then Adaflight.STM32.Time.Micros else 0));
+            Q := Q + 1;
          end loop;
          Scheduler.End_Selection (Sched, Adaflight.STM32.Time.Cycle_Count, Selected);
          if Selected then
