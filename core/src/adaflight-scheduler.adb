@@ -413,6 +413,7 @@ package body Adaflight.Scheduler with SPARK_Mode is
    -----------------
 
    procedure Execute_End (S : in out State; C : Settings; Before_Us : Time_Us; After_Us : Time_Us) is
+      use type Interfaces.Unsigned_8;
       Id       : constant Task_Id := S.Current;
       Now      : constant Time_Us := S.Pass.Current_Time_Us;
       Duration : constant Unsigned_32 := After_Us - Before_Us;
@@ -455,7 +456,7 @@ package body Adaflight.Scheduler with SPARK_Mode is
       end if;
       S.Tasks (Id).Total_Exec_Us := S.Tasks (Id).Total_Exec_Us + Duration;
       S.Tasks (Id).Run_Count := S.Tasks (Id).Run_Count + 1;
-      if Build_Number (S, Id) = Natural (C.Debug_Task) then
+      if C.Debug_Mode = Task_Debug and then Build_Number (S, Id) = Natural (C.Debug_Task) then
          declare
             Average_Delta : constant Unsigned_32 := S.Tasks (Id).Moving_Sum_Delta / Moving_Sum_Count;
             Estimated     : constant Unsigned_32 := S.Tasks (Id).Exec_Time_Us;
