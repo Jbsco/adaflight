@@ -9265,6 +9265,9 @@ class Checks:
             check("fresh configuration names the USB port and the host's MSP UART in the MSP slots",
                   "msp_1_uart = VCP" in text and "msp_2_uart = UART1" in text and "msp_3_uart = NONE" in text,
                   text[-240:])
+            text = cli(sock, "get pid_process_denom")
+            check("fresh host configuration has a PID loop divider of 1", "pid_process_denom = 1" in text,
+                  text[-120:])
             for line in ("msp_2_uart = NONE", "msp_3_uart = UART4"):
                 text = cli(sock, "set " + line)
                 check(f"MSP slot {line}", line.replace(" = ", " set to ") in text, text[-120:])

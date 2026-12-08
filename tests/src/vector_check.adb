@@ -32627,6 +32627,18 @@ procedure Vector_Check is
          Board.Hardware.Gyros (1) := Board.Hardware.Gyros (0);
       end if;
       Adaflight.Config_Reset.Reset (Board, False, Count, C);
+      --  A board's PID loop divider reaches a reset configuration and
+      --  changes nothing else in it.
+      declare
+         Other : Configuration;
+      begin
+         Board.Hardware.PID_Denom := 2;
+         Adaflight.Config_Reset.Reset (Board, False, Count, Other);
+         Record_Int ("gyrodev.default_divider", 1, Integer_64 (C.Pid_Config.Pid_Process_Denom));
+         Record_Int ("gyrodev.board_divider", 2, Integer_64 (Other.Pid_Config.Pid_Process_Denom));
+         Other.Pid_Config.Pid_Process_Denom := C.Pid_Config.Pid_Process_Denom;
+         Record_Int ("gyrodev.divider_alone", 1, Boolean'Pos (Other = C));
+      end;
       Record_Int ("gyrodev.enabled_mask", Int (5), Integer_64 (C.Gyro_Config.Gyro_Enabled_Bitmask));
       for G in 0 .. 1 loop
          declare
