@@ -17,6 +17,8 @@ package Adaflight.STM32.SmartPort is
    --  The port opened or released as its sharing state asks now.
    procedure Check_State (Armed, Box_Present, Box_Active : Boolean);
    function Holds (N : Adaflight.STM32.USART.Number) return Boolean;
+   --  Whether the port is open now.
+   function Enabled return Boolean;
    --  One run of the telemetry task: the bytes received up to a complete
    --  poll, the rest kept for the next run, and the reply sent; an MSP
    --  request completed over the link goes through Answer for its reply.

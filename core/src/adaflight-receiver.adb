@@ -421,12 +421,13 @@ package body Adaflight.Receiver with SPARK_Mode is
    end Override_Sample;
 
    procedure Read_Channels (S : in out State; C : Settings; Raw : Raw_Values; Override : Override_Report) is
+      Configured : constant Boolean := Override_Configured (C);
    begin
       for Ch in 0 .. S.Channels - 1 loop
          declare
             Raw_Ch : constant Channel := (if Ch < Mappable_Count then C.Map (Ch) else Ch);
             Value  : Signal :=
-              (if Override_Configured (C) then Override_Sample (C, Raw (Raw_Ch), Override, Raw_Ch) else Raw (Raw_Ch));
+              (if Configured then Override_Sample (C, Raw (Raw_Ch), Override, Raw_Ch) else Raw (Raw_Ch));
          begin
             if Ch < Flight_Channel_Count and then Value /= 0.0 then
                Value := Value * S.Scales (Ch).Scale + S.Scales (Ch).Offset;

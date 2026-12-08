@@ -40,6 +40,8 @@ package body Adaflight.STM32.SmartPort is
 
    function Holds (N : Adaflight.STM32.USART.Number) return Boolean is (Port_Of.Holds (N));
 
+   function Enabled return Boolean is (Port_Of.Enabled);
+
    procedure Run (Inp : Core.Inputs) is
       Count       : Natural;
       Consumed    : Natural;

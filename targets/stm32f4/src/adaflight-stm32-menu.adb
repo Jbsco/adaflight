@@ -252,7 +252,18 @@ package body Adaflight.STM32.Menu is
    begin
       R := (others => <>);
       Armed_Now := F.Armed;
-      T.Config := C;
+      Sticks := (Throttle                => F.Channels (Adaflight.RC_Command.Throttle_Channel),
+                 Yaw                     => F.Channels (2),
+                 Pitch                   => F.Channels (1),
+                 Roll                    => F.Channels (0),
+                 Armed                   => F.Armed,
+                 Paralyzed               => F.Paralyzed,
+                 Stick_Commands_Disabled => F.Stick_Commands_Disabled,
+                 Device_In_Menu          => False,
+                 Joystick_Active         => F.Joystick_Active);
+      if State.In_Menu or else Nav.Opens (State, Sticks) then
+         T.Config := C;
+      end if;
       T.Live.Acc_Present := F.Acc_Present;
       T.Live.Acc_Calibration_Needed := F.Acc_Present and then not F.Acc_Calibrated;
       T.Live.Acc_Calibration_Complete := F.Acc_Calibration_Complete;
@@ -273,15 +284,6 @@ package body Adaflight.STM32.Menu is
                Background       => Natural (C.Osd_Config.Cms_Background_Type),
                Save_Exit        => Adaflight.Menu_Content.Save_Exit,
                Save_Exit_Reboot => Adaflight.Menu_Content.Save_Exit_Reboot);
-      Sticks := (Throttle                => F.Channels (Adaflight.RC_Command.Throttle_Channel),
-                 Yaw                     => F.Channels (2),
-                 Pitch                   => F.Channels (1),
-                 Roll                    => F.Channels (0),
-                 Armed                   => F.Armed,
-                 Paralyzed               => F.Paralyzed,
-                 Stick_Commands_Disabled => F.Stick_Commands_Disabled,
-                 Device_In_Menu          => False,
-                 Joystick_Active         => F.Joystick_Active);
       Nav.Update
         (State, T, Keys, Sliders (C), Sticks, Reboot_Flag, Now_Us, Now_Ms,
          (if State.Port in Adaflight.Menu.Display_Index and then Device_Of (State.Port) /= OSD

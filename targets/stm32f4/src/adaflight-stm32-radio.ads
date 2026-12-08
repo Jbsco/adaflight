@@ -73,6 +73,10 @@ package Adaflight.STM32.Radio is
    --  is empty.
    procedure Init_SRXL_Telemetry (Settings : Adaflight.SRXL_Telemetry.Settings);
    procedure SRXL_Telemetry_Step (Inp : Adaflight.SRXL_Telemetry.Inputs);
+   --  Whether a Jeti receiver's telemetry is on, and whether a GHST
+   --  receiver's is with its link asking for frames.
+   function Jeti_Telemetry_On return Boolean;
+   function GHST_Telemetry_On return Boolean;
    --  Whether an SRXL receiver carries the telemetry, and its display for the
    --  menu: the text generator's lines sent over that telemetry.
    function SRXL_Telemetry_On return Boolean;

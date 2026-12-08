@@ -18160,3 +18160,33 @@ configuration keeps its divider.
 beside its other board defaults, and `get` prints a default value of 1. A board set to 1 gets no `diff` line, and
 `defaults` gives 2, so a replay of that diff after `defaults` leaves 2. Once flight tasks leave room at 8 kHz,
 that floor returns to 1.
+
+## D993. Board task inputs on demand (2026-12-08)
+
+Several board tasks built their inputs on every run, whether that run used them or not.
+
+Telemetry built each protocol's input record before that protocol's run tested its port. A telemetry run now tests
+each port first: `Enabled` on FrSky hub, HoTT, SmartPort, LTM and IBus, `Running` on MAVLink, and Jeti, SRXL and
+GHST tests in the radio unit. CRSF sources are built only for a CRSF receiver or an SPI receiver build. With those
+links closed, battery meters and OSD alone write the ESC sensor's debug value.
+
+A serial pass refreshed MSP and CLI views, and a receiver pass filled MSP's mode flags, box list and channel view.
+Both now happen in one refresh, which runs before each MSP command, on a serial port or through a telemetry
+tunnel, and before a pass's CLI input. A serial pass still sets the clock's time zone each time.
+
+An adjustments pass converted every rate profile, its PID profile and all adjustment ranges. It now compares the
+configuration's raw ranges with a kept copy, which replaces a larger copy of converted ranges, and resets its lists
+on a change. With no function listed, a pass calls core adjustments with default profiles, which it does not read.
+
+A menu pass copied the whole configuration into its working state. Core menu navigation now has `Opens`, its open
+gesture as a function, and a pass copies only for an open menu or for one that this pass opens.
+
+A receiver channel read tested for a configured MSP override once per channel, a scan of every channel each time.
+It tests once per read, and a board fills override values only with an override configured.
+
+On a Mini Magnum 2 at a PID divider of 2, time per run fell: telemetry 108 to 2.6 µs, serial 49 to 8, menu 50 to
+17 and receiver 86 to 53. Receiver states read 53, 61 and 52 µs against 78, 114 and 60. Late receiver runs fell
+from 94% to 36% of its runs. OMNIBUSF4's static RAM fell by 536 bytes and its image grew by 1,156 bytes.
+
+Both captures had a CLI open and no MSP traffic, and both list LOAD. OSD read 229 µs in both, and LED strip read
+61 and 54. A serial pass with MSP commands refreshes once per command, which no capture measured.

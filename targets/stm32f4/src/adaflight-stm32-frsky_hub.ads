@@ -15,6 +15,8 @@ package Adaflight.STM32.FrSky_Hub is
    --  The port opened or released as its sharing state asks now.
    procedure Check_State (Armed, Box_Present, Box_Active : Boolean);
    function Holds (N : Adaflight.STM32.USART.Number) return Boolean;
+   --  Whether the port is open now.
+   function Enabled return Boolean;
    --  One run of the telemetry task: the frames due, sent on the port.
    procedure Run (Inp : Adaflight.FrSky_Hub_Telemetry.Inputs);
 end Adaflight.STM32.FrSky_Hub;

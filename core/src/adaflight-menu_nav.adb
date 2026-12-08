@@ -753,9 +753,7 @@ package body Adaflight.Menu_Nav with SPARK_Mode is
          return;
       end if;
       if not S.In_Menu then
-         if Sticks.Throttle > Stick_Low and then Sticks.Throttle < Stick_High and then Sticks.Yaw < Stick_Low
-           and then Sticks.Pitch > Stick_High and then not Sticks.Armed and then not Sticks.Stick_Commands_Disabled
-         then
+         if Opens (S, Sticks) then
             Open (S, T, K.Start, K.Background);
             S.Rc_Delay_Ms := Button_Pause;
          end if;
