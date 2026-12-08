@@ -243,11 +243,11 @@ package body Adaflight.STM32.Pilot is
 
    function Feedforward (A : Adaflight.Axes.Axis) return Float is (Adaflight.RC_Command.Feedforward (RC, RC_Config, A));
 
-   function Deflection (A : Adaflight.Axes.Axis) return Float is (RC.Deflection (A));
+   function Deflection (A : Adaflight.Axes.Axis) return Stick_Deflection is (RC.Deflection (A));
 
-   function Deflection_Abs (A : Adaflight.Axes.Axis) return Float is (RC.Deflection_Abs (A));
+   function Deflection_Abs (A : Adaflight.Axes.Axis) return Stick_Magnitude is (RC.Deflection_Abs (A));
 
-   function Max_Deflection_Abs return Float is (RC.Max_Deflection_Abs);
+   function Max_Deflection_Abs return Stick_Magnitude is (RC.Max_Deflection_Abs);
 
    function Max_Rate (A : Adaflight.Axes.Axis) return Float is (RC.Max_Rate (A));
 

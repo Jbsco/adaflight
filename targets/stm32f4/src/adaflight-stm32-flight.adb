@@ -595,15 +595,14 @@ package body Adaflight.STM32.Flight is
    --  tilt, the altitude and the GPS fix; the launch mode comes in its pass.
    function Launch_Inputs (Channels : Adaflight.RC_Command.Channel_Values) return Adaflight.Wing_Launch.Inputs is
       function Bound (V, Limit : Float) return Float is (Float'Max (-Limit, Float'Min (Limit, V)));
-      function Share (V : Float) return Float is (Float'Max (0.0, Float'Min (1.0, V)));
       G : constant Adaflight.STM32.GPS.Readings := Adaflight.STM32.GPS.Current;
    begin
       return (Now_Us              => Adaflight.STM32.Time.Micros,
               Launch_Mode         => Adaflight.STM32.Pilot.Flight_Modes (Adaflight.Arming.Launch_Mode),
               Failsafe_Active     => Adaflight.STM32.Radio.Failsafe_Active,
               Throttle_Low        => Adaflight.STM32.Pilot.Throttle_Low (Channels),
-              Roll_Deflection     => Share (Adaflight.STM32.Pilot.Deflection_Abs (Adaflight.Axes.Roll)),
-              Pitch_Deflection    => Share (Adaflight.STM32.Pilot.Deflection_Abs (Adaflight.Axes.Pitch)),
+              Roll_Deflection     => Adaflight.STM32.Pilot.Deflection_Abs (Adaflight.Axes.Roll),
+              Pitch_Deflection    => Adaflight.STM32.Pilot.Deflection_Abs (Adaflight.Axes.Pitch),
               Attitude_Roll       => Integer_16 (Att_State.Euler.Roll),
               Attitude_Pitch      => Integer_16 (Att_State.Euler.Pitch),
               Acc_X               => Bound (Acc_State.Acc.X, 1.0e6),
@@ -4258,8 +4257,7 @@ package body Adaflight.STM32.Flight is
         (Float'Max (-3_000.0, Float'Min (3_000.0, Adaflight.STM32.Pilot.Setpoint_Rate (A))));
       function Max_Rate (A : Adaflight.Axes.Axis) return Float is
         (Float'Max (1.0, Float'Min (5_000.0, Adaflight.STM32.Pilot.Max_Rate (A))));
-      function Stick (A : Adaflight.Axes.Axis) return Float is
-        (Float'Max (0.0, Float'Min (1.0, Adaflight.STM32.Pilot.Deflection_Abs (A))));
+      function Stick (A : Adaflight.Axes.Axis) return Float is (Adaflight.STM32.Pilot.Deflection_Abs (A));
       Yaw   : constant Adaflight.RC_Command.Channel := Adaflight.Axes.Axis'Pos (Adaflight.Axes.Yaw);
    begin
       return
