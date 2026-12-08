@@ -16306,6 +16306,7 @@ procedure Vector_Check is
               (Ready => Int (6) = 1, Transfer_In_Progress => Int (7) = 1, Heartbeat_Taken => Int (8) = 1,
                More_To_Draw => Int (9) = 1, Grabbed => Int (10) = 1);
             O       : Ops;
+            D       : Adaflight.OSD_Draw.Ops;
          begin
             C.Page_Inputs := (others => <>);
             C.Page_Inputs.Now_Us := Interfaces.Unsigned_32 (Int (3));
@@ -16362,7 +16363,7 @@ procedure Vector_Check is
             OT_Sched.Ignore_Exec_Time := False;
             OT_Sched.Next_State_Time := -1;
             Update (OT_OSD, C, Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)),
-                    Interfaces.Unsigned_32 (Int (5)), Answers, OT_Sched, O);
+                    Interfaces.Unsigned_32 (Int (5)), Answers, OT_Sched, D, O);
             Record_Int (Name & ".after", Int (87), Task_State'Pos (OT_OSD.State));
             Record_Int (Name & ".ignorerate", Int (89), Boolean'Pos (OT_Sched.Ignore_Exec_Rate));
             Record_Int (Name & ".ignoretime", Int (90), Boolean'Pos (OT_Sched.Ignore_Exec_Time));

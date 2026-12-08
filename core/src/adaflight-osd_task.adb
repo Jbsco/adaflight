@@ -158,11 +158,11 @@ package body Adaflight.OSD_Task with SPARK_Mode is
 
    procedure Update
      (O : in out OSD; C : Context; Now_Us, Clock_Us, Draw_End_Us : Unsigned_32; Answers : Display_Answers;
-      Sched : in out Adaflight.Scheduler.State; Result : out Ops)
+      Sched : in out Adaflight.Scheduler.State; Draw_List : in out Adaflight.OSD_Draw.Ops; Result : in out Ops)
    is
       Current : constant Task_State := O.State;
 
-      --  The states with a write or operation list run in frames of their own.
+      --  These states run in frames of their own.
       procedure Run_Stats_1;
       pragma No_Inline (Run_Stats_1);
       procedure Run_Refresh_Stats;
@@ -208,13 +208,12 @@ package body Adaflight.OSD_Task with SPARK_Mode is
          Element : constant Natural := O.Cycle.Active_Number;
          Exec    : constant Unsigned_32 := Draw_End_Us - Clock_Us;
          X       : Adaflight.OSD_Draw.Context := C.Draw;
-         D       : Adaflight.OSD_Draw.Ops;
       begin
          Set_Clocks (O, C, Clock_Us, X);
          Adaflight.OSD_Draw.Draw_Next
            (O.Cycle, O.Active, C.Positions, O.Blink, C.Device_Blink, O.Render, O.Warnings, X, O.Craft,
-            O.More_Elements, D);
-         Add_Draw_Ops (Result, D);
+            O.More_Elements, Draw_List);
+         Add_Draw_Ops (Result, Draw_List);
          if Exec > Interfaces.Shift_Right (O.Element_Time (Element), Exec_Time_Shift) then
             O.Element_Time (Element) := Interfaces.Shift_Left (Exec, Exec_Time_Shift);
          elsif O.Element_Time (Element) > 0 then
@@ -229,17 +228,17 @@ package body Adaflight.OSD_Task with SPARK_Mode is
 
       procedure Run_Display_Element is
          Pending : Boolean;
-         D       : Adaflight.OSD_Draw.Ops;
       begin
-         Adaflight.OSD_Draw.Display_Active (O.Cycle, O.Active, O.Blink, Pending, D);
-         Add_Draw_Ops (Result, D);
+         Adaflight.OSD_Draw.Display_Active (O.Cycle, O.Active, O.Blink, Pending, Draw_List);
+         Add_Draw_Ops (Result, Draw_List);
          if not Pending then
             O.State := (if O.More_Elements then Draw_Element else After_Elements (C));
          end if;
       end Run_Display_Element;
 
    begin
-      Result := (others => <>);
+      Result.Count := 0;
+      Result.Reported := (others => <>);
       if O.State /= Update_Canvas then
          Adaflight.Scheduler.Ignore_Task_Exec_Rate (Sched);
       end if;
