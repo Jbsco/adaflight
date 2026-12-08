@@ -1901,6 +1901,8 @@ package body Adaflight.STM32.Flight is
      (Line_Serial (L) /= Adaflight.STM32.Serial.VCP
       and then Adaflight.STM32.OSD.Peripheral (UART_Of (Line_Serial (L))));
 
+   procedure Refresh_Views;
+
    --  A port's bytes through its MSP framing, which evaluates the other data
    --  while disarmed; the command line entered there takes the port.
    procedure Serve_MSP (L : MSP_Line; Evaluate_Other_Data : Boolean) is
@@ -1916,8 +1918,10 @@ package body Adaflight.STM32.Flight is
          S.Waiting := S.Waiting - Consumed;
          case Event is
             when Adaflight.MSP_Port.Command_Frame =>
+               Refresh_Views;
                Answer (L);
             when Adaflight.MSP_Port.CLI_Opened | Adaflight.MSP_Port.CLI_Command_Entered =>
+               Refresh_Views;
                CLI_Line := L;
                Into.Target.Which := Line_Serial (L);
                Env.CLI_Port := Interfaces.Integer_32 (Line_Id (Line_Serial (L)));
@@ -2170,13 +2174,15 @@ package body Adaflight.STM32.Flight is
    --  other device holds it. The status reply reads the loop timing first.
    procedure MSP_Serial (Evaluate_Other_Data : Boolean) is
    begin
-      Refresh_Views;
+      Now_Ms := Adaflight.STM32.Time.Millis;
+      Adaflight.STM32.RTC.Set_Zone (Config.Time_Config.Tz_Offset_Minutes);
       if Session.Open then
          Take_Line (CLI_Line);
          declare
             S : Line_State renames Lines (CLI_Line);
          begin
             if S.Waiting > 0 then
+               Refresh_Views;
                Report_Smoothing;
                Terminal.Process (Session, Into, S.Pending (0 .. S.Waiting - 1), Now_Ms, Config, Ports, Env, Board,
                                  Sched, Changes);
