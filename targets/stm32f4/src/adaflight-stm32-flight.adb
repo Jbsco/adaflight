@@ -491,7 +491,10 @@ package body Adaflight.STM32.Flight is
    Delayed          : Adaflight.Dispatch.Queue;
    Delayed_Reboot   : Adaflight.Bytes.Byte := 0;
    MSP_Delay_Us     : constant := 1_000_000;
-   Adj_Ranges       : Adaflight.Adjustments.Ranges := (others => Adaflight.Adjustments.Unset);
+   --  The adjustment ranges of the configuration as the lists were built
+   --  from them.
+   Adj_Config       : Adaflight.Config_Groups.Adjustment_Range_Record_List_30;
+   Adj_Config_Read  : Boolean := False;
    --  The attitude task's periods with the level modes on and off.
    Attitude_Period_Slow_Us : constant Scheduler.Time_Delta := 10_000;
    Attitude_Period_Fast_Us : Scheduler.Time_Delta := 2_000;
@@ -3569,39 +3572,55 @@ package body Adaflight.STM32.Flight is
    --  profiles' users configured again as the pass asks, and the
    --  confirmation beeps.
    procedure Run_Adjustments (Aux : Adaflight.Modes.Aux_Values) is
-      use type Adaflight.Adjustments.Ranges;
-      Ranges : constant Adaflight.Adjustments.Ranges := Adaflight.MSP_Views.Adjustment_Ranges (Config);
-      P_Idx  : constant Natural := Natural'Min (3, Natural (Config.System_Config.Pid_Profile_Index));
-      Rates  : Adaflight.Adjustments.Rate_Profiles;
-      Was_R  : Adaflight.Adjustments.Rate_Profiles;
-      P      : Adaflight.PID_Profile.Profile := Adaflight.Config_Runtime.PID_Profile_Of (Config.Pid_Profiles (P_Idx));
-      Was_P  : constant Adaflight.PID_Profile.Profile := P;
-      Sel    : Adaflight.Adjustments.Selections renames Adj_State.Selected;
+      use type Adaflight.Config_Groups.Adjustment_Range_Record_List_30;
+      P_Idx    : constant Natural := Natural'Min (3, Natural (Config.System_Config.Pid_Profile_Index));
+      Sel      : Adaflight.Adjustments.Selections renames Adj_State.Selected;
+      Set      : constant Adaflight.Adjustments.Settings :=
+        Adaflight.Config_Runtime.Adjustment_Settings_Of (Config.Rx_Config, Config.System_Config);
+      Inp      : constant Adaflight.Adjustments.Inputs :=
+        (Now_Ms => Adaflight.STM32.Time.Millis, Rx_Signal => Adaflight.STM32.Radio.Receiving, Aux => Aux);
       Rate_Was : Natural;
-      Result : Adaflight.Adjustments.Outputs;
+      Result   : Adaflight.Adjustments.Outputs;
    begin
-      if Ranges /= Adj_Ranges then
-         Adj_Ranges := Ranges;
+      if not Adj_Config_Read or else Config.Adjustment_Ranges /= Adj_Config then
+         Adj_Config := Config.Adjustment_Ranges;
+         Adj_Config_Read := True;
          Adaflight.Adjustments.Reset_List (Adj_State);
       end if;
-      for I in Rates'Range loop
-         Rates (I) := Adaflight.Config_Runtime.Rate_Profile_Of (Config.Control_Rate_Profiles (I));
-      end loop;
-      Was_R := Rates;
       Sel.Rate_Profile := Natural'Min (3, Natural (Config.System_Config.Active_Rate_Profile));
       Sel.Battery_Profile := Natural'Min (2, Natural (Config.System_Config.Active_Battery_Profile));
       Sel.LED_Profile := Natural'Min (2, Natural (Config.Led_Strip_Config.Ledstrip_Profile));
       Sel.LED_Brightness := Natural (Config.Led_Strip_Config.Ledstrip_Brightness);
       Rate_Was := Sel.Rate_Profile;
-      Adaflight.Adjustments.Process
-        (Adj_State, Adaflight.Config_Runtime.Adjustment_Settings_Of (Config.Rx_Config, Config.System_Config),
-         Adj_Ranges, Rates, P,
-         (Now_Ms => Adaflight.STM32.Time.Millis, Rx_Signal => Adaflight.STM32.Radio.Receiving, Aux => Aux),
-         Result);
-      for I in Rates'Range loop
-         Store_Rates (Config.Control_Rate_Profiles (I), Was_R (I), Rates (I));
-      end loop;
-      Store_PID (Config.Pid_Profiles (P_Idx), Was_P, P);
+      if Adj_State.Listed and then Adj_State.Step_Count = 0 and then Adj_State.Dial_Count = 0 then
+         --  With no function listed a pass reads no range and changes no profile.
+         declare
+            Ranges : Adaflight.Adjustments.Ranges;
+            Rates  : Adaflight.Adjustments.Rate_Profiles;
+            P      : Adaflight.PID_Profile.Profile;
+         begin
+            Adaflight.Adjustments.Process (Adj_State, Set, Ranges, Rates, P, Inp, Result);
+         end;
+      else
+         declare
+            Ranges : constant Adaflight.Adjustments.Ranges := Adaflight.MSP_Views.Adjustment_Ranges (Config);
+            Rates  : Adaflight.Adjustments.Rate_Profiles;
+            Was_R  : Adaflight.Adjustments.Rate_Profiles;
+            P      : Adaflight.PID_Profile.Profile :=
+              Adaflight.Config_Runtime.PID_Profile_Of (Config.Pid_Profiles (P_Idx));
+            Was_P  : constant Adaflight.PID_Profile.Profile := P;
+         begin
+            for I in Rates'Range loop
+               Rates (I) := Adaflight.Config_Runtime.Rate_Profile_Of (Config.Control_Rate_Profiles (I));
+            end loop;
+            Was_R := Rates;
+            Adaflight.Adjustments.Process (Adj_State, Set, Ranges, Rates, P, Inp, Result);
+            for I in Rates'Range loop
+               Store_Rates (Config.Control_Rate_Profiles (I), Was_R (I), Rates (I));
+            end loop;
+            Store_PID (Config.Pid_Profiles (P_Idx), Was_P, P);
+         end;
+      end if;
       Config.System_Config.Active_Rate_Profile := Unsigned_8 (Sel.Rate_Profile);
       Config.System_Config.Active_Battery_Profile := Unsigned_8 (Sel.Battery_Profile);
       Config.Led_Strip_Config.Ledstrip_Profile := Unsigned_8 (Sel.LED_Profile);
