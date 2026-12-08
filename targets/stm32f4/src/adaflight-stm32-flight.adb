@@ -2779,16 +2779,18 @@ package body Adaflight.STM32.Flight is
         Adaflight.Debug.Selected (Adaflight.STM32.Debug_Values.State, Adaflight.Debug.FFT_Time);
       Multiplier : constant Float := Scheduler.Cycle_Time_Multiplier (Sched, Sched_Settings);
       Scale      : constant Adaflight.RPM_Filter.Cycle_Multiplier := Float'Max (0.25, Float'Min (4.0, Multiplier));
-      Motor_Hz   : Adaflight.RPM_Filter.Motor_Frequencies;
+      Motor_Hz   : Adaflight.RPM_Filter.Motor_Frequencies := (others => 0.0);
    begin
       Adaflight.STM32.DShot_Output.Update_Telemetry;
-      declare
-         F : constant Adaflight.DShot.Frequencies := Adaflight.STM32.DShot_Output.Frequencies;
-      begin
-         for M in Motor_Hz'Range loop
-            Motor_Hz (M) := Float'Max (0.0, Float'Min (Adaflight.RPM_Filter.Motor_Frequency'Last, F (M)));
-         end loop;
-      end;
+      if Adaflight.STM32.Motors.Telemetry_On then
+         declare
+            F : constant Adaflight.DShot.Frequencies := Adaflight.STM32.DShot_Output.Frequencies;
+         begin
+            for M in Motor_Hz'Range loop
+               Motor_Hz (M) := Float'Max (0.0, Float'Min (Adaflight.RPM_Filter.Motor_Frequency'Last, F (M)));
+            end loop;
+         end;
+      end if;
       Adaflight.Gyro_Filters.Filter (Gyro_State, Gyro_Settings, Now_Us, Throttle_Percent => 0,
                                      Motor_Hz => Motor_Hz, Dt_Scale => Scale, Defer_Notch_Step => Time_Step);
       if Time_Step then

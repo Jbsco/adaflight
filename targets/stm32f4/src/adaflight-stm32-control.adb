@@ -304,7 +304,9 @@ package body Adaflight.STM32.Control is
       Inp.Motors_Enabled := Adaflight.STM32.Motors.Enabled;
       Inp.DShot_Telemetry := Adaflight.STM32.Motors.Telemetry_On;
       Inp.RPM_Average := Adaflight.STM32.DShot_Output.Rpm_Average;
-      Inp.Min_Motor_Frequency := Float'Max (0.0, Float'Min (1.0e6, Adaflight.STM32.DShot_Output.Min_Frequency));
+      Inp.Min_Motor_Frequency :=
+        (if Inp.DShot_Telemetry
+         then Float'Max (0.0, Float'Min (1.0e6, Adaflight.STM32.DShot_Output.Min_Frequency)) else 0.0);
       for M in Inp.Motor_Enabled'Range loop
          Inp.Motor_Enabled (M) := Adaflight.STM32.Motors.Motor_Enabled (M);
       end loop;
