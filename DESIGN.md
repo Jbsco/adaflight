@@ -18076,3 +18076,20 @@ of clearing both arrays first.
 Under Renode, OMNIBUSF4's gyro task drops from 1,707 to 1,373 instructions per run, and flight tasks from 10,208
 to 9,875 per gyro sample. On a Mini Magnum 2, gyro task time read 16 µs in three readings against 18 to 20 µs
 before, with raw accelerometer and gyro means unchanged over 100 samples.
+
+## D989. Milliseconds from the cycle counter (2026-12-07)
+
+`Millis` read the runtime clock and divided its ticks, about 80 instructions per call, and the control task calls it
+on every run for its flight log facts. The cycle counter anchor of D986 now keeps whole milliseconds and the
+microseconds past them beside its microseconds. `Millis` adds the whole microseconds counted since the anchor and
+divides once. A generation count that changes with each anchor move lets a read retry when an interrupt moves it.
+
+Anchor moves first read the runtime clock, then the cycle count, and take back the cycles the clock had counted past
+its last whole microsecond. Resync reads both with interrupts off and keeps fractional cycles when the counted time
+is the later one. Before this change `Micros` trailed the runtime clock by about 1 µs, and a check image with the
+new `Millis` read 1 ms below an earlier runtime clock read in at least one of 300 samples.
+
+On a Mini Magnum 2, `Micros` fell between a runtime clock read before it and one after it in all 300 samples of a
+check image, and `Millis` equalled `Micros` divided by 1,000 in all of them. PID task time read 71 to 73 µs against
+73 to 75 µs before, at loop rates of 7,153 to 7,321 Hz. Under Renode, OMNIBUSF4 flight tasks drop from 9,875 to
+9,818 instructions per gyro sample.
