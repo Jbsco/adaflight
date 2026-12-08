@@ -11,6 +11,7 @@ with Adaflight.Mixer_Init;
 with Adaflight.Modes;
 with Adaflight.STM32.Blackbox;
 with Adaflight.STM32.DShot_Output;
+with Adaflight.STM32.Limits; use Adaflight.STM32.Limits;
 with Adaflight.STM32.Motors;
 with Adaflight.STM32.Pilot;
 with Adaflight.STM32.Radio;
@@ -183,13 +184,13 @@ package body Adaflight.STM32.Control is
    begin
       Inp.Gyro := Current.Gyro;
       for A in Adaflight.Axes.Axis loop
-         Inp.Setpoint (A) := Float'Max (-Adaflight.PID_Controller.Rate_Bound,
-                                        Float'Min (Adaflight.PID_Controller.Rate_Bound,
-                                                   Adaflight.STM32.Pilot.Setpoint_Rate (A)));
-         Inp.Feedforward (A) := Float'Max (-Adaflight.PID_Controller.Rate_Bound,
-                                           Float'Min (Adaflight.PID_Controller.Rate_Bound,
-                                                      Adaflight.STM32.Pilot.Feedforward (A)));
-         Inp.Max_RC_Rate (A) := Float'Max (0.5, Float'Min (2_000.0, Adaflight.STM32.Pilot.Max_Rate (A)));
+         Inp.Setpoint (A) := Within
+           (Adaflight.STM32.Pilot.Setpoint_Rate (A), -Adaflight.PID_Controller.Rate_Bound,
+            Adaflight.PID_Controller.Rate_Bound);
+         Inp.Feedforward (A) := Within
+           (Adaflight.STM32.Pilot.Feedforward (A), -Adaflight.PID_Controller.Rate_Bound,
+            Adaflight.PID_Controller.Rate_Bound);
+         Inp.Max_RC_Rate (A) := Within (Adaflight.STM32.Pilot.Max_Rate (A), 0.5, 2_000.0);
       end loop;
       Inp.Anti_Gravity_Enabled := Anti_Gravity;
       Inp.Zero_Throttle_Iterm_Reset := Iterm_Reset;
@@ -212,7 +213,7 @@ package body Adaflight.STM32.Control is
       Inp.Throttle_Raised := Adaflight.STM32.Pilot.Throttle_Raised;
       Inp.Max_Deflection := Adaflight.STM32.Pilot.Max_Deflection_Abs;
       Inp.RC_Throttle := Mix.RC_Throttle;
-      Inp.Jerk_Magnitude := Float'Max (0.0, Float'Min (1.0e30, Current.Jerk_Magnitude));
+      Inp.Jerk_Magnitude := Within (Current.Jerk_Magnitude, 0.0, 1.0e30);
       Inp.Passthru_Mode := Modes (Adaflight.Arming.Passthru_Mode);
       Inp.Alt_Hold_Mode := Modes (Adaflight.Arming.Alt_Hold_Mode);
       Inp.Pos_Hold_Mode := Modes (Adaflight.Arming.Pos_Hold_Mode);
@@ -267,7 +268,7 @@ package body Adaflight.STM32.Control is
       elsif Adaflight.Debug.Selected (Adaflight.STM32.Debug_Values.State, Adaflight.Debug.PID_Loop) then
          Motor_Start_Us := Adaflight.STM32.Time.Micros;
       end if;
-      Inp.RC_Throttle := Float'Max (1_000.0, Float'Min (2_000.0, Adaflight.STM32.Pilot.Throttle_Command));
+      Inp.RC_Throttle := Within (Adaflight.STM32.Pilot.Throttle_Command, 1_000.0, 2_000.0);
       Inp.RC_Data_Throttle := Current.RC_Data_Throttle;
       Inp.Box_3D := Current.Box_3D;
       Inp.Motors_Reversed := Adaflight.STM32.Pilot.Motors_Reversed;
@@ -287,7 +288,7 @@ package body Adaflight.STM32.Control is
       Inp.Autopilot_Throttle := Current.Autopilot_Throttle;
       Inp.Launch_Mode := Modes (Adaflight.Arming.Launch_Mode);
       Inp.Launch_Throttle_Valid := Adaflight.Wing_Launch.Throttle_Valid (Adaflight.STM32.Pilot.Launch);
-      Inp.Launch_Throttle := Float'Max (0.0, Float'Min (1.0, Adaflight.STM32.Pilot.Launch.Throttle));
+      Inp.Launch_Throttle := Within (Adaflight.STM32.Pilot.Launch.Throttle, 0.0, 1.0);
       Inp.Launch_Handover := Adaflight.STM32.Pilot.Launch.Handover;
       for A in Adaflight.Axes.Axis loop
          Inp.Deflection (A) := Adaflight.STM32.Pilot.Deflection (A);
@@ -295,7 +296,7 @@ package body Adaflight.STM32.Control is
       end loop;
       Inp.Gyro := Current.Gyro;
       Inp.Acc_Present := Current.Acc_Present;
-      Inp.Cos_Tilt := Float'Max (-1.0, Float'Min (1.0, Current.Cos_Tilt));
+      Inp.Cos_Tilt := Within (Current.Cos_Tilt, -1.0, 1.0);
       Inp.Attitude := Current.Attitude;
       Inp.Throttle_Raised := Adaflight.STM32.Pilot.Throttle_Raised;
       Inp.Battery_Voltage := Current.Battery_Voltage;

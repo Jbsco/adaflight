@@ -18,6 +18,7 @@ with Adaflight.Baro_Detect;
 with Adaflight.RX_Bind;
 with Adaflight.STM32.Build_Stamp;
 with Adaflight.STM32.HoTT;
+with Adaflight.STM32.Limits;
 with Adaflight.STM32.Status_LED;
 with Adaflight.STM32.Timers;
 with Adaflight.Timer_Tables;
@@ -2907,7 +2908,7 @@ package body Adaflight.STM32.Flight is
       R : Adaflight.Arming.Axis_Rates_Dps;
    begin
       for A in Adaflight.Axes.Axis loop
-         R (A) := Natural (Float'Min (65_535.0, abs Gyro_State.Filtered (A)));
+         R (A) := Natural (Adaflight.STM32.Limits.Within (abs Gyro_State.Filtered (A), 0.0, 65_535.0));
       end loop;
       return R;
    end Gyro_Abs;
@@ -3230,7 +3231,7 @@ package body Adaflight.STM32.Flight is
       Channels : Adaflight.RC_Command.Channel_Values := (others => 1_500.0);
    begin
       for Ch in Adaflight.RC_Command.Channel loop
-         Channels (Ch) := Float'Max (750.0, Float'Min (2_250.0, Adaflight.STM32.Radio.Channel (Ch)));
+         Channels (Ch) := Adaflight.STM32.Limits.Within (Adaflight.STM32.Radio.Channel (Ch), 750.0, 2_250.0);
       end loop;
       return Channels;
    end Flight_Channels;
@@ -3375,8 +3376,8 @@ package body Adaflight.STM32.Flight is
       I.Failsafe := Adaflight.STM32.Radio.Failsafe_Active;
       I.Box_3D := Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Three_D);
       for A in Adaflight.Axes.Axis loop
-         I.Gyro (A) := Float'Max (-Adaflight.PID_Controller.Rate_Bound,
-                                  Float'Min (Adaflight.PID_Controller.Rate_Bound, Gyro_State.Filtered (A)));
+         I.Gyro (A) := Adaflight.STM32.Limits.Within
+           (Gyro_State.Filtered (A), -Adaflight.PID_Controller.Rate_Bound, Adaflight.PID_Controller.Rate_Bound);
       end loop;
       I.Gyro_Overflow := Gyro_State.Overflow_Detected;
       I.Yaw_Spin := Gyro_State.Yaw_Spin_Detected;
