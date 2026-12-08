@@ -805,6 +805,10 @@ package body Adaflight.STM32.Radio is
    function SRXL_Telemetry_On return Boolean is
      (Open and then ((Kind = Spektrum and then Spek_State.SRXL_Enabled) or else Kind = SRXL2));
 
+   function Jeti_Telemetry_On return Boolean is (Jeti_Tlm_On);
+
+   function GHST_Telemetry_On return Boolean is (GHST_Tlm_On and then GHST_State.Telemetry_Enabled);
+
    procedure SRXL_Display_Grab is
    begin
       Adaflight.SRXL_Display_Port.Grab (SRXL_Screen);

@@ -16,6 +16,8 @@ package Adaflight.STM32.HoTT is
    --  The port opened or released as its sharing state asks now.
    procedure Check_State (Armed, Box_Present, Box_Active : Boolean);
    function Holds (N : Adaflight.STM32.USART.Number) return Boolean;
+   --  Whether the port is open now.
+   function Enabled return Boolean;
    --  What a text mode request asks of the menu system: the menu opened on
    --  this display, left with a save, a key from a button, and the menu
    --  opened again.

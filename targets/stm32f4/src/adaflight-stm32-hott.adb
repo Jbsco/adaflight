@@ -52,6 +52,8 @@ package body Adaflight.STM32.HoTT is
 
    function Holds (N : Adaflight.STM32.USART.Number) return Boolean is (Port_Of.Holds (N));
 
+   function Enabled return Boolean is (Port_Of.Enabled);
+
    procedure Menu_Register is
    begin
       Screen.Register (Display, Link);

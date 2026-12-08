@@ -15,6 +15,8 @@ package Adaflight.STM32.IBus is
    --  The port opened or released as its sharing state asks now.
    procedure Check_State (Armed, Box_Present, Box_Active : Boolean);
    function Holds (N : Adaflight.STM32.USART.Number) return Boolean;
+   --  Whether the port is open now.
+   function Enabled return Boolean;
    --  One run of the telemetry task: every byte received, and the answers
    --  sent.
    procedure Run (Inp : Adaflight.IBus_Telemetry.Inputs);
