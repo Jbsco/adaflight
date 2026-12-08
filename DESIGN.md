@@ -18113,3 +18113,30 @@ Under Renode, OMNIBUSF4 flight tasks drop from 9,818 to 9,429 instructions per g
 values the PID task no longer clamps, about 26 each. The image shrinks by 1,264 bytes. On a Mini Magnum 2, PID task
 time read 65 to 69 µs against 71 to 73 µs before, at loop rates of 7,616 to 7,669 Hz. Controller and motor stages
 read 23.1 and 27.8 µs against 24.4 and 30.1 µs.
+
+## D991. Gyro counts at request, motor frequencies with telemetry (2026-12-07)
+
+A filter task run wrote MSP's raw readings gyro counts each time: three divisions by gyro scale, rounding and
+clamps. Both MSP request paths, a serial pass and a telemetry tunnel request, refresh their views first. Those
+counts are now written in that refresh, so a reply reads rates as of its request.
+
+That run also clamped all eight DShot motor frequencies into RPM filter inputs. Those frequencies, and their
+minimum that a mixer pass clamps, change only in a DShot telemetry update, which runs only with telemetry on. That
+setting is set once at motor initialization, so without telemetry both stay at zero. Filter task and mixer pass now
+clamp them only with telemetry on and pass zero otherwise. Bit-banged DShot's reply read, which also runs without
+telemetry, is unchanged.
+
+Both rigs ran with DShot telemetry off. Under Renode, OMNIBUSF4's filter task drops from 2,627 to 2,207
+instructions per run: 126 for gyro counts and 294 for frequencies. Its PID task drops from 5,432 to 5,412 for that
+minimum, and flight tasks from 9,429 to 8,990 per gyro sample. With telemetry on, a filter run adds a zero fill and
+one test, which no run here measured.
+
+On a Mini Magnum 2, with `status` then `tasks` read 65 to 81 s after start, filter task time read 23 to 27 µs
+against 28 to 30 µs on its base image. Gyro, filter and PID tasks together read 107 to 110 µs against 112 to
+113 µs, and loop rate 7,849 to 7,886 Hz against 7,457 to 7,622 Hz.
+
+Other tasks ran less often on that faster image. Its accelerometer task ran at 1 to 5 Hz against 154 to 170 Hz and
+its serial task at 1 to 3 Hz against 22 to 24 Hz. CLI replies took 1 to 20 s against 0.3 to 0.4 s. It seems
+plausible that those tasks had run mostly in gyro periods a slower loop missed, since both images leave about
+20 µs of a period after their flight tasks. With `pid_process_denom` at 2 that image read 54% CPU load, serial at
+80 Hz and CLI replies within 0.3 s.
