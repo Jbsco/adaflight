@@ -268,7 +268,7 @@ package body Adaflight.STM32.Control is
          Motor_Start_Us := Adaflight.STM32.Time.Micros;
       end if;
       Inp.RC_Throttle := Float'Max (1_000.0, Float'Min (2_000.0, Adaflight.STM32.Pilot.Throttle_Command));
-      Inp.RC_Data_Throttle := Float'Max (750.0, Float'Min (2_250.0, Current.RC_Data_Throttle));
+      Inp.RC_Data_Throttle := Current.RC_Data_Throttle;
       Inp.Box_3D := Current.Box_3D;
       Inp.Motors_Reversed := Adaflight.STM32.Pilot.Motors_Reversed;
       Inp.Throttle_Angle_Correction := Integer'Max (-1_000, Integer'Min (1_000, Current.Throttle_Correction));
