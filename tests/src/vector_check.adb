@@ -3390,18 +3390,21 @@ procedure Vector_Check is
          Now := Read_Cycles;
          Begin_Selection (Sched_State, Sched_Settings, Now, Micros, Proceed);
          if Proceed then
-            for Q in 0 .. Sched_State.Queue_Size - 1 loop
-               if Needs_Check (Sched_State, Q) then
+            declare
+               Q : Queue_Count := 0;
+            begin
+               loop
+                  Consider_Unchecked (Sched_State, Sched_Settings, Q);
+                  exit when Q >= Sched_State.Queue_Size;
                   declare
                      E : constant Event := Take (False, Queued (Sched_State, Q));
                   begin
                      Sched_Clock := Sched_Clock + E.Duration;
-                     Consider (Sched_State, Sched_Settings, Q, E.Result, Micros);
+                     Consider (Sched_State, Sched_Settings, Q, E.Result, (if E.Result then Micros else 0));
                   end;
-               else
-                  Consider (Sched_State, Sched_Settings, Q, False, 0);
-               end if;
-            end loop;
+                  Q := Q + 1;
+               end loop;
+            end;
             End_Selection (Sched_State, Read_Cycles, Selected);
             if Selected then
                Confirm (Sched_State, Sched_Settings, Read_Cycles, Run_It);
