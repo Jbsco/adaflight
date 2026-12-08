@@ -18190,3 +18190,21 @@ from 94% to 36% of its runs. OMNIBUSF4's static RAM fell by 536 bytes and its im
 
 Both captures had a CLI open and no MSP traffic, and both list LOAD. OSD read 229 µs in both, and LED strip read
 61 and 54. A serial pass with MSP commands refreshes once per command, which no capture measured.
+
+## D994. OSD lists without default initialization per run (2026-12-08)
+
+An OSD task run default-initialized its 128-entry operation list twice: once where a board declared it and once
+where core update assigned an empty one. A draw did likewise with its 64-entry draw list. Under Renode one
+initialization took 5,128 instructions for an operation list and 2,631 for a draw list.
+
+Both lists now pass in and out. Core update and its three draw procedures reset a list's count and reports and
+leave its entries. Each entry is written whole before it is read, and readers stop at that count. Core update
+takes its draw list as work space from its caller, and a background pass after an analysis keeps a list of its
+own. A board declares both lists without initialization.
+
+Vector cases now make these calls on full lists with both reports set. They compare each call's reports with
+those of a call on empty lists.
+
+On a Mini Magnum 2 at a PID divider of 2, an OSD run's total time over its runs fell from 229 to 82 µs, and its
+longest run from 330 to 132 µs. Every OSD run was late in both captures, 301 of 301 and 511 of 511. OMNIBUSF4's
+image shrank by 360 bytes.
