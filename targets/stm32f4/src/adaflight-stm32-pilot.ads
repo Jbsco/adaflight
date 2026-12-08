@@ -81,12 +81,15 @@ package Adaflight.STM32.Pilot is
    function Launch return Adaflight.Wing_Launch.Launch;
    function Airmode_Enabled return Boolean;
    function PID_Audio_Present return Boolean;
-   --  The RC command's values the controller and the mixer read.
+   --  The RC command's values the controller and the mixer read, the stick
+   --  deflections within their ranges.
+   subtype Stick_Deflection is Float range -1.0 .. 1.0;
+   subtype Stick_Magnitude is Float range 0.0 .. 1.0;
    function Setpoint_Rate (A : Adaflight.Axes.Axis) return Float;
    function Feedforward (A : Adaflight.Axes.Axis) return Float;
-   function Deflection (A : Adaflight.Axes.Axis) return Float;
-   function Deflection_Abs (A : Adaflight.Axes.Axis) return Float;
-   function Max_Deflection_Abs return Float;
+   function Deflection (A : Adaflight.Axes.Axis) return Stick_Deflection;
+   function Deflection_Abs (A : Adaflight.Axes.Axis) return Stick_Magnitude;
+   function Max_Deflection_Abs return Stick_Magnitude;
    function Max_Rate (A : Adaflight.Axes.Axis) return Float;
    function Throttle_Command return Float;
    function Motors_Reversed return Boolean;
