@@ -18140,3 +18140,23 @@ its serial task at 1 to 3 Hz against 22 to 24 Hz. CLI replies took 1 to 20 s aga
 plausible that those tasks had run mostly in gyro periods a slower loop missed, since both images leave about
 20 µs of a period after their flight tasks. With `pid_process_denom` at 2 that image read 54% CPU load, serial at
 80 Hz and CLI replies within 0.3 s.
+
+## D992. PID loop divider default from board files, two on STM32F4 (2026-12-08)
+
+A fresh configuration took a PID loop divider of 1 on every board. Reference board files name a default for some
+boards, and the board generator did not read it. It reads it now as `Default_PID_Process_Denom`. A board's hardware
+defaults pass it on, and a configuration reset writes it.
+
+STM32F4 boards take at least 2, a divergence. On a Mini Magnum 2 (STM32F405, 8 kHz gyro) at a divider of 1, main's
+flight tasks read 15, 26 and 67 µs, 108 µs of a gyro period that read 127 µs. Its accelerometer task, set for
+1 kHz, read a rate of 1 Hz, and a CLI command took up to 6 s to answer. At a divider of 2 that image read 54% CPU
+and an accelerometer task rate of 880 Hz. Both captures list LOAD. No other MCU or gyro rate was measured.
+
+That floor sits with each MCU's clocks, which the memory generator writes: 2 for STM32F4 and 1 for other MCUs. A
+host image's own clocks file has a floor of 1, so a host image takes its board file's value. A stored
+configuration keeps its divider.
+
+`get` and `diff` still compare with a default of 1. On a fresh STM32F4 board `diff` lists `pid_process_denom = 2`
+beside its other board defaults, and `get` prints a default value of 1. A board set to 1 gets no `diff` line, and
+`defaults` gives 2, so a replay of that diff after `defaults` leaves 2. Once flight tasks leave room at 8 kHz,
+that floor returns to 1.
