@@ -1386,10 +1386,12 @@ package body Adaflight.STM32.Radio is
          end loop;
       end if;
       Override.Box := MSP_Override;
-      for Ch in Adaflight.MSP_Receiver.Channel loop
-         Override.Raw (Ch) := Adaflight.MSP_Receiver.Read_Raw (MSP_Rx, Ch);
-         Override.Fresh (Ch) := Adaflight.MSP_Receiver.Is_Channel_Fresh (MSP_Rx, Ch, Now_Ms);
-      end loop;
+      if Adaflight.Receiver.Override_Configured (Rx_Settings) then
+         for Ch in Adaflight.MSP_Receiver.Channel loop
+            Override.Raw (Ch) := Adaflight.MSP_Receiver.Read_Raw (MSP_Rx, Ch);
+            Override.Fresh (Ch) := Adaflight.MSP_Receiver.Is_Channel_Fresh (MSP_Rx, Ch, Now_Ms);
+         end loop;
+      end if;
       Adaflight.Receiver.Calculate_Channels
         (Rx, Rx_Settings, Now_Us, Now_Ms, Raw, Override, Box_Failsafe => Box_Failsafe, Box_3D => Box_3D,
          Failsafe_Active => FS.Active, Processed => Processed, Frame_Processed => Frame_Processed, Valid => Valid);
