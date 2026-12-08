@@ -250,6 +250,15 @@ package Adaflight.Menu_Nav with SPARK_Mode is
    --  A key from outside the sticks, kept until the next pass reads it.
    procedure Set_Extern_Key (S : in out State; Key : Key_Code);
 
+   --  Whether a pass with these sticks opens the menu: no menu open on a
+   --  registered display, and the sticks' gesture while disarmed with stick
+   --  commands allowed.
+   function Opens (S : State; Sticks : Stick_Inputs) return Boolean is
+     (S.Port_Count > 0 and then not S.In_Menu
+      and then not (Sticks.Paralyzed or else Sticks.Device_In_Menu or else Sticks.Joystick_Active)
+      and then Sticks.Throttle > Stick_Low and then Sticks.Throttle < Stick_High and then Sticks.Yaw < Stick_Low
+      and then Sticks.Pitch > Stick_High and then not Sticks.Armed and then not Sticks.Stick_Commands_Disabled);
+
    --  One pass of the update at the pass's time in microseconds, with the
    --  clock in milliseconds the pass ends on, and the display's room.
    procedure Update
