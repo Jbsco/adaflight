@@ -38,8 +38,8 @@ package Adaflight.OSD_Draw with SPARK_Mode is
       Target : Layer := Foreground;
    end record;
 
-   --  A call's display operations in order, and the warnings line's
-   --  reports when the call rendered it.
+   --  A call's display operations in order in 1 .. Count, and the warnings
+   --  line's reports when the call rendered it.
    Max_Ops : constant := 64;
    type Op_Array is array (1 .. Max_Ops) of Op;
    type Ops is record
@@ -101,14 +101,14 @@ package Adaflight.OSD_Draw with SPARK_Mode is
      (Cy : in out Cycle; A : Adaflight.OSD_Elements.Active_List; Pos : Adaflight.OSD_Elements.Positions;
       B : in out Adaflight.OSD_Elements.Blink; Device_Blink : Boolean; S : in out Adaflight.OSD_Render.State;
       WS : in out Adaflight.OSD_Warnings.State; X : Context; Craft : in out Adaflight.OSD_Render.Craft_Name_Buffer;
-      More : out Boolean; O : out Ops)
+      More : out Boolean; O : in out Ops)
      with Pre => Context_Valid (X) and then S.ESC_Motor < Unsigned_8 (X.Inputs.Motors);
 
    --  The pending write: the background's, then the foreground's on the
    --  next call; true while the foreground still waits.
    procedure Display_Active
      (Cy : in out Cycle; A : Adaflight.OSD_Elements.Active_List; B : Adaflight.OSD_Elements.Blink; More : out Boolean;
-      O : out Ops);
+      O : in out Ops);
 
    --  The background pass after an analysis: with a background layer, the
    --  layer cleared and every active element's background drawn to
@@ -116,6 +116,6 @@ package Adaflight.OSD_Draw with SPARK_Mode is
    procedure Draw_Backgrounds
      (Cy : in out Cycle; A : Adaflight.OSD_Elements.Active_List; Pos : Adaflight.OSD_Elements.Positions;
       B : Adaflight.OSD_Elements.Blink; S : in out Adaflight.OSD_Render.State; X : Context;
-      Craft : Adaflight.OSD_Render.Craft_Name_Buffer; O : out Ops);
+      Craft : Adaflight.OSD_Render.Craft_Name_Buffer; O : in out Ops);
 
 end Adaflight.OSD_Draw;

@@ -13,6 +13,15 @@ package body Adaflight.OSD_Draw with SPARK_Mode is
       end if;
    end Add;
 
+   procedure Empty (O : in out Ops)
+     with Global => null,
+          Post   => O.Count = 0
+   is
+   begin
+      O.Count := 0;
+      O.Reported := (others => <>);
+   end Empty;
+
    function To_Name (Craft : Adaflight.OSD_Render.Craft_Name_Buffer) return Adaflight.OSD_Render.Name is
       N : Adaflight.OSD_Render.Name;
    begin
@@ -149,12 +158,12 @@ package body Adaflight.OSD_Draw with SPARK_Mode is
    procedure Draw_Next
      (Cy : in out Cycle; A : Active_List; Pos : Positions; B : in out Blink; Device_Blink : Boolean;
       S : in out Adaflight.OSD_Render.State; WS : in out Adaflight.OSD_Warnings.State; X : Context;
-      Craft : in out Adaflight.OSD_Render.Craft_Name_Buffer; More : out Boolean; O : out Ops)
+      Craft : in out Adaflight.OSD_Render.Craft_Name_Buffer; More : out Boolean; O : in out Ops)
    is
       I        : Item;
       Rendered : Boolean;
    begin
-      O := (others => <>);
+      Empty (O);
       if Cy.Active_Number >= A.Count then
          Cy.Active_Number := 0;
          More := False;
@@ -196,9 +205,9 @@ package body Adaflight.OSD_Draw with SPARK_Mode is
       Cy.Buffer.Length := 0;
    end Write_Buffer;
 
-   procedure Display_Active (Cy : in out Cycle; A : Active_List; B : Blink; More : out Boolean; O : out Ops) is
+   procedure Display_Active (Cy : in out Cycle; A : Active_List; B : Blink; More : out Boolean; O : in out Ops) is
    begin
-      O := (others => <>);
+      Empty (O);
       More := False;
       if Cy.Active_Number >= A.Count then
          return;
@@ -219,11 +228,11 @@ package body Adaflight.OSD_Draw with SPARK_Mode is
 
    procedure Draw_Backgrounds
      (Cy : in out Cycle; A : Active_List; Pos : Positions; B : Blink; S : in out Adaflight.OSD_Render.State;
-      X : Context; Craft : Adaflight.OSD_Render.Craft_Name_Buffer; O : out Ops)
+      X : Context; Craft : Adaflight.OSD_Render.Craft_Name_Buffer; O : in out Ops)
    is
       Rendered : Boolean;
    begin
-      O := (others => <>);
+      Empty (O);
       if Cy.Background_Layer then
          Add (O, (Kind => Select_Layer, Target => Background, others => <>));
          Add (O, (Kind => Clear_Screen, Attr => 1, others => <>));

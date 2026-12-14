@@ -8,6 +8,7 @@ with Adaflight.MAX7456;
 with Adaflight.MAX7456.Display_Port;
 with Adaflight.MSP_Port;
 with Adaflight.OSD_Canvas;
+with Adaflight.OSD_Draw;
 with Adaflight.OSD_Elements;
 with Adaflight.OSD_Format;
 with Adaflight.Nav_Trail;
@@ -1190,12 +1191,13 @@ package body Adaflight.STM32.OSD is
    end Execute;
 
    procedure Run (F : Facts; Now_Us : Unsigned_32; Sched : in out Adaflight.Scheduler.State) is
-      State    : constant Adaflight.OSD_Task.Task_State := Task_Data.State;
-      Answers  : Adaflight.OSD_Task.Display_Answers;
-      Result   : Adaflight.OSD_Task.Ops;
-      Start    : Unsigned_32;
-      Clock_Us : Unsigned_32;
-      Draw_End : Unsigned_32;
+      State     : constant Adaflight.OSD_Task.Task_State := Task_Data.State;
+      Answers   : Adaflight.OSD_Task.Display_Answers;
+      Result    : Adaflight.OSD_Task.Ops with Suppress_Initialization;
+      Draw_List : Adaflight.OSD_Draw.Ops with Suppress_Initialization;
+      Start     : Unsigned_32;
+      Clock_Us  : Unsigned_32;
+      Draw_End  : Unsigned_32;
    begin
       for K in Task_Data.Craft'Range loop
          Task_Data.Craft (K) := Character'Val (F.Craft_Name (F.Craft_Name'First + K - Task_Data.Craft'First));
@@ -1227,7 +1229,8 @@ package body Adaflight.STM32.OSD is
          Clock_Us := Start + State_Us (State);
          Draw_End := Clock_Us;
       end if;
-      Adaflight.OSD_Task.Update (Task_Data, Context, Now_Us, Clock_Us, Draw_End, Answers, Sched, Result);
+      Adaflight.OSD_Task.Update
+        (Task_Data, Context, Now_Us, Clock_Us, Draw_End, Answers, Sched, Draw_List, Result);
       if Result.Reported.Beeper_Shown then
          Visual_Beeper_On := False;
       end if;

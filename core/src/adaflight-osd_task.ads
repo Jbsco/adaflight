@@ -56,8 +56,8 @@ package Adaflight.OSD_Task with SPARK_Mode is
       Line : Adaflight.OSD_Format.Text;
    end record;
 
-   --  A call's display operations in order, and the warnings line's
-   --  reports from its draws.
+   --  A call's display operations in order in 1 .. Count, and the warnings
+   --  line's reports from its draws.
    Max_Ops : constant := 128;
    type Op_Array is array (1 .. Max_Ops) of Op;
    type Ops is record
@@ -136,10 +136,10 @@ package Adaflight.OSD_Task with SPARK_Mode is
      (O : in out OSD; C : Context; Now_Us : Unsigned_32; Transfer_In_Progress : Boolean; Due : out Boolean);
 
    --  One state of the update. The clock reads Clock_Us during the call and
-   --  Draw_End_Us after an element draw.
+   --  Draw_End_Us after an element draw. Draw_List is work space for a draw.
    procedure Update
      (O : in out OSD; C : Context; Now_Us, Clock_Us, Draw_End_Us : Unsigned_32; Answers : Display_Answers;
-      Sched : in out Adaflight.Scheduler.State; Result : out Ops)
+      Sched : in out Adaflight.Scheduler.State; Draw_List : in out Adaflight.OSD_Draw.Ops; Result : in out Ops)
      with Pre => Context_Valid (C) and then Adaflight.OSD_Spec.Valid (O.Spec)
                  and then O.Render.ESC_Motor < Unsigned_8 (C.Draw.Inputs.Motors);
 

@@ -15953,6 +15953,21 @@ procedure Vector_Check is
       end loop;
    end OD_Record_Blink;
 
+   --  Lists as an earlier call could leave them: full, with both reports
+   --  set. A call must give what it gives with empty lists.
+   Used_Text     : constant Adaflight.OSD_Format.Text :=
+     (Data => (others => '#'), Length => Adaflight.OSD_Format.Max_Length);
+   Used_Draw_Ops : constant Adaflight.OSD_Draw.Ops :=
+     (List     => (others => (Kind => Adaflight.OSD_Draw.Clear_Screen, X => 255, Y => 255, Attr => 255,
+                              Line => Used_Text, Sys => 10, Target => Adaflight.OSD_Draw.Background)),
+      Count    => Adaflight.OSD_Draw.Max_Ops,
+      Reported => (Beeper_Shown => True, Capture_Read => True));
+   Used_Task_Ops : constant Adaflight.OSD_Task.Ops :=
+     (List     => (others => (Kind => Adaflight.OSD_Task.Draw_Screen, X => 255, Y => 255, Attr => 255,
+                              Line => Used_Text)),
+      Count    => Adaflight.OSD_Task.Max_Ops,
+      Reported => (Beeper_Shown => True, Capture_Read => True));
+
    procedure OD_Record_Ops (Name : String; F : Positive; O : Adaflight.OSD_Draw.Ops) is
       use Adaflight.OSD_Draw;
       Count : constant Natural := Natural (Int (F));
@@ -16070,7 +16085,7 @@ procedure Vector_Check is
          declare
             Inp   : Adaflight.OSD_Elements.Element_Inputs;
             B     : Adaflight.OSD_Elements.Blink;
-            O     : Ops;
+            O     : Ops := Used_Draw_Ops;
             IC    : constant := Adaflight.OSD_Elements.Item_Count;
             NF    : constant Positive := 8 + IC + OE_Words;
             N     : constant Natural := Natural (Int (NF));
@@ -16092,6 +16107,8 @@ procedure Vector_Check is
                            Integer_64 (Adaflight.OSD_Elements.Item'Pos (OD_Active.Items (K))));
             end loop;
             Draw_Backgrounds (OD_Cycle, OD_Active, OD_Pos, B, OD_Render_State, OD_Context, Craft, O);
+            Record_Int (Name & ".beepershown", 0, Boolean'Pos (O.Reported.Beeper_Shown));
+            Record_Int (Name & ".captureread", 0, Boolean'Pos (O.Reported.Capture_Read));
             Record_Int (Name & ".pendingbg", Int (NF + 1 + N), Boolean'Pos (OD_Cycle.Pending_Background));
             Record_Int (Name & ".pendingfg", Int (NF + 2 + N), Boolean'Pos (OD_Cycle.Pending_Foreground));
             Record_Int (Name & ".number", Int (NF + 3 + N), Integer_64 (OD_Cycle.Active_Number));
@@ -16100,7 +16117,8 @@ procedure Vector_Check is
       elsif Name = "oddraw" or else Name = "oddisplay" then
          declare
             B     : Adaflight.OSD_Elements.Blink;
-            O     : Ops;
+            O     : Ops := Used_Draw_Ops;
+            Fresh : Ops;
             More  : Boolean;
             Craft : Adaflight.OSD_Render.Craft_Name_Buffer := OD_Craft (51 + OE_Words);
          begin
@@ -16108,12 +16126,31 @@ procedure Vector_Check is
             OD_Context.Warn_Inputs.Visual_Beeper := Int (52 + OE_Words) = 1;
             OD_Read_Blink (46, B);
             B.State := Int (46 + OE_Words) = 1;
+            declare
+               Twin_Cycle  : Cycle := OD_Cycle;
+               Twin_Blink  : Adaflight.OSD_Elements.Blink := B;
+               Twin_Render : Adaflight.OSD_Render.State := OD_Render_State;
+               Twin_Warn   : Adaflight.OSD_Warnings.State := OD_Warn_State;
+               Twin_Craft  : Adaflight.OSD_Render.Craft_Name_Buffer := Craft;
+               Twin_More   : Boolean;
+            begin
+               if Name = "oddraw" then
+                  Draw_Next (Twin_Cycle, OD_Active, OD_Pos, Twin_Blink, OD_Device_Blink, Twin_Render, Twin_Warn,
+                             OD_Context, Twin_Craft, Twin_More, Fresh);
+               else
+                  Display_Active (Twin_Cycle, OD_Active, Twin_Blink, Twin_More, Fresh);
+               end if;
+            end;
             if Name = "oddraw" then
                Draw_Next (OD_Cycle, OD_Active, OD_Pos, B, OD_Device_Blink, OD_Render_State, OD_Warn_State, OD_Context,
                           Craft, More, O);
             else
                Display_Active (OD_Cycle, OD_Active, B, More, O);
             end if;
+            Record_Int (Name & ".beepershown", Boolean'Pos (Fresh.Reported.Beeper_Shown),
+                        Boolean'Pos (O.Reported.Beeper_Shown));
+            Record_Int (Name & ".captureread", Boolean'Pos (Fresh.Reported.Capture_Read),
+                        Boolean'Pos (O.Reported.Capture_Read));
             Record_Int (Name & ".ret", Int (53 + OE_Words), Boolean'Pos (More));
             Record_Int (Name & ".pendingbg", Int (54 + OE_Words), Boolean'Pos (OD_Cycle.Pending_Background));
             Record_Int (Name & ".pendingfg", Int (55 + OE_Words), Boolean'Pos (OD_Cycle.Pending_Foreground));
@@ -16305,7 +16342,9 @@ procedure Vector_Check is
             Answers : constant Display_Answers :=
               (Ready => Int (6) = 1, Transfer_In_Progress => Int (7) = 1, Heartbeat_Taken => Int (8) = 1,
                More_To_Draw => Int (9) = 1, Grabbed => Int (10) = 1);
-            O       : Ops;
+            O       : Ops := Used_Task_Ops;
+            D       : Adaflight.OSD_Draw.Ops := Used_Draw_Ops;
+            Fresh   : Ops;
          begin
             C.Page_Inputs := (others => <>);
             C.Page_Inputs.Now_Us := Interfaces.Unsigned_32 (Int (3));
@@ -16361,8 +16400,20 @@ procedure Vector_Check is
             OT_Sched.Ignore_Exec_Rate := False;
             OT_Sched.Ignore_Exec_Time := False;
             OT_Sched.Next_State_Time := -1;
+            declare
+               Twin       : OSD := OT_OSD;
+               Twin_Sched : Adaflight.Scheduler.State := OT_Sched;
+               Fresh_Draw : Adaflight.OSD_Draw.Ops;
+            begin
+               Update (Twin, C, Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)),
+                       Interfaces.Unsigned_32 (Int (5)), Answers, Twin_Sched, Fresh_Draw, Fresh);
+            end;
             Update (OT_OSD, C, Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)),
-                    Interfaces.Unsigned_32 (Int (5)), Answers, OT_Sched, O);
+                    Interfaces.Unsigned_32 (Int (5)), Answers, OT_Sched, D, O);
+            Record_Int (Name & ".beepershown", Boolean'Pos (Fresh.Reported.Beeper_Shown),
+                        Boolean'Pos (O.Reported.Beeper_Shown));
+            Record_Int (Name & ".captureread", Boolean'Pos (Fresh.Reported.Capture_Read),
+                        Boolean'Pos (O.Reported.Capture_Read));
             Record_Int (Name & ".after", Int (87), Task_State'Pos (OT_OSD.State));
             Record_Int (Name & ".ignorerate", Int (89), Boolean'Pos (OT_Sched.Ignore_Exec_Rate));
             Record_Int (Name & ".ignoretime", Int (90), Boolean'Pos (OT_Sched.Ignore_Exec_Time));
