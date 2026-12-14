@@ -1,3 +1,5 @@
+with Adaflight.Maths.Saturation;
+
 package body Adaflight.SDFT with SPARK_Mode is
 
    subtype Shifted_Value is Float range -(Spectrum_Bound + Signal_Bound) .. Spectrum_Bound + Signal_Bound;
@@ -10,8 +12,8 @@ package body Adaflight.SDFT with SPARK_Mode is
       Re : constant Float := D.Re + Delta_Value;
       Im : constant Float := D.Im;
    begin
-      D.Re := Constrain_F (W.Re * Re - W.Im * Im, -Spectrum_Bound, Spectrum_Bound);
-      D.Im := Constrain_F (W.Re * Im + W.Im * Re, -Spectrum_Bound, Spectrum_Bound);
+      D.Re := Adaflight.Maths.Saturation.Saturate_Within (W.Re * Re - W.Im * Im, Spectrum_Bound);
+      D.Im := Adaflight.Maths.Saturation.Saturate_Within (W.Re * Im + W.Im * Re, Spectrum_Bound);
    end Advance;
 
    procedure Update_Edges (T : in out Transform; Value : Shifted_Value; Batch_Idx : Natural)
