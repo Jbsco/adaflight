@@ -3419,7 +3419,9 @@ package body Adaflight.STM32.Flight is
          Log_Device  => Adaflight.STM32.Blackbox.Device_Set,
          CLI_Open    => Session.Open,
          PID_Audio   => Adaflight.STM32.Pilot.PID_Audio_Present);
-      Apply (Adaflight.STM32.Control.Step);
+      if Adaflight.STM32.Control.Step_Written then
+         Apply (Adaflight.STM32.Control.Step);
+      end if;
       if Adaflight.STM32.Control.Uses_Servos then
          Show_Servos;
       end if;

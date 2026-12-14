@@ -18293,3 +18293,19 @@ the gyro task reads 1,346 against 1,344. After 3.2 s, motor DMA buffers, driven 
 before. So do the registers of both DMA controllers' streams and of timers 1 to 4 and 8, where five streams are on
 and timers 2 and 3 count. The image grows by 240 bytes, 236 of them in code past sector 0, and the motor output table
 takes 128 bytes more RAM.
+
+## D1000. Control pass outputs applied after a disarm (2026-12-14)
+
+Each control pass set its arming outputs to their defaults, and the flight then applied them: 130 and 118
+instructions per run in a profile under Renode. In the pass, the arming core writes those outputs only through a
+disarm. The controller calls one on a crash or a landing, and the runaway check calls one while armed. Applying
+default outputs does nothing, since every count is 0, every command is off and no telemetry port changes.
+
+`Adaflight.STM32.Control.Step_Written` is now set before the controller's two disarm calls, and when the runaway check
+leaves an armed craft disarmed. The pass resets the outputs only when it is set, and the flight applies them only
+then.
+
+Under Renode, OMNIBUSF4's PID task drops from 5,015 to 4,770 instructions per run. Gyro and filter tasks read 1,345
+and 2,452 against 1,346 and 2,452. After 3.2 s, motor DMA buffers and DMA and timer registers read as before. The
+image grows by 256 bytes, all in code past sector 0. The host smoke's landing and crash cases reach both controller
+disarms, and they check arming state only.
