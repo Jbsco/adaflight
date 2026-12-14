@@ -657,8 +657,9 @@ package body Adaflight.Mixer with SPARK_Mode is
               and then (if Inp.Crash_Flip_Active then Range_Max = C.Output_High));
       declare
          Airmode  : constant Boolean := Inp.Airmode or else Inp.Launch_Control_Active;
-         Active   : constant Mix_Table :=
-           (if Inp.Launch_Control_Active and then R.Launch_Control = Pitch_Only then C.Launch_Table else C.Table);
+         Launch_Pitch : constant Boolean := Inp.Launch_Control_Active and then R.Launch_Control = Pitch_Only;
+         function Active (M : Motor_Index) return Motor_Weights is
+           (if Launch_Pitch then C.Launch_Table (M) else C.Table (M));
          Throttle : Float := Throttle_In;
          Output_Range : constant Float := Output_Far - Output_Min;
          Scaled_Roll : constant Scaled_Sum := Scale_Sum (Ctl.Data (Roll).Sum, Float (P.PID_Sum_Limit));
