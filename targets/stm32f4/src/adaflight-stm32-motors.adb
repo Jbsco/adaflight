@@ -666,6 +666,15 @@ package body Adaflight.STM32.Motors is
       DMA.Enable (Groups (G).Stream);
    end Start_Group;
 
+   --  The motors the outputs drive as the last start left them.
+   procedure Note_Outputs is
+   begin
+      for M in Enabled_Motors'Range loop
+         Enabled_Motors (M) :=
+           M < Driven and then Outputs (M).Configured and then (not BB_On or else BB_Setup.Motors (M).Enabled);
+      end loop;
+   end Note_Outputs;
+
    procedure Post_Init (C : Adaflight.Config_Groups.Configuration; Strip_Stream : Natural; ADC_Stream : Natural) is
       Done : Boolean;
    begin
@@ -704,6 +713,7 @@ package body Adaflight.STM32.Motors is
             end;
          end if;
       end loop;
+      Note_Outputs;
    end Post_Init;
 
    procedure Update_Init is
@@ -765,7 +775,7 @@ package body Adaflight.STM32.Motors is
       end if;
    end Port_Samples;
 
-   procedure Init (C : Adaflight.Config_Groups.Configuration; Count : Natural; Three_D : Boolean) is
+   procedure Start_Outputs (C : Adaflight.Config_Groups.Configuration; Count : Natural; Three_D : Boolean) is
       Hz    : constant Unsigned_32 := Protocol_Hz (C.Motor_Config.Dev.Motor_Protocol);
       Total : constant Natural := Natural'Min (Count, 8);
       Last  : Timer_Name := TIM1;
@@ -820,6 +830,12 @@ package body Adaflight.STM32.Motors is
          end;
       end loop;
       Kind := (if Driven > 0 then Adaflight.MSP_Motor_In.DShot else Adaflight.MSP_Motor_In.No_Device);
+   end Start_Outputs;
+
+   procedure Init (C : Adaflight.Config_Groups.Configuration; Count : Natural; Three_D : Boolean) is
+   begin
+      Start_Outputs (C, Count, Three_D);
+      Note_Outputs;
    end Init;
 
    procedure Enable is
@@ -884,9 +900,6 @@ package body Adaflight.STM32.Motors is
          end if;
       end loop;
    end Hold_Idle;
-
-   function Motor_Enabled (Index : Natural) return Boolean is
-     (Index < Driven and then Outputs (Index).Configured and then (not BB_On or else BB_Setup.Motors (Index).Enabled));
 
    function Has_Pin (Index : Natural) return Boolean is (Index < Driven and then Outputs (Index).Configured);
 
