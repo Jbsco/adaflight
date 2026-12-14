@@ -18309,3 +18309,17 @@ Under Renode, OMNIBUSF4's PID task drops from 5,015 to 4,770 instructions per ru
 and 2,452 against 1,346 and 2,452. After 3.2 s, motor DMA buffers and DMA and timer registers read as before. The
 image grows by 256 bytes, all in code past sector 0. The host smoke's landing and crash cases reach both controller
 disarms, and they check arming state only.
+
+## D1001. Mixer weights selected per motor (2026-12-14)
+
+Each mixer update copied the motor table it mixes with into a constant, choosing the launch table under pitch-only
+launch control and the configured table otherwise. A trace of the PID task under Renode showed that copy as one of
+two `memcpy` calls per run. The table is 128 bytes: 8 motors with 4 weights of 4 bytes each.
+
+`Active` in `Adaflight.Mixer.Update` is now a local expression function of a motor index, which reads that motor's
+weights from the chosen table. Its two callers are unchanged. The mixer's proof leaves no check unproved and uses no
+`pragma Assume`, and vector checks, which cover the weights, pass within tolerance.
+
+Under Renode, OMNIBUSF4's PID task drops from 4,770 to 4,718 instructions per run, and gyro and filter tasks are
+unchanged. After 3.2 s on that disarmed bench, motor DMA buffers and DMA and timer registers read as before.
+OMNIBUSF4's image grows by 136 bytes, all in code past sector 0, GEPRCF411's code by 95 and BETAFPVF435's by 80.
