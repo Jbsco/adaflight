@@ -1,6 +1,7 @@
 with Adaflight.DShot_Bitbang;
 with Adaflight.DShot_Debug;
 with Adaflight.STM32.Debug_Values;
+with Adaflight.STM32.Limits;
 with Adaflight.DShot_Command.Blocking_Run;
 with Adaflight.Maths;
 with Adaflight.MSP_Motor_In;
@@ -288,7 +289,7 @@ package body Adaflight.STM32.DShot_Output is
       end if;
       for M in 0 .. Driven - 1 loop
          declare
-            Clamped : constant Float := Float'Max (0.0, Float'Min (2_047.0, Float (Values (M))));
+            Clamped : constant Float := Adaflight.STM32.Limits.Within (Float (Values (M)), 0.0, 2_047.0);
          begin
             Write_Int (Queue, M, Interfaces.Unsigned_16 (Adaflight.Maths.Round_Half_Even (Clamped)));
          end;
