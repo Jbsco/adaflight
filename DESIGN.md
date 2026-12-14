@@ -18260,3 +18260,17 @@ Under Renode, OMNIBUSF4's PID task drops from 5,335 to 5,134 instructions per ru
 the gyro task reads 1,344 against 1,345. After 3.2 s, motor DMA buffers, driven count and used timers read as they did
 before, and the new list reads TIM2 then TIM3, the two timers marked used. The image grows by 24 bytes: sector 0 by
 32, while code past it shrinks by 8.
+
+## D998. Spectrum bins saturated with one comparison (2026-12-14)
+
+Each step of a sliding DFT bin passed both parts of its result through `Constrain_F` to keep them within the spectrum
+bound of 2 ** 48. The compiler inlined both, each with two comparisons.
+
+`Adaflight.Maths.Saturation` now offers `Saturate_Within`, which compares a value's magnitude with a bound first, so
+an in-range value takes one comparison. Its postcondition states the results that `Constrain_F` gives for every
+finite value. `Saturate` is that function at the Signal bound, and the sliding DFT uses it at the spectrum bound.
+Proofs of the units that use either leave no check unproved and use no `pragma Assume`.
+
+Under Renode, OMNIBUSF4's filter task drops from 2,640 to 2,452 instructions per run. The gyro task reads 1,344 in
+both, and the PID task 5,130 against 5,134. Vector checks pass within tolerance, and they reach only the in-range
+branch. The image grows by 24 bytes, all in code past sector 0.
