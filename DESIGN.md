@@ -18208,3 +18208,20 @@ those of a call on empty lists.
 On a Mini Magnum 2 at a PID divider of 2, an OSD run's total time over its runs fell from 229 to 82 µs, and its
 longest run from 330 to 132 µs. Every OSD run was late in both captures, 301 of 301 and 511 of 511. OMNIBUSF4's
 image shrank by 360 bytes.
+
+## D995. Scheduler pass with fewer instructions (2026-12-08)
+
+A task's end read its build number, a count over tasks, before testing whether the task debug mode was selected.
+It tests that mode first. Under Renode that takes 28, 38 and 48 instructions off gyro, filter and PID task runs, more
+for a task later in the count.
+
+A board's pass called `Consider` once per queued task, after a `Needs_Check` test of its own. Core scheduling now
+has `Consider_Unchecked`, which takes those turns for every queued task up to one whose check must run. A board
+calls it between checks, and reads its clock for a checked task only when that check asks to run. Selection is
+unchanged: both paths run one body, in queue order. Vector cases now walk their queue the same way.
+
+Under Renode, flight tasks read 8,877 instructions per gyro sample against 8,990 on main. Against an image with the
+first change alone, queue walk and pass loop together fall from 897 to 769 instructions per pass: per gyro sample
+they read 2,674 at 2.98 passes and 2,560 at 3.33 passes. On a Mini Magnum 2 at a PID divider of 2, pass time
+outside tasks read 16.4 µs on main and 15.8 µs with both changes, with medians of 14 and 15, no clear change. That
+reading includes waits for a gyro sample. OMNIBUSF4's image grew by 312 bytes.

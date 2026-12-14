@@ -413,6 +413,7 @@ package body Adaflight.Scheduler with SPARK_Mode is
    -----------------
 
    procedure Execute_End (S : in out State; C : Settings; Before_Us : Time_Us; After_Us : Time_Us) is
+      use type Interfaces.Unsigned_8;
       Id       : constant Task_Id := S.Current;
       Now      : constant Time_Us := S.Pass.Current_Time_Us;
       Duration : constant Unsigned_32 := After_Us - Before_Us;
@@ -455,7 +456,7 @@ package body Adaflight.Scheduler with SPARK_Mode is
       end if;
       S.Tasks (Id).Total_Exec_Us := S.Tasks (Id).Total_Exec_Us + Duration;
       S.Tasks (Id).Run_Count := S.Tasks (Id).Run_Count + 1;
-      if Build_Number (S, Id) = Natural (C.Debug_Task) then
+      if C.Debug_Mode = Task_Debug and then Build_Number (S, Id) = Natural (C.Debug_Task) then
          declare
             Average_Delta : constant Unsigned_32 := S.Tasks (Id).Moving_Sum_Delta / Moving_Sum_Count;
             Estimated     : constant Unsigned_32 := S.Tasks (Id).Exec_Time_Us;
@@ -634,7 +635,18 @@ package body Adaflight.Scheduler with SPARK_Mode is
    -- Consider --
    --------------
 
-   procedure Consider (
+   procedure Consider_Task (
+      S            : in out State;
+      C            : Settings;
+      Q            : Queue_Index;
+      Check_Result : Boolean;
+      Check_End_Us : Time_Us
+   )
+     with Inline_Always,
+          Pre  => Q < S.Queue_Size,
+          Post => S.Queue_Size = S.Queue_Size'Old and then S.Queue = S.Queue'Old;
+
+   procedure Consider_Task (
       S            : in out State;
       C            : Settings;
       Q            : Queue_Index;
@@ -696,7 +708,32 @@ package body Adaflight.Scheduler with SPARK_Mode is
             end if;
          end;
       end if;
+   end Consider_Task;
+
+   procedure Consider (
+      S            : in out State;
+      C            : Settings;
+      Q            : Queue_Index;
+      Check_Result : Boolean;
+      Check_End_Us : Time_Us
+   ) is
+   begin
+      Consider_Task (S, C, Q, Check_Result, Check_End_Us);
    end Consider;
+
+   ------------------------
+   -- Consider_Unchecked --
+   ------------------------
+
+   procedure Consider_Unchecked (S : in out State; C : Settings; Q : in out Queue_Count) is
+   begin
+      while Q < S.Queue_Size and then not Needs_Check (S, Q) loop
+         pragma Loop_Invariant (S.Queue_Size = S.Queue_Size'Loop_Entry and then Q >= Q'Loop_Entry);
+         pragma Loop_Variant (Increases => Q);
+         Consider_Task (S, C, Q, False, 0);
+         Q := Q + 1;
+      end loop;
+   end Consider_Unchecked;
 
    -------------------
    -- End_Selection --
