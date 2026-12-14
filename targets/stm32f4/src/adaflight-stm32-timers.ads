@@ -137,6 +137,13 @@ package Adaflight.STM32.Timers is
    PL_High  : constant Unsigned_32 := 2 ** 17;
    DMDIS    : constant Unsigned_32 := 2 ** 2;
 
+   --  A stream's interrupt flag clear register and the value that clears its
+   --  six-bit group in it.
+   function Flag_Clear_Address (S : DMA_Stream) return System.Address is
+     (System'To_Address (DMA_Base (S.Controller) + (if S.Stream < 4 then 16#08# else 16#0C#)));
+   function Flag_Clear_Value (S : DMA_Stream) return Unsigned_32 is
+     (Shift_Left (16#3D#, (case S.Stream mod 4 is when 0 => 0, when 1 => 6, when 2 => 16, when others => 22)));
+
    --  A stream's flags cleared, and its controller's clock on with the
    --  stream's request routed to it through DMAMUX1 on a family that has one.
    procedure Clear_Flags (S : DMA_Stream);

@@ -95,14 +95,18 @@ package body Adaflight.STM32.DMA is
       R.NDTR := Unsigned_32 (Count);
    end Set_Count;
 
-   procedure Restart (S : Stream; Count : Natural; Spins : Positive) is
-      R : Stream_Registers with Import, Address => Stream_Address (S);
+   function Handle_Of (S : Stream) return Restart_Handle is
+     (Registers => Stream_Address (S), Clear => Flag_Clear_Address (S), Flags => Flag_Clear_Value (S));
+
+   procedure Restart (H : Restart_Handle; Count : Natural; Spins : Positive) is
+      R     : Stream_Registers with Import, Address => H.Registers;
+      Clear : Unsigned_32 with Volatile, Import, Address => H.Clear;
    begin
       R.CR := R.CR and not EN;
       for Spin in 1 .. Spins loop
          exit when (R.CR and EN) = 0;
       end loop;
-      Clear_Flags (S);
+      Clear := H.Flags;
       R.NDTR := Unsigned_32 (Count);
       R.CR := R.CR or EN;
    end Restart;

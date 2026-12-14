@@ -141,13 +141,10 @@ package body Adaflight.STM32.Timers is
       E := (if Found then Entry_Of (K, Tag) else (TIM1, 1, False, (Port_A, 0), 1));
    end Peek;
 
-   --  The stream's interrupt flag clear register and its six-bit group in it.
    procedure Clear_Flags (S : DMA_Stream) is
-      Shifts : constant array (0 .. 3) of Natural := (0, 6, 16, 22);
-      Clear  : Unsigned_32 with Volatile, Import,
-        Address => System'To_Address (DMA_Base (S.Controller) + (if S.Stream < 4 then 16#08# else 16#0C#));
+      Clear : Unsigned_32 with Volatile, Import, Address => Flag_Clear_Address (S);
    begin
-      Clear := Shift_Left (16#3D#, Shifts (S.Stream mod 4));
+      Clear := Flag_Clear_Value (S);
    end Clear_Flags;
 
    procedure Enable_DMA (S : DMA_Stream) is
