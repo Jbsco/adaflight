@@ -18274,3 +18274,22 @@ Proofs of the units that use either leave no check unproved and use no `pragma A
 Under Renode, OMNIBUSF4's filter task drops from 2,640 to 2,452 instructions per run. The gyro task reads 1,344 in
 both, and the PID task 5,130 against 5,134. Vector checks pass within tolerance, and they reach only the in-range
 branch. The image grows by 24 bytes, all in code past sector 0.
+
+## D999. DShot frame writes from stored addresses (2026-12-14)
+
+Each timer-driven DShot frame write found its timer's register address, and its DMA stream's register address, flag
+clear address and flag value, from the output's timer and stream. A profile of the PID task under Renode put 43 of the
+174 instructions of a motor's write in the stream restart and 10 in the timer address. Each motor value also passed
+through `Float'Max` and `Float'Min`.
+
+`Adaflight.STM32.DMA.Handle_Of` now keeps a stream's register address, flag clear address and flag value in a
+`Restart_Handle`, which each timer-driven motor output stores at its start with its timer's register address.
+`Restart` takes that handle in the STM32 and AT32 bodies. The STM32 flag clear address and value come from one rule
+each in `Adaflight.STM32.Timers`, which `Clear_Flags` also uses. Bit-banged DShot outputs take another path and are
+unchanged. Motor values go through `Adaflight.STM32.Limits.Within`.
+
+Under Renode, OMNIBUSF4's PID task drops from 5,130 to 5,015 instructions per run. The filter task is unchanged, and
+the gyro task reads 1,346 against 1,344. After 3.2 s, motor DMA buffers, driven count, sources and used timers read as
+before. So do the registers of both DMA controllers' streams and of timers 1 to 4 and 8, where five streams are on
+and timers 2 and 3 count. The image grows by 240 bytes, 236 of them in code past sector 0, and the motor output table
+takes 128 bytes more RAM.

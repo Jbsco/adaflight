@@ -2,6 +2,7 @@
 --  stop, reset, setup, start and transfer count, on the stream registers of
 --  an STM32F4, F7 or H7, or on an AT32F435's channels.
 with Ada.Interrupts;
+with System;
 with Interfaces; use Interfaces;
 with Adaflight.STM32.Timers;
 package Adaflight.STM32.DMA is
@@ -47,9 +48,13 @@ package Adaflight.STM32.DMA is
    procedure Start (S : Stream) with Inline;
    --  A new count of transfers for a stopped stream.
    procedure Set_Count (S : Stream; Count : Natural) with Inline;
+   --  A stream's registers and the clearing of its flags, found once for
+   --  restarts on the motor path.
+   type Restart_Handle is private;
+   function Handle_Of (S : Stream) return Restart_Handle;
    --  A stream started again with a new count of transfers: off, a wait of
    --  at most Spins reads for it to stop, its flags cleared, the count, on.
-   procedure Restart (S : Stream; Count : Natural; Spins : Positive);
+   procedure Restart (H : Restart_Handle; Count : Natural; Spins : Positive);
    function Running (S : Stream) return Boolean with Inline;
    function Remaining (S : Stream) return Natural with Inline;
    --  A stream's transfer complete and transfer error flags.
@@ -65,5 +70,13 @@ package Adaflight.STM32.DMA is
    subtype Slot_Index is Positive range 1 .. Slot_Count;
    function Slot_Stream (K : Slot_Index) return Stream with Inline;
    function Slot_Vector (K : Slot_Index) return Ada.Interrupts.Interrupt_ID;
+
+private
+
+   type Restart_Handle is record
+      Registers : System.Address := System.Null_Address;
+      Clear     : System.Address := System.Null_Address;
+      Flags     : Unsigned_32 := 0;
+   end record;
 
 end Adaflight.STM32.DMA;

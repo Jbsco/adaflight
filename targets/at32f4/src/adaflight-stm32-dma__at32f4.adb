@@ -60,10 +60,14 @@ package body Adaflight.STM32.DMA is
       MUXCTRL := (MUXCTRL and not 16#7F#) or (Unsigned_32 (S.Channel) and 16#7F#);
    end Enable;
 
+   function Clear_Address (S : Stream) return System.Address is (System'To_Address (Base (S) + 16#04#));
+
+   function Clear_Value (S : Stream) return Unsigned_32 is (Shift_Left (16#F#, Shift (S)));
+
    procedure Clear_Flags (S : Stream) is
-      CLR : Unsigned_32 with Volatile, Import, Address => System'To_Address (Base (S) + 16#04#);
+      CLR : Unsigned_32 with Volatile, Import, Address => Clear_Address (S);
    begin
-      CLR := Shift_Left (16#F#, Shift (S));
+      CLR := Clear_Value (S);
    end Clear_Flags;
 
    procedure Stop (S : Stream; Spins : Positive; Stopped : out Boolean) is
@@ -132,12 +136,20 @@ package body Adaflight.STM32.DMA is
       R.DTCNT := Unsigned_32 (Count);
    end Set_Count;
 
-   procedure Restart (S : Stream; Count : Natural; Spins : Positive) is
+   function Handle_Of (S : Stream) return Restart_Handle is
+     (Registers => Channel_Address (S), Clear => Clear_Address (S), Flags => Clear_Value (S));
+
+   procedure Restart (H : Restart_Handle; Count : Natural; Spins : Positive) is
+      R   : Channel_Registers with Import, Address => H.Registers;
+      CLR : Unsigned_32 with Volatile, Import, Address => H.Clear;
    begin
-      Stop (S, Spins);
-      Clear_Flags (S);
-      Set_Count (S, Count);
-      Start (S);
+      R.CTRL := R.CTRL and not CHEN;
+      for Spin in 1 .. Spins loop
+         exit when (R.CTRL and CHEN) = 0;
+      end loop;
+      CLR := H.Flags;
+      R.DTCNT := Unsigned_32 (Count);
+      R.CTRL := R.CTRL or CHEN;
    end Restart;
 
    function Running (S : Stream) return Boolean is

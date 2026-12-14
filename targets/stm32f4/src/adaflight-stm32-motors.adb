@@ -65,6 +65,8 @@ package body Adaflight.STM32.Motors is
       Channel    : Channel_Number := 1;
       Source     : Unsigned_32 := 0;
       Stream     : DMA_Stream;
+      Restart    : DMA.Restart_Handle;
+      Registers  : System.Address := System.Null_Address;
       N          : Boolean := False;
       Low        : Boolean := False;
       AF         : GPIO.Alternate_Function := 1;
@@ -513,7 +515,8 @@ package body Adaflight.STM32.Motors is
       end if;
       Outputs (Slot) :=
         (Configured => True, Where => E.Where, Timer => E.Timer, Channel => E.Channel,
-         Source => Shift_Left (1, 8 + E.Channel), Stream => S, N => E.N, Low => Inverted /= Bidir, AF => E.AF);
+         Source => Shift_Left (1, 8 + E.Channel), Stream => S, Restart => DMA.Handle_Of (S),
+         Registers => Timer_Base (E.Timer), N => E.N, Low => Inverted /= Bidir, AF => E.AF);
       Output_Compare (Outputs (Slot));
       Sources (E.Timer) := Sources (E.Timer) and not Outputs (Slot).Source;
       DMA.Stop (S, 100_000);
@@ -954,7 +957,7 @@ package body Adaflight.STM32.Motors is
    procedure Send_Frame (Index : Natural; Value : Unsigned_16; Request : Boolean) is
       Slot   : constant Motor_Slot := Index;
       O      : Output renames Outputs (Slot);
-      Regs   : Timer_Registers with Import, Address => Timer_Base (O.Timer);
+      Regs   : Timer_Registers with Import, Address => O.Registers;
       Packet : constant Unsigned_16 :=
         Adaflight.DShot.Frame (Adaflight.DShot.Frame_Value (Unsigned_16'Min (Value, 2_047)),
                                Request_Telemetry => Request, Inverted_Checksum => Bidir);
@@ -986,7 +989,7 @@ package body Adaflight.STM32.Motors is
       Buffers (Slot) (16) := 0;
       Buffers (Slot) (17) := 0;
       Regs.DIER := Regs.DIER and not O.Source;
-      DMA.Restart (O.Stream, Buffer_Size, Spins => 1_000);
+      DMA.Restart (O.Restart, Buffer_Size, Spins => 1_000);
       Sources (O.Timer) := Sources (O.Timer) or O.Source;
    end Send_Frame;
 
