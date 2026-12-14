@@ -58,7 +58,7 @@ package body Adaflight.STM32.Motors is
    Timings : array (0 .. 7) of Adaflight.PWM_Output.Motor_Timing;
    Pulses  : array (0 .. 7) of Interfaces.Unsigned_32 := (others => 0);
 
-   procedure Init (C : Adaflight.Config_Groups.Configuration; Count : Natural; Three_D : Boolean) is
+   procedure Start_Outputs (C : Adaflight.Config_Groups.Configuration; Count : Natural; Three_D : Boolean) is
       use Adaflight.STM32.Timers;
       Dev    : Adaflight.Config_Groups.Motor_Dev_Config_Record renames C.Motor_Config.Dev;
       Analog : constant Boolean := Dev.Motor_Protocol in Adaflight.PWM_Output.Protocol;
@@ -108,6 +108,14 @@ package body Adaflight.STM32.Motors is
       Deadtime_Us := 35 + Interfaces.Integer_32
         (Interfaces.Unsigned_32'(320_000_000)
          / (case Dev.Motor_Protocol is when 5 => 3_000_000, when 6 => 6_000_000, when others => 12_000_000));
+   end Start_Outputs;
+
+   procedure Init (C : Adaflight.Config_Groups.Configuration; Count : Natural; Three_D : Boolean) is
+   begin
+      Start_Outputs (C, Count, Three_D);
+      for M in Enabled_Motors'Range loop
+         Enabled_Motors (M) := M < Driven;
+      end loop;
    end Init;
 
    procedure Shutdown is
@@ -154,8 +162,6 @@ package body Adaflight.STM32.Motors is
    end Disable;
 
    function Enabled return Boolean is (Is_On);
-
-   function Motor_Enabled (Index : Natural) return Boolean is (Index < Driven);
 
    function Has_Pin (Index : Natural) return Boolean is (Index < Driven);
 

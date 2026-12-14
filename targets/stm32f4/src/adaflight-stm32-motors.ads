@@ -37,7 +37,7 @@ package Adaflight.STM32.Motors is
    --  ESC's serial link idles at.
    procedure Hold_Idle;
    function Enabled return Boolean;
-   function Motor_Enabled (Index : Natural) return Boolean;
+   function Motor_Enabled (Index : Natural) return Boolean with Inline_Always;
    --  Whether a motor's output has a pin, and that pin, which the 4-way
    --  interface takes as an ESC's signal line.
    function Has_Pin (Index : Natural) return Boolean;
@@ -93,4 +93,9 @@ package Adaflight.STM32.Motors is
    procedure Port_Samples
      (Ports : in out Adaflight.DShot_Bitbang.Port_Inputs; Used : out Adaflight.DShot_Bitbang.Port_Total;
       Pins : out Adaflight.DShot_Bitbang.Motor_Pins; Configured : out Adaflight.DShot.Motor_Total);
+private
+   Enabled_Motors : array (Adaflight.DShot.Motor_Index) of Boolean := (others => False);
+
+   function Motor_Enabled (Index : Natural) return Boolean is
+     (Index <= Adaflight.DShot.Motor_Index'Last and then Enabled_Motors (Index));
 end Adaflight.STM32.Motors;

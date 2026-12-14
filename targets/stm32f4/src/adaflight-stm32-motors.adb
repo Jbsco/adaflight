@@ -357,6 +357,8 @@ package body Adaflight.STM32.Motors is
    end Capture;
 
    Used    : array (Timer_Name) of Boolean := (others => False);
+   Used_Timers : array (1 .. Timer_Name'Pos (Timer_Name'Last) + 1) of Timer_Name := (others => TIM1);
+   Used_Count  : Natural range 0 .. Used_Timers'Last := 0;
    Sources : array (Timer_Name) of Unsigned_32 := (others => 0);
    Driven  : Natural range 0 .. 8 := 0;
    Is_On   : Boolean := False;
@@ -666,6 +668,23 @@ package body Adaflight.STM32.Motors is
       DMA.Enable (Groups (G).Stream);
    end Start_Group;
 
+   --  The motors the outputs drive and the timers they use, in timer order,
+   --  as the last start left them.
+   procedure Note_Outputs is
+   begin
+      for M in Enabled_Motors'Range loop
+         Enabled_Motors (M) :=
+           M < Driven and then Outputs (M).Configured and then (not BB_On or else BB_Setup.Motors (M).Enabled);
+      end loop;
+      Used_Count := 0;
+      for T in Timer_Name loop
+         if Used (T) then
+            Used_Count := Used_Count + 1;
+            Used_Timers (Used_Count) := T;
+         end if;
+      end loop;
+   end Note_Outputs;
+
    procedure Post_Init (C : Adaflight.Config_Groups.Configuration; Strip_Stream : Natural; ADC_Stream : Natural) is
       Done : Boolean;
    begin
@@ -704,6 +723,7 @@ package body Adaflight.STM32.Motors is
             end;
          end if;
       end loop;
+      Note_Outputs;
    end Post_Init;
 
    procedure Update_Init is
@@ -765,7 +785,7 @@ package body Adaflight.STM32.Motors is
       end if;
    end Port_Samples;
 
-   procedure Init (C : Adaflight.Config_Groups.Configuration; Count : Natural; Three_D : Boolean) is
+   procedure Start_Outputs (C : Adaflight.Config_Groups.Configuration; Count : Natural; Three_D : Boolean) is
       Hz    : constant Unsigned_32 := Protocol_Hz (C.Motor_Config.Dev.Motor_Protocol);
       Total : constant Natural := Natural'Min (Count, 8);
       Last  : Timer_Name := TIM1;
@@ -820,6 +840,12 @@ package body Adaflight.STM32.Motors is
          end;
       end loop;
       Kind := (if Driven > 0 then Adaflight.MSP_Motor_In.DShot else Adaflight.MSP_Motor_In.No_Device);
+   end Start_Outputs;
+
+   procedure Init (C : Adaflight.Config_Groups.Configuration; Count : Natural; Three_D : Boolean) is
+   begin
+      Start_Outputs (C, Count, Three_D);
+      Note_Outputs;
    end Init;
 
    procedure Enable is
@@ -884,9 +910,6 @@ package body Adaflight.STM32.Motors is
          end if;
       end loop;
    end Hold_Idle;
-
-   function Motor_Enabled (Index : Natural) return Boolean is
-     (Index < Driven and then Outputs (Index).Configured and then (not BB_On or else BB_Setup.Motors (Index).Enabled));
 
    function Has_Pin (Index : Natural) return Boolean is (Index < Driven and then Outputs (Index).Configured);
 
@@ -1032,19 +1055,18 @@ package body Adaflight.STM32.Motors is
          Capture.BB_Start;
          return;
       end if;
-      for T in Timer_Name loop
-         if Used (T) then
-            declare
-               Regs : Timer_Registers with Import, Address => Timer_Base (T);
-            begin
-               Regs.CR1 := Regs.CR1 and not ARPE;
-               Regs.ARR := Bit_Length - 1;
-               Regs.CR1 := Regs.CR1 or ARPE;
-               Regs.CNT := 0;
-               Regs.DIER := Regs.DIER or Sources (T);
-               Sources (T) := 0;
-            end;
-         end if;
+      for K in 1 .. Used_Count loop
+         declare
+            T    : constant Timer_Name := Used_Timers (K);
+            Regs : Timer_Registers with Import, Address => Timer_Base (T);
+         begin
+            Regs.CR1 := Regs.CR1 and not ARPE;
+            Regs.ARR := Bit_Length - 1;
+            Regs.CR1 := Regs.CR1 or ARPE;
+            Regs.CNT := 0;
+            Regs.DIER := Regs.DIER or Sources (T);
+            Sources (T) := 0;
+         end;
       end loop;
    end Start_Transfers;
 end Adaflight.STM32.Motors;
