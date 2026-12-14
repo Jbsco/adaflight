@@ -228,11 +228,13 @@ package body Adaflight.STM32.Control is
         (Ctl, Adaflight.STM32.Pilot.Loop_Runtime.all, Adaflight.STM32.Pilot.Profile.all, Inp);
       if Ctl.Crash_Disarm_Requested then
          Adaflight.STM32.Pilot.Set_Reason (Adaflight.Arming.Crash_Disarm, True);
+         Step_Written := True;
          Adaflight.STM32.Pilot.Disarm (Adaflight.Arming.Crash_Protection, Adaflight.STM32.Time.Micros, Step);
       end if;
       if Ctl.Landing_Disarm_Requested then
          Adaflight.STM32.Pilot.Set_Reason (Adaflight.Arming.Arm_Switch, True);
          if Adaflight.STM32.Pilot.Armed then
+            Step_Written := True;
             Adaflight.STM32.Pilot.Disarm (Adaflight.Arming.Landing, Adaflight.STM32.Time.Micros, Step);
          end if;
       end if;
@@ -244,11 +246,17 @@ package body Adaflight.STM32.Control is
       end if;
    end Run_Controller;
 
+   --  The runaway check writes the step only through a disarm, which it calls
+   --  while armed.
    procedure Runaway_Check is
+      Was_Armed : constant Boolean := Adaflight.STM32.Pilot.Armed;
    begin
       Sensed.PID_Sums := PID_Sums;
       Adaflight.STM32.Pilot.Runaway_Check (Sensed, Channels, Current.Now_Us, Step);
       Current.Armed := Adaflight.STM32.Pilot.Armed;
+      if Was_Armed and then not Current.Armed then
+         Step_Written := True;
+      end if;
    end Runaway_Check;
 
    --  The mixer's loop over the throttle, the arming and the modes, the
@@ -407,7 +415,10 @@ package body Adaflight.STM32.Control is
    begin
       Sensed.Gyro_Abs_Dps := Gyro_Abs;
       Control.Channels := Channels;
-      Step := (others => <>);
+      if Step_Written then
+         Step := (others => <>);
+         Step_Written := False;
+      end if;
       Step_Changed := False;
       Subprocess_Us_Last := 0;
       Loop_Pass.PID_Loop

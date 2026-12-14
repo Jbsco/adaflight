@@ -107,9 +107,10 @@ package Adaflight.STM32.Control is
    function Chirp_Repeat_Current return Natural;
    function Chirp_Series_Finished return Boolean;
    --  The next pass's inputs, which the flight fills in place, and what
-   --  the runaway check asked on the last pass.
+   --  the runaway check asked on the last pass, which only a disarm writes.
    Next : Inputs;
    Step : Adaflight.Arming.Outputs;
+   Step_Written : Boolean := False;
    --  One PID loop pass over Next: the yaw reset when the sticks ask for
    --  it, the RC command, the controller with the runaway check, the mix,
    --  and the servos when the mixer drives them, with the flight log and
