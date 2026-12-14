@@ -18244,3 +18244,19 @@ wing launch inputs and inputs of slower tasks.
 Under Renode, OMNIBUSF4's PID task drops from 5,540 to 5,335 instructions per run, and gyro and filter tasks are
 unchanged. With the low bound compared first it read 5,338. The image shrinks by 836 bytes: code past sector 0 by
 952 bytes, while sector 0 grows by 116.
+
+## D997. Motor enable flags and used timers from each motor start (2026-12-13)
+
+Each mixer pass asked the motors unit whether each of eight motors was enabled, and each DShot write asked again for
+its motor. Every answer was a call that tested a driven count, an output's pin and, for bit-banged outputs, a
+bit-bang setup. Starting transfers tested all 16 timers for use.
+
+Those inputs change only in a motor start and in its bit-bang setup, and both now end by noting which motors are
+enabled. `Motor_Enabled` reads that flag and is inlined where it is called. The host image's motors body fills the same
+flags from its driven count. Each start also lists its used timers in timer order, so transfers restart those timers in
+an unchanged order.
+
+Under Renode, OMNIBUSF4's PID task drops from 5,335 to 5,134 instructions per run. The filter task is unchanged, and
+the gyro task reads 1,344 against 1,345. After 3.2 s, motor DMA buffers, driven count and used timers read as they did
+before, and the new list reads TIM2 then TIM3, the two timers marked used. The image grows by 24 bytes: sector 0 by
+32, while code past it shrinks by 8.
