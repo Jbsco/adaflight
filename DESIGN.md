@@ -18225,3 +18225,22 @@ first change alone, queue walk and pass loop together fall from 897 to 769 instr
 they read 2,674 at 2.98 passes and 2,560 at 3.33 passes. On a Mini Magnum 2 at a PID divider of 2, pass time
 outside tasks read 16.4 µs on main and 15.8 µs with both changes, with medians of 14 and 15, no clear change. That
 reading includes waits for a gyro sample. OMNIBUSF4's image grew by 312 bytes.
+
+## D996. Control pass limits with two comparisons (2026-12-13)
+
+Control pass inputs typed as plain Float passed through `Float'Max` and `Float'Min`: gyro rates, setpoints,
+feedforward, maximum rates, flight channels, throttle command, launch throttle, tilt cosine and jerk. Gyro
+magnitudes passed through `Float'Min` alone. On a Cortex-M4 that form compares a value with itself to find a NaN,
+four comparisons in all, and gives a NaN the high bound.
+
+`Adaflight.STM32.Limits.Within` brings a value into a range with two comparisons, and those inputs now use it. It
+compares with the high bound first, so a NaN gives the high bound and no value changes. Gyro magnitudes gain a low
+bound of 0, which an absolute value meets. Flight channels and gyro magnitudes reach their other readers through
+`Within` too.
+
+Other clamps keep the attribute forms: servo and telemetry inputs of that pass, motor values, flight log values,
+wing launch inputs and inputs of slower tasks.
+
+Under Renode, OMNIBUSF4's PID task drops from 5,540 to 5,335 instructions per run, and gyro and filter tasks are
+unchanged. With the low bound compared first it read 5,338. The image shrinks by 836 bytes: code past sector 0 by
+952 bytes, while sector 0 grows by 116.
