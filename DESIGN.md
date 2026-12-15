@@ -18323,3 +18323,19 @@ weights from the chosen table. Its two callers are unchanged. The mixer's proof 
 Under Renode, OMNIBUSF4's PID task drops from 4,770 to 4,718 instructions per run, and gyro and filter tasks are
 unchanged. After 3.2 s on that disarmed bench, motor DMA buffers and DMA and timer registers read as before.
 OMNIBUSF4's image grows by 136 bytes, all in code past sector 0, GEPRCF411's code by 95 and BETAFPVF435's by 80.
+
+## D1002. Adjustment ranges compared after possible writes (2026-12-14)
+
+Each modes step of a receiver task ran an adjustment pass, which compared stored adjustment ranges with the copy its
+lists were built from: 30 ranges of six fields each, about 1,000 instructions under Renode. With no range listed,
+that pass also default-initialized a range table and rate profiles that it never read.
+
+`Adj_Config_Checked` now records whether that comparison has run since a configuration load, MSP command or command
+line input, the only ways ranges change. Board code clears it at all three, and a pass compares and rebuilds its
+lists only when it is clear. Unused range and rate tables of an idle pass are declared with `Suppress_Initialization`.
+Its PID profile stays initialized, since that type has a predicate.
+
+Under Renode, OMNIBUSF4's receiver task drops from 4,282 to 3,796 instructions per run on average over its steps,
+and flight tasks are unchanged. Its image shrinks by 44 bytes, all in sector 0. A host smoke case sets a range with
+`adjrange`, saves, restarts and then steps RC rate with it, which covers a load. Command line and MSP clears follow
+by reading.
