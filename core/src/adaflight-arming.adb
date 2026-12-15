@@ -84,28 +84,46 @@ package body Adaflight.Arming with SPARK_Mode is
       or else (C.Sensors.Baro and then not Sensed.Baro_Calibrated)
       or else (C.Sensors.Mag and then not Sensed.Mag_Calibrated));
 
+   --  The boxes with a condition present, from one pass over the conditions.
+   function Present_Boxes (Conds : Modes.Conditions) return Modes.Mask
+     with Post => (for all B in Modes.Box => Present_Boxes'Result (B) = Modes.Condition_Present (Conds, B))
+   is
+      use type Modes.Box;
+      Result : Modes.Mask := (others => False);
+   begin
+      for I in Modes.Condition_Index loop
+         if Modes.Usable (Conds (I).Span) or else Conds (I).Linked_To /= Modes.Arm then
+            Result (Conds (I).Mode) := True;
+         end if;
+         pragma Loop_Invariant
+           (for all B in Modes.Box =>
+              Result (B) = (for some J in Modes.Condition_Index'First .. I =>
+                              Conds (J).Mode = B
+                              and then (Modes.Usable (Conds (J).Span) or else Conds (J).Linked_To /= Modes.Arm)));
+      end loop;
+      return Result;
+   end Present_Boxes;
+
    --  An accelerometer without a calibration blocks arming when a mode or
    --  the launch control angle limit would read it.
-   function Acc_Needs_Calibration (C : Settings; Conds : Modes.Conditions; Sensed : Inputs) return Boolean is
+   function Acc_Needs_Calibration (C : Settings; Present : Modes.Mask; Sensed : Inputs) return Boolean is
      (C.Sensors.Acc and then not Sensed.Acc_Has_Calibration
-      and then (Modes.Condition_Present (Conds, Modes.Angle)
-                or else Modes.Condition_Present (Conds, Modes.Horizon)
-                or else Modes.Condition_Present (Conds, Modes.Alt_Hold)
-                or else Modes.Condition_Present (Conds, Modes.Pos_Hold)
-                or else Modes.Condition_Present (Conds, Modes.GPS_Rescue)
-                or else (C.Launch_Wing and then C.Fixed_Wing and then Modes.Condition_Present (Conds, Modes.Launch))
-                or else Modes.Condition_Present (Conds, Modes.Cam_Stab)
-                or else Modes.Condition_Present (Conds, Modes.Calib)
-                or else Modes.Condition_Present (Conds, Modes.Acro_Trainer)
-                or else (Modes.Condition_Present (Conds, Modes.Launch_Control)
-                         and then C.Launch_Control_Angle_Limit /= 0)
+      and then (Present (Modes.Angle)
+                or else Present (Modes.Horizon)
+                or else Present (Modes.Alt_Hold)
+                or else Present (Modes.Pos_Hold)
+                or else Present (Modes.GPS_Rescue)
+                or else (C.Launch_Wing and then C.Fixed_Wing and then Present (Modes.Launch))
+                or else Present (Modes.Cam_Stab)
+                or else Present (Modes.Calib)
+                or else Present (Modes.Acro_Trainer)
+                or else (Present (Modes.Launch_Control) and then C.Launch_Control_Angle_Limit /= 0)
                 or else (C.OSD_Feature and then Sensed.OSD_Needs_Acc)
                 or else (C.GPS_Rescue_Built and then C.Failsafe_GPS_Rescue)));
 
    --  GPS rescue is configured as the failsafe procedure or by its box.
-   function Rescue_Configured (C : Settings; Conds : Modes.Conditions) return Boolean is
-     (C.GPS_Rescue_Built and then C.Rescue_Available
-      and then (C.Failsafe_GPS_Rescue or else Modes.Condition_Present (Conds, Modes.GPS_Rescue)));
+   function Rescue_Configured (C : Settings; Rescue_Box : Boolean) return Boolean is
+     (C.GPS_Rescue_Built and then C.Rescue_Available and then (C.Failsafe_GPS_Rescue or else Rescue_Box));
 
    ----------
    -- Init --
@@ -228,6 +246,7 @@ package body Adaflight.Arming with SPARK_Mode is
    ) is
       Three_D_Switch : constant Boolean := Modes.Is_Active (M, Modes.Three_D);
       Arm_Switch_On  : constant Boolean := Modes.Is_Active (M, Modes.Arm);
+      Present        : Modes.Mask;
    begin
       if S.Armed then
          --  The crash flip switch off while armed returns to normal flight,
@@ -244,6 +263,7 @@ package body Adaflight.Arming with SPARK_Mode is
          end if;
          return;
       end if;
+      Present := Present_Boxes (Conds);
       if S.Disabled (Boot_Grace) and then Now_Us / 1_000 >= Time_Us (C.Boot_Grace_Time) * 1_000
         and then (not C.DShot or else Sensed.DShot_Streaming)
       then
@@ -272,14 +292,14 @@ package body Adaflight.Arming with SPARK_Mode is
       S.Disabled (Angle) := not Sensed.Upright and then not Modes.Is_Active (M, Modes.Crash_Flip);
       S.Disabled (CPU_Load) := Sensed.Late_Permille > Interfaces.Unsigned_32 (C.CPU_Late_Limit);
       S.Disabled (Calibrating) := Is_Calibrating (C, Sensed);
-      if Modes.Condition_Present (Conds, Modes.Prearm) then
+      if Present (Modes.Prearm) then
          S.Disabled (No_Prearm) :=
            not (Modes.Is_Active (M, Modes.Prearm) and then (not S.Armed_With_Prearm or else C.Prearm_Allow_Rearm));
       end if;
       --  With GPS rescue configured, arming waits for a fix with enough
       --  satellites, unless allowed without one, armed before, or crash
       --  flipping, and is disabled while the rescue switch is on.
-      if Rescue_Configured (C, Conds) then
+      if Rescue_Configured (C, Present (Modes.GPS_Rescue)) then
          S.Disabled (No_GPS_Fix) :=
            not (C.Rescue_Arming_Without_Fix or else (Sensed.GPS_Fix and then Sensed.GPS_Sats >= C.Rescue_Min_Sats)
                 or else S.Was_Ever_Armed or else Modes.Is_Active (M, Modes.Crash_Flip));
@@ -290,7 +310,7 @@ package body Adaflight.Arming with SPARK_Mode is
       if Modes.Is_Active (M, Modes.Paralyze) then
          S.Disabled (Paralyzed) := True;
       end if;
-      S.Disabled (Acc_Uncalibrated) := Acc_Needs_Calibration (C, Conds, Sensed);
+      S.Disabled (Acc_Uncalibrated) := Acc_Needs_Calibration (C, Present, Sensed);
       if not Sensed.Motor_Protocol_Enabled then
          S.Disabled (Motor_Protocol) := True;
       end if;
@@ -1020,7 +1040,7 @@ package body Adaflight.Arming with SPARK_Mode is
       if not Rescue_Plan_Built (C) then
          Set_Mode
            (S, GPS_Rescue_Mode,
-            S.Armed and then Rescue_Configured (C, Conds)
+            S.Armed and then Rescue_Configured (C, Modes.Condition_Present (Conds, Modes.GPS_Rescue))
             and then (Modes.Is_Active (M, Modes.GPS_Rescue)
                       or else (Sensed.Failsafe_Active and then C.Failsafe_GPS_Rescue)),
             Out_Step);
