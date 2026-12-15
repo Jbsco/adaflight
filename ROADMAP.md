@@ -36,18 +36,24 @@ Silver with no assume, and pass the gates on `main`.
 - Phase 8, in progress. Tooling. adaflight-configurator, the upstream configurator with adaflight's
   changes, builds and flashes from an adaflight checkout and shows a fit view for boards short of flash.
   `tools/dfu` flashes over DFU on Linux, and `tools/msp` sends MSP requests and backs up a configuration.
+  `tools/bench` counts flight loop instructions under Renode, and continuous integration fails a build
+  over its budget.
   MSP reads and writes were checked against a host image and Betaflight's own host build. Closed-loop
   flights through the simulator link match that build within 0.002 in motor output, apart from recorded
   divergences, and its SITL scenario harness passes on host. Left: a pass through each configurator tab on a board.
 
 ## After parity
 
-Parity comes first. Then the size and speed of the port get measured on the STM32F4, F7
-and H7 boards against Betaflight's images for the same feature set. A proved core runs
-with its run-time checks off at no loss of safety, so its generated code starts at the
-size and speed of the C. It seems plausible that the port ends up smaller on the F4
-boards. Whatever room that opens goes to features the F4 builds have to leave out today,
-with more room on F7 and H7. The measurement decides.
+Parity comes first, with loop speed worked on alongside it. Its goal is Betaflight's 8 kHz
+PID loop on STM32F405 boards with time to spare, and 4 kHz on STM32F411 boards. Until 8
+kHz fits, STM32F4 boards default `pid_process_denom` to 2.
+
+After parity, size and speed of the port get measured on STM32F4, F7 and H7 boards against
+Betaflight's images for the same feature set. A proved core runs with its run-time checks
+off at no loss of safety, so its generated code starts at the size and speed of the C. It
+seems plausible that the port ends up smaller on the F4 boards. Whatever room that opens
+goes to features the F4 builds have to leave out today, with more room on F7 and H7. The
+measurement decides.
 
 ## Coverage
 

@@ -108,8 +108,21 @@ package body Adaflight.Modes with SPARK_Mode is
             Vote (Item, And_Mask (Item.Linked_To) /= New_Mask (Item.Linked_To));
          end;
       end loop;
-      for B in Box loop
-         S.Active_Mask (B) := (New_Mask (B) xor And_Mask (B)) or else Overrides (B);
+      --  A box no condition names has no votes, so only its override counts.
+      S.Active_Mask := Overrides;
+      for I in 0 .. S.Active_Count - 1 loop
+         declare
+            B : constant Box := C (S.Active (I)).Mode;
+         begin
+            S.Active_Mask (B) := (New_Mask (B) xor And_Mask (B)) or else Overrides (B);
+         end;
+      end loop;
+      for I in 0 .. S.Linked_Count - 1 loop
+         declare
+            B : constant Box := C (S.Linked (I)).Mode;
+         begin
+            S.Active_Mask (B) := (New_Mask (B) xor And_Mask (B)) or else Overrides (B);
+         end;
       end loop;
       S.Airmode_Enabled := Airmode_Feature or else S.Active_Mask (Airmode);
    end Update;
