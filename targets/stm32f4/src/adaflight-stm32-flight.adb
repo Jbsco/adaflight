@@ -2933,8 +2933,8 @@ package body Adaflight.STM32.Flight is
       Sensed.Failsafe_Monitoring := Adaflight.STM32.Radio.Failsafe_Monitoring;
       Sensed.Upright := Upright;
       Sensed.Gyro_Calibrated := Adaflight.Gyro_Filters.Calibration_Complete (Gyro_State);
-      Sensed.GPS_Fix := Adaflight.STM32.GPS.Current.Fix;
-      Sensed.GPS_Sats := Natural (Adaflight.STM32.GPS.Current.Satellites);
+      Sensed.GPS_Fix := Adaflight.STM32.GPS.Has_Fix;
+      Sensed.GPS_Sats := Natural (Adaflight.STM32.GPS.Satellites);
       Sensed.Altitude_Available := Pos_State.Valid_Z;
       Sensed.Acc_Calibrated := Adaflight.Accelerometer.Calibration_Complete (Acc_State);
       Sensed.Acc_Has_Calibration := Acc_Has_Been_Calibrated;

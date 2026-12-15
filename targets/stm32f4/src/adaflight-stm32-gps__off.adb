@@ -25,6 +25,10 @@ package body Adaflight.STM32.GPS is
 
    procedure Offer (S : Adaflight.MSP_Runtime_In.GPS_Solution; Sensor : Boolean) is null;
 
+   function Has_Fix return Boolean is (False);
+
+   function Satellites return Interfaces.Unsigned_8 is (0);
+
    function Link_State return Adaflight.GPS_Link.Link_State is (Adaflight.GPS_Link.Unknown);
 
    function Platform return Adaflight.GPS_Frames.Platform is (Adaflight.GPS_Frames.Undefined);
