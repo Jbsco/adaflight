@@ -2276,8 +2276,9 @@ package body Adaflight.STM32.Flight is
    Composite_Type : constant := 1;
 
    function Joystick_In_Use return Boolean is
-     (Adaflight.USB_Joystick.May_Be_Active
-        (Composite        => Config.Usb_Dev_Config.Type_Value = Composite_Type,
+     (Config.Usb_Dev_Config.Type_Value = Composite_Type
+      and then Adaflight.USB_Joystick.May_Be_Active
+        (Composite        => True,
          Connected        => Adaflight.STM32.USB.Configured,
          Battery_Absent   => Adaflight.Battery."=" (Bat.Overall, Adaflight.Battery.Not_Present),
          No_Voltage_Meter => Config.Battery_Config.Voltage_Meter_Source = 0));
