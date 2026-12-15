@@ -18357,3 +18357,18 @@ a Boolean, and its other caller still asks `Condition_Present`. Its unit's proof
 Under Renode, OMNIBUSF4's receiver task drops from 3,796 to 3,307 instructions per run on average over its steps. Gyro,
 filter and PID tasks read 1,345, 2,453 and 4,724 against 1,345, 2,452 and 4,718. Vector checks pass within tolerance,
 and code past sector 0 shrinks by 400 bytes.
+
+## D1004. Arming inputs read without whole records (2026-12-15)
+
+The receiver task builds its arming inputs at most once per run, at 845 instructions per call in a profile under Renode
+on OMNIBUSF4. Three reads cost more than their fields. GPS fix and satellite count each built a whole GPS reading
+record. The USB joystick check read the USB controller through its protected object, and the battery state, on every
+call. Stick deflections were clamped to 0 to 1 although their RC command type already has that range.
+
+`GPS.Has_Fix` and `GPS.Satellites` return those two fields alone, and the stub body for builds without GPS returns the
+record's defaults. `Joystick_In_Use` tests for a composite USB device first and reads the controller and battery only on
+one. `Pilot.Deflections` converts the RC command magnitudes, whose components have the same range, without a loop.
+
+Under Renode, OMNIBUSF4's receiver task drops from 3,307 to 2,870 instructions per run on average. Gyro, filter and PID
+tasks read 1,346, 2,452 and 4,713 against 1,345, 2,453 and 4,724. Vector checks pass within tolerance, and code past
+sector 0 shrinks by 204 bytes.
