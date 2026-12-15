@@ -196,6 +196,10 @@ package body Adaflight.STM32.GPS is
        Cos_Lat             => Link.Cos_Lat,
        Accuracy            => Rx.Sol.Acc));
 
+   function Has_Fix return Boolean is (Rx.Fix);
+
+   function Satellites return Interfaces.Unsigned_8 is (Rx.Sol.Num_Sat);
+
    function Link_State return Adaflight.GPS_Link.Link_State is (Link.State);
 
    function Platform return Adaflight.GPS_Frames.Platform is (Rx.UBX.Version);

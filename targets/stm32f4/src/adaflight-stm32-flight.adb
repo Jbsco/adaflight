@@ -2276,8 +2276,9 @@ package body Adaflight.STM32.Flight is
    Composite_Type : constant := 1;
 
    function Joystick_In_Use return Boolean is
-     (Adaflight.USB_Joystick.May_Be_Active
-        (Composite        => Config.Usb_Dev_Config.Type_Value = Composite_Type,
+     (Config.Usb_Dev_Config.Type_Value = Composite_Type
+      and then Adaflight.USB_Joystick.May_Be_Active
+        (Composite        => True,
          Connected        => Adaflight.STM32.USB.Configured,
          Battery_Absent   => Adaflight.Battery."=" (Bat.Overall, Adaflight.Battery.Not_Present),
          No_Voltage_Meter => Config.Battery_Config.Voltage_Meter_Source = 0));
@@ -2933,8 +2934,8 @@ package body Adaflight.STM32.Flight is
       Sensed.Failsafe_Monitoring := Adaflight.STM32.Radio.Failsafe_Monitoring;
       Sensed.Upright := Upright;
       Sensed.Gyro_Calibrated := Adaflight.Gyro_Filters.Calibration_Complete (Gyro_State);
-      Sensed.GPS_Fix := Adaflight.STM32.GPS.Current.Fix;
-      Sensed.GPS_Sats := Natural (Adaflight.STM32.GPS.Current.Satellites);
+      Sensed.GPS_Fix := Adaflight.STM32.GPS.Has_Fix;
+      Sensed.GPS_Sats := Natural (Adaflight.STM32.GPS.Satellites);
       Sensed.Altitude_Available := Pos_State.Valid_Z;
       Sensed.Acc_Calibrated := Adaflight.Accelerometer.Calibration_Complete (Acc_State);
       Sensed.Acc_Has_Calibration := Acc_Has_Been_Calibrated;

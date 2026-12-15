@@ -312,11 +312,7 @@ package body Adaflight.STM32.Pilot is
    function RX_Rate_Valid return Boolean is (RC.Rate_Valid);
 
    function Deflections return Adaflight.Arming.Axis_Deflections is
-      D : Adaflight.Arming.Axis_Deflections := (others => 0.0);
    begin
-      for A in Adaflight.Axes.Axis loop
-         D (A) := Float'Max (0.0, Float'Min (1.0, RC.Deflection_Abs (A)));
-      end loop;
-      return D;
+      return Adaflight.Arming.Axis_Deflections (RC.Deflection_Abs);
    end Deflections;
 end Adaflight.STM32.Pilot;

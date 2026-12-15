@@ -75,6 +75,9 @@ package Adaflight.STM32.GPS is
    end record;
 
    function Current return Readings;
+   --  The fix and the satellite count of the current solution.
+   function Has_Fix return Boolean;
+   function Satellites return Interfaces.Unsigned_8;
    --  The home position from the current fix with enough satellites, unless
    --  it is kept once set, with a u-blox module's satellite reports turned
    --  off.
