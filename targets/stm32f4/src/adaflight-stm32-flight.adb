@@ -496,6 +496,8 @@ package body Adaflight.STM32.Flight is
    --  from them.
    Adj_Config       : Adaflight.Config_Groups.Adjustment_Range_Record_List_30;
    Adj_Config_Read  : Boolean := False;
+   --  Whether the ranges were compared since the last load, MSP command or command line input.
+   Adj_Config_Checked : Boolean := False;
    --  The attitude task's periods with the level modes on and off.
    Attitude_Period_Slow_Us : constant Scheduler.Time_Delta := 10_000;
    Attitude_Period_Fast_Us : Scheduler.Time_Delta := 2_000;
@@ -1056,6 +1058,7 @@ package body Adaflight.STM32.Flight is
       end if;
       Offered := Available_Boxes;
       Adaflight.STM32.Radio.Resume_Signal;
+      Adj_Config_Checked := False;
    end Load_Configuration;
 
    --  The configuration reset to its defaults, written and read back.
@@ -1664,6 +1667,7 @@ package body Adaflight.STM32.Flight is
          end;
       else
          MSP.Process (Ctx, Config, Board, Links, Command, Request, Ports, Reply, Stream, Result, Effects);
+         Adj_Config_Checked := False;
       end if;
       if Effects.Runtime.Clock then
          Adaflight.STM32.RTC.Set_Ms (Effects.Runtime.Clock_Ms);
@@ -2194,6 +2198,7 @@ package body Adaflight.STM32.Flight is
                Report_Smoothing;
                Terminal.Process (Session, Into, S.Pending (0 .. S.Waiting - 1), Now_Ms, Config, Ports, Env, Board,
                                  Sched, Changes);
+               Adj_Config_Checked := False;
                S.Waiting := 0;
                if Changes.LEDs then
                   Strip_Layout := Adaflight.LED_Strip.Evaluate (Strip_Settings);
@@ -3585,10 +3590,13 @@ package body Adaflight.STM32.Flight is
       Rate_Was : Natural;
       Result   : Adaflight.Adjustments.Outputs;
    begin
-      if not Adj_Config_Read or else Config.Adjustment_Ranges /= Adj_Config then
-         Adj_Config := Config.Adjustment_Ranges;
-         Adj_Config_Read := True;
-         Adaflight.Adjustments.Reset_List (Adj_State);
+      if not Adj_Config_Checked then
+         if not Adj_Config_Read or else Config.Adjustment_Ranges /= Adj_Config then
+            Adj_Config := Config.Adjustment_Ranges;
+            Adj_Config_Read := True;
+            Adaflight.Adjustments.Reset_List (Adj_State);
+         end if;
+         Adj_Config_Checked := True;
       end if;
       Sel.Rate_Profile := Natural'Min (3, Natural (Config.System_Config.Active_Rate_Profile));
       Sel.Battery_Profile := Natural'Min (2, Natural (Config.System_Config.Active_Battery_Profile));
@@ -3598,8 +3606,8 @@ package body Adaflight.STM32.Flight is
       if Adj_State.Listed and then Adj_State.Step_Count = 0 and then Adj_State.Dial_Count = 0 then
          --  With no function listed a pass reads no range and changes no profile.
          declare
-            Ranges : Adaflight.Adjustments.Ranges;
-            Rates  : Adaflight.Adjustments.Rate_Profiles;
+            Ranges : Adaflight.Adjustments.Ranges with Suppress_Initialization;
+            Rates  : Adaflight.Adjustments.Rate_Profiles with Suppress_Initialization;
             P      : Adaflight.PID_Profile.Profile;
          begin
             Adaflight.Adjustments.Process (Adj_State, Set, Ranges, Rates, P, Inp, Result);
