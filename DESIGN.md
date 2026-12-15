@@ -18339,3 +18339,21 @@ Under Renode, OMNIBUSF4's receiver task drops from 4,282 to 3,796 instructions p
 and flight tasks are unchanged. Its image shrinks by 44 bytes, all in sector 0. A host smoke case sets a range with
 `adjrange`, saves, restarts and then steps RC rate with it, which covers a load. Command line and MSP clears follow
 by reading.
+
+## D1003. Mode boxes present found once per status update (2026-12-14)
+
+A disarmed arming status update asked `Modes.Condition_Present` about the prearm box, the rescue box and the boxes that
+read the accelerometer, and each answer scanned all 20 mode activation conditions. With an accelerometer that has no
+calibration, `Acc_Needs_Calibration` alone asked about nine boxes, ten on a wing with launch assistance: 1,474 of 1,940
+instructions per update in a profile under Renode. A Mini Magnum 2 reads `acc_calibration = 0,0,0,0`, so a board pays it
+too.
+
+`Present_Boxes` in `Adaflight.Arming` marks every box with a present condition in one pass, and its postcondition states
+that each mark equals `Condition_Present` for that box. A disarmed status update finds that set once, after the armed
+return, and reads its prearm, rescue and calibration checks from it. `Rescue_Configured` now takes its box's presence as
+a Boolean, and its other caller still asks `Condition_Present`. Its unit's proof leaves no check unproved and uses no
+`pragma Assume`.
+
+Under Renode, OMNIBUSF4's receiver task drops from 3,796 to 3,307 instructions per run on average over its steps. Gyro,
+filter and PID tasks read 1,345, 2,453 and 4,724 against 1,345, 2,452 and 4,718. Vector checks pass within tolerance,
+and code past sector 0 shrinks by 400 bytes.
