@@ -18372,3 +18372,19 @@ one. `Pilot.Deflections` converts the RC command magnitudes, whose components ha
 Under Renode, OMNIBUSF4's receiver task drops from 3,307 to 2,870 instructions per run on average. Gyro, filter and PID
 tasks read 1,346, 2,452 and 4,713 against 1,345, 2,453 and 4,724. Vector checks pass within tolerance, and code past
 sector 0 shrinks by 204 bytes.
+
+## D1005. Mode votes merged only for named boxes (2026-12-15)
+
+`Modes.Update` merged its votes into the active mask with one pass over all 51 boxes on every modes step of the receiver
+task, at about 12 instructions per box. A box that no active or linked condition names gets no vote, so its result is
+its override alone. `Update` now copies the override mask into the active mask and merges votes only for the boxes those
+conditions name. With no mode ranges set, as on a Mini Magnum 2 with a bare configuration and in the bench image, no
+merge step runs.
+
+We measured a packed mask first. It cut mode processing further, but each box read on the flight path then paid a bit
+extract, and the PID task grew from 4,713 to 4,768 instructions per run, so the mask type stays as it was. The proof of
+`Adaflight.Modes` leaves no check unproved and uses no `pragma Assume`.
+
+Under Renode with no mode ranges set, OMNIBUSF4's arming mode processing drops from 1,278 to 676 instructions per call
+and its receiver task from 2,870 to 2,670 per run on average. Gyro, filter and PID tasks read 1,346, 2,452 and 4,716
+against 1,346, 2,452 and 4,713. Vector checks pass within tolerance, and code past sector 0 grows by 240 bytes.
