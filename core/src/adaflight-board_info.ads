@@ -127,6 +127,9 @@ package Adaflight.Board_Info with SPARK_Mode is
       Camera_Control_Tag : Interfaces.Unsigned_8 := 41;
       ADC_DMA_Options    : Adaflight.Config_Groups.Integer_8_List_3 :=
         (1, Interfaces.Integer_8 (-1), Interfaces.Integer_8 (-1));
+      --  The first three SPI buses' pins and DMA options.
+      SPI_Pins           : Adaflight.Config_Groups.Spi_Pin_Config_Record_List_3 :=
+        Adaflight.Config_Groups.Defaults.Spi_Pin_Config;
       ESC_Serial_Tag     : Interfaces.Unsigned_8 := 0;
       --  The status LEDs' pins and their inversion bits.
       LED0_Tag           : Interfaces.Unsigned_8 := 0;
