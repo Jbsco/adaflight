@@ -18388,3 +18388,23 @@ extract, and the PID task grew from 4,713 to 4,768 instructions per run, so the 
 Under Renode with no mode ranges set, OMNIBUSF4's arming mode processing drops from 1,278 to 676 instructions per call
 and its receiver task from 2,870 to 2,670 per run on average. Gyro, filter and PID tasks read 1,346, 2,452 and 4,716
 against 1,346, 2,452 and 4,713. Vector checks pass within tolerance, and code past sector 0 grows by 240 bytes.
+
+## D1006. SPI pins and DMA options in board defaults (2026-12-15)
+
+Board configurations name their SPI buses' pins and, on some boards, each direction's DMA option, and Betaflight's SPI
+pin settings start from them. adaflight read those pins only to start its buses, so its SPI pin settings stayed at zero
+and -1. `resource` listed no `SPI_SCK`, `SPI_SDI` or `SPI_SDO` line, and `dma` no SPI option a board sets.
+
+The board generator now writes the first three buses' pins and DMA options as board constants, and board defaults set
+SPI pin settings from them. After `defaults`, a Mini Magnum 2 (OMNIBUSF4) lists `resource SPI_SCK 1 A05` through
+`resource SPI_SDO 3 C12`, and RUSRACE_F4's generated defaults set SPI3's transmit option to 1. Resource conflict checks
+now see these pins, so `resource MOTOR 5 A05` on OMNIBUSF4 notes that SPI_SCK 1 has A05. A configuration saved before
+keeps its stored SPI pin settings until `defaults`, as a stored parameter group does in Betaflight.
+
+Buses still start from the board's pins, so a changed SPI setting lists and saves but moves no bus. Settings have room
+for three buses: Betaflight lists four on STM32F7 and AT32F435 builds and six on STM32H7, and adaflight has no entry for
+their fourth and later buses yet. `diff` compares resources with build-wide defaults, so after `defaults` it lists the
+board's SPI pins beside the other board pins it already listed, where Betaflight's `diff` lists none.
+
+Under Renode, OMNIBUSF4's gyro, filter and PID tasks read 1,345, 2,452 and 4,715 instructions per run against 1,346,
+2,452 and 4,716. Vector checks pass within tolerance, and code past sector 0 grows by 24 bytes.

@@ -351,6 +351,13 @@ package body Adaflight.STM32.Flight is
       CC2500_Ant_Sel_Tag    => Adaflight.Board.CC2500_Ant_Sel_Tag,
       ADC_DMA_Options       => (Adaflight.Board.ADC1_DMA_Option, Adaflight.Board.ADC2_DMA_Option,
                                 Adaflight.Board.ADC3_DMA_Option),
+      SPI_Pins              =>
+        ((Adaflight.Board.SPI1_SCK_Tag, Adaflight.Board.SPI1_SDI_Tag, Adaflight.Board.SPI1_SDO_Tag,
+          Adaflight.Board.SPI1_TX_DMA_Option, Adaflight.Board.SPI1_RX_DMA_Option),
+         (Adaflight.Board.SPI2_SCK_Tag, Adaflight.Board.SPI2_SDI_Tag, Adaflight.Board.SPI2_SDO_Tag,
+          Adaflight.Board.SPI2_TX_DMA_Option, Adaflight.Board.SPI2_RX_DMA_Option),
+         (Adaflight.Board.SPI3_SCK_Tag, Adaflight.Board.SPI3_SDI_Tag, Adaflight.Board.SPI3_SDO_Tag,
+          Adaflight.Board.SPI3_TX_DMA_Option, Adaflight.Board.SPI3_RX_DMA_Option)),
       ESC_Serial_Tag        => Adaflight.Board.ESC_Serial_Tag,
       LED0_Tag              => Adaflight.Board.LED0_Tag,
       LED1_Tag              => Adaflight.Board.LED1_Tag,

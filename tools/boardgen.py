@@ -343,7 +343,8 @@ def generate(config: Path, overrides: dict) -> str:
     out.append("   --  for a card, the flight log device, the meter defaults, the PINIO")
     out.append("   --  outputs' pins, configurations and boxes by permanent id, and the")
     out.append("   --  motors', the LED strip's, the camera control and the ESC serial pins,")
-    out.append("   --  the ADC devices' DMA options, the SPI receiver's pins, bus, protocol,")
+    out.append("   --  the ADC devices' DMA options, the first three SPI buses' pins and DMA")
+    out.append("   --  options, the SPI receiver's pins, bus, protocol,")
     out.append("   --  radio pins and ExpressLRS timer, and the default receiver feature,")
     out.append("   --  the host defaults where the board names none.")
     ALIGNMENTS = {"ALIGN_DEFAULT": 0, "CW0_DEG": 1, "CW90_DEG": 2, "CW180_DEG": 3, "CW270_DEG": 4, "CW0_DEG_FLIP": 5,
@@ -357,6 +358,7 @@ def generate(config: Path, overrides: dict) -> str:
             ("Gyro_Clkin_Tag", "GYRO_1_CLKIN_PIN"), ("Gyro_1_CS_Tag", "GYRO_1_CS_PIN"),
             ("Gyro_1_EXTI_Tag", "GYRO_1_EXTI_PIN"), ("Gyro_2_Clkin_Tag", "GYRO_2_CLKIN_PIN"),
             ("Gyro_2_CS_Tag", "GYRO_2_CS_PIN"), ("Gyro_2_EXTI_Tag", "GYRO_2_EXTI_PIN")] \
+        + [(f"SPI{n}_{d}_Tag", f"SPI{n}_{d}_PIN") for n in range(1, 4) for d in ("SCK", "SDI", "SDO")] \
         + [(f"Inverter_UART{i}_Tag", f"INVERTER_PIN_UART{i}") for i in range(1, 7)] \
         + [(f"PINIO{i}_Tag", f"PINIO{i}_PIN") for i in range(1, 5)] \
         + [(f"MOTOR{i}_Tag", f"MOTOR{i}_PIN") for i in range(1, 9)] \
@@ -444,6 +446,8 @@ def generate(config: Path, overrides: dict) -> str:
            ("Use_MSP_UART", serial_port(defines.get("USE_MSP_UART"))),
            ("MSP_Display_Port_UART", serial_port(defines.get("MSP_DISPLAYPORT_UART")))] \
         + [(f"ADC{i}_DMA_Option", number(defines.get(f"ADC{i}_DMA_OPT"), -1)) for i in range(1, 4)] \
+        + [(f"SPI{n}_{d}_DMA_Option", number(defines.get(f"SPI{n}_{d}_DMA_OPT"), -1))
+           for n in range(1, 4) for d in ("TX", "RX")] \
         + [("RX_SPI_Device", spi_device(defines.get("RX_SPI_INSTANCE", ""))),
            ("RX_SPI_Default_Protocol", rx_spi_protocol(defines.get("RX_SPI_DEFAULT_PROTOCOL"))),
            ("RX_SPI_LED_Inverted", "True" if "RX_SPI_LED_INVERTED" in defines else "False"),
