@@ -6042,14 +6042,6 @@ package body Adaflight.STM32.Flight is
             Adaflight.STM32.LED_Strip.Send (Strip.Output);
          end if;
       end if;
-      if Adaflight.Build_Features.Transponder and then (Runtime_Features and Feature_Transponder) /= 0 then
-         Adaflight.STM32.Transponder.Init (Config);
-         if Adaflight.STM32.Transponder.Stream_Number > 0 then
-            Env.DMA_Owners (Adaflight.STM32.Transponder.Stream_Number) := (Kind => CLI.Transponder, Index => 0);
-         end if;
-      end if;
-      Adaflight.STM32.Motors.Post_Init
-        (Config, Adaflight.STM32.LED_Strip.Stream_Number, Adaflight.STM32.ADC.Stream_Number);
       for M in 0 .. Natural'Min (8, Adaflight.STM32.Motors.Count) - 1 loop
          if Adaflight.STM32.Motors.Stream_Of (M) > 0 then
             Env.DMA_Owners (Adaflight.STM32.Motors.Stream_Of (M)) := (Kind => CLI.Motor, Index => M + 1);
@@ -6061,6 +6053,20 @@ package body Adaflight.STM32.Flight is
       if Adaflight.STM32.ADC.Stream_Number > 0 then
          Env.DMA_Owners (Adaflight.STM32.ADC.Stream_Number) := (Kind => CLI.Analog, Index => ADC_Device + 1);
       end if;
+      if Adaflight.Build_Features.Transponder and then (Runtime_Features and Feature_Transponder) /= 0 then
+         Adaflight.STM32.Transponder.Init (Config);
+         if Adaflight.STM32.Transponder.Stream_Number > 0 then
+            Env.DMA_Owners (Adaflight.STM32.Transponder.Stream_Number) := (Kind => CLI.Transponder, Index => 0);
+         end if;
+      end if;
+      declare
+         Busy : Adaflight.DShot_Bitbang.Stream_Flags;
+      begin
+         for K in Busy'Range loop
+            Busy (K) := not CLI."=" (Env.DMA_Owners (K).Kind, CLI.Free);
+         end loop;
+         Adaflight.STM32.Motors.Post_Init (Config, Busy);
+      end;
       declare
          S : constant Adaflight.DShot_Bitbang.Setup := Adaflight.STM32.Motors.Bitbang_Setup;
       begin

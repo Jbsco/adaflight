@@ -306,7 +306,7 @@ package body Adaflight.STM32.Motors is
    function Bitbang_On return Boolean is (False);
    function Bitbang_Setup return Adaflight.DShot_Bitbang.Setup is (others => <>);
    function Bitbang_OK return Boolean is (True);
-   procedure Post_Init (C : Adaflight.Config_Groups.Configuration; Strip_Stream : Natural; ADC_Stream : Natural)
+   procedure Post_Init (C : Adaflight.Config_Groups.Configuration; Busy : Adaflight.DShot_Bitbang.Stream_Flags)
    is null;
    procedure Update_Init is null;
    procedure Telemetry_Wait (Ports : in out Adaflight.DShot_Bitbang.Port_Inputs) is null;
