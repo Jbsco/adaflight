@@ -337,6 +337,7 @@ package body Adaflight.STM32.Baro is
       OK := Instance in 1 .. 6 and then SPI.Started (SPI.Bus'Val (Instance - 1));
       if OK then
          D.SPI_Bus := SPI.Bus'Val (Instance - 1);
+         SPI.Register (D.SPI_Bus);
          D.Use_I2C := False;
       end if;
    end Set_SPI_Instance;

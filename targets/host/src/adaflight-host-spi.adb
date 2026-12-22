@@ -61,6 +61,7 @@ package body Adaflight.STM32.SPI is
    use type Interfaces.Unsigned_32;
 
    Running : array (Bus) of Boolean := (others => False);
+   Taken   : array (Bus) of Boolean := (others => False);
 
    OSDM_Default : constant Byte := 16#1B#;
    Status_PAL   : constant Byte := 16#01#;
@@ -979,6 +980,13 @@ package body Adaflight.STM32.SPI is
    end Init;
 
    function Started (B : Bus) return Boolean is (Running (B));
+
+   procedure Register (B : Bus) is
+   begin
+      Taken (B) := True;
+   end Register;
+
+   function Registered (B : Bus) return Boolean is (Taken (B));
 
    function Divider (Hz : Interfaces.Unsigned_32) return Interfaces.Unsigned_16 is
       Clock   : Interfaces.Unsigned_32 := Bus_Clock_Hz / 2;

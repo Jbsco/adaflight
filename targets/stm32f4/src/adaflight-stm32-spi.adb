@@ -64,6 +64,7 @@ package body Adaflight.STM32.SPI is
    Busy               : constant Unsigned_32 := 2 ** 7;
 
    Running : array (Bus) of Boolean := (others => False);
+   Taken   : array (Bus) of Boolean := (others => False);
 
    procedure Init (B : Bus; SCK, SDI, SDO : Pin) is
    begin
@@ -91,6 +92,13 @@ package body Adaflight.STM32.SPI is
    end Init;
 
    function Started (B : Bus) return Boolean is (Running (B));
+
+   procedure Register (B : Bus) is
+   begin
+      Taken (B) := True;
+   end Register;
+
+   function Registered (B : Bus) return Boolean is (Taken (B));
 
    function Divider (Hz : Unsigned_32) return Unsigned_16 is
       Wanted  : constant Unsigned_32 := Unsigned_32'Min (Hz, Family.Max_Hz);
