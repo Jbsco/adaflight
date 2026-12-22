@@ -6042,6 +6042,12 @@ package body Adaflight.STM32.Flight is
             Adaflight.STM32.LED_Strip.Send (Strip.Output);
          end if;
       end if;
+      if Adaflight.Build_Features.Transponder and then (Runtime_Features and Feature_Transponder) /= 0 then
+         Adaflight.STM32.Transponder.Init (Config);
+         if Adaflight.STM32.Transponder.Stream_Number > 0 then
+            Env.DMA_Owners (Adaflight.STM32.Transponder.Stream_Number) := (Kind => CLI.Transponder, Index => 0);
+         end if;
+      end if;
       Adaflight.STM32.Motors.Post_Init
         (Config, Adaflight.STM32.LED_Strip.Stream_Number, Adaflight.STM32.ADC.Stream_Number);
       for M in 0 .. Natural'Min (8, Adaflight.STM32.Motors.Count) - 1 loop
@@ -6072,12 +6078,6 @@ package body Adaflight.STM32.Flight is
             end if;
          end loop;
       end;
-      if Adaflight.Build_Features.Transponder and then (Runtime_Features and Feature_Transponder) /= 0 then
-         Adaflight.STM32.Transponder.Init (Config);
-         if Adaflight.STM32.Transponder.Stream_Number > 0 then
-            Env.DMA_Owners (Adaflight.STM32.Transponder.Stream_Number) := (Kind => CLI.Transponder, Index => 0);
-         end if;
-      end if;
       Bat_Settings := Battery_Settings;
       Adaflight.Battery.Init (Bat, Bat_Settings);
       Start_OSD;
