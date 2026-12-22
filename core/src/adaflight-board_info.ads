@@ -121,14 +121,18 @@ package Adaflight.Board_Info with SPARK_Mode is
       Mag_EXTI_Tag     : Interfaces.Unsigned_8 := 0;
       Mag_Align        : Interfaces.Unsigned_8 := 0;
       --  The timer pin map, the camera control pin, the board's ADC
-      --  converter, numbered from 1, the ADC devices' DMA options and the ESC
-      --  serial pin of the board; the reference build's values when unset.
+      --  converter, numbered from 1, the ADC devices' DMA options, the voltage
+      --  meter's divider and multiplier, the current meter's offset and the
+      --  ESC serial pin of the board; the reference build's values when unset.
       Timer_Map          : Adaflight.Config_Groups.Timer_Io_Config_Record_List_21 :=
         Adaflight.Config_Groups.Defaults.Timer_Io_Config;
       Camera_Control_Tag : Interfaces.Unsigned_8 := 41;
       ADC_Device         : Interfaces.Integer_8 := 1;
       ADC_DMA_Options    : Adaflight.Config_Groups.Integer_8_List_3 :=
         (1, Interfaces.Integer_8 (-1), Interfaces.Integer_8 (-1));
+      Voltage_Divider    : Interfaces.Unsigned_8 := 10;
+      Voltage_Multiplier : Interfaces.Unsigned_8 := 1;
+      Current_Offset     : Interfaces.Integer_16 := 0;
       --  The first three SPI buses' pins and DMA options.
       SPI_Pins           : Adaflight.Config_Groups.Spi_Pin_Config_Record_List_3 :=
         Adaflight.Config_Groups.Defaults.Spi_Pin_Config;

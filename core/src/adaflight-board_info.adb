@@ -104,8 +104,8 @@ package body Adaflight.Board_Info with SPARK_Mode is
       C.Beeper_Dev_Config.Frequency := H.Beeper_Frequency;
       C.Battery_Config.Voltage_Meter_Source := H.Voltage_Source;
       C.Battery_Config.Current_Meter_Source := H.Current_Source;
-      C.Voltage_Sensor_Adc_Config (0).Vbatscale := H.Voltage_Scale;
-      C.Current_Sensor_Adc_Config.Scale := H.Current_Scale;
+      C.Voltage_Sensor_Adc_Config (0) := (H.Voltage_Scale, H.Voltage_Divider, H.Voltage_Multiplier);
+      C.Current_Sensor_Adc_Config := (H.Current_Scale, H.Current_Offset);
       C.Max7456_Config.Cs_Tag := H.OSD_CS_Tag;
       C.Max7456_Config.Spi_Device := H.OSD_SPI_Device;
       C.Sdcard_Config.Device := H.SD_SPI_Device;

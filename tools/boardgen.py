@@ -100,6 +100,17 @@ def adc_device(defines: dict, name: str, default: int) -> int:
     return int(match.group(1))
 
 
+def whole_number(defines: dict, name: str, default: int) -> int:
+    """A define's whole number, the default where the board lacks the define. A value of another form stops the
+    run."""
+    text = defines.get(name)
+    if text is None:
+        return default
+    if not re.fullmatch(r"-?\d+", text.strip()):
+        raise SystemExit(f"boardgen: {name} is {text!r}, not a whole number")
+    return int(text)
+
+
 # The MCU targets whose own headers name both SD card modes, and those naming the SPI mode alone; a board's
 # configuration can name either mode itself, as F405 boards name the SPI mode.
 SDCARD_SDIO_MCUS = {"STM32F411", "STM32F446", "STM32F722", "STM32F745", "STM32H562", "STM32H563", "STM32H723",
@@ -396,6 +407,9 @@ def generate(config: Path, overrides: dict) -> str:
                                                                              "CURRENT_METER_VIRTUAL")]),
                 ("Default_Voltage_Meter_Scale", number(defines.get("DEFAULT_VOLTAGE_METER_SCALE"), 110)),
                 ("Default_Current_Meter_Scale", number(defines.get("DEFAULT_CURRENT_METER_SCALE"), 400)),
+                ("Default_Current_Meter_Offset", whole_number(defines, "DEFAULT_CURRENT_METER_OFFSET", 0)),
+                ("Default_Voltage_Meter_Divider", whole_number(defines, "DEFAULT_VOLTAGE_METER_DIVIDER", 10)),
+                ("Default_Voltage_Meter_Multiplier", whole_number(defines, "DEFAULT_VOLTAGE_METER_MULTIPLIER", 1)),
                 ("Default_PID_Process_Denom", number(defines.get("DEFAULT_PID_PROCESS_DENOM"), 1)),
                 ("Gyro_1_SPI_Device", spi_device(defines.get("GYRO_1_SPI_INSTANCE", ""))),
                 ("Gyro_SPI", "True" if any(d in defines for d in SPI_GYROS) else "False"),

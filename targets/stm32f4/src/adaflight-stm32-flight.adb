@@ -358,6 +358,9 @@ package body Adaflight.STM32.Flight is
       ADC_Device            => Adaflight.Board.ADC_Device,
       ADC_DMA_Options       => (Adaflight.Board.ADC1_DMA_Option, Adaflight.Board.ADC2_DMA_Option,
                                 Adaflight.Board.ADC3_DMA_Option),
+      Voltage_Divider       => Adaflight.Board.Default_Voltage_Meter_Divider,
+      Voltage_Multiplier    => Adaflight.Board.Default_Voltage_Meter_Multiplier,
+      Current_Offset        => Adaflight.Board.Default_Current_Meter_Offset,
       SPI_Pins              =>
         ((Adaflight.Board.SPI1_SCK_Tag, Adaflight.Board.SPI1_SDI_Tag, Adaflight.Board.SPI1_SDO_Tag,
           Adaflight.Board.SPI1_TX_DMA_Option, Adaflight.Board.SPI1_RX_DMA_Option),
