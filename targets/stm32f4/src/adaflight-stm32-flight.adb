@@ -6059,6 +6059,9 @@ package body Adaflight.STM32.Flight is
             Env.DMA_Owners (Adaflight.STM32.Transponder.Stream_Number) := (Kind => CLI.Transponder, Index => 0);
          end if;
       end if;
+      Bat_Settings := Battery_Settings;
+      Adaflight.Battery.Init (Bat, Bat_Settings);
+      Start_OSD;
       declare
          Busy : Adaflight.DShot_Bitbang.Stream_Flags;
       begin
@@ -6084,9 +6087,6 @@ package body Adaflight.STM32.Flight is
             end if;
          end loop;
       end;
-      Bat_Settings := Battery_Settings;
-      Adaflight.Battery.Init (Bat, Bat_Settings);
-      Start_OSD;
       Count_Bus_Devices;
       if Selection.Found then
          Adaflight.STM32.Time.Delay_Ms (First_Read_Delay_Ms);
