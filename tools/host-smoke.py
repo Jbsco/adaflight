@@ -8802,6 +8802,12 @@ class Checks:
                   "NOTE: B00 already assigned to MOTOR 1." in text and "Resource is set to B00" in text, text[-160:])
             text = cli(sock, "dma show")
             check("dma show lists the streams", "Currently active DMA:" in text and "DMA2 Stream 7: FREE" in text, text[-160:])
+            check("dma show lists a transmit and a receive stream for each SPI bus that a device took, the "
+                  "virtual gyro's bus without one",
+                  all(line + "\r\n" in text for line in
+                      ("DMA1 Stream 4: SPI_SDO 2", "DMA1 Stream 3: SPI_SDI 2", "DMA1 Stream 5: SPI_SDO 3",
+                       "DMA1 Stream 0: SPI_SDI 3"))
+                  and "SPI_SDO 1" not in text and "SPI_SDI 1" not in text, text[-520:])
             text = cli(sock, "dma")
             check("dma lists the options set", "dma pin A02 0" in text and "# pin A02: DMA1 Stream 1 Channel 3" in text,
                   text[-160:])
@@ -8811,6 +8817,11 @@ class Checks:
             check("gyroregisters reads the identity and configuration registers of the one gyro",
                   "# Gyro 1\r\n# WHO_AM_I    0x75\r\n# CONFIG      0x1A\r\n# GYRO_CONFIG 0x1B\r\n" in text
                   and "# Gyro 2" not in text, repr(text[-160:]))
+            for line, reply in (("resource FLASH_CS 1 NONE", "Resource is freed"),
+                                ("set osd_displayport_device = MAX7456", "osd_displayport_device set to MAX7456"),
+                                ("set vcd_video_system = PAL", "vcd_video_system set to PAL")):
+                text = cli(sock, line)
+                check(f"OSD chip alone on SPI3: {line}", reply in text, text[-120:])
             cli(sock, "save", wait=2.0)
             proc.wait(timeout=10)
         finally:
@@ -8825,6 +8836,47 @@ class Checks:
             check("resource keeps a stored servo pin across a restart", "# resource SERVO 1 B00" in text, text[-120:])
             text = cli(sock, "diff")
             check("diff lists the changed resource", "resource SERVO 1 B00" in text, text[-200:])
+            text = cli(sock, "dma show")
+            check("SPI3 keeps its streams with the OSD chip alone on it",
+                  "DMA1 Stream 5: SPI_SDO 3\r\n" in text and "DMA1 Stream 0: SPI_SDI 3\r\n" in text, text[-520:])
+            for line, reply in (("resource FLASH_CS 1 B03", "Resource is set to B03"),
+                                ("feature -OSD", "Disabled OSD")):
+                text = cli(sock, line)
+                check(f"flash chip alone on SPI3: {line}", reply in text, text[-120:])
+            cli(sock, "save", wait=2.0)
+            proc.wait(timeout=10)
+        finally:
+            stop(proc)
+            sock.close()
+        proc, sock = start(image, store)
+        try:
+            time.sleep(2.5)
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            text = cli(sock, "dma show")
+            check("SPI3 keeps its streams with the flash chip alone on it",
+                  "DMA1 Stream 5: SPI_SDO 3\r\n" in text and "DMA1 Stream 0: SPI_SDI 3\r\n" in text, text[-520:])
+            for line, reply in (("resource FLASH_CS 1 NONE", "Resource is freed"),
+                                ("set sdcard_mode = OFF", "sdcard_mode set to OFF"),
+                                ("dma SPI_SDO 1 1", "dma SPI_SDO 1: changed from NONE to 1")):
+                text = cli(sock, line)
+                check(f"no device on SPI2 and SPI3 and an SPI1 option set: {line}", reply in text, text[-120:])
+            cli(sock, "save", wait=2.0)
+            proc.wait(timeout=10)
+        finally:
+            stop(proc)
+            sock.close()
+        # The gyro chip model gives SPI1 a device.
+        proc, sock = start(image, store, {"ADAFLIGHT_GYRO_CHIP": "MPU6000"})
+        try:
+            time.sleep(2.5)
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            text = cli(sock, "dma show")
+            check("SPI bus with an option set takes that option's stream, and a bus without a device takes none",
+                  "DMA2 Stream 5: SPI_SDO 1\r\n" in text and "DMA2 Stream 0: SPI_SDI 1\r\n" in text
+                  and not any(owner in text for owner in ("SPI_SDO 2", "SPI_SDI 2", "SPI_SDO 3", "SPI_SDI 3")),
+                  text[-520:])
         finally:
             stop(proc)
             sock.close()
