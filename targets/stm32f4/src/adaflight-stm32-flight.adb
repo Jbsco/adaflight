@@ -255,10 +255,15 @@ package body Adaflight.STM32.Flight is
    end Timer_Defaults;
 
    Board_Hardware : constant Adaflight.Board_Info.Hardware_Defaults :=
-     (Vbat             => (Adaflight.Board.ADC_VBAT_Tag /= 0, Adaflight.Board.ADC_VBAT_Tag),
-      Current          => (Adaflight.Board.ADC_CURR_Tag /= 0, Adaflight.Board.ADC_CURR_Tag),
-      RSSI             => (Adaflight.Board.ADC_RSSI_Tag /= 0, Adaflight.Board.ADC_RSSI_Tag),
-      External1        => (Adaflight.Board.ADC_External1_Tag /= 0, Adaflight.Board.ADC_External1_Tag),
+     (Vbat             =>
+        (Adaflight.Board.ADC_VBAT_Tag /= 0, Adaflight.Board.ADC_VBAT_Tag, Adaflight.Board.ADC_VBAT_Device),
+      Current          =>
+        (Adaflight.Board.ADC_CURR_Tag /= 0, Adaflight.Board.ADC_CURR_Tag, Adaflight.Board.ADC_CURR_Device),
+      RSSI             =>
+        (Adaflight.Board.ADC_RSSI_Tag /= 0, Adaflight.Board.ADC_RSSI_Tag, Adaflight.Board.ADC_RSSI_Device),
+      External1        =>
+        (Adaflight.Board.ADC_External1_Tag /= 0, Adaflight.Board.ADC_External1_Tag,
+         Adaflight.Board.ADC_External1_Device),
       Beeper_Tag       => Adaflight.Board.Beeper_Tag,
       Beeper_Inverted  => Adaflight.Board.Beeper_Inverted,
       Beeper_Frequency => Adaflight.Board.Beeper_PWM_Hz,
@@ -350,6 +355,7 @@ package body Adaflight.STM32.Flight is
       CC2500_TX_En_Tag      => Adaflight.Board.CC2500_TX_En_Tag,
       CC2500_LNA_En_Tag     => Adaflight.Board.CC2500_LNA_En_Tag,
       CC2500_Ant_Sel_Tag    => Adaflight.Board.CC2500_Ant_Sel_Tag,
+      ADC_Device            => Adaflight.Board.ADC_Device,
       ADC_DMA_Options       => (Adaflight.Board.ADC1_DMA_Option, Adaflight.Board.ADC2_DMA_Option,
                                 Adaflight.Board.ADC3_DMA_Option),
       SPI_Pins              =>

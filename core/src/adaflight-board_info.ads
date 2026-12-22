@@ -42,11 +42,12 @@ package Adaflight.Board_Info with SPARK_Mode is
    end record;
    type Gyro_Defaults_List is array (0 .. 1) of Gyro_Defaults;
 
-   --  An analog input as the board has it: whether it is on, and its pin's
-   --  tag, zero for none.
+   --  An analog input as the board has it: whether it is on, its pin's tag,
+   --  zero for none, and its ADC converter, numbered from 1.
    type Analog_Input is record
       Enabled : Boolean := False;
       Io_Tag  : Interfaces.Unsigned_8 := 0;
+      Device  : Interfaces.Integer_8 := 1;
    end record;
 
    --  The defaults of the groups that name the board's hardware: the battery
@@ -119,12 +120,13 @@ package Adaflight.Board_Info with SPARK_Mode is
       Mag_CS_Tag       : Interfaces.Unsigned_8 := 0;
       Mag_EXTI_Tag     : Interfaces.Unsigned_8 := 0;
       Mag_Align        : Interfaces.Unsigned_8 := 0;
-      --  The timer pin map, the camera control pin, the ADC devices' DMA
-      --  options and the ESC serial pin of the board; the reference build's
-      --  values when unset.
+      --  The timer pin map, the camera control pin, the board's ADC
+      --  converter, numbered from 1, the ADC devices' DMA options and the ESC
+      --  serial pin of the board; the reference build's values when unset.
       Timer_Map          : Adaflight.Config_Groups.Timer_Io_Config_Record_List_21 :=
         Adaflight.Config_Groups.Defaults.Timer_Io_Config;
       Camera_Control_Tag : Interfaces.Unsigned_8 := 41;
+      ADC_Device         : Interfaces.Integer_8 := 1;
       ADC_DMA_Options    : Adaflight.Config_Groups.Integer_8_List_3 :=
         (1, Interfaces.Integer_8 (-1), Interfaces.Integer_8 (-1));
       --  The first three SPI buses' pins and DMA options.

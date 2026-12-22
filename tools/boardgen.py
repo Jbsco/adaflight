@@ -88,6 +88,18 @@ def spi_device(text: str) -> int:
     return int(match.group(1)) if match else 0
 
 
+def adc_device(defines: dict, name: str, default: int) -> int:
+    """The ADC converter a configuration stores for a define's instance such as ADC2: its number, the default
+    where the board lacks the define. An instance of another form stops the run."""
+    text = defines.get(name)
+    if text is None:
+        return default
+    match = re.fullmatch(r"ADC([1-3])", text.strip())
+    if not match:
+        raise SystemExit(f"boardgen: {name} is {text!r}, not ADC1, ADC2 or ADC3")
+    return int(match.group(1))
+
+
 # The MCU targets whose own headers name both SD card modes, and those naming the SPI mode alone; a board's
 # configuration can name either mode itself, as F405 boards name the SPI mode.
 SDCARD_SDIO_MCUS = {"STM32F411", "STM32F446", "STM32F722", "STM32F745", "STM32H562", "STM32H563", "STM32H723",
@@ -343,7 +355,8 @@ def generate(config: Path, overrides: dict) -> str:
     out.append("   --  for a card, the flight log device, the meter defaults, the PINIO")
     out.append("   --  outputs' pins, configurations and boxes by permanent id, and the")
     out.append("   --  motors', the LED strip's, the camera control and the ESC serial pins,")
-    out.append("   --  the ADC devices' DMA options, the first three SPI buses' pins and DMA")
+    out.append("   --  the ADC converter of the board and of each analog input, the ADC devices'")
+    out.append("   --  DMA options, the first three SPI buses' pins and DMA")
     out.append("   --  options, the SPI receiver's pins, bus, protocol,")
     out.append("   --  radio pins and ExpressLRS timer, and the default receiver feature,")
     out.append("   --  the host defaults where the board names none.")
@@ -445,6 +458,10 @@ def generate(config: Path, overrides: dict) -> str:
         + [("MSP_UART", serial_port(defines.get("MSP_UART"))),
            ("Use_MSP_UART", serial_port(defines.get("USE_MSP_UART"))),
            ("MSP_Display_Port_UART", serial_port(defines.get("MSP_DISPLAYPORT_UART")))] \
+        + [("ADC_Device", adc_device(defines, "ADC_INSTANCE", 1))] \
+        + [(f"ADC_{name}_Device", adc_device(defines, f"ADC_{name.upper()}_INSTANCE",
+                                             adc_device(defines, "ADC_INSTANCE", 1)))
+           for name in ("VBAT", "CURR", "RSSI", "External1")] \
         + [(f"ADC{i}_DMA_Option", number(defines.get(f"ADC{i}_DMA_OPT"), -1)) for i in range(1, 4)] \
         + [(f"SPI{n}_{d}_DMA_Option", number(defines.get(f"SPI{n}_{d}_DMA_OPT"), -1))
            for n in range(1, 4) for d in ("TX", "RX")] \
