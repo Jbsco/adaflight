@@ -69,6 +69,7 @@ package Adaflight.Arming with SPARK_Mode is
       Dashboard_Cycling_Off, Dashboard_Cycling_On, VTX_Band_Up, VTX_Band_Down, VTX_Channel_Up, VTX_Channel_Down,
       Camera_Enter, Camera_Left, Camera_Up, Camera_Right, Camera_Down, Camera_Up_Hold);
    type Command_Set is array (Stick_Command) of Boolean;
+   subtype VTX_Command is Stick_Command range VTX_Band_Up .. VTX_Channel_Down;
 
    subtype Trim_Delta is Integer range -1 .. 1;
 
