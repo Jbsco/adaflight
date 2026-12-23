@@ -90,25 +90,26 @@ def script(work, elf, state, raw_mode, mode, entry, returns):
              'machine LoadPlatformDescriptionFromString "mpu: Sensors.MPU6000 @ spi1 { IRQ -> gpioPortC@4 }"',
              'machine LoadPlatformDescriptionFromString "gpioPortA: { 4 -> mpu@0 }"',
              "logLevel 3", "sysbus LoadELF @" + elf, "cpu VectorTableOffset 0x08000000",
-             'cpu AddHook 0x%x "import sys; sys.bench_at = self.ExecutedInstructions; '
-             'sys.bench_id = int(self.GetRegisterUnsafe(0).RawValue)"' % entry]
+             'emulation RunFor "%g"' % WARMUP_S, "sysbus WriteDoubleWord 0x%x %d" % (state, raw_mode),
+             'emulation RunFor "0.01"', 'echo "RAW"',
+             "sysbus ReadDoubleWord 0x%x" % (state + 4), "sysbus ReadDoubleWord 0x%x" % (state + 8),
+             "sysbus WriteDoubleWord 0x%x %d" % (state, mode), 'emulation RunFor "0.05"']
+    # The hooks can start inside a task run, so a return with no entry before it counts for no task.
+    lines += ['python "import sys; sys.bench_sum = {}; sys.bench_runs = {}; sys.bench_at = 0; sys.bench_id = -1"',
+              'cpu AddHook 0x%x "import sys; sys.bench_at = self.ExecutedInstructions; '
+              'sys.bench_id = int(self.GetRegisterUnsafe(0).RawValue)"' % entry]
     for site in returns:
         lines.append('cpu AddHook 0x%x "import sys; sys.bench_sum[sys.bench_id] = sys.bench_sum.get(sys.bench_id, 0) + '
                      'self.ExecutedInstructions - sys.bench_at; sys.bench_runs[sys.bench_id] = '
                      'sys.bench_runs.get(sys.bench_id, 0) + 1"' % site)
-    lines += ['python "import sys; sys.bench_sum = {}; sys.bench_runs = {}"',
-              'emulation RunFor "%g"' % WARMUP_S, "sysbus WriteDoubleWord 0x%x %d" % (state, raw_mode),
-              'emulation RunFor "0.01"', 'echo "RAW"',
-              "sysbus ReadDoubleWord 0x%x" % (state + 4), "sysbus ReadDoubleWord 0x%x" % (state + 8),
-              "sysbus WriteDoubleWord 0x%x %d" % (state, mode),
-              'emulation RunFor "0.05"', 'python "import sys; sys.bench_sum = {}; sys.bench_runs = {}"',
-              'echo "COUNT"', "cpu ExecutedInstructions", "spi1.mpu SampleReads"]
+    lines += ['echo "COUNT"', "cpu ExecutedInstructions", "spi1.mpu SampleReads"]
+    # Without this clear, a run with these hooks does not end within its time limit.
     for _ in range(SAMPLES):
-        lines += ['emulation RunFor "%g"' % (WINDOW_S / SAMPLES), 'echo "STAGE"',
+        lines += ["cpu ClearTranslationCache", 'emulation RunFor "%g"' % (WINDOW_S / SAMPLES), 'echo "STAGE"',
                   "sysbus ReadDoubleWord 0x%x" % (state + 4), "sysbus ReadDoubleWord 0x%x" % (state + 8)]
     lines += ['echo "COUNT"', "cpu ExecutedInstructions", "spi1.mpu SampleReads",
               'python "import sys; print(\'TASKS \' + \' \'.join(\'%d:%d:%d\' % '
-              '(k, sys.bench_sum[k], sys.bench_runs[k]) for k in sorted(sys.bench_sum)))"', "quit"]
+              '(k, sys.bench_sum[k], sys.bench_runs[k]) for k in sorted(sys.bench_sum) if k >= 0))"', "quit"]
     path = os.path.join(work, "bench.resc")
     with open(path, "w") as f:
         f.write("\n".join(lines) + "\n")
