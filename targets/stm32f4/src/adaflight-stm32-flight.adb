@@ -906,7 +906,7 @@ package body Adaflight.STM32.Flight is
       GPS             => <>,
       Status          => (MCU_Name      => CLI.To_Identity (Adaflight.Board.MCU_Name),
                           Core_Clock_Hz => Adaflight.STM32.Time.Core_Clock_Hz,
-                          Clock_Sources => True,
+                          Clock_Sources => Adaflight.STM32.Clocks.Selects_Source,
                           System_Source => 2,
                           PLL_Source    => 1,
                           Internal_ADC  => True,
