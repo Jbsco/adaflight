@@ -1667,7 +1667,6 @@ package body Adaflight.STM32.Flight is
       Unused_Success : Boolean;
       Asked          : Adaflight.Arming.Outputs;
    begin
-      Env.Now_Us := Now_Ms * 1000;
       Adaflight.Stream_Buffers.Init (Stream, 0, Room);
       Ctx.OSD_Port := Adaflight.STM32.OSD.Port_Present;
       Ctx.Font_Write_Taken := Adaflight.STM32.OSD.Font_Write_Taken;
@@ -2261,6 +2260,14 @@ package body Adaflight.STM32.Flight is
          Throttle_Manual    => Config.Rx_Config.Rc_Smoothing_Throttle_Cutoff /= 0);
    end Report_Smoothing;
 
+   --  What the command line alone reads of the board, taken before each of
+   --  its passes.
+   procedure Report_Environment is
+   begin
+      Env.Now_Us := Adaflight.STM32.Time.Micros;
+      Report_Smoothing;
+   end Report_Environment;
+
    --  Before a restart that the command line asks for: its last text sent,
    --  then the motors stopped.
    procedure Finish_Line (L : MSP_Line) is
@@ -2332,7 +2339,7 @@ package body Adaflight.STM32.Flight is
          begin
             while Session.Open and then S.Waiting > 0 loop
                Refresh_Views;
-               Report_Smoothing;
+               Report_Environment;
                Terminal.Process (Session, Into, S.Pending (0 .. S.Waiting - 1), Consumed, Now_Ms, Config, Ports, Env,
                                  Board, Sched, Changes);
                Drop_Consumed (S);
