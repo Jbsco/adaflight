@@ -24186,7 +24186,16 @@ procedure Vector_Check is
       Read_Registers   => MG_Read);
 
    package B2_Chip is new B2_Layer.BMI270
-     (Read_Masked    => B2_Read_Masked,
+     (Align_As_ICM   => False,
+      Read_Masked    => B2_Read_Masked,
+      Write_Register => B2_Write_Register,
+      Write_Buffer   => B2_Write_Buffer,
+      Set_CS         => B2_Set_CS);
+
+   --  The driver of a board that turns the chip's axes onto an ICM42688's.
+   package B2_Turned_Chip is new B2_Layer.BMI270
+     (Align_As_ICM   => True,
+      Read_Masked    => B2_Read_Masked,
       Write_Register => B2_Write_Register,
       Write_Buffer   => B2_Write_Buffer,
       Set_CS         => B2_Set_CS);
@@ -24228,7 +24237,7 @@ procedure Vector_Check is
       end loop;
    end B2_Record_State;
 
-   procedure Check_BMI270_Line is
+   procedure Check_BMI270_Line (Turned : Boolean) is
       Name : constant String := Str (1);
    begin
       if Name = "b2init" then
@@ -24327,10 +24336,18 @@ procedure Vector_Check is
                      B2_Layer.Transfer_Complete (MG_Device, B2_State);
                   end if;
                when 3 =>
-                  B2_Chip.Read_Gyro (MG_Device, B2_State, Flag);
+                  if Turned then
+                     B2_Turned_Chip.Read_Gyro (MG_Device, B2_State, Flag);
+                  else
+                     B2_Chip.Read_Gyro (MG_Device, B2_State, Flag);
+                  end if;
                   B2_Result := Boolean'Pos (Flag);
                when 4 =>
-                  B2_Chip.Read_Acc (MG_Device, B2_State, Flag);
+                  if Turned then
+                     B2_Turned_Chip.Read_Acc (MG_Device, B2_State, Flag);
+                  else
+                     B2_Chip.Read_Acc (MG_Device, B2_State, Flag);
+                  end if;
                   B2_Result := Boolean'Pos (Flag);
                when others =>
                   null;
@@ -45076,8 +45093,8 @@ procedure Vector_Check is
                   Check_ICM56686_Line;
                elsif Kind = "bmi423" then
                   Check_BMI423_Line;
-               elsif Kind = "bmi270" then
-                  Check_BMI270_Line;
+               elsif Kind = "bmi270" or else Kind = "bmi270icm" then
+                  Check_BMI270_Line (Turned => Kind = "bmi270icm");
                elsif Kind = "lsm6dsv16x" then
                   Check_LSM6DSV16X_Line;
                elsif Kind = "bmi160" then
@@ -45566,6 +45583,7 @@ begin
    Run (Dir & "/icm56686.csv", "icm56686");
    Run (Dir & "/bmi423.csv", "bmi423");
    Run (Dir & "/bmi270.csv", "bmi270");
+   Run (Dir & "/bmi270icm.csv", "bmi270icm");
    Run (Dir & "/lsm6dsv16x.csv", "lsm6dsv16x");
    Run (Dir & "/bmi160.csv", "bmi160");
    Run (Dir & "/icm40609.csv", "icm40609");

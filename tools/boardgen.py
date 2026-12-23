@@ -438,7 +438,8 @@ def generate(config: Path, overrides: dict) -> str:
     out.append("   --  receiver, the GPS, the ESC sensor and the video transmitter with the")
     out.append("   --  receiver's protocol and the transmitter's kind, the default receiver")
     out.append("   --  feature and the default features besides it, the mounting angles in")
-    out.append("   --  degrees, the mixer and whether the yaw motors are reversed,")
+    out.append("   --  degrees, the mixer, whether the yaw motors are reversed and whether a")
+    out.append("   --  BMI270's axes are turned onto an ICM42688's,")
     out.append("   --  the host defaults where the board names none.")
     ALIGNMENTS = {"ALIGN_DEFAULT": 0, "CW0_DEG": 1, "CW90_DEG": 2, "CW180_DEG": 3, "CW270_DEG": 4, "CW0_DEG_FLIP": 5,
                   "CW90_DEG_FLIP": 6, "CW180_DEG_FLIP": 7, "CW270_DEG_FLIP": 8}
@@ -567,7 +568,9 @@ def generate(config: Path, overrides: dict) -> str:
            ("Default_Align_Pitch", whole_number(defines, "DEFAULT_ALIGN_BOARD_PITCH", 0)),
            ("Default_Align_Yaw", whole_number(defines, "DEFAULT_ALIGN_BOARD_YAW", 0)),
            ("Default_Mixer", mixer(defines.get("DEFAULT_MIXER"))),
-           ("Yaw_Motors_Reversed", "True" if whole_number(defines, "YAW_MOTORS_REVERSED", 0) else "False")]
+           ("Yaw_Motors_Reversed", "True" if whole_number(defines, "YAW_MOTORS_REVERSED", 0) else "False"),
+           ("BMI270_Align_As_ICM",
+            "True" if whole_number(defines, "ENABLE_BMI270_ALIGN_AS_ICM", 0) else "False")]
     column = max(len(n) for n, _ in tags + defaults)
     for name, define in tags:
         out.append(f"   {name.ljust(column)} : constant := {pin_tag(define)};")

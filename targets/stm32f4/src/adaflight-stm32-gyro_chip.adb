@@ -129,7 +129,8 @@ package body Adaflight.STM32.Gyro_Chip is
      (Write_Register => Write_Register,
       Delay_Us       => Delay_Us);
    package BMI270 is new Layer.BMI270
-     (Read_Masked    => Read_Registers,
+     (Align_As_ICM   => Adaflight.Board.BMI270_Align_As_ICM,
+      Read_Masked    => Read_Registers,
       Write_Register => Write_Register,
       Write_Buffer   => Write_Buffer,
       Set_CS         => Set_CS);
