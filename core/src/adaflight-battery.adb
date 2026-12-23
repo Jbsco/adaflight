@@ -11,6 +11,7 @@ package body Adaflight.Battery with SPARK_Mode is
    Stable_Max_Delta         : constant := 10;
    Stable_Bits_Total        : constant := 11;
    Stable_Bits_Threshold    : constant := 10;
+   Stable_Window            : constant := 2 ** (Stable_Bits_Total + 1) - 1;
    Max_Auto_Detect_Cells    : constant := 8;
    LVC_Affect_Time_Us       : constant := 10_000_000;
    ESC_Age_Max              : constant := 10;
@@ -72,7 +73,7 @@ package body Adaflight.Battery with SPARK_Mode is
    end Count_To_Centiamps;
 
    function Voltage_Is_Stable (S : State) return Boolean is
-      Window : constant Unsigned_16 := S.Voltage.Stable_Bits and (2 ** (Stable_Bits_Total + 1) - 1);
+      Window : constant Unsigned_16 := S.Voltage.Stable_Bits and Stable_Window;
       Count  : Natural := 0;
    begin
       for Bit in 0 .. Stable_Bits_Total loop
@@ -315,10 +316,18 @@ package body Adaflight.Battery with SPARK_Mode is
    ---------------------
 
    procedure Update_Presence (S : in out State; C : Settings; Events : out Presence_Events) is
-      Stable : constant Boolean := Voltage_Is_Stable (S);
+      Stable   : constant Boolean := Voltage_Is_Stable (S);
+      --  One counted cell at a voltage of several: a USB supply was counted
+      --  before the battery came. Several at one cell's voltage through a
+      --  whole window: a USB supply took a battery's place.
+      Outdated : constant Boolean :=
+        C.Force_Cell_Count = 0
+        and then ((S.Cells = 1 and then Range_Of (S, C) = Several_Cells)
+                  or else (S.Cells > 1 and then Range_Of (S, C) = One_Cell
+                           and then (S.Voltage.Stable_Bits and Stable_Window) = Stable_Window));
    begin
       Events := (others => <>);
-      if (S.Voltage_State = Not_Present or else S.Voltage_State = Init)
+      if (S.Voltage_State = Not_Present or else S.Voltage_State = Init or else Outdated)
         and then Voltage_From_Battery (S, C) and then Stable
       then
          S.Voltage_State := OK;
