@@ -141,6 +141,9 @@ package Adaflight.Battery with SPARK_Mode is
       Current                : Current_Meter;
       Current_Filter         : Filters.PT1;
       Cells                  : Cell_Count := 0;
+      --  The voltage that the pack was connected with, from which its cells
+      --  are counted.
+      Connect_Voltage        : Centivolts := 0;
       Warning_Voltage        : Centivolts := 0;
       Critical_Voltage       : Centivolts := 0;
       Warning_Hysteresis     : Centivolts := 0;
@@ -195,6 +198,11 @@ package Adaflight.Battery with SPARK_Mode is
 
    --  Presence and cell count from a stable voltage, while disarmed.
    procedure Update_Presence (S : in out State; C : Settings; Events : out Presence_Events);
+
+   --  Another battery profile with a pack connected: cell count, warning and
+   --  critical voltages as if the pack had been connected under it. The meters
+   --  go on.
+   procedure Change_Profile (S : in out State; C : Settings);
 
    --  The voltage, consumption, and overall states, the cutoff ramp, and
    --  the energy drawn.
