@@ -14,8 +14,10 @@ Usage: host-smoke.py <host image> [part]
        part  1 to 4, every part in turn when left out
 """
 import calendar
+import concurrent.futures
 import math
 import os
+import pty
 import re
 import select
 import signal
@@ -26,6 +28,7 @@ import sys
 import tempfile
 import threading
 import time
+import tty
 
 PORT = 5761
 VCP_PORT = 5780
@@ -4534,6 +4537,71 @@ def simulator_pair_checks(image, work):
         stop(proc)
         sock.close()
         out.close()
+
+
+def restore_ends(client, work):
+    """The MSP client's restore of one line against boards that end it in different ways, side by side. Each board
+    answers a line with its echo and a prompt. Gives each check's name with the future of its verdict and of what
+    came out."""
+    lines = os.path.join(work, "one.txt")
+    with open(lines, "w") as out:
+        out.write("set p_roll = 51\n")
+
+    def restore(target, opened, answer, stays):
+        # A board on a port that opened gives once the client runs. Its answer to the save is none where it closes
+        # that port before one, and it stays for the client's next line or closes at once.
+        done = subprocess.Popen([client, "restore", target, lines], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True)
+        port = opened()
+
+        def received():
+            return os.read(port, 256) if select.select([port], [], [], 40)[0] else b""
+        last = received()
+        while last not in (b"save\n", b""):
+            os.write(port, last + b"\r\n# ")
+            if answer is None and last.startswith(b"set"):
+                break
+            last = received()
+        else:
+            os.write(port, answer)
+        if stays:
+            last = received()
+        os.close(port)
+        said, errors = done.communicate(timeout=60)
+        return done.returncode, last, said, errors
+
+    def over_tcp(answer, stays):
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            server.settimeout(10)
+            return restore(f"tcp:127.0.0.1:{server.getsockname()[1]}", lambda: server.accept()[0].detach(), answer, stays)
+
+    def over_serial(answer, stays):
+        port, device = pty.openpty()
+        try:
+            tty.setraw(device)
+            return restore(os.ttyname(device), lambda: port, answer, stays)
+        finally:
+            os.close(device)
+
+    def judged(link, answer, stays, wanted, reason):
+        seen = link(answer, stays)
+        return seen[:3] == wanted and reason in seen[3] and (reason != "" or seen[3] == ""), repr(seen)
+    refused = b"save\r\n###ERROR IN save: PLEASE FIX ERRORS THEN 'SAVE'###\r\n"
+    gone = "restored 1 lines; the port closed after save\n"
+    cases = (
+        ("reports a save that its board refused", over_tcp, refused + b"# ", True, (1, b"exit\n", ""),
+         "the board did not save"),
+        ("reports a refused save whose port closes before a prompt", over_tcp, refused, False, (1, b"save\n", ""),
+         "the board did not save"),
+        ("reports a port that closes before its save", over_tcp, None, False, (1, b"set p_roll = 51\n", ""),
+         "the port closed before save"),
+        ("reports a board that gives no answer to its save", over_tcp, b"", True, (1, b"exit\n", ""),
+         "no answer to save"),
+        ("says that a port closed with no answer to its save", over_tcp, b"", False, (0, b"save\n", gone), ""),
+        ("says that a serial device went away with no answer to its save", over_serial, b"", False,
+         (0, b"save\n", gone), ""))
+    pool = concurrent.futures.ThreadPoolExecutor(len(cases))
+    return [("MSP client's restore " + name, pool.submit(judged, *case)) for name, *case in cases]
 
 
 class Checks:
@@ -10279,6 +10347,7 @@ class Checks:
                 check("MSP client fails on a port it cannot open", status == 1 and nothing == "", nothing)
             finally:
                 stop(proc)
+            ends = restore_ends(client, work)
             # The client's backup, restore and comparison through the image's command line. A backup and a
             # restore each end the image, as an exit and a save do, so each runs against a fresh start.
             store = os.path.join(work, "backup.bin")
@@ -10339,6 +10408,9 @@ class Checks:
             check("MSP client's whole backup lists settings at their defaults",
                   status == 0 and len(lines) > 500 and "set craft_name = -" in lines
                   and "set craft_name = -" not in first.splitlines(), repr((status, len(lines), errors)))
+
+            for name, end in ends:
+                check(name, *end.result(timeout=90))
         else:
             print("SKIP the checks of the MSP client: tools/msp is not built")
 
