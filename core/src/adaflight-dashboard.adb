@@ -584,9 +584,9 @@ package body Adaflight.Dashboard with SPARK_Mode is
       end if;
    end Update;
 
-   procedure Init (S : in out State; Now_Us : Unsigned_32; R : Readings; O : out Output) is
+   procedure Init (S : in out State; Now_Us : Unsigned_32; R : Readings; O : in out Output) is
    begin
-      O := (Operations => (others => <>), Count => 0);
+      O.Count := 0;
       Emit (O, (Kind => Start, others => <>));
       S.Present := R.Present;
       S.Page := 0;
