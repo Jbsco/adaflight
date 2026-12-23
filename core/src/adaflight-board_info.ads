@@ -167,11 +167,21 @@ package Adaflight.Board_Info with SPARK_Mode is
       CC2500_LNA_En_Tag   : Interfaces.Unsigned_8 := 0;
       CC2500_Ant_Sel_Tag  : Interfaces.Unsigned_8 := 0;
       --  The ports a fresh configuration's MSP slots name: the board's
-      --  first port, the USB one, then the target's MSP UARTs.
+      --  first port, the USB one, then the target's MSP UARTs, whose display
+      --  one is the OSD's port too.
       MSP_First_Port        : Serial_Port := 20;
       MSP_UART              : Serial_Port := -1;
       MSP_Other_UART        : Serial_Port := -1;
       MSP_Display_Port_UART : Serial_Port := -1;
+      --  The ports of the serial receiver, the GPS, the ESC sensor and the
+      --  video transmitter, -1 for none, with the receiver's protocol and the
+      --  transmitter's kind by the numbers their settings store.
+      RX_UART               : Serial_Port := -1;
+      RX_Provider           : Interfaces.Unsigned_8 := 9;
+      GPS_UART              : Serial_Port := -1;
+      ESC_Sensor_UART       : Serial_Port := -1;
+      VTX_UART              : Serial_Port := -1;
+      VTX_Type              : Interfaces.Unsigned_8 := 0;
       --  The PID loop's divider of the gyro rate.
       PID_Denom             : Interfaces.Unsigned_8 := 1;
    end record;

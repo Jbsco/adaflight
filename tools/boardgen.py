@@ -47,6 +47,11 @@ RX_SPI_PROTOCOLS = {"RX_SPI_NRF24_V202_250K": 0, "RX_SPI_NRF24_V202_1M": 1, "RX_
                     "RX_SPI_FRSKY_X_V2": 17, "RX_SPI_FRSKY_X_LBT_V2": 18, "RX_SPI_EXPRESSLRS": 19}
 RX_FEATURES = {"FEATURE_RX_PPM": 1, "FEATURE_RX_SERIAL": 8, "FEATURE_RX_PARALLEL_PWM": 2 ** 13,
                "FEATURE_RX_MSP": 2 ** 14, "FEATURE_RX_SPI": 2 ** 25}
+SERIAL_RX_PROVIDERS = {"SERIALRX_NONE": 0, "SERIALRX_SPEKTRUM2048": 1, "SERIALRX_SBUS": 2, "SERIALRX_SUMD": 3,
+                       "SERIALRX_SUMH": 4, "SERIALRX_XBUS_MODE_B": 5, "SERIALRX_XBUS_MODE_B_RJ01": 6,
+                       "SERIALRX_IBUS": 7, "SERIALRX_JETIEXBUS": 8, "SERIALRX_CRSF": 9, "SERIALRX_SRXL": 10,
+                       "SERIALRX_TARGET_CUSTOM": 11, "SERIALRX_FPORT": 12, "SERIALRX_SRXL2": 13,
+                       "SERIALRX_GHST": 14, "SERIALRX_SPEKTRUM1024": 15, "SERIALRX_MAVLINK": 16}
 BLACKBOX_DEVICES = {"BLACKBOX_DEVICE_NONE": 0, "BLACKBOX_DEVICE_FLASH": 1, "BLACKBOX_DEVICE_SDCARD": 2,
                     "BLACKBOX_DEVICE_SERIAL": 3}
 VOLTAGE_SOURCES = {"VOLTAGE_METER_NONE": 0, "VOLTAGE_METER_ADC": 1, "VOLTAGE_METER_ESC": 2}
@@ -140,7 +145,7 @@ def serial_port(text) -> int:
     text = re.sub(r"//.*|/\*.*?\*/", "", text or "").strip()
     if not text:
         return -1
-    m = re.fullmatch(r"SERIAL_PORT_(USB_VCP|SOFTSERIAL(\d+)|LPUART(\d+)|UART0|US?ART(\d+)|NONE)", text)
+    m = re.fullmatch(r"SERIAL_PORT_(USB_VCP|SOFTSERIAL(\d+)|LPUART(\d+)|UART0|US?ART(\d+)|PIOUART(\d+)|NONE)", text)
     if not m:
         raise SystemExit(f"boardgen: unknown serial port {text}")
     if m.group(1) == "USB_VCP":
@@ -153,7 +158,26 @@ def serial_port(text) -> int:
         return 50
     if m.group(4):
         return 50 + int(m.group(4))
+    if m.group(5):
+        return 70 + int(m.group(5))
     return -1
+
+
+def serial_rx_provider(text) -> int:
+    """A serial receiver protocol's number, CRSF's when the board names none."""
+    text = text or "SERIALRX_CRSF"
+    if text not in SERIAL_RX_PROVIDERS:
+        raise SystemExit(f"boardgen: unknown serial receiver protocol {text}")
+    return SERIAL_RX_PROVIDERS[text]
+
+
+def vtx_port(defines: dict) -> tuple:
+    """The kind of video transmitter a board wires to a serial port, SmartAudio before Tramp before MSP, and that
+    port; no kind and -1 for none."""
+    for define, kind in (("VTX_SMARTAUDIO_UART", 3), ("VTX_TRAMP_UART", 4), ("VTX_MSP_UART", 5)):
+        if define in defines:
+            return kind, serial_port(defines[define])
+    return 0, -1
 
 
 # The gyro drivers on an SPI bus: with one of them a board's gyro bus is its SPI instance.
@@ -369,7 +393,10 @@ def generate(config: Path, overrides: dict) -> str:
     out.append("   --  the ADC converter of the board and of each analog input, the ADC devices'")
     out.append("   --  DMA options, the first three SPI buses' pins and DMA")
     out.append("   --  options, the SPI receiver's pins, bus, protocol,")
-    out.append("   --  radio pins and ExpressLRS timer, and the default receiver feature,")
+    out.append("   --  radio pins and ExpressLRS timer, the serial ports of MSP, the serial")
+    out.append("   --  receiver, the GPS, the ESC sensor and the video transmitter with the")
+    out.append("   --  receiver's protocol and the transmitter's kind, and the default")
+    out.append("   --  receiver feature,")
     out.append("   --  the host defaults where the board names none.")
     ALIGNMENTS = {"ALIGN_DEFAULT": 0, "CW0_DEG": 1, "CW90_DEG": 2, "CW180_DEG": 3, "CW270_DEG": 4, "CW0_DEG_FLIP": 5,
                   "CW90_DEG_FLIP": 6, "CW180_DEG_FLIP": 7, "CW270_DEG_FLIP": 8}
@@ -471,7 +498,13 @@ def generate(config: Path, overrides: dict) -> str:
         + [(f"PINIO{i}_Box", number(defines.get(f"PINIO{i}_BOX"), 255)) for i in range(1, 5)] \
         + [("MSP_UART", serial_port(defines.get("MSP_UART"))),
            ("Use_MSP_UART", serial_port(defines.get("USE_MSP_UART"))),
-           ("MSP_Display_Port_UART", serial_port(defines.get("MSP_DISPLAYPORT_UART")))] \
+           ("MSP_Display_Port_UART", serial_port(defines.get("MSP_DISPLAYPORT_UART"))),
+           ("Serial_RX_UART", serial_port(defines.get("SERIALRX_UART"))),
+           ("Serial_RX_Provider", serial_rx_provider(defines.get("SERIALRX_PROVIDER"))),
+           ("GPS_UART", serial_port(defines.get("GPS_UART"))),
+           ("ESC_Sensor_UART", serial_port(defines.get("ESC_SENSOR_UART"))),
+           ("VTX_Type", vtx_port(defines)[0]),
+           ("VTX_UART", vtx_port(defines)[1])] \
         + [("ADC_Device", adc_device(defines, "ADC_INSTANCE", 1))] \
         + [(f"ADC_{name}_Device", adc_device(defines, f"ADC_{name.upper()}_INSTANCE",
                                              adc_device(defines, "ADC_INSTANCE", 1)))

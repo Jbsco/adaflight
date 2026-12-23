@@ -190,6 +190,13 @@ package body Adaflight.Board_Info with SPARK_Mode is
             C.Msp_Config.Msp_Uart (Natural (S) - 1) := Interfaces.Integer_8 (Slots (S));
          end loop;
       end;
+      C.Osd_Config.Osd_Uart := Interfaces.Integer_8 (H.MSP_Display_Port_UART);
+      C.Rx_Config.Rx_Uart := Interfaces.Integer_8 (H.RX_UART);
+      C.Rx_Config.Serialrx_Provider := H.RX_Provider;
+      C.Gps_Config.Gps_Uart := Interfaces.Integer_8 (H.GPS_UART);
+      C.Esc_Sensor_Config.Esc_Sensor_Uart := Interfaces.Integer_8 (H.ESC_Sensor_UART);
+      C.Vtx_Settings_Config.Vtx_Uart := Interfaces.Integer_8 (H.VTX_UART);
+      C.Vtx_Settings_Config.Vtx_Type := H.VTX_Type;
       C.Pid_Config.Pid_Process_Denom := H.PID_Denom;
    end Reset_Config;
 
