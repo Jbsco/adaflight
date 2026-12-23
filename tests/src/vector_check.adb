@@ -1397,7 +1397,11 @@ procedure Vector_Check is
       end if;
       Expect_Float ("throttle_k", S.Throttle_Boost.K);
       for A in Adaflight.Axes.Axis loop
-         Expect_Float ("windup_k", S.Windup (A).K);
+         if R.Iterm_Relax /= Off then
+            Expect_Float ("windup_k", S.Windup (A).K);
+         else
+            K := K + 1;
+         end if;
       end loop;
       for A in Adaflight.Axes.Axis loop
          Expect_Float ("dmax_range_k", S.D_Max_Range (A).K);
