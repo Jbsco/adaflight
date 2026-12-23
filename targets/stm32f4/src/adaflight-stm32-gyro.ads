@@ -11,14 +11,16 @@ package Adaflight.STM32.Gyro is
    --  The accelerometer's count for one g on most chips.
    Acc_One_G : constant := 2048;
    --  What a gyro's detection and start found: the gyro hardware code and the chip's sensor
-   --  code, the scale in degrees per second per count, the sample rates, the
-   --  overflow protection of the hardware, whether the initialization read
-   --  failed, and the accelerometer hardware with its count for one g.
+   --  code, whether that chip has the ICM-456xx register map, the scale in
+   --  degrees per second per count, the sample rates, the overflow protection
+   --  of the hardware, whether the initialization read failed, and the
+   --  accelerometer hardware with its count for one g.
    type Report is record
       Found              : Boolean := False;
       Init_Failed        : Boolean := False;
       Hardware           : Byte := 0;
       Sensor             : Byte := 0;
+      ICM456xx           : Boolean := False;
       Scale              : Float := 0.0;
       Sample_Rate_Hz     : Natural := 0;
       Acc_Sample_Rate_Hz : Natural := 0;
