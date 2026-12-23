@@ -120,6 +120,7 @@ Each document describes a Betaflight bug that adaflight fixes: the Betaflight ve
 - [FrSky X telemetry processing reads past its slot for a long length byte](frsky-x-telemetry-length.md)
 - [DFU flasher reads megabyte pages as kilobytes](dfu-megabyte-pages.md)
 - [Simulator rate after a packet gap comes from a stale time](sim-rate-after-gap.md)
+- [Simulator time leaps after two packets close together](sim-rate-packet-pair.md)
 - [Mission protocol does not start on a MAVLink receiver's shared port](mavlink-mission-shared-port.md)
 - [Transponder provider change over MSP](msp-transponder-provider-change.md)
 - [Software serial with two timers clocks reception from its sending timer](softserial-dual-timer-receive-clock.md)

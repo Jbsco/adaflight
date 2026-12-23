@@ -18592,3 +18592,22 @@ A link that lacks main RAM gives no flash figure.
 
 We built one board of each set of drivers that STM32F722 boards have, and each image fits. CI builds
 HOBBYWING_XROTORF7CONV, which has least room of them, and MATEKF722SE, whose set has no flight log.
+
+## D1031. Host clock through paired simulator packets (2026-12-23)
+
+Host image time follows a linked simulator's rate, which is one packet's timestamp step over real time since its
+previous packet. A busy machine can deliver two packets almost together. That second packet then gives a rate of
+thirty or more, and image time kept that rate until another packet arrived. On a host image fed at 100 Hz, two packets
+0.3 ms apart and then none for 50 ms put an armed craft into failsafe, which disarmed it.
+
+Host smoke pauses an image once during a flight plan, as a busy machine would. One such pair right after that pause
+put its craft into failsafe, and three checks failed. Two of them had failed on a CI node with the same values.
+
+A rate above one now ends once image time has covered the timestamp step that gave it. Image time then follows real
+time until another packet arrives, so a pair of packets moves it ahead by one step at most. A simulator slower than
+real time keeps its rate between packets, as in D564. A faster one loses image time where a packet comes late, since
+image time waits for that packet at real time's rate.
+
+Betaflight's SITL applies a measured rate until its next packet too, so this is a divergence with an upstream note.
+Host smoke sends an image one pair of packets 0.3 ms apart and compares its uptime with real time, then sends one pair
+every 60 ms. With that feed, uptime grew by 173 s in 6.2 s before this change and grows by 6 s with it.
