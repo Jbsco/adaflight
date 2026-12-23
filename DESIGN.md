@@ -4250,9 +4250,9 @@ there (D6).
 so the constructor asks nothing of the fix.
 
 `Gyro_Settings_Of` builds `Gyro_Filters.Settings` from the stored gyro, dynamic notch, RPM filter,
-gyro device, board alignment, motor and PID loop groups. What the hardware gives comes in as
-parameters: the sample time, whose product with the PID loop ratio is the loop time, the gyro's
-scale, the motors in use and whether the gyro protects against overflow.
+gyro device, board alignment, motor, PID loop, mixer and custom motor mix groups. What the hardware
+gives comes in as parameters: the sample time, whose product with the PID loop ratio is the loop
+time, the gyro's scale, and whether the gyro protects against overflow.
 `Config_Fix.Fixed_Gyro_Filters` is the gyro filter checks' postcondition and the constructor's
 precondition in the same way.
 
@@ -18611,3 +18611,17 @@ image time waits for that packet at real time's rate.
 Betaflight's SITL applies a measured rate until its next packet too, so this is a divergence with an upstream note.
 Host smoke sends an image one pair of packets 0.3 ms apart and compares its uptime with real time, then sends one pair
 every 60 ms. With that feed, uptime grew by 173 s in 6.2 s before this change and grows by 6 s with it.
+
+## D1035. RPM filter motors of custom mixes (2026-12-23)
+
+With `mixer CUSTOM` the RPM filter had notches for motor 1 alone. The flight unit took the number of motors from the
+mixer table, which gives zero for a custom mix, and raised that to one. `CUSTOM_AIRPLANE` gave one motor and
+`CUSTOM_TRI` three, whatever its custom mix had. On a custom quad with bidirectional DShot, no notch followed motors 2
+to 4.
+
+`Mixer_Init.Motors_In_Use` counts a custom mix's motors up to its first one without throttle. Mixer setup and
+`Gyro_Settings_Of` both take that count. `Gyro_Settings_Of` reads the stored mixer and custom motor mix in place of a
+motor count from its caller, so a board has no count of its own to pass.
+
+The configuration check builds a custom mix of zero to eight motors for each configuration, and compares the filter's
+motor count with the mixer's. Vectors of mixer setup compare that count with Betaflight's.
