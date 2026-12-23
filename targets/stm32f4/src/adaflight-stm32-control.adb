@@ -494,6 +494,11 @@ package body Adaflight.STM32.Control is
       Adaflight.PID_Controller.Reset_Iterm (Ctl);
    end Reset_Iterm;
 
+   procedure Reset_TPA_Speed is
+   begin
+      Adaflight.PID_Controller.Reset_TPA_Speed (Ctl);
+   end Reset_TPA_Speed;
+
    function Throttle return Float is (Mix.Throttle);
 
    function Throttle_Step_Changed return Boolean is (Step_Changed);
