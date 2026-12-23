@@ -63,8 +63,9 @@ package body Adaflight.STM32.SPI is
    Transmit_Empty     : constant Unsigned_32 := 2 ** 1;
    Busy               : constant Unsigned_32 := 2 ** 7;
 
+   type Device_Counts is array (Bus) of Natural range 0 .. 255 with Component_Size => 8;
    Running : array (Bus) of Boolean := (others => False);
-   Taken   : array (Bus) of Boolean := (others => False);
+   Taken   : Device_Counts := (others => 0);
 
    procedure Init (B : Bus; SCK, SDI, SDO : Pin) is
    begin
@@ -95,10 +96,10 @@ package body Adaflight.STM32.SPI is
 
    procedure Register (B : Bus) is
    begin
-      Taken (B) := True;
+      Taken (B) := Natural'Min (255, Taken (B) + 1);
    end Register;
 
-   function Registered (B : Bus) return Boolean is (Taken (B));
+   function Devices (B : Bus) return Natural is (Taken (B));
 
    function Divider (Hz : Unsigned_32) return Unsigned_16 is
       Wanted  : constant Unsigned_32 := Unsigned_32'Min (Hz, Family.Max_Hz);

@@ -60,8 +60,9 @@ package body Adaflight.STM32.SPI is
    use type Interfaces.Unsigned_16;
    use type Interfaces.Unsigned_32;
 
+   type Device_Counts is array (Bus) of Natural range 0 .. 255 with Component_Size => 8;
    Running : array (Bus) of Boolean := (others => False);
-   Taken   : array (Bus) of Boolean := (others => False);
+   Taken   : Device_Counts := (others => 0);
 
    OSDM_Default : constant Byte := 16#1B#;
    Status_PAL   : constant Byte := 16#01#;
@@ -983,10 +984,10 @@ package body Adaflight.STM32.SPI is
 
    procedure Register (B : Bus) is
    begin
-      Taken (B) := True;
+      Taken (B) := Natural'Min (255, Taken (B) + 1);
    end Register;
 
-   function Registered (B : Bus) return Boolean is (Taken (B));
+   function Devices (B : Bus) return Natural is (Taken (B));
 
    function Divider (Hz : Interfaces.Unsigned_32) return Interfaces.Unsigned_16 is
       Clock   : Interfaces.Unsigned_32 := Bus_Clock_Hz / 2;
