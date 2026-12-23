@@ -18552,3 +18552,43 @@ These changes made them smaller:
 
 Vectors of stored configurations and OSD drawing pass with their recorded values unchanged. These changes alone take
 OMNIBUSF4 from 766,872 to 765,308 bytes of code past sector 0, and GEPRCF411 from 470,403 to 469,069.
+
+## D1027. Room for default images of STM32F722 boards (2026-12-23)
+
+Default images of some STM32F722 boards did not build. Their feature set has a barometer, a flight log on a flash
+chip, GPS and long MSP replies. SPEDIXF722 passed its flash by 1,510 bytes, and HOBBYWING_XROTORF7CONV its main RAM by
+160. No build in CI had that set: its packed STM32F7 image was KAKUTEF7's set for 512 KB, which has no flight log.
+
+Smaller temporary records (D1017) save 1,429 bytes of flash on SPEDIXF722. Two more changes make room:
+
+- Main stack on an STM32F722 goes from 40 KB (D647) to 36 KB, as on an STM32F405. Its deepest path needs 30,548 bytes
+  at most. A packed build's stack also has to fit boot code with room above it for elaboration. That room was 16 KB,
+  or 8 KB on an STM32F411 and an STM32F446 (D824), and is 8 KB in every packed build now, with 2 KB for unpacking. On
+  SPEDIXF722, elaboration's deepest path takes 5,860 bytes and unpacking's 304. `stackdepth.py` checks all three paths
+  in each build.
+- Three records have `aliased` on each component: `Stream_Buffers.Stream`, `MSP_Port.Port` and `Command_Line.Effects`.
+  GNAT tells GCC of any other component that its address is never taken. GCC then writes longer code for procedures
+  that fill an MSP reply or take a received byte. With those three, SPEDIXF722 is 1,069 bytes smaller. Marks on every
+  configuration group would save 463 bytes more. They have about 950 components, so we left them as they are. DShot
+  telemetry's records save 48 bytes, and the mixer's cost 35.
+
+Twelve boards with least room, what their default images lacked before, and bytes of flash left after, out of 491,520.
+A link that lacks main RAM gives no flash figure.
+
+| Board | Lacked before | Flash left after |
+|---|---|---|
+| HOBBYWING_XROTORF7CONV | 160 bytes of main RAM | 770 |
+| JHEF722HD | 88 bytes of main RAM | 892 |
+| SPEDIXF722 | 1,510 bytes of flash | 987 |
+| RADIOLINKF722 | 32 bytes of main RAM | 1,641 |
+| SEQUOIARCF722 | 753 bytes of flash | 1,826 |
+| GEPRC_F722_AIO | 628 bytes of flash | 1,871 |
+| DAKEFPVF722X8 | 668 bytes of flash | 1,873 |
+| DAKEFPVF722 | 8 bytes of main RAM | 1,924 |
+| JHEF7DUAL | 488 bytes of flash | 1,987 |
+| DREAMWORKSF722 | 610 bytes of flash | 2,020 |
+| GEPRCF722 | 360 bytes of flash | 2,236 |
+| AOCODARCF722_AIO | 32 bytes of main RAM | 2,248 |
+
+We built one board of each set of drivers that STM32F722 boards have, and each image fits. CI builds
+HOBBYWING_XROTORF7CONV, which has least room of them, and MATEKF722SE, whose set has no flight log.
