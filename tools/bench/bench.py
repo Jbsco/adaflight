@@ -4,8 +4,9 @@
 usage: bench.py [--renode PATH] [--budget N] ELF
 
 The image starts on Renode's STM32F4 platform with SysTick at 168 MHz, the core coupled RAM mapped, Renode's DWT cycle
-counter and a USB core stub. Hooks on each call of the flight unit's Run_Task count the instructions each gyro, filter
-and PID task run executes.
+counter and a USB core stub. That platform connects each port's pin 4 to interrupt line 4, so chip select on PA4 is
+taken off it and data ready on PC4 stays. Hooks on each call of the flight unit's Run_Task count the instructions each
+gyro, filter and PID task run executes.
 
 After start-up the debug values are set to the PID loop mode for half an emulated second. The script then reports
 instructions per task run and their sum per gyro sample, flight loops per second and the median of each of the PID
@@ -80,7 +81,8 @@ def script(work, elf, state, mode, entry, returns):
                 "ccm: Memory.MappedMemory @ sysbus 0x10000000\n    size: 0x10000\n\n"
                 "dwt: Miscellaneous.DWT @ sysbus 0xE0001000\n    frequency: 168000000\n\n"
                 "otg: Python.PythonPeripheral @ sysbus 0x50000000\n    size: 0x40000\n    initable: true\n"
-                '    filename: "%s"\n' % os.path.join(HERE, "otg_stub.py"))
+                '    filename: "%s"\n\n'
+                "gpioPortA:\n    4 -> none\n" % os.path.join(HERE, "otg_stub.py"))
     lines = ["include @" + os.path.join(HERE, "MPU6000.cs"), "using sysbus", 'mach create "f4"',
              "machine LoadPlatformDescription @" + platform,
              'machine LoadPlatformDescriptionFromString "mpu: Sensors.MPU6000 @ spi1 { IRQ -> gpioPortC@4 }"',
