@@ -2255,6 +2255,7 @@ package body Adaflight.STM32.Flight is
    --  What the command line alone reads of the board, taken before each of
    --  its passes.
    procedure Report_Environment is
+      Changed : CLI.DShot_Status renames Env.DShot_Telemetry;
    begin
       Env.Now_Us := Adaflight.STM32.Time.Micros;
       Env.Debug_Mode := Unsigned_8 (Adaflight.STM32.Debug_Values.State.Selected);
@@ -2262,6 +2263,8 @@ package body Adaflight.STM32.Flight is
       Report_Smoothing;
       Env.Status.Clock := Adaflight.STM32.RTC.Running;
       Env.Status.I2C_Errors := Adaflight.STM32.I2C.Errors;
+      Adaflight.STM32.Motors.Direction_Change (Changed.Interrupt_Cycle, Changed.Direction_Cycle);
+      Changed.Clock_Rate := Adaflight.STM32.Time.Cycles_Per_Us;
       for G in 0 .. Gyro_Count - 1 loop
          declare
             Link : constant Adaflight.STM32.Gyro.Link := Adaflight.STM32.Gyro.Link_Of (G);
