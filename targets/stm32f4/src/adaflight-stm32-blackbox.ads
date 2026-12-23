@@ -51,6 +51,8 @@ package Adaflight.STM32.Blackbox is
    function Device_Set return Boolean;
    --  Whether the log holds a port the MSP would serve.
    function Holds (N : Adaflight.STM32.USART.Number) return Boolean;
+   --  Whether a log is open on a port.
+   function Logs_To (N : Adaflight.STM32.USART.Number) return Boolean;
    procedure Set_Facts (F : Facts);
    --  Whether the recorder writes flight frames, paused or running.
    function Logging return Boolean;

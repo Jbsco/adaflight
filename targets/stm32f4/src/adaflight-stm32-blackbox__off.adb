@@ -12,6 +12,8 @@ package body Adaflight.STM32.Blackbox is
 
    function Holds (N : Adaflight.STM32.USART.Number) return Boolean is (False);
 
+   function Logs_To (N : Adaflight.STM32.USART.Number) return Boolean is (False);
+
    procedure Set_Facts (F : Facts) is null;
 
    function Logging return Boolean is (False);
