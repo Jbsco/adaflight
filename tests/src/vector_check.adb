@@ -5452,6 +5452,7 @@ procedure Vector_Check is
             Rescue_Min_Sats            => 0,
             Altitude_Control           => False,
             Position_Control           => False,
+            Heading_Control            => True,
             Plane_Mixer                => Int (153) = 8 or else Int (153) = 14,
             Telemetry_Feature          => False,
             Launch_Wing                => False,

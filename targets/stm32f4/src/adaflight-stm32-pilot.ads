@@ -118,6 +118,8 @@ package Adaflight.STM32.Pilot is
    function Box_Active (B : Adaflight.Modes.Box) return Boolean;
    --  Whether a box has a mode condition.
    function Box_Configured (B : Adaflight.Modes.Box) return Boolean;
+   --  Whether a mode condition asks for the heading hold of a build with one.
+   function Heading_Hold_Configured return Boolean;
    function Deflections return Adaflight.Arming.Axis_Deflections;
    --  What the flight log reads: the RC command of a channel, the reason of
    --  the last disarm, and the RC smoothing's running cutoffs and receiver

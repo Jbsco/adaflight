@@ -1004,7 +1004,7 @@ package body Adaflight.STM32.Flight is
          M (Adaflight.Modes.Calib) := On (Adaflight.Config_Fix.Feature_Inflight_Acc_Cal);
          M (Adaflight.Modes.Acro_Trainer) := True;
       end if;
-      M (Adaflight.Modes.Mag) := Adaflight.STM32.Compass.Detected;
+      M (Adaflight.Modes.Mag) := Adaflight.STM32.Compass.Detected and then not Adaflight.Build_Features.Wing;
       if Adaflight.Build_Features.GPS and then On (Adaflight.Config_Fix.Feature_GPS) then
          M (Adaflight.Modes.GPS_Rescue) :=
            not On (Adaflight.Config_Fix.Feature_3D)
@@ -1430,7 +1430,7 @@ package body Adaflight.STM32.Flight is
       Scheduler.Set_Task_Enabled (Sched, Scheduler.PINIO_Box, Adaflight.STM32.PINIO.Task_Enabled);
       Adaflight.Task_Init.Update_Mode_Gated_Enables
         (Sched, (Mag => Adaflight.Build_Features.Compass, others => False), Adaflight.STM32.Compass.Detected,
-         Adaflight.STM32.Pilot.Box_Configured (Adaflight.Modes.Mag));
+         Adaflight.STM32.Pilot.Heading_Hold_Configured);
       if Held and then not Scheduler.Enabled (Sched, Scheduler.Mag_Hold) then
          Adaflight.Position_Control.Disable_Yaw_Control (Pos_Hold_State.Control);
          Adaflight.STM32.Pilot.Set_Autopilot_Yaw (False, 0.0);
@@ -1513,7 +1513,7 @@ package body Adaflight.STM32.Flight is
       Inputs.Optical_Flow_Detected := Adaflight.STM32.Optical_Flow.Detected;
       Inputs.Feature_Optical_Flow := (Runtime_Features and Feature_Optical_Flow) /= 0;
       Inputs.Mag_Detected := Adaflight.STM32.Compass.Detected;
-      Inputs.Mag_Mode_Present := Adaflight.STM32.Pilot.Box_Configured (Adaflight.Modes.Mag);
+      Inputs.Mag_Mode_Present := Adaflight.STM32.Pilot.Heading_Hold_Configured;
       Inputs.Feature_Rangefinder := (Runtime_Features and Feature_Rangefinder) /= 0;
       Inputs.Feature_LED_Strip := (Runtime_Features and Adaflight.Config_Fix.Feature_LED_Strip) /= 0;
       Inputs.OSD_Framerate_Hz :=
