@@ -59,6 +59,10 @@ SERIAL_RX_PROVIDERS = {"SERIALRX_NONE": 0, "SERIALRX_SPEKTRUM2048": 1, "SERIALRX
                        "SERIALRX_IBUS": 7, "SERIALRX_JETIEXBUS": 8, "SERIALRX_CRSF": 9, "SERIALRX_SRXL": 10,
                        "SERIALRX_TARGET_CUSTOM": 11, "SERIALRX_FPORT": 12, "SERIALRX_SRXL2": 13,
                        "SERIALRX_GHST": 14, "SERIALRX_SPEKTRUM1024": 15, "SERIALRX_MAVLINK": 16}
+MIXERS = {f"MIXER_{name}": number for number, name in enumerate(
+    ("TRI", "QUADP", "QUADX", "BICOPTER", "GIMBAL", "Y6", "HEX6", "FLYING_WING", "Y4", "HEX6X", "OCTOX8",
+     "OCTOFLATP", "OCTOFLATX", "AIRPLANE", "HELI_120_CCPM", "HELI_90_DEG", "VTAIL4", "HEX6H", "PPM_TO_SERVO",
+     "DUALCOPTER", "SINGLECOPTER", "ATAIL4", "CUSTOM", "CUSTOM_AIRPLANE", "CUSTOM_TRI", "QUADX_1234", "OCTOX8P"), 1)}
 BLACKBOX_DEVICES = {"BLACKBOX_DEVICE_NONE": 0, "BLACKBOX_DEVICE_FLASH": 1, "BLACKBOX_DEVICE_SDCARD": 2,
                     "BLACKBOX_DEVICE_SERIAL": 3}
 VOLTAGE_SOURCES = {"VOLTAGE_METER_NONE": 0, "VOLTAGE_METER_ADC": 1, "VOLTAGE_METER_ESC": 2}
@@ -188,6 +192,14 @@ def serial_rx_provider(text) -> int:
     if text not in SERIAL_RX_PROVIDERS:
         raise SystemExit(f"boardgen: unknown serial receiver protocol {text}")
     return SERIAL_RX_PROVIDERS[text]
+
+
+def mixer(text) -> int:
+    """A mixer's number, quad X when the board names none."""
+    text = text or "MIXER_QUADX"
+    if text not in MIXERS:
+        raise SystemExit(f"boardgen: unknown mixer {text}")
+    return MIXERS[text]
 
 
 def vtx_port(defines: dict) -> tuple:
@@ -425,8 +437,8 @@ def generate(config: Path, overrides: dict) -> str:
     out.append("   --  radio pins and ExpressLRS timer, the serial ports of MSP, the serial")
     out.append("   --  receiver, the GPS, the ESC sensor and the video transmitter with the")
     out.append("   --  receiver's protocol and the transmitter's kind, the default receiver")
-    out.append("   --  feature, the default features besides it and the mounting angles in")
-    out.append("   --  degrees,")
+    out.append("   --  feature and the default features besides it, the mounting angles in")
+    out.append("   --  degrees, the mixer and whether the yaw motors are reversed,")
     out.append("   --  the host defaults where the board names none.")
     ALIGNMENTS = {"ALIGN_DEFAULT": 0, "CW0_DEG": 1, "CW90_DEG": 2, "CW180_DEG": 3, "CW270_DEG": 4, "CW0_DEG_FLIP": 5,
                   "CW90_DEG_FLIP": 6, "CW180_DEG_FLIP": 7, "CW270_DEG_FLIP": 8}
@@ -553,7 +565,9 @@ def generate(config: Path, overrides: dict) -> str:
            ("Default_Features", default_features(defines.get("DEFAULT_FEATURES"))),
            ("Default_Align_Roll", whole_number(defines, "DEFAULT_ALIGN_BOARD_ROLL", 0)),
            ("Default_Align_Pitch", whole_number(defines, "DEFAULT_ALIGN_BOARD_PITCH", 0)),
-           ("Default_Align_Yaw", whole_number(defines, "DEFAULT_ALIGN_BOARD_YAW", 0))]
+           ("Default_Align_Yaw", whole_number(defines, "DEFAULT_ALIGN_BOARD_YAW", 0)),
+           ("Default_Mixer", mixer(defines.get("DEFAULT_MIXER"))),
+           ("Yaw_Motors_Reversed", "True" if whole_number(defines, "YAW_MOTORS_REVERSED", 0) else "False")]
     column = max(len(n) for n, _ in tags + defaults)
     for name, define in tags:
         out.append(f"   {name.ljust(column)} : constant := {pin_tag(define)};")
