@@ -18520,3 +18520,35 @@ read 59.0 µs. The attitude task, due 100 times per second, ran at most 5 times 
 Code past sector 0 grows by 704 bytes, from 766,168 to 766,872.
 
 While armed, the runaway check computes its rates and sums as before, and a log that runs gathers its facts.
+
+## D1017. Large temporary records off main stack (2026-12-23)
+
+An STM32F405 image keeps 36 KB of its 128 KB main RAM for one stack. Few procedures need that much: those with a copy
+of a whole configuration, a buffer for its stored image or a long list of drawing operations as local variables.
+
+Frames in bytes, each unit compiled alone at `-Os` for an STM32F405:
+
+| Procedure | Before | After |
+|---|---|---|
+| menu line drawn on a page | 19,080 | 8,328 |
+| configuration load | 14,672 | 4,928 |
+| configuration write | 12,984 | 5,448 |
+| dashboard start | 9,304 | 80 |
+| OSD task's search for active elements | 6,248 | 48 |
+| OSD statistics page | 5,136 | 496 |
+
+These changes made them smaller:
+
+- Menu pages have room for 80 entries instead of 192. The longest menu, which selects OSD elements, has 79.
+- Configuration loads reset the live configuration, encode it and take stored bytes over that one buffer. They had
+  three copies before.
+- Configuration writes encode their groups at the end of an image buffer. `Config_Store.Build` moves each group up
+  behind its record header. Another attempt after a failed write uses the same image. A write that reports an error is
+  always tried again, where matching content in flash ended the attempts before.
+- OSD boot logos are one display operation, and a display's driver writes their characters. A page's operation list
+  needs 8 entries instead of 104.
+- OSD element draws set their clock values in the task's own context, where each draw copied it.
+- `defaults group_id` copies one group between two configurations, where it encoded both as a whole.
+
+Vectors of stored configurations and OSD drawing pass with their recorded values unchanged. These changes alone take
+OMNIBUSF4 from 766,872 to 765,308 bytes of code past sector 0, and GEPRCF411 from 470,403 to 469,069.
