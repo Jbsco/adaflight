@@ -19046,6 +19046,40 @@ host image, an ESC sensor sends 16.10 V. Three profiles read that as six critica
 good ones, in each of those ways, and the battery symbol follows. An armed craft loses throttle under the first of them
 and gets it back under the last.
 
+## D1029. MAG mode's flag and heading hold task (2026-12-24)
+
+Boards with a detected compass offered MAG mode (D840), and its switch did nothing. No code set that flight mode, and
+no board ran the heading hold task. The yaw controller itself was there, since position hold and rescue use it.
+
+MAG mode now works with three additions:
+
+- Mode flag: set while its switch is on and a compass was detected, cleared otherwise.
+- Heading hold task, 100 times a second: it gives `Position_Control.Update_Heading_Hold` the attitude's heading, the
+  yaw stick and the time since its last run, and passes the yaw rate on to the RC commands.
+- Mode ranges: one that is written over MSP or typed on the command line starts or stops that task at once.
+
+An armed craft in MAG mode takes its present heading and turns back to it, and its yaw stick takes a new one. Without
+a trusted heading the controller stands down, as in position hold.
+
+Heading hold stands aside for position hold and rescue, which run the same yaw controller, but only where their tasks
+run. A POSHOLD switch or a landing failsafe sets the position hold mode without a GPS or an optical flow sensor too.
+Standing aside there would leave the last yaw rate in force: in host smoke such an image kept turning at 54 degrees
+per second with its heading back in place. A heading hold that stops with its mode range gives its yaw back as well.
+
+Betaflight's commit f5fb2717b of 2026-09-12 moved heading hold into the autopilot and removed the code that set this
+mode, so MAG mode has no effect there (F386). The removed code asked for an accelerometer or a compass. Our flag asks
+for a compass, as the box and the task of this mode do in both projects. Betaflight's wing build has a heading hold
+without content. A wing build here offers no MAG mode and never sets its flag.
+
+Default images of boards with 512 KB of flash leave the compass out, so MAG mode is not in them, but for boards whose
+configurations name one. NUCLEOF446's default image has MAG mode with any supported compass. ALIENFLIGHTNGF7's own
+compass, an AK8963, has no driver yet.
+
+Arming vectors turn a MAG switch on and off, with and without a compass. They come from Betaflight's mode code with
+this flag added. In the host image, a mode range written over MSP starts the task. The craft is then turned to either
+side by the simulator, and its motors steer back each time, under a POSHOLD switch without GPS too. A heading error to
+the right gives the same yaw as a stick to the left.
+
 ## D1031. Host clock through paired simulator packets (2026-12-23)
 
 Host image time follows a linked simulator's rate, which is one packet's timestamp step over real time since its
