@@ -32,7 +32,7 @@ def crate_of(mcu: str):
 def feature_sets() -> dict:
     """The boards of each set, keyed by crate, MCU and the features on."""
     sets = {}
-    for config in sorted(CONFIGS.glob("*/*/config.h")):
+    for config in sorted(CONFIGS.rglob("config.h")):
         board = config.parent.name
         m = re.search(r"^#define\s+FC_TARGET_MCU\s+(\w+)", config.read_text(), re.M)
         mcu = m.group(1) if m else ""
