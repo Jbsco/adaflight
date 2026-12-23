@@ -88,11 +88,13 @@ package Adaflight.STM32.Motors is
    --  The wait before an update until no group still samples its replies, or
    --  the reply timeout, which marks the groups still sampling as aborted.
    procedure Telemetry_Wait (Ports : in out Adaflight.DShot_Bitbang.Port_Inputs);
-   --  The groups' samples for the read, the groups in use, each motor's
-   --  group and pin, and the motors set up, in order from the first.
-   procedure Port_Samples
-     (Ports : in out Adaflight.DShot_Bitbang.Port_Inputs; Used : out Adaflight.DShot_Bitbang.Port_Total;
-      Pins : out Adaflight.DShot_Bitbang.Motor_Pins; Configured : out Adaflight.DShot.Motor_Total);
+   --  The motors' replies read from the groups' last samples, where their
+   --  streams wrote them (DShot_Bitbang.Read_Replies).
+   procedure Read_Replies
+     (T : in out Adaflight.DShot.Telemetry; Counts : in out Adaflight.DShot.Read_Counts;
+      Q : in out Adaflight.DShot.Qualities; D : in out Adaflight.DShot.Edge_Decoder;
+      Ports : in out Adaflight.DShot_Bitbang.Port_Inputs; Commands : Adaflight.DShot.Command_List;
+      Now_Us : Adaflight.DShot.Time_Us; Now_Ms : Adaflight.DShot.Time_Ms);
 private
    Enabled_Motors : array (Adaflight.DShot.Motor_Index) of Boolean := (others => False);
 

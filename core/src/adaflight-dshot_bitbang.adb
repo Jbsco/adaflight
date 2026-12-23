@@ -39,9 +39,10 @@ package body Adaflight.DShot_Bitbang with SPARK_Mode is
 
    procedure Read_Replies
      (T : in out Adaflight.DShot.Telemetry; Counts : in out Adaflight.DShot.Read_Counts;
-      Q : in out Adaflight.DShot.Qualities; D : in out Adaflight.DShot.Edge_Decoder; Ports : in out Port_Inputs;
-      Used_Ports : Port_Total; Motors : Motor_Pins; Count : Adaflight.DShot.Motor_Total; Use_Telemetry : Boolean;
-      Commands : Adaflight.DShot.Command_List; Now_Us : Adaflight.DShot.Time_Us; Now_Ms : Adaflight.DShot.Time_Ms)
+      Q : in out Adaflight.DShot.Qualities; D : in out Adaflight.DShot.Edge_Decoder; Samples : Port_Samples;
+      Ports : in out Port_Inputs; Used_Ports : Port_Total; Motors : Motor_Pins; Count : Adaflight.DShot.Motor_Total;
+      Use_Telemetry : Boolean; Commands : Adaflight.DShot.Command_List; Now_Us : Adaflight.DShot.Time_Us;
+      Now_Ms : Adaflight.DShot.Time_Ms)
    is
       package S renames Adaflight.DShot;
       Raw : Unsigned_32;
@@ -53,8 +54,7 @@ package body Adaflight.DShot_Bitbang with SPARK_Mode is
       for M in 0 .. Count - 1 loop
          pragma Loop_Invariant (Counts.Taps.Reads + Counts.Taps.Missing <= M);
          if not Ports (Motors (M).Port).Aborted then
-            S.Decode_Samples (D, Ports (Motors (M).Port).Buffer, Ports (Motors (M).Port).Count, Motors (M).Pin, Now_Us,
-                              Raw);
+            S.Decode_Samples (D, Samples (Motors (M).Port), Ports (Motors (M).Port).Count, Motors (M).Pin, Now_Us, Raw);
             if Raw /= S.No_Edge then
                Counts.Reads := Counts.Reads + 1;
                Counts.Taps.Reads := Counts.Taps.Reads + 1;
