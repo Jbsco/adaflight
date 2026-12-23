@@ -15,6 +15,9 @@ fails when the sum per gyro sample exceeds it.
 
 Instructions of an interrupt count apart from those of the task that it falls in, so a task's figure does not depend on
 where interrupts fall. The sum per gyro sample includes them.
+
+A branch around a call lands on that call's return address, so a hook there counts a run only after an entry into
+Run_Task.
 """
 import argparse
 import os
@@ -102,9 +105,9 @@ def script(work, elf, state, raw_mode, mode, entry, returns):
     # The hooks can start inside a task run, so a return with no entry before it counts for no task.
     lines += ['python "import sys; sys.bench_sum = {}; sys.bench_runs = {}; sys.bench_at = 0; sys.bench_id = -1"',
               'cpu AddHook 0x%x "import sys; sys.bench_at = self.ExecutedInstructions - sys.irq_sum; '
-              'sys.bench_id = int(self.GetRegisterUnsafe(0).RawValue)"' % entry]
+              'sys.bench_id = int(self.GetRegisterUnsafe(0).RawValue); sys.bench_open = 1"' % entry]
     # A window can start inside an interrupt, so a return without its entry counts nothing.
-    lines += ['python "import sys; sys.irq_sum = sys.irq_runs = sys.irq_depth = sys.irq_at = 0"',
+    lines += ['python "import sys; sys.irq_sum = sys.irq_runs = sys.irq_depth = sys.irq_at = sys.bench_open = 0"',
               'cpu AddHookAtInterruptBegin "import sys; sys.irq_at = sys.irq_at if sys.irq_depth else '
               'self.ExecutedInstructions; sys.irq_depth += 1; sys.irq_runs += 1"',
               'cpu AddHookAtInterruptEnd "import sys; sys.irq_sum += self.ExecutedInstructions - sys.irq_at '
@@ -112,8 +115,9 @@ def script(work, elf, state, raw_mode, mode, entry, returns):
     irq = 'python "import sys; print(\'IRQ %d %d\' % (sys.irq_sum, sys.irq_runs))"'
     for site in returns:
         lines.append('cpu AddHook 0x%x "import sys; sys.bench_sum[sys.bench_id] = sys.bench_sum.get(sys.bench_id, 0) + '
-                     'self.ExecutedInstructions - sys.irq_sum - sys.bench_at; sys.bench_runs[sys.bench_id] = '
-                     'sys.bench_runs.get(sys.bench_id, 0) + 1"' % site)
+                     'sys.bench_open * (self.ExecutedInstructions - sys.irq_sum - sys.bench_at); '
+                     'sys.bench_runs[sys.bench_id] = sys.bench_runs.get(sys.bench_id, 0) + sys.bench_open; '
+                     'sys.bench_open = 0"' % site)
     lines += [irq, 'echo "COUNT"', "cpu ExecutedInstructions", "spi1.mpu SampleReads"]
     # Without this clear, a run with these hooks does not end within its time limit.
     for _ in range(SAMPLES):
