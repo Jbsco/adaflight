@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
-"""Check that the board sources name every field the MSP processor exchanges with a board.
+"""Check that the board sources name every field the MSP processor and the command line exchange with a board.
 
 usage: boardreads.py
 
 The processor's Views record is what a board fills for the replies, its Effects record is what a board acts on
 after a message, and its Context record is what a board reports for a request. The task setup's Inputs record is
-what a board reports at its start. A field of any that no source under targets/ names is a reply or a decision
-that reads a default, or a write that does nothing. A field counts as named when its path under Out_Views,
-Effects, Ctx or Inputs appears in a target source, directly or through a renaming of a record on that path, or
-when such a record is assigned or passed whole. The fields in OPEN are known to have no reader, each with its
-reason. The check fails on a field without a reader that OPEN does not list, and on a listed field that has gained
-one. Run from the repository root.
+what a board reports at its start, and the command line's Environment record is what it reports for a command. A
+field of any that no source under targets/ names is a reply or a decision that reads a default, or a write that
+does nothing.
+
+A field counts as named when its path under Out_Views, Effects, Ctx, Inputs or Env appears in a target source,
+directly or through a renaming of a record on that path. It also counts when such a record is assigned or passed
+whole, or when the aggregate that Env starts with gives it a value other than a box or its declared default. An
+array of records counts as its elements' fields.
+
+The fields in OPEN are known to have no reader, each with its reason. The check fails on a field without a reader
+that OPEN does not list, and on a listed field that has gained one. Run from the repository root.
 """
 import pathlib
 import re
@@ -19,6 +24,7 @@ import sys
 CORE = pathlib.Path("core/src")
 PROCESSOR = CORE / "adaflight-msp_processor.ads"
 TASK_INIT = CORE / "adaflight-task_init.ads"
+COMMAND_LINE = CORE / "adaflight-command_line.ads"
 #: An array element's index, the components after a name, and what follows a record assigned or passed whole.
 INDEX = r"\s*\([^()]*(?:\([^()]*\)[^()]*)*\)"
 COMPONENTS = re.compile(rf"(?:(?:{INDEX})?\.\w+)*")
@@ -61,6 +67,11 @@ OPEN = {
     "Effects.Board.Reply_Value": "the processor writes the reply byte itself",
     "Effects.Font.Size": "the boards write whole characters",
     "Inputs.DroneCAN_Initialised": "no board build has DroneCAN",
+    "Env.Acc_Revision": "no board builds the MPU-6050 driver, the one that knows a revision",
+    "Env.Status.Has_Build_Key": "no board build has a build key",
+    "Env.Status.Build_Key": "no board build has a build key",
+    "Env.Status.Has_Release_Name": "no board build has a release name",
+    "Env.Status.Release_Name": "no board build has a release name",
 }
 
 
@@ -77,6 +88,13 @@ def fields(text, type_name):
     return found
 
 
+def defaults(text, type_name):
+    """The declared default of each component of a record type that has one."""
+    m = re.search(r"type " + re.escape(type_name) + r" is record(.*?)end record", text, re.S)
+    found = re.findall(r"^\s+(\w+)\s*:[^;:]*:=\s*([^;]+);", m.group(1) if m else "", re.M)
+    return {name: " ".join(value.split()) for name, value in found}
+
+
 def spec_of(type_ref, home):
     """The specification text a type reference names, and its bare type name."""
     if "." not in type_ref:
@@ -86,9 +104,16 @@ def spec_of(type_ref, home):
     return (path.read_text() if path.exists() else ""), name
 
 
+def record_of(type_ref, home):
+    """The specification text and the name of a type, or of its elements' type for an array."""
+    text, name = spec_of(type_ref, home)
+    array = re.search(r"type " + re.escape(name) + r" is array \([^)]*\) of ([\w.]+)", text)
+    return spec_of(array.group(1), text) if array else (text, name)
+
+
 def leaves(path, type_ref, home, depth=0):
     """The scalar fields under a field, each as its path of names."""
-    text, name = spec_of(type_ref, home)
+    text, name = record_of(type_ref, home)
     components = fields(text, name) if text else []
     if not components or depth > 2:
         return [path]
@@ -96,6 +121,40 @@ def leaves(path, type_ref, home, depth=0):
     for field, field_type in components:
         found += leaves(path + [field], field_type, text, depth + 1)
     return found
+
+
+def aggregate(text, opened):
+    """The associations of the aggregate whose parenthesis ends at an index, each with its value's text or, for a
+    nested aggregate, that one's associations."""
+    found, depth, start, k = {}, 1, opened, opened
+    while depth:
+        c = text[k]
+        depth += {"(": 1, ")": -1}.get(c, 0)
+        if (c == "," and depth == 1) or not depth:
+            name, arrow, value = text[start:k].partition("=>")
+            nested = re.match(r"\s*\((?=\s*\w+\s*=>)", value)
+            if arrow:
+                found[name.strip()] = aggregate(value, nested.end()) if nested else " ".join(value.split())
+            start = k + 1
+        k += 1
+    return found
+
+
+def bare(value):
+    """A value's text, without its packages when it is a name."""
+    return value.rsplit(".", 1)[-1] if re.fullmatch(r"[A-Za-z][\w.]*", value) else value
+
+
+def given(associations, path, text, record):
+    """Whether an aggregate's associations give a field, or a record on its path, a value other than a box and
+    other than its declared default."""
+    for name in path:
+        value = associations.get(name)
+        if not isinstance(value, dict):
+            return value not in (None, "<>") and bare(value) != bare(defaults(text, record).get(name, ""))
+        associations = value
+        text, record = record_of(dict(fields(text, record))[name], text)
+    return True
 
 
 def uses(targets, names):
@@ -133,8 +192,11 @@ def main():
     targets = "\n".join(p.read_text() for p in sorted(pathlib.Path("targets").glob("*/src/*.ad[sb]")))
     without = set()
     task_init = TASK_INIT.read_text()
+    command_line = COMMAND_LINE.read_text()
+    start = re.search(r"\bEnv : [\w.]+ :=\s*\(", targets)
+    first = aggregate(targets, start.end()) if start else {}
     records = {"Out_Views": ("Views", processor), "Effects": ("Effects", processor), "Ctx": ("Context", processor),
-               "Inputs": ("Inputs", task_init)}
+               "Inputs": ("Inputs", task_init), "Env": ("Environment", command_line)}
     named, whole = read(targets, records)
     for root, (record, text) in records.items():
         for field, field_type in fields(text, record):
@@ -142,7 +204,8 @@ def main():
                 continue
             for path in leaves([field], field_type, text):
                 full = (root, *path)
-                if not (full in named or any(full[:k] in whole for k in range(2, len(full)))):
+                if not (full in named or any(full[:k] in whole for k in range(2, len(full)))
+                        or (root == "Env" and given(first, path, text, record))):
                     without.add(".".join(full))
     problems = [f"{name}: no board source names it" for name in sorted(without - set(OPEN))]
     problems += [f"{name}: listed as open, and a board source names it now" for name in sorted(set(OPEN) - without)]
