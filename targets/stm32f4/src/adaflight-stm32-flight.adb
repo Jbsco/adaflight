@@ -1408,6 +1408,10 @@ package body Adaflight.STM32.Flight is
       if Again.RC_Commands then
          Adaflight.STM32.Pilot.Reload_RC_Commands;
       end if;
+      Adaflight.Gyro_Filters.Init_Yaw_Spin_Recovery
+        (Gyro_State, Gyro_Settings,
+         Natural (Float'Truncation
+           (Adaflight.STM32.Limits.Within (Adaflight.STM32.Pilot.Max_Rate (Adaflight.Axes.Yaw), 0.0, 10_000.0))));
       Adaflight.STM32.Control.Reload (Config, Runtime_Features, Again, Unsigned_16 (Bat.Voltage.Display_Filtered));
    end Reload_Loop_Settings;
 
