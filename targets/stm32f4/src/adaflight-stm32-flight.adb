@@ -2991,7 +2991,7 @@ package body Adaflight.STM32.Flight is
       R : Adaflight.Arming.Axis_Rates_Dps;
    begin
       for A in Adaflight.Axes.Axis loop
-         R (A) := Natural (Adaflight.STM32.Limits.Within (abs Gyro_State.Filtered (A), 0.0, 65_535.0));
+         R (A) := Adaflight.Gyro_Filters.Abs_Rate_Dps (Gyro_State.Filtered (A));
       end loop;
       return R;
    end Gyro_Abs;

@@ -2793,6 +2793,8 @@ procedure Vector_Check is
          end loop;
       elsif Name = "gyrotime" then
          Gyro_Step_Us := Interfaces.Unsigned_32 (Int (4));
+      elsif Name = "gyroabs" then
+         Record_Int ("gyroabs.dps", Int (5), Integer_64 (Adaflight.Gyro_Filters.Abs_Rate_Dps (Flt (4))));
       elsif Name = "gyrocaldone" then
          Gyro_Filter_Loop (Interfaces.Unsigned_32 (Gyro_Cal_Samples * Gyro_Settings.Sample_Time_Us), 0);
          Record_Int ("gyrocaldone.samples", Int (3), Integer_64 (Gyro_Cal_Samples));
