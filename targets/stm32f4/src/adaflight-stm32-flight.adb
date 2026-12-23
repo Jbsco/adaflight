@@ -2860,7 +2860,9 @@ package body Adaflight.STM32.Flight is
          end if;
       end loop;
       Adaflight.Gyro_Filters.Accumulate (Gyro_State, Gyro_Settings, Raws, Read, Finished);
-      Adaflight.Gyro_Debug.Record_Calibration (Adaflight.STM32.Debug_Values.State, Gyro_State);
+      if Adaflight.STM32.Debug_Values.Recording then
+         Adaflight.Gyro_Debug.Record_Calibration (Adaflight.STM32.Debug_Values.State, Gyro_State);
+      end if;
       if Finished then
          Request_Beep (Adaflight.Beeper.Gyro_Calibrated);
       end if;
@@ -2903,9 +2905,12 @@ package body Adaflight.STM32.Flight is
       if Time_Step then
          Time_Notch_Step;
       end if;
-      Adaflight.Gyro_Debug.Record_Filter
-        (Adaflight.STM32.Debug_Values.State, Gyro_State, Gyro_Settings.Debug_Axis, Natural'Min (100, Sched.Average_Load_Percent));
-      Adaflight.Gyro_Debug.Record_Multi (Adaflight.STM32.Debug_Values.State, Gyro_State, Gyro_Settings);
+      if Adaflight.STM32.Debug_Values.Recording then
+         Adaflight.Gyro_Debug.Record_Filter
+           (Adaflight.STM32.Debug_Values.State, Gyro_State, Gyro_Settings.Debug_Axis,
+            Natural'Min (100, Sched.Average_Load_Percent));
+         Adaflight.Gyro_Debug.Record_Multi (Adaflight.STM32.Debug_Values.State, Gyro_State, Gyro_Settings);
+      end if;
    end Run_Filter;
 
    --  The attitude task: the estimate from the attitude lowpass of the gyro,
@@ -5778,13 +5783,16 @@ package body Adaflight.STM32.Flight is
                   then Adaflight.STM32.Time.Micros - Before else 0);
             begin
                Run_Control (Before);
-               Adaflight.Loop_Debug.Record_PID_Loop
-                 (Adaflight.STM32.Debug_Values.State, Gyro_Us, Adaflight.STM32.Control.Controller_Us,
-                  Adaflight.STM32.Control.Motor_Us, Adaflight.STM32.Control.Subprocess_Us);
+               if Adaflight.STM32.Debug_Values.Recording then
+                  Adaflight.Loop_Debug.Record_PID_Loop
+                    (Adaflight.STM32.Debug_Values.State, Gyro_Us, Adaflight.STM32.Control.Controller_Us,
+                     Adaflight.STM32.Control.Motor_Us, Adaflight.STM32.Control.Subprocess_Us);
+                  Adaflight.Loop_Debug.Record_Cycle
+                    (Adaflight.STM32.Debug_Values.State, Scheduler.Task_Delta_Time (Sched, Scheduler.PID),
+                     Sched.Average_Load_Percent, Adaflight.STM32.Control.Motor_Interval_Us,
+                     Unsigned_32 (Loop_Time_Us));
+               end if;
             end;
-            Adaflight.Loop_Debug.Record_Cycle
-              (Adaflight.STM32.Debug_Values.State, Scheduler.Task_Delta_Time (Sched, Scheduler.PID),
-               Sched.Average_Load_Percent, Adaflight.STM32.Control.Motor_Interval_Us, Unsigned_32 (Loop_Time_Us));
          when Scheduler.Battery_Voltage =>
             Run_Battery_Voltage;
          when Scheduler.Battery_Current =>
@@ -6515,6 +6523,8 @@ package body Adaflight.STM32.Flight is
          end if;
       end if;
       Scheduler.End_Pass (Sched, Sched_Settings, Start_Us, Adaflight.STM32.Time.Micros);
-      Adaflight.Loop_Debug.Record_Scheduler (Adaflight.STM32.Debug_Values.State, Sched);
+      if Adaflight.STM32.Debug_Values.Recording then
+         Adaflight.Loop_Debug.Record_Scheduler (Adaflight.STM32.Debug_Values.State, Sched);
+      end if;
    end Pass;
 end Adaflight.STM32.Flight;

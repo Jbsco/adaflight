@@ -122,8 +122,10 @@ package body Adaflight.STM32.DShot_Output is
       end loop;
       Adaflight.STM32.Motors.Read_Replies
         (Telemetry_State, Read_Counts, Quality, Decoder, Port_Inputs, Commands, Adaflight.STM32.Time.Micros, Now_Ms);
-      Adaflight.DShot_Debug.Record_Decode (Adaflight.STM32.Debug_Values.State, Decoder);
-      Adaflight.DShot_Debug.Record_Read (Adaflight.STM32.Debug_Values.State, Read_Counts);
+      if Adaflight.STM32.Debug_Values.Recording then
+         Adaflight.DShot_Debug.Record_Decode (Adaflight.STM32.Debug_Values.State, Decoder);
+         Adaflight.DShot_Debug.Record_Read (Adaflight.STM32.Debug_Values.State, Read_Counts);
+      end if;
    end Read_Ports;
 
    procedure Read_Captures (Done : out Boolean) is
@@ -157,7 +159,9 @@ package body Adaflight.STM32.DShot_Output is
    begin
       if Adaflight.STM32.Motors.Telemetry_On then
          Adaflight.DShot.Update (Telemetry_State);
-         Adaflight.DShot_Debug.Record_Update (Adaflight.STM32.Debug_Values.State, Telemetry_State);
+         if Adaflight.STM32.Debug_Values.Recording then
+            Adaflight.DShot_Debug.Record_Update (Adaflight.STM32.Debug_Values.State, Telemetry_State);
+         end if;
       end if;
    end Update_Telemetry;
 
