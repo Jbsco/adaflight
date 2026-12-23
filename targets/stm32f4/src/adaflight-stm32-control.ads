@@ -97,6 +97,8 @@ package Adaflight.STM32.Control is
    procedure Stop_Motors;
    --  The RPM limiter's reset when a battery connects and at arming.
    procedure Reset_RPM_Limiter (Battery_Voltage : Interfaces.Unsigned_16);
+   --  The I terms' reset at a launch control trigger.
+   procedure Reset_Iterm;
    --  The mixer's throttle, which the virtual current meter reads.
    function Throttle return Float;
    --  What the arming's receiver pass asked of the controller: the

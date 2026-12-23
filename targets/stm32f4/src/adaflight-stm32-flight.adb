@@ -3261,6 +3261,9 @@ package body Adaflight.STM32.Flight is
       if Step.RPM_Limiter_Resets > 0 then
          Adaflight.STM32.Control.Reset_RPM_Limiter (Unsigned_16 (Bat.Voltage.Display_Filtered));
       end if;
+      if Step.Iterm_Resets > 0 then
+         Adaflight.STM32.Control.Reset_Iterm;
+      end if;
       for I in 1 .. Step.Stats_Arms loop
          Adaflight.Flight_Stats.On_Arm
            (Stats_Tracker, Adaflight.STM32.Time.Millis, Adaflight.STM32.GPS.Current.Distance_Flown_Cm);

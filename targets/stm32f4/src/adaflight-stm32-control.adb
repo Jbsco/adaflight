@@ -489,6 +489,11 @@ package body Adaflight.STM32.Control is
       Adaflight.Mixer.Reset_RPM_Limiter (Mix, Mix_Config, Battery_Voltage);
    end Reset_RPM_Limiter;
 
+   procedure Reset_Iterm is
+   begin
+      Adaflight.PID_Controller.Reset_Iterm (Ctl);
+   end Reset_Iterm;
+
    function Throttle return Float is (Mix.Throttle);
 
    function Throttle_Step_Changed return Boolean is (Step_Changed);
