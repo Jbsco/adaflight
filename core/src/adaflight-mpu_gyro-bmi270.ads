@@ -23,8 +23,11 @@
 --  interrupt then starting the 14-byte read of both sensors, the gyro at
 --  byte 8; interrupt driven without DMA; or no interrupt. The other reads
 --  take a sensor's six little-endian bytes at byte 2 of an 8-byte transfer.
---  Reads report success except a FIFO read without a kept frame.
+--  Reads report success except a FIFO read without a kept frame. A board that
+--  can have an ICM42688 in this chip's place has both sensors' readings
+--  turned by 90 degrees onto that chip's axes, so one alignment serves both.
 generic
+   Align_As_ICM : Boolean;
    with procedure Read_Masked (D : in out SPI_Device; Register : Byte; Data : in out Byte_Array; OK : out Boolean);
    with procedure Write_Register (D : in out SPI_Device; Register : Byte; Value : Byte);
    with procedure Write_Buffer (D : in out SPI_Device; Register : Byte; Data : Byte_Array);

@@ -183,6 +183,16 @@ package body Adaflight.MPU_Gyro.BMI270 with SPARK_Mode is
      with Global => null,
           Pre    => Offset <= Buffer_Bytes'Last - 5;
 
+   --  A sample in this chip's axes, or turned onto an ICM42688's: that chip's
+   --  X is this one's Y, and its Y is this one's X negated.
+   function Oriented (Sample : Axis_Values) return Axis_Values is
+     (if Align_As_ICM
+      then (Sample (1),
+            (if Sample (0) = Interfaces.Integer_16'First then Interfaces.Integer_16'Last else -Sample (0)),
+            Sample (2))
+      else Sample)
+     with Global => null;
+
    --  The FIFO length and the first frame; a whole frame is kept unless
    --  every word is -32768, and the FIFO is flushed when bytes remain.
    procedure Read_FIFO (D : in out SPI_Device; S : in out State; OK : out Boolean)
@@ -205,7 +215,7 @@ package body Adaflight.MPU_Gyro.BMI270 with SPARK_Mode is
            or else Frame (1) /= Interfaces.Integer_16'First
            or else Frame (2) /= Interfaces.Integer_16'First
          then
-            S.Raw := Frame;
+            S.Raw := Oriented (Frame);
             OK := True;
          end if;
          Length := Length - Frame_Bytes;
@@ -242,10 +252,10 @@ package body Adaflight.MPU_Gyro.BMI270 with SPARK_Mode is
                Start_Sequence (D, S.Tx (0 .. Sensor_Read_Bytes - 1), False);
                Wait (D);
                Fetch (D, Rx);
-               S.Raw := Sample_At (Rx, Payload_Offset);
+               S.Raw := Oriented (Sample_At (Rx, Payload_Offset));
             when EXTI_Int_DMA =>
                Fetch (D, Rx);
-               S.Raw := Sample_At (Rx, Payload_Offset + Frame_Bytes);
+               S.Raw := Oriented (Sample_At (Rx, Payload_Offset + Frame_Bytes));
          end case;
       end if;
    end Read_Gyro;
@@ -260,10 +270,10 @@ package body Adaflight.MPU_Gyro.BMI270 with SPARK_Mode is
             Start_Sequence (D, S.Tx (0 .. Sensor_Read_Bytes - 1), False);
             Wait (D);
             Fetch (D, Rx);
-            S.Acc_Raw := Sample_At (Rx, Payload_Offset);
+            S.Acc_Raw := Oriented (Sample_At (Rx, Payload_Offset));
          when EXTI_Int_DMA =>
             Fetch (D, Rx);
-            S.Acc_Raw := Sample_At (Rx, Payload_Offset);
+            S.Acc_Raw := Oriented (Sample_At (Rx, Payload_Offset));
          when EXTI_Init =>
             null;
       end case;
