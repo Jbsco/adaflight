@@ -1306,6 +1306,7 @@ package body Adaflight.STM32.Flight is
       Env.Gyros_Enabled := Selection.Enabled;
       Env.Acc.Detected := Gyro_Report.Acc_Found;
       Env.Acc.Hardware := Gyro_Report.Acc_Hardware;
+      Env.Raw_Gyro_ICM456 := Gyro_Report.ICM456xx;
    end Start_Gyro;
 
    --  The loop units' settings from the configuration once the gyro is
