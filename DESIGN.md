@@ -18408,3 +18408,32 @@ board's SPI pins beside the other board pins it already listed, where Betaflight
 
 Under Renode, OMNIBUSF4's gyro, filter and PID tasks read 1,345, 2,452 and 4,715 instructions per run against 1,346,
 2,452 and 4,716. Vector checks pass within tolerance, and code past sector 0 grows by 24 bytes.
+
+## D1007. SPI DMA streams on STM32F405 and STM32F446 (2026-12-22)
+
+STM32F405 and STM32F446 boards now take a transmit and a receive DMA stream for each SPI bus that a device uses. Such
+a device is a gyro, an SPI barometer or compass, a flash chip, a MAX7456 that OSD drives, an SD card in SPI mode, an
+SPI receiver or an RTC6705 on a hardware bus. A bus with pins and no device takes none. No transfer uses these streams
+yet.
+
+A bus takes its transmit stream first. A `dmaopt` of -1 tries each option in turn past streams already owned, and any
+other value tries that option alone. With bit-banged DShot, a DMA2 stream ends a search with none. Bit-banged DShot
+writes GPIO ports through DMA2, and an STM32F405 erratum reports corrupted DMA2 transfers where GPIO and SPI requests
+run concurrently. `dma show` lists streams as `SPI_SDO` and `SPI_SDI` with their bus number.
+
+Buses take streams after timer-driven motors, ADC, LED strip, transponder and OSD, and before bit-banged motors.
+Transponder, battery state and OSD now start before bit-banged motors for that. Bit-banged motors avoid every stream
+owned before them, where they avoided LED strip and ADC streams alone.
+
+Other parts take no SPI stream. We limited this change to STM32F405 and STM32F446 and measured it on an STM32F405
+board. STM32F411 and STM32F722 use these same options for their three SPI devices in Betaflight. Its STM32F745, F746
+and F765 tables reverse SPI1's options and add SPI4 rows. On STM32H7 and AT32F435, Betaflight takes SPI streams after
+motors through a request multiplexer.
+
+On a Mini Magnum 2 (OMNIBUSF4), `dma show` listed motors on DMA1 streams 1, 2, 6 and 7 and LED strip on DMA1 stream 4.
+It now also lists SPI1 on DMA2 streams 3 and 0 and SPI3 on DMA1 streams 5 and 0. With `dshot_bitbang = ON`, SPI1 has
+none, SPI3 keeps DMA1 streams 5 and 0, and bit-banged motors take DMA2 streams 2 and 3 as before. A flash chip is
+SPI3's one device there, and with no flash chip select SPI3 has none.
+
+Under Renode, OMNIBUSF4's gyro, filter and PID tasks read 1,345, 2,452 and 4,717 instructions per run against 1,345,
+2,452 and 4,715. Code past sector 0 grows by 580 bytes, from 765,380 to 765,960.

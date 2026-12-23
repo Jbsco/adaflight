@@ -66,6 +66,7 @@ package body Adaflight.STM32.RTC6705 is
       if IO.Spi_Device in 1 .. 6 and then SPI.Started (SPI.Bus'Val (Natural (IO.Spi_Device) - 1)) then
          On_Bus := True;
          Bus := SPI.Bus'Val (Natural (IO.Spi_Device) - 1);
+         SPI.Register (Bus);
       elsif Tagged_Pin (IO.Data_Tag) and then Tagged_Pin (IO.Clock_Tag) then
          On_Bus := False;
          Data := Pin_Of (IO.Data_Tag);

@@ -168,6 +168,7 @@ with Adaflight.Receiver_Debug;
 with Adaflight.SRXL_Telemetry;
 with Adaflight.STM32.Sound;
 with Adaflight.STM32.Serial;
+with Adaflight.STM32.Platform;
 with Adaflight.STM32.SPI;
 with Adaflight.STM32.USB;
 with Adaflight.STM32.VTX;
@@ -2523,6 +2524,57 @@ package body Adaflight.STM32.Flight is
    --  An analog input's sample, zero when the input is off.
    function Analog (Source : Analog_Source) return Natural is
      (if ADC_Slots (Source) >= 0 then Natural (Adaflight.STM32.ADC.Scanned (ADC_Slots (Source))) else 0);
+
+   --  The DMA streams of the SPI buses that devices took: a bus's transmit stream, then its receive stream, by its
+   --  option or, at -1, by each option in turn past streams already owned. On an STM32F4 with bit-banged DShot a DMA2
+   --  stream ends the search with none. STM32F405 and STM32F446 boards alone take streams.
+   procedure Allocate_SPI_Streams is
+      No_DMA2 : constant Boolean :=
+        Adaflight.STM32.Platform.F4 and then Adaflight.STM32.Motors.Bitbang_Active (Config);
+
+      procedure Take (Which : Adaflight.Timer_Tables.Peripheral; Device : Natural; Option : Integer) is
+         First : constant Integer := (if Option = -1 then 0 else Option);
+         Last  : constant Integer :=
+           (if Option = -1 then Adaflight.Timer_Tables.Max_Peripheral_Options - 1 else Option);
+         Found : Boolean;
+         S     : Adaflight.Timer_Tables.DMA_Stream;
+      begin
+         for Opt in First .. Last loop
+            Adaflight.Timer_Tables.Peripheral_Option (Which, Device, Opt, Found, S);
+            if Found then
+               exit when No_DMA2 and then S.Controller = 2;
+               declare
+                  K : constant Positive := (S.Controller - 1) * 8 + S.Stream + 1;
+               begin
+                  if CLI."=" (Env.DMA_Owners (K).Kind, CLI.Free) then
+                     Env.DMA_Owners (K) :=
+                       (Kind  => (if Adaflight.Timer_Tables."=" (Which, Adaflight.Timer_Tables.SPI_SDO)
+                                  then CLI.SPI_SDO else CLI.SPI_SDI),
+                        Index => Device + 1);
+                     exit;
+                  end if;
+               end;
+            end if;
+         end loop;
+      end Take;
+   begin
+      if Adaflight.Board.MCU_Name /= "STM32F405" and then Adaflight.Board.MCU_Name /= "STM32F446" then
+         return;
+      end if;
+      for B in Adaflight.STM32.SPI.Bus loop
+         if Adaflight.STM32.SPI.Started (B) and then Adaflight.STM32.SPI.Registered (B) then
+            declare
+               Device : constant Natural := Adaflight.STM32.SPI.Bus'Pos (B);
+               Listed : constant Boolean := Device <= Config.Spi_Pin_Config'Last;
+            begin
+               Take (Adaflight.Timer_Tables.SPI_SDO, Device,
+                     (if Listed then Integer (Config.Spi_Pin_Config (Device).Tx_Dmaopt) else -1));
+               Take (Adaflight.Timer_Tables.SPI_SDI, Device,
+                     (if Listed then Integer (Config.Spi_Pin_Config (Device).Rx_Dmaopt) else -1));
+            end;
+         end if;
+      end loop;
+   end Allocate_SPI_Streams;
 
    --  The converter's scan as the reference starts it after the motors: the
    --  configured converter, each input on with a pin the converter reaches
@@ -6042,8 +6094,6 @@ package body Adaflight.STM32.Flight is
             Adaflight.STM32.LED_Strip.Send (Strip.Output);
          end if;
       end if;
-      Adaflight.STM32.Motors.Post_Init
-        (Config, Adaflight.STM32.LED_Strip.Stream_Number, Adaflight.STM32.ADC.Stream_Number);
       for M in 0 .. Natural'Min (8, Adaflight.STM32.Motors.Count) - 1 loop
          if Adaflight.STM32.Motors.Stream_Of (M) > 0 then
             Env.DMA_Owners (Adaflight.STM32.Motors.Stream_Of (M)) := (Kind => CLI.Motor, Index => M + 1);
@@ -6055,6 +6105,24 @@ package body Adaflight.STM32.Flight is
       if Adaflight.STM32.ADC.Stream_Number > 0 then
          Env.DMA_Owners (Adaflight.STM32.ADC.Stream_Number) := (Kind => CLI.Analog, Index => ADC_Device + 1);
       end if;
+      if Adaflight.Build_Features.Transponder and then (Runtime_Features and Feature_Transponder) /= 0 then
+         Adaflight.STM32.Transponder.Init (Config);
+         if Adaflight.STM32.Transponder.Stream_Number > 0 then
+            Env.DMA_Owners (Adaflight.STM32.Transponder.Stream_Number) := (Kind => CLI.Transponder, Index => 0);
+         end if;
+      end if;
+      Bat_Settings := Battery_Settings;
+      Adaflight.Battery.Init (Bat, Bat_Settings);
+      Start_OSD;
+      Allocate_SPI_Streams;
+      declare
+         Busy : Adaflight.DShot_Bitbang.Stream_Flags;
+      begin
+         for K in Busy'Range loop
+            Busy (K) := not CLI."=" (Env.DMA_Owners (K).Kind, CLI.Free);
+         end loop;
+         Adaflight.STM32.Motors.Post_Init (Config, Busy);
+      end;
       declare
          S : constant Adaflight.DShot_Bitbang.Setup := Adaflight.STM32.Motors.Bitbang_Setup;
       begin
@@ -6072,15 +6140,6 @@ package body Adaflight.STM32.Flight is
             end if;
          end loop;
       end;
-      if Adaflight.Build_Features.Transponder and then (Runtime_Features and Feature_Transponder) /= 0 then
-         Adaflight.STM32.Transponder.Init (Config);
-         if Adaflight.STM32.Transponder.Stream_Number > 0 then
-            Env.DMA_Owners (Adaflight.STM32.Transponder.Stream_Number) := (Kind => CLI.Transponder, Index => 0);
-         end if;
-      end if;
-      Bat_Settings := Battery_Settings;
-      Adaflight.Battery.Init (Bat, Bat_Settings);
-      Start_OSD;
       Count_Bus_Devices;
       if Selection.Found then
          Adaflight.STM32.Time.Delay_Ms (First_Read_Delay_Ms);

@@ -44,6 +44,7 @@ package body Adaflight.STM32.RX_SPI_Device is
          return;
       end if;
       Bus := SPI.Bus'Val (C.Spibus - 1);
+      SPI.Register (Bus);
       Has_CS := Has_Tag (C.Csn_Tag);
       if Has_CS then
          CS := Pin_Of (Natural (C.Csn_Tag));

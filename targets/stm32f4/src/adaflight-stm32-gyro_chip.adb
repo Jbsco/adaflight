@@ -200,9 +200,11 @@ package body Adaflight.STM32.Gyro_Chip is
    end Preinit_CS;
 
    procedure Attach_Bus (D : in out Device; Instance : Byte; OK : out Boolean) is
-      pragma Unreferenced (D);
    begin
       OK := Instance = 1;
+      if OK then
+         SPI.Register (D.Bus);
+      end if;
    end Attach_Bus;
 
    procedure Prepare_CS (D : in out Device; Index : Byte) is

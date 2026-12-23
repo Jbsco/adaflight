@@ -235,6 +235,7 @@ package body Adaflight.STM32.Flash_Chip is
       OK := Instance in 1 .. 6 and then SPI.Started (SPI.Bus'Val (Instance - 1));
       if OK then
          D.Bus := SPI.Bus'Val (Instance - 1);
+         SPI.Register (D.Bus);
       end if;
    end Attach_Bus;
 

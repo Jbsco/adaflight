@@ -52,9 +52,6 @@ package body Adaflight.STM32.Transponder_Output is
             return;
          end if;
       end loop;
-      if Adaflight.STM32.Motors.Bitbang_Setup.Streams (Number (S)) > 0 then
-         return;
-      end if;
       if Adaflight.STM32.LED_Strip.Stream_Number = Number (S)
         or else Adaflight.STM32.ADC.Stream_Number = Number (S)
       then

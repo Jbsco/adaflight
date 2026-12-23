@@ -6980,6 +6980,8 @@ package body Adaflight.Command_Line with SPARK_Mode is
             when Analog      => Put (Into, " ADC");
             when Bitbang     => Put (Into, " DSHOT_BITBANG");
             when Transponder => Put (Into, " TRANSPONDER");
+            when SPI_SDO     => Put (Into, " SPI_SDO");
+            when SPI_SDI     => Put (Into, " SPI_SDI");
          end case;
          if Env.DMA_Owners (K).Kind /= Free and then Env.DMA_Owners (K).Index > 0 then
             Put (Into, " ");

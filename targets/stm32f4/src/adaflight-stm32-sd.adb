@@ -75,6 +75,7 @@ package body Adaflight.STM32.SD is
    begin
       if Instance in 1 .. 6 then
          D.Bus := SPI.Bus'Val (Instance - 1);
+         SPI.Register (D.Bus);
       end if;
    end Attach_Bus;
 
