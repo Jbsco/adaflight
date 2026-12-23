@@ -2525,22 +2525,24 @@ def chirp_checks(image, work):
 
 
 class RateFeed(threading.Thread):
-    """A level craft's sensors over the simulator link at 100 Hz, with its roll and yaw rates in rad/s and its heading
-    in degrees to the right."""
+    """A craft's sensors over the simulator link at 100 Hz: its roll and yaw rates in rad/s, its heading in degrees to
+    the right, its pitch in degrees with the nose down, its speed north in m/s and its place as longitude, latitude and
+    altitude."""
 
     def __init__(self):
         super().__init__(daemon=True)
-        self.roll = self.yaw = self.heading = 0.0
+        self.roll = self.yaw = self.heading = self.pitch = self.north = 0.0
+        self.place = (0.0, 0.0, 0.0)
         self.stop = threading.Event()
 
     def run(self):
         tick = 0
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sim:
             while not self.stop.is_set():
-                half = math.radians(self.heading) / 2.0
-                sim.sendto(struct.pack("<18d", tick * 0.01, self.roll, 0.0, self.yaw, 0.0, 0.0, -9.80665,
-                                       math.cos(half), 0.0, 0.0, math.sin(half), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-                                       0.0), ("127.0.0.1", 9003))
+                half, tilt = math.radians(self.heading) / 2.0, math.radians(self.pitch)
+                sim.sendto(struct.pack("<18d", tick * 0.01, self.roll, 0.0, self.yaw, 9.80665 * math.sin(tilt), 0.0,
+                                       -9.80665 * math.cos(tilt), math.cos(half), 0.0, 0.0, math.sin(half),
+                                       0.0, self.north, 0.0, *self.place, 0.0), ("127.0.0.1", 9003))
                 tick += 1
                 time.sleep(0.01)
 
@@ -3057,6 +3059,185 @@ def battery_profile_checks(image, work):
           limited and free and climbing < full - 30, repr((full, low, climbing, back)))
     check("battery profile selected from the command line changes cells and state", all(ok for ok, _ in typed),
           repr(typed))
+
+
+def arming_request_checks(image, work):
+    """What arming, disarming and stick commands ask of other units, over the simulator link and a configuration store
+    of its own. Stick commands step a transmitter's band and channel until the first arming, and a switch condition has
+    the last word over them. Arming takes back trust in the GPS course that a fast flight north with the nose down had
+    earned. A disarm brings the statistics page, and one on the launch stand or in crash flip does not. The launch
+    trigger clears integral corrections built up on the stand. Arming sets the RPM limiter's throttle scale back to its
+    estimate after a flight at full throttle has moved it."""
+    store = os.path.join(work, "arming-requests.bin")
+    sim_link = {"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1"}
+
+    def configure(*lines):
+        proc, sock = start(image, store, extra=sim_link)
+        try:
+            time.sleep(2.5)
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            replies = [cli(sock, line) for line in lines]
+            cli(sock, "save", wait=2.0)
+            proc.wait(timeout=10)
+        finally:
+            stop(proc)
+            sock.close()
+        return replies
+
+    def flight(steps, device, feed):
+        proc, sock = start(image, store, extra=sim_link)
+        receiver = Receiver()
+        for thread in (device, receiver, feed):
+            thread.start()
+        try:
+            steps(sock, receiver, feed)
+        finally:
+            for thread in (device, receiver, feed):
+                thread.stop.set()
+            stop(proc)
+            sock.close()
+
+    def page():
+        """Whether the statistics page is on the analog display."""
+        try:
+            with open(store + ".osd.txt") as screen:
+                return "STATS" in screen.read()
+        except OSError:
+            return False
+
+    def debug_value(sock, index):
+        values = debug_values(sock)
+        return values[index] if values else None
+
+    def arm(sock, receiver):
+        arming_free(sock)
+        receiver.channels[4] = 1811
+        return arm_flag(sock)[0]
+
+    def disarm(receiver):
+        receiver.channels[2] = receiver.channels[4] = 172
+
+    def flight_steps(sock, receiver, feed):
+        def transmitter():
+            reply = msp(sock, 88)
+            return (reply[1], reply[2]) if reply and len(reply) > 2 else None
+        ready, found = until(transmitter, lambda v: v == (1, 1), wait=20.0)
+        places = []
+        for roll, yaw, want in ((1811, 172, (2, 1)), (1811, 1811, (2, 2)), (172, 1811, (2, 1)), (172, 172, (1, 1))):
+            receiver.set(roll, 992, 1811, yaw)
+            places.append(until(transmitter, lambda v: v == want, wait=6.0))
+            receiver.set(992, 992, 172, 992)
+            time.sleep(0.4)
+        check("stick commands step the transmitter's band and channel up and down",
+              ready and all(ok for ok, _ in places), repr((found, places)))
+
+        def band_up():
+            """Each band and channel in a stream of replies around the stick command for the next band."""
+            receiver.channels[:4] = [1811, 992, 1811, 172]
+            for _ in range(100):
+                sock.sendall(msp_frame(88))
+                time.sleep(0.01)
+            receiver.channels[:4] = [992, 992, 172, 992]
+            return sorted({(p[1], p[2]) for p in msp_pushes(read_all(sock, 0.5), 88) if len(p) > 2})
+        receiver.channels[6] = 1811
+        time.sleep(0.5)
+        seen = band_up()
+        check("switch condition for band 1 has the last word over a stick command", ready and seen == [(1, 1)],
+              repr(seen))
+        receiver.channels[4:8] = [172] * 4
+        blocked, first = until(lambda: debug_value(sock, 4), lambda v: v == 1, wait=20.0)
+        feed.pitch = 20.0
+        trusted, second = until(lambda: debug_value(sock, 4), lambda v: v == 0, wait=20.0)
+        feed.pitch = 0.0
+        time.sleep(1.5)
+        kept = debug_value(sock, 4)
+        armed = arm(sock, receiver)
+        taken_back, last = until(lambda: debug_value(sock, 4), lambda v: v == 1, wait=5.0)
+        check("flight north with the nose down earns trust in the GPS course", blocked and trusted and kept == 0,
+              repr((first, second, kept)))
+        check("arming takes back trust in the GPS course", kept == 0 and armed and taken_back, repr((armed, last)))
+        disarm(receiver)
+        shown = until(page, bool, wait=6.0)[0]
+        check("disarm after a flight brings the statistics page", armed and shown, repr((armed, shown)))
+        seen = band_up()
+        check("stick commands leave the transmitter alone after the first arming", armed and seen == [(1, 1)],
+              repr(seen))
+        receiver.channels[5] = 1811
+        time.sleep(0.5)
+        armed = arm(sock, receiver)
+        cleared = until(page, lambda v: not v, wait=6.0)[0]
+        disarm(receiver)
+        shown = until(page, bool, wait=4.0)[0]
+        check("disarm on the launch stand leaves the statistics page out", armed and cleared and not shown,
+              repr((armed, cleared, shown)))
+        armed = arm(sock, receiver)
+        feed.roll = 0.3
+        time.sleep(3.0)
+        feed.roll = 0.0
+        time.sleep(0.5)
+        stand = roll_corrections(sock, 1.0)
+        receiver.channels[2] = 900
+        time.sleep(0.7)
+        after = roll_corrections(sock, 1.0)
+        check("launch trigger clears the integral correction built up on the stand",
+              armed and stand[0] >= 24 and after[1] <= stand[0] // 3, repr((armed, stand, after)))
+        disarm(receiver)
+        shown = until(page, bool, wait=6.0)[0]
+        check("disarm after a launch brings the statistics page", armed and shown, repr((armed, shown)))
+        receiver.channels[5], receiver.channels[7] = 172, 1811
+        time.sleep(0.5)
+        armed = arm(sock, receiver)
+        cleared = until(page, lambda v: not v, wait=6.0)[0]
+        disarm(receiver)
+        shown = until(page, bool, wait=4.0)[0]
+        check("disarm in crash flip leaves the statistics page out", armed and cleared and not shown,
+              repr((armed, cleared, shown)))
+
+    def limiter_steps(sock, receiver, feed):
+        def scale():
+            return debug_value(sock, 2)
+        connected, volts = until(lambda: msp(sock, 130), lambda b: bool(b and b[0] == 4), wait=20.0)
+        armed = arm(sock, receiver)
+        time.sleep(0.5)
+        first = scale()
+        receiver.channels[2] = 1811
+        moved, top = until(scale, lambda v: v is not None and first is not None and abs(v - first) > 5, wait=10.0)
+        disarm(receiver)
+        time.sleep(1.0)
+        kept = scale()
+        again = arm(sock, receiver)
+        back, last = until(scale, lambda v: v is not None and first is not None and abs(v - first) <= 1, wait=5.0)
+        check("full throttle moves the RPM limiter's throttle scale", connected and armed and moved,
+              repr((volts, armed, first, top)))
+        check("arming sets the RPM limiter's throttle scale back to its estimate",
+              moved and kept is not None and abs(kept - first) > 5 and again and back, repr((first, kept, again, last)))
+    replies = configure("set rx_uart = UART3", "aux 0 0 0 1700 2100 0 0", "aux 1 49 1 1700 2100 0 0",
+                        "set deadband = 3", "set yaw_deadband = 3", "set runaway_takeoff_prevention = OFF",
+                        "feature GPS", "set gps_provider = VIRTUAL", "set debug_mode = ATTITUDE",
+                        "set osd_displayport_device = MAX7456", "set vcd_video_system = PAL", "set vtx_uart = UART6",
+                        "set vtx_type = SMARTAUDIO", "set vtx_band = 1", "set vtx_channel = 1", "set vtx_power = 1",
+                        "vtxtable bands 2", "vtxtable channels 8",
+                        "vtxtable band 1 BOSCAM_A A FACTORY 5865 5845 5825 5805 5785 5765 5745 5725",
+                        "vtxtable band 2 BOSCAM_B B FACTORY 5733 5752 5771 5790 5809 5828 5847 5866",
+                        "vtxtable powerlevels 2", "vtxtable powervalues 0 1", "vtxtable powerlabels 25 200",
+                        "vtx 0 2 1 0 0 1700 2100", "aux 2 35 3 1700 2100 0 0", "set launch_control_mode = NORMAL")
+    check("arming request checks have a launch switch, a virtual GPS and a transmitter",
+          "aux 1 49 1 1700 2100 0 0" in replies[2] and "gps_provider set to VIRTUAL" in replies[7]
+          and "vtx 0 2 1 0 0 1700 2100" in replies[-3] and "aux 2 35 3 1700 2100 0 0" in replies[-2]
+          and "debug_mode set to ATTITUDE" in replies[8] and "vtx_uart set to UART6" in replies[11]
+          and "launch_control_mode set to NORMAL" in replies[-1], repr(replies))
+    feed = RateFeed()
+    feed.north, feed.place = 10.0, (-105.25, 40.0, 1600.0)
+    flight(flight_steps, SmartAudio(), feed)
+    replies = configure("set vtx_uart = NONE", "feature ESC_SENSOR", "set esc_sensor_uart = UART6",
+                        "set battery_meter = ESC", "set dshot_bidir = ON", "set rpm_limit = ON",
+                        "set rpm_limit_value = 4000", "set debug_mode = RPM_LIMIT")
+    check("RPM limiter set with DShot telemetry and a battery voltage",
+          "battery_meter set to ESC" in replies[3] and "dshot_bidir set to ON" in replies[4]
+          and "rpm_limit set to ON" in replies[5] and "rpm_limit_value set to 4000" in replies[6]
+          and "debug_mode set to RPM_LIMIT" in replies[7], repr(replies))
+    flight(limiter_steps, ESC(), RateFeed())
 
 
 def rangefinder_altitude_checks(image, work):
@@ -7663,6 +7844,8 @@ class Checks:
         rangefinder_altitude_checks(image, work)
         optical_flow_velocity_checks(image, work)
         battery_profile_checks(image, work)
+        if contains("GPS"):
+            arming_request_checks(image, work)
         sim_servo_checks(image, work)
         filter_order_checks(image, work)
         status_request_checks(image, work)
