@@ -187,6 +187,8 @@ package Adaflight.STM32.Clocks is
    APB2_Hz : constant := {apb2_hz:_};
    --  The smallest default of the PID loop's divider of the gyro rate.
    PID_Denom_Floor : constant := {2 if mcu.startswith("STM32F4") else 1};
+   --  Whether bidirectional DShot runs at DShot300 at most and at half an 8 kHz gyro rate.
+   Limits_DShot_Telemetry : constant Boolean := {mcu.startswith(("STM32F4", "STM32F7", "STM32G4"))};
 end Adaflight.STM32.Clocks;
 """
     if not clocks.exists() or clocks.read_text() != text_clocks:

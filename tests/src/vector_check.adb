@@ -33278,6 +33278,10 @@ procedure Vector_Check is
       Failures := Failures + 1;
    end Check_Config_Codec_Line;
 
+   --  The reference build of these vectors limits bidirectional DShot below the second overclock level.
+   function Below_Overclock (C : Adaflight.Config_Groups.Configuration) return Boolean is
+     (Interfaces."<" (C.System_Config.Cpu_Overclock, 2));
+
    --  The reference's configuration fix over a perturbed configuration: the
    --  input as its bytes that differ from the reset configuration's, the
    --  scripted gyro rate, motor count and timers, then the bytes the fix
@@ -33347,6 +33351,8 @@ procedure Vector_Check is
          H.Default_RX_Feature := Fix.Feature_RX_SPI;
       end if;
       H.Servos := Str (1) /= "fixns";
+      --  "fixad" limits bidirectional DShot at every overclock level, "fixnd" never.
+      H.Limits_DShot_Telemetry := Str (1) = "fixad" or else (Str (1) /= "fixnd" and then Below_Overclock (C));
       for T in H.Timers'Range loop
          H.Timers (T) := Fix.Timer_Kind'Val (Natural (T) mod 3);
       end loop;
@@ -34440,6 +34446,7 @@ procedure Vector_Check is
                   B.From_Telemetry := Integer (MSP_Board.Source) = MSP_Telemetry;
                   Ctx := (Control             => B,
                           Gyro_Sample_Rate_Hz => MSP_Gyro_Rate,
+                          Limits_DShot_Telemetry => Below_Overclock (CLI_Config),
                           Log                 => MSP_Log,
                           Loop_Time           => MSP_Loop_Time,
                           Motors              => MSP_Motors,
@@ -34883,6 +34890,7 @@ procedure Vector_Check is
                B.From_Telemetry := Integer (MSP_Board.Source) = MSP_Telemetry;
                Ctx := (Control             => B,
                        Gyro_Sample_Rate_Hz => MSP_Gyro_Rate,
+                       Limits_DShot_Telemetry => Below_Overclock (CLI_Config),
                        Log                 => MSP_Log,
                        Loop_Time           => MSP_Loop_Time,
                        Motors              => MSP_Motors,

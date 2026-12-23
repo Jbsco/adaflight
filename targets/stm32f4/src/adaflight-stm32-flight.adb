@@ -889,7 +889,9 @@ package body Adaflight.STM32.Flight is
    --  gyro's sample rate once it runs, no motors and no timers yet.
    procedure Fix_Configuration is
       Hardware : constant Adaflight.Config_Fix.Hardware :=
-        (Gyro_Sample_Rate_Hz => Ctx.Gyro_Sample_Rate_Hz, UDP_Receiver => Adaflight.STM32.MCU.UDP_Receiver_Available,
+        (Gyro_Sample_Rate_Hz => Ctx.Gyro_Sample_Rate_Hz,
+         Limits_DShot_Telemetry => Adaflight.STM32.Clocks.Limits_DShot_Telemetry,
+         UDP_Receiver => Adaflight.STM32.MCU.UDP_Receiver_Available,
          Default_RX_Feature => Adaflight.Board.Default_RX_Feature, others => <>);
       Results  : Adaflight.Config_Fix.Results;
    begin
@@ -1287,7 +1289,7 @@ package body Adaflight.STM32.Flight is
       Config.Gyro_Config.Gyros_Detected := Selection.Stored_Detected;
       Config.Gyro_Config.Gyro_Enabled_Bitmask := Selection.Enabled_Setting;
       Rate := Adaflight.Config_Fix.Gyro_Rate (Natural'Min (Selection.Sample_Rate_Hz, 32_000));
-      Adaflight.Config_Fix.Fix_Gyro (Config, Rate);
+      Adaflight.Config_Fix.Fix_Gyro (Config, Rate, Adaflight.STM32.Clocks.Limits_DShot_Telemetry);
       Ctx.Gyro_Sample_Rate_Hz := Rate;
       Ctx.Out_Views.State.Status.Sensors (Adaflight.MSP_Out.Gyro) := True;
       Ctx.Out_Views.State.Status.Sensors (Adaflight.MSP_Out.Acc) := Gyro_Report.Acc_Found;
@@ -6041,6 +6043,7 @@ package body Adaflight.STM32.Flight is
       Ctx.Serial_Protocol := Adaflight.STM32.Radio.Serial_Protocol;
       Ctx.Wing := Adaflight.Build_Features.Wing;
       Ctx.Gyros := Gyro_Count;
+      Ctx.Limits_DShot_Telemetry := Adaflight.STM32.Clocks.Limits_DShot_Telemetry;
       Adaflight.STM32.Radio.Init_FPort_Telemetry (SmartPort_Build);
       Adaflight.STM32.GPS.Init (Config, Runtime_Features, Adaflight.STM32.Time.Millis);
       if (Runtime_Features and Adaflight.Config_Fix.Feature_GPS) /= 0 then

@@ -170,7 +170,8 @@ package body Adaflight.MSP_Tuning_In with SPARK_Mode is
    --  gyro's range, which no setting names, calibration and overflow
    --  settings, and the debug mode; then the gyro's checks.
    procedure Set_Advanced_Config
-     (C : in out Configuration; Request : Byte_Array; Gyro_Sample_Rate_Hz : Config_Fix.Gyro_Rate; R : out Result)
+     (C : in out Configuration; Request : Byte_Array; Gyro_Sample_Rate_Hz : Config_Fix.Gyro_Rate;
+      Limits_DShot_Telemetry : Boolean; R : out Result)
      with Pre  => Request'Length <= Max_Request,
           Post => (if R = Error then C = C'Old)
    is
@@ -213,7 +214,7 @@ package body Adaflight.MSP_Tuning_In with SPARK_Mode is
       if High_Fsr >= 0 then
          C.Gyro_Config.Gyro_High_Fsr := Byte (High_Fsr);
       end if;
-      Config_Fix.Fix_Gyro (C, Gyro_Sample_Rate_Hz);
+      Config_Fix.Fix_Gyro (C, Gyro_Sample_Rate_Hz, Limits_DShot_Telemetry);
       R := Ack;
    end Set_Advanced_Config;
 
@@ -225,8 +226,8 @@ package body Adaflight.MSP_Tuning_In with SPARK_Mode is
    --  expo with the notch count, and the RPM filter's fade, Q and weights,
    --  each weight at most 100; then the gyro's checks.
    procedure Set_Filter_Config
-     (C : in out Configuration; Request : Byte_Array; Gyro_Sample_Rate_Hz : Config_Fix.Gyro_Rate; R : out Result;
-      E : in out Effects)
+     (C : in out Configuration; Request : Byte_Array; Gyro_Sample_Rate_Hz : Config_Fix.Gyro_Rate;
+      Limits_DShot_Telemetry : Boolean; R : out Result; E : in out Effects)
      with Pre  => Profiles_Valid (C) and then Request'Length <= Max_Request,
           Post => (if R = Error then C = C'Old and then E = E'Old)
    is
@@ -302,7 +303,7 @@ package body Adaflight.MSP_Tuning_In with SPARK_Mode is
          return;
       end if;
       Apply (C, P);
-      Config_Fix.Fix_Gyro (C, Gyro_Sample_Rate_Hz);
+      Config_Fix.Fix_Gyro (C, Gyro_Sample_Rate_Hz, Limits_DShot_Telemetry);
       E.Gyro_Filters := True;
       E.PID_Filters := True;
       R := Ack;
@@ -413,16 +414,17 @@ package body Adaflight.MSP_Tuning_In with SPARK_Mode is
 
    procedure Process
      (C : in out Configuration; Command : Interfaces.Unsigned_16; Request : Byte_Array;
-      Gyro_Sample_Rate_Hz : Config_Fix.Gyro_Rate; R : out Result; E : out Effects)
+      Gyro_Sample_Rate_Hz : Config_Fix.Gyro_Rate; Limits_DShot_Telemetry : Boolean; R : out Result;
+      E : out Effects)
    is
       P : Plan;
    begin
       E := No_Effects;
       case Command is
          when Set_Advanced_Config_Command =>
-            Set_Advanced_Config (C, Request, Gyro_Sample_Rate_Hz, R);
+            Set_Advanced_Config (C, Request, Gyro_Sample_Rate_Hz, Limits_DShot_Telemetry, R);
          when Set_Filter_Config_Command =>
-            Set_Filter_Config (C, Request, Gyro_Sample_Rate_Hz, R, E);
+            Set_Filter_Config (C, Request, Gyro_Sample_Rate_Hz, Limits_DShot_Telemetry, R, E);
          when Set_PID_Advanced_Command =>
             Set_PID_Advanced (C, Request, R, E);
          when Set_PID_Command =>
