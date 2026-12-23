@@ -8,12 +8,14 @@ board's converter, the three converters' DMA options, the voltage meter's scale,
 meter's scale and offset. A port line's define set must give the values it lists for the serial receiver's port and
 protocol, the GPS, ESC sensor and OSD ports, the video transmitter's kind and port and the enabled features, air mode
 and anti gravity among them. A port that an image of the board does not list must come out as none: UART1 to UART6 are
-listed where a board has both pins. A board driver line names a board configuration by its position in the byte-ordered
-list of configuration paths, and whether it builds the SPI MPU6500 gyro driver and the accelerometer one; every board
-has one. Board pin lines list a board configuration's pin defines and timer map entries, by the board's position, as
-the C preprocessor reads the file alone, and the generator must read the same, no more and no fewer. Board lines go
-unchecked, and are reported, where the board configuration submodule is not checked out.
-Usage: boardgen-check.py <gyrodev.csv, adcdev.csv, portdev.csv, boarddrv.csv or boardpins.csv>"""
+listed where a board has both pins. An axis line's define set must give the values it lists for the board's roll,
+pitch and yaw degrees, its mixer and its yaw motors' direction, and must turn a BMI270's axes where the line's sample
+is turned. A board driver line names a board configuration by its position in the byte-ordered list of configuration
+paths, and whether it builds the SPI MPU6500 gyro driver and the accelerometer one; every board has one. Board pin lines
+list a board configuration's pin defines and timer map entries, by the board's position, as the C preprocessor reads the
+file alone, and the generator must read the same, no more and no fewer. Board lines go unchecked, and are reported,
+where the board configuration submodule is not checked out.
+Usage: boardgen-check.py <gyrodev.csv, adcdev.csv, portdev.csv, axisdev.csv, boarddrv.csv or boardpins.csv>"""
 import importlib.util
 import os
 import re
@@ -34,6 +36,7 @@ ADC_NAMES = ("ADC_Device", "ADC1_DMA_Option", "ADC2_DMA_Option", "ADC3_DMA_Optio
 LISTED_PORTS = (-1, 20, 30, 31)
 PORT_NAMES = ("Serial_RX_UART", "Serial_RX_Provider", "GPS_UART", "ESC_Sensor_UART", "MSP_Display_Port_UART",
               "VTX_Type", "VTX_UART")
+AXIS_NAMES = ("Default_Align_Roll", "Default_Align_Pitch", "Default_Align_Yaw", "Default_Mixer")
 
 
 def define_set_values(defines: str) -> dict:
@@ -105,6 +108,16 @@ for line in open(sys.argv[1]):
                 failures += 1
                 print(f"boardgen: port define set {f[1]} with {' and '.join(directions) or 'no'} pins gives {got}, "
                       f"the vectors list {wanted}")
+        continue
+    if f[0] == "axisdev":
+        lines += 1
+        values = define_set_values(f[2])
+        got = [int(values[name]) for name in AXIS_NAMES] + [int(values["Yaw_Motors_Reversed"] == "True")] \
+            + ([2, -1, 3] if values["BMI270_Align_As_ICM"] == "True" else [1, 2, 3])
+        wanted = [int(v) for v in f[3:]]
+        if got != wanted:
+            failures += 1
+            print(f"boardgen: axis define set {f[1]} gives {got}, the vectors list {wanted}")
         continue
     if f[0] != "gyrodev":
         continue

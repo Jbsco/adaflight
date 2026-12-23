@@ -32853,6 +32853,28 @@ procedure Vector_Check is
       Record_Int ("portdev.features", Int (11), Integer_64 (C.Feature_Config.Enabled_Features));
    end Check_Port_Device_Line;
 
+   --  A board's mounting angles, its mixer and its yaw motors' direction in a
+   --  reset configuration, as the reference's resets write them from the
+   --  board's defines.
+   procedure Check_Axis_Device_Line is
+      use Adaflight.Config_Groups;
+      C     : Configuration;
+      Board : Adaflight.Board_Info.State;
+      H     : Adaflight.Board_Info.Hardware_Defaults renames Board.Hardware;
+   begin
+      H.Align_Roll := Interfaces.Integer_32 (Int (4));
+      H.Align_Pitch := Interfaces.Integer_32 (Int (5));
+      H.Align_Yaw := Interfaces.Integer_32 (Int (6));
+      H.Mixer := Byte (Int (7));
+      H.Yaw_Motors_Reversed := Int (8) /= 0;
+      Adaflight.Config_Reset.Reset (Board, False, 1, C);
+      Record_Int ("axisdev.roll", Int (4), Integer_64 (C.Board_Alignment.Roll_Degrees));
+      Record_Int ("axisdev.pitch", Int (5), Integer_64 (C.Board_Alignment.Pitch_Degrees));
+      Record_Int ("axisdev.yaw", Int (6), Integer_64 (C.Board_Alignment.Yaw_Degrees));
+      Record_Int ("axisdev.mixer", Int (7), Integer_64 (C.Mixer_Config.Mixer_Mode));
+      Record_Int ("axisdev.yaw_reversed", Int (8), Boolean'Pos (C.Mixer_Config.Yaw_Motors_Reversed));
+   end Check_Axis_Device_Line;
+
    --  Task numbers by build: the options of the build a line names, the
    --  tasks they build, and each task's number among them.
    Task_Build_Options : Adaflight.Task_Init.Options;
@@ -45199,6 +45221,8 @@ procedure Vector_Check is
                   Check_ADC_Device_Line;
                elsif Kind = "portdev" then
                   Check_Port_Device_Line;
+               elsif Kind = "axisdev" then
+                  Check_Axis_Device_Line;
                elsif Kind = "settings" or else Kind = "settingswing" or else Kind = "settingsnoplan"
                  or else Kind = "settingswingnoplan" or else Kind = "settingsgyro2" or else Kind = "settingsnoservo"
                  or else Kind = "settingsnoled" or else Kind = "settingsnogps" or else Kind = "settingsnoledgps"
@@ -45635,6 +45659,7 @@ begin
    Run (Dir & "/gyrodev.csv", "gyrodev");
    Run (Dir & "/adcdev.csv", "adcdev");
    Run (Dir & "/portdev.csv", "portdev");
+   Run (Dir & "/axisdev.csv", "axisdev");
    Run (Dir & "/tasknum.csv", "tasknum");
    Run (Dir & "/settings.csv", "settings");
    Run (Dir & "/confgroups.csv", "confgroups");
