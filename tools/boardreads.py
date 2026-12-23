@@ -9,10 +9,13 @@ what a board reports at its start, and the command line's Environment record is 
 field of any that no source under targets/ names is a reply or a decision that reads a default, or a write that
 does nothing.
 
-A field counts as named when its path under Out_Views, Effects, Ctx, Inputs or Env appears in a target source,
-directly or through a renaming of a record on that path. It also counts when such a record is assigned or passed
-whole, or when the aggregate that Env starts with gives it a value other than a box or its declared default. An
-array of records counts as its elements' fields.
+A field counts as named when its path under Out_Views, Effects, Ctx, Inputs or Env appears in a target source
+outside a comment, directly or through a renaming of a record on that path. It also counts when such a record is
+assigned or passed whole, or when the aggregate that Env starts with gives it a value other than a box or its
+declared default. An array of records counts as its elements' fields.
+
+A source that only reads a field names it too, so the check does not show a field that a board reads and no
+longer fills.
 
 The fields in OPEN are known to have no reader, each with its reason. The check fails on a field without a reader
 that OPEN does not list, and on a listed field that has gained one. Run from the repository root.
@@ -157,6 +160,11 @@ def given(associations, path, text, record):
     return True
 
 
+def code_of(text):
+    """A source's text without its comments."""
+    return re.sub(r'''^((?:'"'|(?!'"')[^"\n-]|"[^"\n]*"|-(?!-))*)--.*$''', r"\1", text, flags=re.M)
+
+
 def uses(targets, names):
     """Each use of one of these names in the board sources, as its start, the name with the components after it,
     and their end."""
@@ -189,7 +197,7 @@ def main():
     if len(sys.argv) != 1 or not PROCESSOR.exists():
         raise SystemExit(__doc__)
     processor = PROCESSOR.read_text()
-    targets = "\n".join(p.read_text() for p in sorted(pathlib.Path("targets").glob("*/src/*.ad[sb]")))
+    targets = "\n".join(code_of(p.read_text()) for p in sorted(pathlib.Path("targets").glob("*/src/*.ad[sb]")))
     without = set()
     task_init = TASK_INIT.read_text()
     command_line = COMMAND_LINE.read_text()
