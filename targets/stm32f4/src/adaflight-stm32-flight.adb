@@ -1402,7 +1402,8 @@ package body Adaflight.STM32.Flight is
 
    --  The RC commands, the controller and the mixer take their settings from
    --  the configuration. Disarmed, every part starts over with them. Armed,
-   --  only the parts that a change names do.
+   --  only the parts that a change names do. The OSD takes the values that it
+   --  shows of the selected profiles.
    procedure Reload_Loop_Settings (Changed : Adaflight.STM32.Control.Loop_Parts) is
       Again : constant Adaflight.STM32.Control.Loop_Parts :=
         (if Adaflight.STM32.Pilot.Armed then Changed else Adaflight.STM32.Control.Every_Part);
@@ -1416,6 +1417,7 @@ package body Adaflight.STM32.Flight is
          Natural (Float'Truncation
            (Adaflight.STM32.Limits.Within (Adaflight.STM32.Pilot.Max_Rate (Adaflight.Axes.Yaw), 0.0, 10_000.0))));
       Adaflight.STM32.Control.Reload (Config, Runtime_Features, Again, Unsigned_16 (Bat.Voltage.Display_Filtered));
+      Adaflight.STM32.OSD.Take_Profiles (Config);
    end Reload_Loop_Settings;
 
    --  The scheduler with the tasks the image serves: the system load, the
@@ -2578,8 +2580,8 @@ package body Adaflight.STM32.Flight is
          Config.Current_Sensor_Virtual_Config, Config.Esc_Sensor_Config,
          Adaflight.Config_Runtime.Sag_Compensation_Of (Config.Pid_Profiles, Config.Mixer_Config)));
 
-   --  A selected battery profile takes effect on a connected battery and on
-   --  the sag compensation.
+   --  A selected battery profile takes effect on a connected battery, and on
+   --  the sag compensation and the OSD.
    procedure Change_Battery_Profile is
    begin
       Bat_Settings := Battery_Settings;
