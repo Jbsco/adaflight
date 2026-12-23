@@ -1128,14 +1128,6 @@ package body Adaflight.STM32.Flight is
       Note_Config_Size;
    end Init_Configuration;
 
-   --  The gyro's interrupt mode as the status report names it.
-   function Gyro_Mode return CLI.Gyro_Mode is
-     (case Adaflight.STM32.Gyro.Mode is
-         when Adaflight.STM32.Gyro.Interrupt_Init => CLI.Interrupt_Init,
-         when Adaflight.STM32.Gyro.Interrupt_DMA  => CLI.Interrupt_DMA,
-         when Adaflight.STM32.Gyro.Interrupt      => CLI.Interrupt,
-         when Adaflight.STM32.Gyro.No_Interrupt   => CLI.No_Interrupt);
-
    --  The gyro's start: the bus, the detection and initialization, the
    --  selection over the one position, the configuration's gyro checks, and
    --  what the MSP replies and the status report say about the sensors. A
@@ -1247,7 +1239,6 @@ package body Adaflight.STM32.Flight is
    procedure Start_Gyro is
       Inputs  : Adaflight.Gyro_Selection.Inputs;
       Rate    : Adaflight.Config_Fix.Gyro_Rate;
-      Bus     : constant CLI.Device_Bus := (Kind => CLI.SPI_Bus, Number => 1, Address => 0);
       Reports : array (0 .. Gyro_Count - 1) of Adaflight.STM32.Gyro.Report;
       Scan    : Adaflight.Gyro_Selection.Mask;
    begin
@@ -1310,11 +1301,11 @@ package body Adaflight.STM32.Flight is
       Ctx.Out_Views.Hardware.Gyro_Count := Gyro_Count;
       for G in Reports'Range loop
          Ctx.Out_Views.Hardware.Detected_Gyros (G + 1) := Reports (G).Hardware;
-         Env.Gyros (G) := (Hardware => Natural (Reports (G).Hardware), Bus => Bus, Mode => CLI.Interrupt_Init,
-                           Bus_Devices => 1);
+         Env.Gyros (G).Hardware := Natural (Reports (G).Hardware);
       end loop;
       Env.Gyros_Enabled := Selection.Enabled;
-      Env.Acc := (Detected => Gyro_Report.Acc_Found, Hardware => Gyro_Report.Acc_Hardware, Bus => Bus);
+      Env.Acc.Detected := Gyro_Report.Acc_Found;
+      Env.Acc.Hardware := Gyro_Report.Acc_Hardware;
    end Start_Gyro;
 
    --  The loop units' settings from the configuration once the gyro is
@@ -2105,7 +2096,6 @@ package body Adaflight.STM32.Flight is
       Ctx.Out_Views.State.Status.Load_Percent := Unsigned_16 (Sched.Average_Load_Percent);
       Ctx.Out_Views.State.Status.I2C_Errors := Adaflight.STM32.I2C.Errors;
       Ctx.Out_Views.State.Debug := Adaflight.MSP_Out.Debug_Values (Adaflight.STM32.Debug_Values.State.Data);
-      Env.Gyros (0).Mode := Gyro_Mode;
       Env.SD_Card := SD_Status;
       Env.Timer_Owners := Adaflight.STM32.Timers.Owners;
       Env.VTX_Present := Adaflight.STM32.VTX.Device.Present;
@@ -2271,6 +2261,22 @@ package body Adaflight.STM32.Flight is
       Report_Smoothing;
       Env.Status.Clock := Adaflight.STM32.RTC.Running;
       Env.Status.I2C_Errors := Adaflight.STM32.I2C.Errors;
+      for G in 0 .. Gyro_Count - 1 loop
+         declare
+            Link : constant Adaflight.STM32.Gyro.Link := Adaflight.STM32.Gyro.Link_Of (G);
+         begin
+            Env.Gyros (G).Bus :=
+              (Kind => (if Link.Bus = 0 then CLI.No_Bus else CLI.SPI_Bus), Number => Link.Bus, Address => 0);
+            Env.Gyros (G).Mode :=
+              (case Link.Mode is
+                  when Adaflight.STM32.Gyro.Interrupt_Init => CLI.Interrupt_Init,
+                  when Adaflight.STM32.Gyro.Interrupt_DMA  => CLI.Interrupt_DMA,
+                  when Adaflight.STM32.Gyro.Interrupt      => CLI.Interrupt,
+                  when Adaflight.STM32.Gyro.No_Interrupt   => CLI.No_Interrupt);
+            Env.Gyros (G).Bus_Devices := Unsigned_8 (Link.Devices);
+         end;
+      end loop;
+      Env.Acc.Bus := Env.Gyros (Active_Gyro).Bus;
    end Report_Environment;
 
    --  Before a restart that the command line asks for: its last text sent,

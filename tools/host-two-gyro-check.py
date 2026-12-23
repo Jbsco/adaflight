@@ -66,9 +66,11 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as work:
         store = os.path.join(work, "two-gyro.bin")
         imu, alignment, active, status, mask = readings(image, store)
+        # Both gyros are on one bus, so status calls each shared. One that is off is never read and keeps its start
+        # mode, which status prints as locked.
         hs.check("fresh configuration finds and enables both gyros",
-                 "GYRO: (1) ICM20689 enabled, (2) ICM20689 enabled" in status and "gyro_enabled_bitmask = 3" in mask,
-                 repr((status[:300], mask[-80:])))
+                 "GYRO: (1) ICM20689 enabled shared, (2) ICM20689 enabled shared" in status
+                 and "gyro_enabled_bitmask = 3" in mask, repr((status[:300], mask[-80:])))
         hs.check("gyro sensor reply lists two gyros with their hardware",
                  active is not None and len(active) == 3 and active[0] == 2 and active[1] == active[2] != 0,
                  repr(active))
@@ -82,8 +84,8 @@ def main() -> int:
         save(image, store, "set gyro_enabled_bitmask = 2")
         imu, alignment, active, status, mask = readings(image, store)
         hs.check("second gyro alone is the one enabled",
-                 "GYRO: (1) ICM20689, (2) ICM20689 enabled" in status and "gyro_enabled_bitmask = 2" in mask,
-                 repr((status[:300], mask[-80:])))
+                 "GYRO: (1) ICM20689 locked shared, (2) ICM20689 enabled shared" in status
+                 and "gyro_enabled_bitmask = 2" in mask, repr((status[:300], mask[-80:])))
         hs.check("second gyro's own rates arrive turned by its alignment",
                  imu is not None and near(imu[3:6], (656, -328, -984)), repr(imu))
         hs.check("second gyro's own acceleration arrives when it is the first enabled",
@@ -94,7 +96,7 @@ def main() -> int:
         save(image, store, "set gyro_enabled_bitmask = 1")
         imu, alignment, active, status, mask = readings(image, store)
         hs.check("first gyro alone is the one enabled",
-                 "GYRO: (1) ICM20689 enabled, (2) ICM20689" in status and "(2) ICM20689 enabled" not in status
+                 "GYRO: (1) ICM20689 enabled shared, (2) ICM20689 locked shared" in status
                  and "gyro_enabled_bitmask = 1" in mask, repr((status[:300], mask[-80:])))
         hs.check("rates of the first gyro alone arrive as it reads them",
                  imu is not None and near(imu[3:6], (164, 328, -492)) and near(imu[:3], (128, -256, 2040)), repr(imu))

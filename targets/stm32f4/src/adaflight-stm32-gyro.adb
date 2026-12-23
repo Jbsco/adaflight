@@ -9,6 +9,7 @@ package body Adaflight.STM32.Gyro is
    procedure Read_Gyro (Position : Natural; Raw : out Axis_Values; OK : out Boolean) renames Gyro_Chip.Read_Gyro;
    procedure Read_Acc (Raw : out Axis_Values; OK : out Boolean) renames Gyro_Chip.Read_Acc;
    function Mode return Read_Mode renames Gyro_Chip.Mode;
+   function Link_Of (Position : Natural) return Link renames Gyro_Chip.Link_Of;
    function Interrupt_Count return Interfaces.Unsigned_32 renames Gyro_Chip.Interrupt_Count;
    function Sync_Cycles return Interfaces.Unsigned_32 renames Gyro_Chip.Sync_Cycles;
    function Short_Period return Boolean renames Gyro_Chip.Short_Period;

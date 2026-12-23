@@ -99,6 +99,10 @@ package body Adaflight.STM32.Gyro is
 
    function Mode return Read_Mode is (if Chip then Gyro_Chip.Mode else No_Interrupt);
 
+   --  The virtual gyro is on no bus and has no interrupt.
+   function Link_Of (Position : Natural) return Link is
+     (if Chip then Gyro_Chip.Link_Of (Position) else (Bus => 0, Devices => 0, Mode => No_Interrupt));
+
    function Interrupt_Count return Interfaces.Unsigned_32 is (if Chip then Gyro_Chip.Interrupt_Count else 0);
 
    function Sync_Cycles return Interfaces.Unsigned_32 is (if Chip then Gyro_Chip.Sync_Cycles else 0);

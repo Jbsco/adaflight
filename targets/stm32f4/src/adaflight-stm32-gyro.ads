@@ -41,6 +41,14 @@ package Adaflight.STM32.Gyro is
    procedure Read_Gyro (Position : Natural; Raw : out Axis_Values; OK : out Boolean);
    procedure Read_Acc (Raw : out Axis_Values; OK : out Boolean);
    function Mode return Read_Mode;
+   --  A gyro's link: its SPI bus by number, zero for a gyro without one, the
+   --  devices on that bus, and the gyro's own read mode.
+   type Link is record
+      Bus     : Natural := 0;
+      Devices : Natural := 0;
+      Mode    : Read_Mode := Interrupt_Init;
+   end record;
+   function Link_Of (Position : Natural) return Link;
    --  What the scheduler's gyro lock reads: the interrupt count, the cycle
    --  count of the last sync and whether the chip syncs to a short period.
    function Interrupt_Count return Interfaces.Unsigned_32;
