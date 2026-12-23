@@ -7220,19 +7220,28 @@ package body Adaflight.Command_Line with SPARK_Mode is
       end if;
    end Put_Timer_Line;
 
-   --  The timer section: each map entry with a pin against the default
-   --  entry of the same pin, then the default entries whose pins the map
-   --  no longer has, as changed, each with its default and NONE.
+   --  The timer section. A dump starts with the default entries whose pins
+   --  the map no longer has, as changed, each with its default and NONE: on
+   --  a board with a full default map a new pin takes one of their places.
+   --  Each map entry with a pin follows, against the default entry of the
+   --  same pin.
    procedure Put_Timer_Dump
      (Into : in out Output; C : Configuration; Mode : Dump_Mode; Dump : Boolean;
       Default : Timer_Io_Config_Record_List_21 := Defaults.Timer_Io_Config)
      with Global => null
    is
       Pending : Boolean := Dump;
-      In_Use  : array (Default'Range) of Boolean := (others => False);
    begin
       if Dump then
          Put_Heading (Into, Mode, False, "timer", Pending);
+         for D of Default loop
+            pragma Loop_Invariant (True);
+            if D.Io_Tag /= 0 and then not (for some E of C.Timer_Io_Config => E.Io_Tag = D.Io_Tag) then
+               Put_Heading (Into, Mode, True, "timer", Pending);
+               Put_Timer_Line (Into, D.Io_Tag, Natural (D.Index), Mode, False, As_Default => True);
+               Put_Timer_Line (Into, D.Io_Tag, 0, Mode, False, As_Default => False);
+            end if;
+         end loop;
       end if;
       for I in C.Timer_Io_Config'Range loop
          pragma Loop_Invariant (True);
@@ -7247,7 +7256,6 @@ package body Adaflight.Command_Line with SPARK_Mode is
                      pragma Loop_Invariant (True);
                      if Default (J).Io_Tag = Tag then
                         Default_Index := Natural (Default (J).Index);
-                        In_Use (J) := True;
                         exit;
                      end if;
                   end loop;
@@ -7260,17 +7268,6 @@ package body Adaflight.Command_Line with SPARK_Mode is
             end if;
          end;
       end loop;
-      if Dump then
-         for J in Default'Range loop
-            pragma Loop_Invariant (True);
-            if not In_Use (J) and then Default (J).Io_Tag /= 0 then
-               Put_Heading (Into, Mode, True, "timer", Pending);
-               Put_Timer_Line
-                 (Into, Default (J).Io_Tag, Natural (Default (J).Index), Mode, False, As_Default => True);
-               Put_Timer_Line (Into, Default (J).Io_Tag, 0, Mode, False, As_Default => False);
-            end if;
-         end loop;
-      end if;
    end Put_Timer_Dump;
 
    --  The peripherals with DMA options, by the reference's device names and
