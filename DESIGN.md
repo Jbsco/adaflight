@@ -11755,9 +11755,9 @@ lists the options set, list is not implemented, and a device by name and ordinal
 option alone, its stream options for list, or sets an option by number or none with the change noted, an option the
 device or the pin's channel lacks refused. The devices are the SPI buses' output and input under two names each, the
 ADCs and the UARTs' transmit and receive sides, in the reference's order, with no SDIO device (F305). A pin without a
-map entry lists no option and every option is refused for it (F306). The dump's timer section prints each map entry
-against the default entry of its pin and the default entries the map dropped; the dma section prints every device's
-option against its default, then each map entry's, equal only with the same channel or no option, then the default
+map entry lists no option and every option is refused for it (F306). The dump's timer section prints default
+entries the map dropped, then each map entry against its pin's default entry (D1019). The dma section prints every
+device's option against its default, then each map entry's, equal only with the same channel or no option, then default
 entries with an option whose slot has no pin. The board's timer map entries report their owners through the environment,
 the motors, servos and LED strip with their ordinals; the host checker holds every timer free.
 
@@ -18769,6 +18769,22 @@ On a Mini Magnum 2 (OMNIBUSF4, four motors at DSHOT600, PID loop at 8 kHz) a PID
 50.6 µs. Its motor stage, timed by cycle counter in images built with stage timers, goes from 22.9 to 21.7 µs. Under
 Renode (D1037), each gyro sample costs 4,209 instructions against 4,248. Code past sector 0 goes from 760,416 to
 760,736 bytes.
+
+## D1019. Servo reversals and timer pins in a replayed dump (2026-12-24)
+
+`dump` and `diff` printed a servo's `smix reverse` lines ahead of `smix reset`, and that command clears them. A replay
+of `dump all` lost every servo reversal. So did one of a `diff all` with a servo rule, which has a `smix reset` line
+since D181. These lines now follow the servo rules. `servo` alone prints them after its servos as before.
+
+The timer section printed a configuration's pins ahead of its `timer X NONE` lines for default pins that left the map.
+A timer map has 21 entries, and three board configurations fill it. There a replay after `defaults` refused a new pin
+in a removed pin's place with `PIN TIMER MAP FULL`. Any board did where new pins outnumbered free entries. `NONE` lines
+now come first.
+
+Betaflight has both faults (F377, F378). Its command line builds here with both fixed for the vectors.
+
+D1013's replay check now has `dump all` after `defaults`, servo reversals with and without a servo rule, a board with a
+full timer map, and a wing build with two gyros.
 
 ## D1024. Timer channel off before its direction changes (2026-12-24)
 
