@@ -4475,7 +4475,7 @@ sensor deadlines drawn at random.
 
 - a line's element and flags in the reference's encoding, with the element in the low five bits and
   the guard type standing for every code above the table's
-- a menu as a bounded table of up to 192 lines with its count before the end marker
+- a menu as a bounded table of up to 80 lines with its count before the end marker
 - the screen geometry from the display's size, with the smallest display at eight rows so a page
   holds at least four items
 - the page count
