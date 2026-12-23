@@ -18493,3 +18493,28 @@ MSP slots of a board such as GEPRC_TAKER_H743V2, whose MSP port is USART8, print
 `defaults`.
 
 This entry and D1008 together grow OMNIBUSF4's code past sector 0 by 208 bytes, from 765,960 to 766,168.
+
+## D1010. Idle work around PID controller (2026-12-22)
+
+On every pass the PID loop task did work that nothing read. Debug recorders compared the selected debug mode with each
+mode they serve, one after another. Facts for a flight log were gathered while no log ran. Gyro rates and PID sums for
+the runaway takeoff check were computed while disarmed, when that check does not read them.
+
+Each recorder selects its work by the debug mode once, with a `case` or one membership test. Log facts are skipped while
+a log in normal mode is stopped on a disarmed craft, and while logging is disabled with no log device or a serial port.
+The runaway check's rates and sums are computed only while armed.
+
+That check rounded each gyro rate to a whole number of degrees per second, so a roll or pitch rate of 15.5 counted as
+above their limit of 15. `Gyro_Filters.Abs_Rate_Dps` drops that fraction, and vectors check it on both sides of each
+limit.
+
+Under Renode, with OMNIBUSF4 disarmed, its PID task drops from 4,715 to 4,451 instructions per run and its filter task
+from 2,452 to 2,436. Its flight tasks together drop from 4,552 to 4,424 instructions per gyro sample. That sum read
+14,836 when its budget was set to 15,200 (D970), and the budget stayed there as the sum fell. The budget is 4,550.
+
+On a Mini Magnum 2, disarmed with no debug mode and no log, the PID task's mean time drops from 56.9 to 52.1 µs, read
+with both images at about 7,800 loops per second. One more round before this change ran at 7,974 loops per second and
+read 59.0 µs. The attitude task, due 100 times per second, ran at most 5 times per second before and at least 25 after.
+Code past sector 0 grows by 704 bytes, from 766,168 to 766,872.
+
+While armed, the runaway check computes its rates and sums as before, and a log that runs gathers its facts.
