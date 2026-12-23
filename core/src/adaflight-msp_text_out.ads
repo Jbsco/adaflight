@@ -109,10 +109,13 @@ package Adaflight.MSP_Text_Out with SPARK_Mode is
 
    --  Whether the build answers the command here: the table rows need the
    --  table and the strip values the strip.
-   function Handles (Command : Unsigned_16; V : Snapshot) return Boolean is
+   function Handles (Command : Unsigned_16; Table_Built, LED_Strip : Boolean) return Boolean is
      (Command in Name_Command | Get_Text_Command | Battery_Profile_Command
-      or else (Command in VTX_Table_Band_Command | VTX_Table_Power_Command and then V.Table.Built)
-      or else (Command = LED_Strip_Values_Command and then V.LED_Strip));
+      or else (Command in VTX_Table_Band_Command | VTX_Table_Power_Command and then Table_Built)
+      or else (Command = LED_Strip_Values_Command and then LED_Strip));
+
+   function Handles (Command : Unsigned_16; V : Snapshot) return Boolean is
+     (Handles (Command, V.Table.Built, V.LED_Strip));
 
    --  The reply to one of these out messages with its request's payload. Ok
    --  is false for an invalid request, which writes nothing; a command not

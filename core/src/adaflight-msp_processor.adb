@@ -216,6 +216,24 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
       end if;
    end Multiple_Reply;
 
+   --  A command line setting read or written, in a frame of its own with the
+   --  reply's text.
+   procedure Setting_Reply
+     (Ctx : Context; C : in out Configuration; Request : Byte_Array; Ports : Port_List; B : in out Byte_Array;
+      S : in out Stream; R : out Result)
+     with Pre  => Request'Length <= Max_Request and then Ports'Length <= Serial_Feature_Map.Max_Ports
+                  and then Profiles_Valid (C) and then Fits (S, B) and then Remaining (S) >= Max_Reply_Length,
+          Post => Fits (S, B) and then S.Last = S.Last'Old and then S.Next >= S.Next'Old
+   is
+      SR    : MSP_CLI_Setting.Result;
+      Reply : MSP_CLI_Setting.Reply_Text;
+   begin
+      MSP_CLI_Setting.Process (C, Request, Ports, Ctx.Wing, Ctx.Gyros, SR, Reply);
+      R := (if SR = MSP_CLI_Setting.Ack then Ack else Error);
+      Write_Text (B, S, Reply);
+   end Setting_Reply;
+   pragma No_Inline (Setting_Reply);
+
    --  The replies with an argument and the passthrough request: the box names
    --  and ids, several replies in one, the restart, the texts with an argument,
    --  the simplified tuning, the configuration reset, the command line setting
@@ -263,7 +281,7 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
          R := Ack;
       elsif Command = Multiple_Command then
          Multiple_Reply (Ctx, C, Request, B, S, R, E);
-      elsif MSP_Text_Out.Handles (Command, MSP_Views.Text_View (C, Ctx.Out_Views.Text)) then
+      elsif MSP_Text_Out.Handles (Command, Ctx.Out_Views.Text.Table, Ctx.Out_Views.Text.LED_Strip) then
          MSP_Text_Out.Reply (B, S, Command, Request, MSP_Views.Text_View (C, Ctx.Out_Views.Text), Acked);
          R := (if Acked then Ack else Error);
          if Command in MSP_Text_Out.VTX_Table_Band_Command | MSP_Text_Out.VTX_Table_Power_Command then
@@ -288,24 +306,13 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
             end if;
          end;
       elsif MSP_CLI_Setting.Handles (Command) then
-         declare
-            SR    : MSP_CLI_Setting.Result;
-            Reply : MSP_CLI_Setting.Reply_Text;
-         begin
-            MSP_CLI_Setting.Process (C, Request, Ports, Ctx.Wing, Ctx.Gyros, SR, Reply);
-            R := (if SR = MSP_CLI_Setting.Ack then Ack else Error);
-            Write_Text (B, S, Reply);
-         end;
+         Setting_Reply (Ctx, C, Request, Ports, B, S, R);
       elsif MSP_CLI_Setting.Handles_Info (Command) then
          declare
-            SR    : MSP_CLI_Setting.Result;
-            Reply : MSP_CLI_Setting.Info_Reply;
-            Room  : Natural;
+            SR : MSP_CLI_Setting.Result;
          begin
-            MSP_CLI_Setting.Setting_Info (C, Board, Request, Ports, Ctx.Wing, Ctx.Gyros, SR, Reply);
+            MSP_CLI_Setting.Setting_Info (C, Board, Request, Ports, Ctx.Wing, Ctx.Gyros, SR, B, S);
             R := (if SR = MSP_CLI_Setting.Ack then Ack else Error);
-            Room := Natural'Min (Reply.Length, Remaining (S));
-            Write_Data (B, S, Reply.Data (0 .. Room - 1));
          end;
       elsif Command = Set_Passthrough_Command then
          R := Ack;

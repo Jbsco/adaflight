@@ -20,6 +20,7 @@ with Adaflight.CLI_Text;
 with Adaflight.Config_Groups; use Adaflight.Config_Groups;
 with Adaflight.MSP_Write_Plans;
 with Adaflight.Serial_Feature_Map;
+with Adaflight.Stream_Buffers;
 
 package Adaflight.MSP_CLI_Setting with SPARK_Mode is
    use type Interfaces.Unsigned_16;
@@ -58,23 +59,22 @@ package Adaflight.MSP_CLI_Setting with SPARK_Mode is
                   and then Valid_Profiles (C),
           Post => (if R = Error then Reply.Length = 0);
 
-   --  The information reply: the description's length, then its bytes from
-   --  the offset; the longest description, the debug mode's, fits.
+   --  The information reply, written at the answer's position: the
+   --  description's length, then its bytes from the offset, as many as fit
+   --  with the length in this bound and in the answer. The longest
+   --  description, the debug mode's, fits.
    Max_Info : constant := 2048;
-   subtype Info_Length is Natural range 0 .. Max_Info;
-
-   type Info_Reply is record
-      Length : Info_Length := 0;
-      Data   : Byte_Array (0 .. Max_Info - 1) := (others => 0);
-   end record;
 
    --  An empty request or one of more than 128 bytes is an error without a
    --  reply, and one naming no setting an error whose reply is a zero length.
    procedure Setting_Info
      (C : Configuration; Board : Board_Info.State; Request : Byte_Array; Ports : Port_List; Wing : Boolean;
-      Gyros : Positive; R : out Result; Reply : out Info_Reply)
+      Gyros : Positive; R : out Result; B : in out Byte_Array; Answer : in out Stream_Buffers.Stream)
      with Pre  => Request'Length <= Max_Request and then Ports'Length <= Serial_Feature_Map.Max_Ports
-                  and then Valid_Profiles (C),
-          Post => (if R = Error then Reply.Length <= 2);
+                  and then Valid_Profiles (C) and then Stream_Buffers.Fits (Answer, B)
+                  and then Stream_Buffers.Remaining (Answer) >= 2,
+          Post => Stream_Buffers.Fits (Answer, B) and then Answer.Last = Answer.Last'Old
+                  and then Answer.Next - Answer.Next'Old in 0 .. Max_Info
+                  and then (if R = Error then Answer.Next - Answer.Next'Old in 0 | 2);
 
 end Adaflight.MSP_CLI_Setting;
