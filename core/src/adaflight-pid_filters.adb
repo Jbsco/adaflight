@@ -130,12 +130,8 @@ package body Adaflight.PID_Filters with SPARK_Mode is
          PT1_Init (S.Yaw_P_Lowpass, PT1_Gain (Float (P.Yaw_Lowpass_Hz), R.Dt));
       end if;
       PT1_Init (S.Throttle_Boost, PT1_Gain (Float (P.Throttle_Boost_Cutoff), R.Dt));
-      if R.Iterm_Relax /= Off then
-         for A in Axis loop
-            PT1_Init (S.Windup (A), PT1_Gain (Float (R.Iterm_Relax_Cutoff), R.Dt));
-         end loop;
-      end if;
       for A in Axis loop
+         PT1_Init (S.Windup (A), PT1_Gain (Float (R.Iterm_Relax_Cutoff), R.Dt));
          PT2_Init (S.D_Max_Range (A), PT2_Gain (D_Max_Range_Hz, R.Dt));
          PT2_Init (S.D_Max_Lowpass (A), PT2_Gain (D_Max_Lowpass_Hz, R.Dt));
       end loop;
