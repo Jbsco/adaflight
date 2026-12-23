@@ -1,3 +1,4 @@
+with System.Storage_Elements;
 with Adaflight.Acc_Detect;
 with Adaflight.Board;
 with Adaflight.Bytes; use Adaflight.Bytes;
@@ -18,7 +19,9 @@ with Adaflight.STM32.EXTI;
 with Adaflight.STM32.EXTI_Dispatch;
 with Adaflight.STM32.GPIO;
 with Adaflight.STM32.Gyro_Clock;
+with Adaflight.STM32.Platform;
 with Adaflight.STM32.SPI;
+with Adaflight.STM32.SPI.Streams;
 with Adaflight.STM32.Time;
 package body Adaflight.STM32.Gyro_Chip is
    --  A gyro's bus from the board's configuration, SPI1 when it names none.
@@ -27,17 +30,21 @@ package body Adaflight.STM32.Gyro_Chip is
    --  The board's gyros by position.
    subtype Gyro_Position is Natural range 0 .. Adaflight.Board.Gyro_Count - 1;
    use type Interfaces.Unsigned_8;
+   use type Interfaces.Unsigned_32;
    use type Interfaces.Integer_32;
+   use type SPI.Bus;
    Read_Bit : constant Byte := 16#80#;
 
-   --  A gyro's SPI device: its position, its bus, its select pin, its data
-   --  ready line and whether the board has that line, the bytes the last
-   --  transfer brought in, the place in the layer's buffer its first byte
-   --  goes to, and whether an initialization read failed. The first gyro's
-   --  values stand until a second gyro's detection sets its own.
+   --  A gyro's SPI device: its position, its bus and whether it took that
+   --  bus, its select pin, its data ready line and whether the board has that
+   --  line, the bytes the last transfer brought in, the place in the layer's
+   --  buffer its first byte goes to, and whether an initialization read
+   --  failed. The first gyro's values stand until a second gyro's detection
+   --  sets its own.
    type Device is limited record
       Index    : Natural := 0;
       Bus      : SPI.Bus := Bus_Of (Adaflight.Board.Gyro_1_SPI_Device);
+      Attached : Boolean := False;
       Has_Line : Boolean := True;
       CS     : Pin := Adaflight.Board.Gyro_1_CS_Pin;
       Line   : Pin := Adaflight.Board.Gyro_1_EXTI_Pin;
@@ -147,6 +154,7 @@ package body Adaflight.STM32.Gyro_Chip is
    function Is_LSM (Sensor : Byte) return Boolean is
      (Sensor in LSM6DSV.Sensor_LSM6DSV16X | LSM6DSV.Sensor_LSM6DSK320X | LSM6DSV.Sensor_LSM6DSV32X);
 
+   use type Layer.Read_Mode;
    type Device_List is array (Gyro_Position) of Device;
    type State_List is array (Gyro_Position) of Layer.State;
    type Latch_List is array (Gyro_Position) of LSM6DSV.Sample_Latch;
@@ -159,6 +167,35 @@ package body Adaflight.STM32.Gyro_Chip is
    --  read mode, the interrupt counts and the temperature.
    Active      : Gyro_Position := 0;
    Polled_Temperature : Interfaces.Integer_16 := Interfaces.Integer_16'First;
+
+   --  Reads by DMA, one per data ready interrupt: whether the interrupt may
+   --  start one, and whether a started one awaits its collection by the gyro
+   --  task with the select pin low. The bytes out and in are in memory that
+   --  the streams reach, the received ones with a word past the layer's
+   --  buffer for a full read placed from 1. The collected ones are that
+   --  buffer.
+   type Sent_Bytes is array (Layer.Buffer_Bytes'Range) of Byte with Volatile_Components, Alignment => 4;
+   type Sent_List is array (Gyro_Position) of Sent_Bytes;
+   type Received_Words is array (0 .. 4) of Unsigned_32 with Volatile_Components;
+   type Received_List is array (Gyro_Position) of Received_Words;
+   type Sample_Words is array (0 .. 3) of Unsigned_32;
+   type Sample_List is array (Gyro_Position) of Sample_Words;
+   type Volatile_Flag_List is array (Gyro_Position) of Boolean with Volatile_Components;
+   Sent      : Sent_List with Linker_Section => Adaflight.STM32.Platform.DMA_Section;
+   Received  : Received_List with Linker_Section => Adaflight.STM32.Platform.DMA_Section;
+   Samples   : Sample_List := (others => (others => 0));
+   Armed     : Volatile_Flag_List := (others => False);
+   In_Flight : Volatile_Flag_List := (others => False);
+   --  50 us, over twice a 16-byte read at 5.25 MHz, the slowest clock of
+   --  these reads.
+   Read_Limit : constant := 50 * Time.Cycles_Per_Us;
+   --  Gyro task runs in a row that found no read begun, and how many of
+   --  them leave a gyro to polled transfers: a data ready line gives each
+   --  run a read.
+   Idle_Limit : constant := 8;
+   type Idle_Count is range 0 .. Idle_Limit;
+   type Idle_List is array (Gyro_Position) of Idle_Count;
+   Idle_Runs  : Idle_List := (others => 0);
 
    --  A data ready line's callback counts and times the sample in the
    --  layer: one for the first gyro and one for the last of the board's.
@@ -204,6 +241,7 @@ package body Adaflight.STM32.Gyro_Chip is
       OK := Instance = 1;
       if OK then
          SPI.Register (D.Bus);
+         D.Attached := True;
       end if;
    end Attach_Bus;
 
@@ -324,10 +362,56 @@ package body Adaflight.STM32.Gyro_Chip is
       Now := Time.Cycle_Count;
    end Cycle_Count;
 
+   --  A BMI270 asks for 2 us with its select pin high after a read.
+   Idle_After_Read : constant := 2 * Time.Cycles_Per_Us;
+
+   procedure Keep_Idle (D : Device) is
+      Raised : Unsigned_32;
+   begin
+      if Adaflight.Board.Gyro_BMI270 and then States (D.Index).Sensor = BMI270.Sensor_BMI270 then
+         Raised := Time.Cycle_Count;
+         loop
+            exit when Time.Cycle_Count - Raised >= Idle_After_Read;
+         end loop;
+      end if;
+   end Keep_Idle;
+
+   --  A read's start: the select pin goes low once the receive stream is
+   --  set, and the transmit stream then starts the clock.
+   procedure Begin_Read (D : Device; Count : Positive) is
+   begin
+      SPI.Streams.Prepare (D.Bus, Count);
+      Select_Chip (D);
+      SPI.Streams.Start (D.Bus, Count);
+      In_Flight (D.Index) := True;
+   end Begin_Read;
+
+   --  The data ready interrupt's read by DMA, unless a gyro register access
+   --  or collection is under way or the last read still runs. A complete one
+   --  that the gyro task did not collect ends here.
+   procedure Start_Read (D : Device; Count : Natural) is
+   begin
+      if not Armed (D.Index) or else Count = 0 then
+         return;
+      end if;
+      if In_Flight (D.Index) then
+         if not SPI.Streams.Complete (D.Bus) then
+            return;
+         end if;
+         Deselect_Chip (D);
+         SPI.Streams.Finish (D.Bus);
+         Keep_Idle (D);
+      end if;
+      Begin_Read (D, Count);
+   end Start_Read;
+
    procedure Start_Sequence (D : in out Device; Data : Byte_Array; Completion : Boolean) is
-      pragma Unreferenced (Completion);
       Count : constant Natural := Data'Length;
    begin
+      if Adaflight.Board.SPI_Streams and then Completion then
+         Start_Read (D, Count);
+         return;
+      end if;
       Select_Chip (D);
       SPI.Transfer (D.Bus, Data, D.Rx (0 .. Count - 1));
       Deselect_Chip (D);
@@ -345,9 +429,18 @@ package body Adaflight.STM32.Gyro_Chip is
 
    --  The received bytes as the layer reads its buffer: the byte clocked
    --  with the command at 1 and the data from 2, or for a BMI270 that byte
-   --  at 0, its dummy byte at 1 and the data from 2.
+   --  at 0, its dummy byte at 1 and the data from 2. With reads by DMA they
+   --  are the last collected ones.
    procedure Fetch (D : in out Device; Data : out Byte_Array) is
    begin
+      if Adaflight.Board.SPI_Streams and then Data'Length = Layer.Buffer_Bytes'Length and then Armed (D.Index) then
+         declare
+            Sample : Layer.Buffer_Bytes with Import, Address => Samples (D.Index)'Address;
+         begin
+            Data := Sample;
+         end;
+         return;
+      end if;
       if Data'Length = D.Rx'Length and then D.Offset = 1 then
          declare
             Received : constant Byte_Array (0 .. 14) := D.Rx (0 .. 14);
@@ -364,10 +457,21 @@ package body Adaflight.STM32.Gyro_Chip is
       end loop;
    end Fetch;
 
+   --  A gyro reads by DMA where its bus has both streams and no other
+   --  device, since the other drivers' transfers are polled. A gyro position
+   --  with no chip leaves the bus to the other one.
    function Uses_DMA (D : Device) return Boolean is
-      pragma Unreferenced (D);
+      Positions : Natural := 0;
+      Chips     : Natural := 0;
    begin
-      return False;
+      for P in Gyro_Position loop
+         if Devices (P).Attached and then Devices (P).Bus = D.Bus then
+            Positions := Positions + 1;
+            Chips := Chips + (if Found_Gyros (P) then 1 else 0);
+         end if;
+      end loop;
+      return Adaflight.Board.SPI_Streams and then SPI.Streams.Assigned (D.Bus) and then Chips = 1
+        and then SPI.Devices (D.Bus) = Positions;
    end Uses_DMA;
 
    procedure Read_Registers (D : in out Device; Register : Byte; Data : in out Byte_Array; OK : out Boolean) is
@@ -603,6 +707,95 @@ package body Adaflight.STM32.Gyro_Chip is
       end;
    end Init;
 
+   --  A read in flight waited for and taken as the last sample, with the
+   --  interrupt's reads held off by the caller. A read past its time limit
+   --  leaves the gyro to polled transfers for good. The limit is judged
+   --  before the read's state, so a read that ended while interrupt handlers
+   --  ran is taken.
+   procedure Take_Read (P : Gyro_Position; OK : out Boolean) is
+      D     : Device renames Devices (P);
+      Began : Unsigned_32;
+      Late  : Boolean;
+   begin
+      OK := True;
+      if not In_Flight (P) then
+         return;
+      end if;
+      if not SPI.Streams.Complete (D.Bus) then
+         Began := Time.Cycle_Count;
+         loop
+            Late := Time.Cycle_Count - Began > Read_Limit;
+            OK := SPI.Streams.Complete (D.Bus);
+            exit when OK or else Late;
+         end loop;
+      end if;
+      if OK then
+         Deselect_Chip (D);
+         SPI.Streams.Finish (D.Bus);
+         Samples (P) := (Received (P) (0), Received (P) (1), Received (P) (2), Received (P) (3));
+      else
+         SPI.Streams.Give_Up (D.Bus);
+         Deselect_Chip (D);
+         Keep_Idle (D);
+         States (P).Mode := Layer.EXTI_Int;
+      end if;
+      In_Flight (P) := False;
+   end Take_Read;
+
+   --  A read collected for the driver. Idle_Limit runs in a row with no
+   --  read begun mean a data ready line that stopped: the gyro is then one
+   --  without interrupts, read by polled transfers for good. The LSM6DSV16X
+   --  family's latches a read with its completion, whose time since the
+   --  interrupt is the gyro task's and not the read's.
+   procedure Collect (P : Gyro_Position) is
+      S       : Layer.State renames States (P);
+      Begun   : Boolean;
+      Longest : Interfaces.Integer_32;
+      OK      : Boolean;
+   begin
+      Armed (P) := False;
+      Begun := In_Flight (P);
+      Take_Read (P, OK);
+      if Begun then
+         Idle_Runs (P) := 0;
+      else
+         Idle_Runs (P) := Idle_Runs (P) + 1;
+         if Idle_Runs (P) = Idle_Limit then
+            S.Mode := Layer.EXTI_No_Int;
+            OK := False;
+         end if;
+      end if;
+      Armed (P) := OK;
+      if LSM_Built and then OK and then Is_LSM (S.Sensor) then
+         Longest := S.DMA_Max_Duration;
+         LSM6DSV.Transfer_Complete (Devices (P), S, Latches (P));
+         S.DMA_Max_Duration := Longest;
+      end if;
+   end Collect;
+
+   --  Reads by DMA begun once the layer picks them, with one read that gives
+   --  the time from a data ready interrupt to its sample: the gyro task's
+   --  start follows the interrupts by that time.
+   procedure Begin_DMA_Reads (P : Gyro_Position) is
+      use System.Storage_Elements;
+      D     : Device renames Devices (P);
+      S     : Layer.State renames States (P);
+      Began : Unsigned_32;
+   begin
+      for I in S.Tx'Range loop
+         Sent (P) (I) := S.Tx (I);
+      end loop;
+      Received (P) := (others => 0);
+      SPI.Streams.Set_Up (D.Bus, Sent (P)'Address, Received (P)'Address + Storage_Offset (D.Offset));
+      Idle_Runs (P) := 0;
+      Began := Time.Cycle_Count;
+      Begin_Read (D, S.DMA_Length);
+      Collect (P);
+      if Armed (P) then
+         S.DMA_Max_Duration := Interfaces.Integer_32 (Time.Cycle_Count - Began);
+      end if;
+   end Begin_DMA_Reads;
+
    procedure Set_Active (Position : Natural) is
    begin
       if Position in Gyro_Position then
@@ -621,6 +814,9 @@ package body Adaflight.STM32.Gyro_Chip is
          D : Device renames Devices (Position);
          S : Layer.State renames States (Position);
       begin
+         if Adaflight.Board.SPI_Streams and then Armed (Position) then
+            Collect (Position);
+         end if;
          if Adaflight.Board.Gyro_BMI270 and then S.Sensor = BMI270.Sensor_BMI270 then
             BMI270.Read_Gyro (D, S, OK);
          elsif LSM_Built and then Is_LSM (S.Sensor) then
@@ -631,6 +827,9 @@ package body Adaflight.STM32.Gyro_Chip is
             LSM6DSO.Read_Gyro (D, S, OK);
          else
             Layer.Read_Gyro_SPI (D, S, OK);
+         end if;
+         if Adaflight.Board.SPI_Streams and then S.Mode = Layer.EXTI_Int_DMA and then not Armed (Position) then
+            Begin_DMA_Reads (Position);
          end if;
          Raw := (S.Raw (0), S.Raw (1), S.Raw (2));
       end;
@@ -676,10 +875,21 @@ package body Adaflight.STM32.Gyro_Chip is
    function Temperature return Interfaces.Integer_16 is (Polled_Temperature);
 
    procedure Dump_Register (Position : Natural; Register : Byte; Value : out Byte) is
+      By_DMA : Boolean;
+      OK     : Boolean;
    begin
       Value := 0;
       if Position in Gyro_Position and then Found_Gyros (Position) then
+         By_DMA := Adaflight.Board.SPI_Streams and then Armed (Position);
+         if By_DMA then
+            Armed (Position) := False;
+            Take_Read (Position, OK);
+            Keep_Idle (Devices (Position));
+         end if;
          Read_Register (Devices (Position), Register, Value);
+         if By_DMA then
+            Armed (Position) := OK;
+         end if;
       end if;
    end Dump_Register;
 

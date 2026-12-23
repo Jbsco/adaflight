@@ -2535,7 +2535,8 @@ package body Adaflight.STM32.Flight is
 
    --  The DMA streams of the SPI buses that devices took: a bus's transmit stream, then its receive stream, by its
    --  option or, at -1, by each option in turn past streams already owned. On an STM32F4 with bit-banged DShot a DMA2
-   --  stream ends the search with none. STM32F405 and STM32F446 boards alone take streams.
+   --  stream ends the search with none. STM32F405 and STM32F446 boards alone take streams, and a bus with both can
+   --  read its gyro by DMA.
    procedure Allocate_SPI_Streams is
       No_DMA2 : constant Boolean :=
         Adaflight.STM32.Platform.F4 and then Adaflight.STM32.Motors.Bitbang_Active (Config);
