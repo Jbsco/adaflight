@@ -116,8 +116,7 @@ package Adaflight.STM32.Control is
    --  and the servos when the mixer drives them, with the flight log and
    --  the PID audio as the pass's conditions name them.
    procedure Pass
-     (Gyro_Abs : Adaflight.Arming.Axis_Rates_Dps; Channels : Adaflight.RC_Command.Channel_Values;
-      Resets_Yaw, Log_Device, CLI_Open, PID_Audio : Boolean);
+     (Channels : Adaflight.RC_Command.Channel_Values; Resets_Yaw, Log_Device, CLI_Open, PID_Audio : Boolean);
    --  Whether the mixer's throttle step changed on the last pass, which
    --  moves the gyro's dynamic lowpass, and the throttle it moved to.
    function Throttle_Step_Changed return Boolean;

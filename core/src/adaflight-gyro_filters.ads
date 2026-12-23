@@ -248,4 +248,10 @@ package Adaflight.Gyro_Filters with SPARK_Mode, Pure is
    --  The first lowpass follows the throttle, as the mixer requests.
    procedure Update_Dynamic_Lowpass (S : in out State; C : Settings; Throttle : Unit_Interval);
 
+   --  A rate's magnitude in whole degrees per second, its fraction dropped,
+   --  at most what sixteen bits count.
+   function Abs_Rate_Dps (Rate : Signal) return Natural is
+     (if abs Rate >= 65_535.0 then 65_535 else Natural (Float'Truncation (abs Rate)))
+     with Post => Abs_Rate_Dps'Result <= 65_535;
+
 end Adaflight.Gyro_Filters;

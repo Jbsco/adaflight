@@ -33,20 +33,17 @@ package body Adaflight.Loop_Debug with SPARK_Mode is
    end Record_Cycle;
 
    procedure Record_Scheduler (D : in out Debug.State; S : Scheduler.State) is
-      Modes : constant array (1 .. 4) of Debug.Mode :=
-        (Debug.Scheduler, Debug.Scheduler_Determinism, Debug.Timing_Accuracy, Debug.Tasks);
+      M : constant Debug.Mode := Debug.Selected_Mode (D);
    begin
       pragma Assert (Debug.Mode'Pos (Debug.Scheduler) = Scheduler.Scheduler_Debug
                      and then Debug.Mode'Pos (Debug.Scheduler_Determinism) = Scheduler.Determinism_Debug
                      and then Debug.Mode'Pos (Debug.Timing_Accuracy) = Scheduler.Timing_Accuracy_Debug
                      and then Debug.Mode'Pos (Debug.Tasks) = Scheduler.Task_Debug);
-      for M of Modes loop
-         if Debug.Selected (D, M) then
-            for I in Debug.Index loop
-               Debug.Set (D, M, I, S.Debug (I));
-            end loop;
-         end if;
-      end loop;
+      if M in Debug.Scheduler | Debug.Scheduler_Determinism | Debug.Timing_Accuracy | Debug.Tasks then
+         for I in Debug.Index loop
+            Debug.Set (D, M, I, S.Debug (I));
+         end loop;
+      end if;
    end Record_Scheduler;
 
 end Adaflight.Loop_Debug;

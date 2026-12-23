@@ -44,6 +44,11 @@ package Adaflight.Debug with SPARK_Mode is
    function Selected (S : State; M : Mode) return Boolean is
      (Adaflight.Debug_Build.Values and then S.Selected = Mode'Pos (M));
 
+   --  The selected mode, or None for a number past the list and in a build without debug values.
+   function Selected_Mode (S : State) return Mode is
+     (if Adaflight.Debug_Build.Values and then S.Selected <= Mode'Pos (Mode'Last)
+      then Mode'Val (S.Selected) else None);
+
    --  The configuration's debug mode number.
    procedure Select_Mode (S : in out State; Number : Interfaces.Unsigned_8)
      with Post => S.Selected = Natural (Number) and then S.Data = S.Data'Old;
