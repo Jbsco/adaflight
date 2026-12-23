@@ -450,7 +450,7 @@ package body Adaflight.MSP_CLI_Setting with SPARK_Mode is
 
    --  A setting's description, as much of it as fits.
    type Description is record
-      Length : Info_Length := 0;
+      Length : Natural range 0 .. Max_Info := 0;
       Text   : String (1 .. Max_Info) := (others => ' ');
    end record;
 
@@ -550,25 +550,52 @@ package body Adaflight.MSP_CLI_Setting with SPARK_Mode is
       end case;
    end Describe_Setting;
 
-   --  The description's last line, without a line end: the setting's value
-   --  after a reset on the board, at most 255 characters of it. The reset
-   --  configuration has a frame of its own on the stack.
-   procedure Add_Default
-     (D : in out Description; C : Configuration; Board : Board_Info.State; S : Setting; Ports : Port_List;
-      Wing : Boolean; Gyros : Positive)
+   --  A setting's value after a reset on the board. The reset configuration
+   --  has a frame of its own on the stack, as the description has.
+   procedure Get_Default
+     (C : Configuration; Board : Board_Info.State; S : Setting; Ports : Port_List; Wing : Boolean; Gyros : Positive;
+      Default : out Reply_Text)
      with Global => null,
           Pre    => Ports'Length <= Serial_Feature_Map.Max_Ports and then Valid_Profiles (C)
    is
       Fresh        : Configuration;
-      Default      : Reply_Text := No_Reply;
       Ignore_Named : Boolean;
    begin
+      Default := No_Reply;
       Config_Reset.Reset (Board, Wing, Gyros, Fresh);
-      Add (D, "default=");
       Append_Value (Default, Fresh, S, Profile_Of (C, S), Ports, Wing, Ignore_Named);
+   end Get_Default;
+   pragma No_Inline (Get_Default);
+
+   --  The description's length and its bytes from the offset. Its last line,
+   --  without a line end, is the default, at most 255 characters of it.
+   procedure Send_Description
+     (S : Setting; Default : Reply_Text; Offset : Natural; Ports : Port_List; Wing : Boolean; B : in out Byte_Array;
+      Answer : in out Stream_Buffers.Stream)
+     with Global => null,
+          Pre    => Ports'Length <= Serial_Feature_Map.Max_Ports and then Offset < Natural'Last
+                    and then Stream_Buffers.Fits (Answer, B) and then Stream_Buffers.Remaining (Answer) >= 2,
+          Post   => Stream_Buffers.Fits (Answer, B) and then Answer.Last = Answer.Last'Old
+                    and then Answer.Next - Answer.Next'Old in 2 .. Max_Info
+   is
+      D    : Description;
+      Room : Natural := Natural'Min (Stream_Buffers.Remaining (Answer), Max_Info) - 2;
+   begin
+      Describe_Setting (S, Ports, Wing, D);
+      Add (D, "default=");
       Add (D, Default.Text (1 .. Natural'Min (Default.Length, 255)));
-   end Add_Default;
-   pragma No_Inline (Add_Default);
+      Stream_Buffers.Write_U16 (B, Answer, Interfaces.Unsigned_16 (D.Length));
+      for K in Offset + 1 .. D.Length loop
+         exit when Room = 0;
+         Stream_Buffers.Write_U8 (B, Answer, Byte (Character'Pos (D.Text (K))));
+         Room := Room - 1;
+         pragma Loop_Invariant (Stream_Buffers.Fits (Answer, B) and then Answer.Last = Answer.Last'Loop_Entry);
+         pragma Loop_Invariant (Room <= Stream_Buffers.Remaining (Answer));
+         pragma Loop_Invariant (Room < Room'Loop_Entry);
+         pragma Loop_Invariant (Answer.Next + Room = Answer.Next'Loop_Entry + Room'Loop_Entry);
+      end loop;
+   end Send_Description;
+   pragma No_Inline (Send_Description);
 
    ------------------
    -- Setting_Info --
@@ -576,7 +603,7 @@ package body Adaflight.MSP_CLI_Setting with SPARK_Mode is
 
    procedure Setting_Info
      (C : Configuration; Board : Board_Info.State; Request : Byte_Array; Ports : Port_List; Wing : Boolean;
-      Gyros : Positive; R : out Result; Reply : out Info_Reply)
+      Gyros : Positive; R : out Result; B : in out Byte_Array; Answer : in out Stream_Buffers.Stream)
    is
       Max_Info_Request : constant := 128;
       Name             : String (1 .. Max_Info_Request) := (others => ' ');
@@ -584,9 +611,8 @@ package body Adaflight.MSP_CLI_Setting with SPARK_Mode is
       Offset           : Natural := 0;
       Found            : Boolean;
       S                : Setting;
-      D                : Description;
+      Default          : Reply_Text;
    begin
-      Reply := (Length => 0, Data => (others => 0));
       R := Error;
       if Request'Length = 0 or else Request'Length > Max_Info_Request then
          return;
@@ -601,22 +627,13 @@ package body Adaflight.MSP_CLI_Setting with SPARK_Mode is
          Offset :=
            Natural (Request (Request'First + Length + 1)) + 256 * Natural (Request (Request'First + Length + 2));
       end if;
-      Reply.Length := 2;
       Find (Name (1 .. Length), Wing, Gyros, Found, S);
       if not Found then
+         Stream_Buffers.Write_U16 (B, Answer, 0);
          return;
       end if;
-      Describe_Setting (S, Ports, Wing, D);
-      Add_Default (D, C, Board, S, Ports, Wing, Gyros);
-      Reply.Data (0) := Byte (D.Length mod 256);
-      Reply.Data (1) := Byte (D.Length / 256);
-      for K in 1 .. D.Length loop
-         pragma Loop_Invariant (Reply.Length in 2 .. Max_Info);
-         if K > Offset and then Reply.Length < Max_Info then
-            Reply.Data (Reply.Length) := Byte (Character'Pos (D.Text (K)));
-            Reply.Length := Reply.Length + 1;
-         end if;
-      end loop;
+      Get_Default (C, Board, S, Ports, Wing, Gyros, Default);
+      Send_Description (S, Default, Offset, Ports, Wing, B, Answer);
       R := Ack;
    end Setting_Info;
 
