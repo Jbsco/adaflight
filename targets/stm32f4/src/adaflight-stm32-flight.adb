@@ -3264,6 +3264,9 @@ package body Adaflight.STM32.Flight is
       if Step.Iterm_Resets > 0 then
          Adaflight.STM32.Control.Reset_Iterm;
       end if;
+      if Adaflight.Build_Features.Wing and then Step.TPA_Speed_Resets > 0 then
+         Adaflight.STM32.Control.Reset_TPA_Speed;
+      end if;
       for I in 1 .. Step.Stats_Arms loop
          Adaflight.Flight_Stats.On_Arm
            (Stats_Tracker, Adaflight.STM32.Time.Millis, Adaflight.STM32.GPS.Current.Distance_Flown_Cm);
