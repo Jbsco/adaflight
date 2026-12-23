@@ -82,15 +82,35 @@ package body Adaflight.Config_Runtime with SPARK_Mode is
       return (if Match >= 0 then Match else Current);
    end Profile_For_Cells;
 
+   --  The mixer mode, quad X for a stored one outside the table.
+   function Mixer_Mode_Of (M : Mixer_Config_Record) return Mixer_Init.Mixer_Mode is
+     (if M.Mixer_Mode in 1 .. Mixer_Init.Mixer_Mode'Pos (Mixer_Init.Mixer_Mode'Last) + 1
+      then Mixer_Init.Mixer_Mode'Val (M.Mixer_Mode - 1) else Mixer_Init.Quad_X);
+
+   --  The custom motor mix, with zero for a weight that is not a number.
+   function Custom_Mix_Of (Custom : Motor_Mixer_Record_List_8) return Mixer.Mix_Table
+     with Global => null
+   is
+      Mix : Mixer.Mix_Table;
+   begin
+      for I in Mix'Range loop
+         Mix (I) :=
+           (Throttle => Weight_Of (Custom (I).Throttle), Roll => Weight_Of (Custom (I).Roll),
+            Pitch => Weight_Of (Custom (I).Pitch), Yaw => Weight_Of (Custom (I).Yaw));
+      end loop;
+      return Mix;
+   end Custom_Mix_Of;
+
+   function Motors_Of
+     (M : Mixer_Config_Record; Custom : Motor_Mixer_Record_List_8; O : Mixer_Init.Options) return Mixer.Motor_Count is
+     (Natural'Max (1, Mixer_Init.Motors_In_Use (O, Mixer_Mode_Of (M), Custom_Mix_Of (Custom))));
+
    function Mixer_Config_Of
      (M : Mixer_Config_Record; Motor : Motor_Config_Record; Flight_3D : Flight3_D_Config_Record;
       R : Rx_Config_Record; Rate : Control_Rate_Config_Record; P : Pid_Profile_Record;
       Battery : Battery_Profile_Record; Custom : Motor_Mixer_Record_List_8; Features : Unsigned_32;
       O : Mixer_Init.Options) return Mixer.Config
    is
-      Mode       : constant Mixer_Init.Mixer_Mode :=
-        (if M.Mixer_Mode in 1 .. Mixer_Init.Mixer_Mode'Pos (Mixer_Init.Mixer_Mode'Last) + 1
-         then Mixer_Init.Mixer_Mode'Val (M.Mixer_Mode - 1) else Mixer_Init.Quad_X);
       Limit      : constant Maths.Unit_Interval :=
         (if P.Motor_Output_Limit < 100 then Float (P.Motor_Output_Limit) / 100.0 else 1.0);
       E          : constant Output_Range :=
@@ -98,15 +118,9 @@ package body Adaflight.Config_Runtime with SPARK_Mode is
       High       : constant Mixer.Motor_Value := Held_F (E.High, 1.0, Mixer.Motor_Value'Last);
       Low        : constant Mixer.Motor_Value := Held_F (E.Low, 0.0, High - 1.0);
       Disarm     : constant Mixer.Motor_Value := Held_F (E.Disarm, 0.0, High);
-      Custom_Mix : Mixer.Mix_Table;
    begin
-      for I in Custom_Mix'Range loop
-         Custom_Mix (I) :=
-           (Throttle => Weight_Of (Custom (I).Throttle), Roll => Weight_Of (Custom (I).Roll),
-            Pitch => Weight_Of (Custom (I).Pitch), Yaw => Weight_Of (Custom (I).Yaw));
-      end loop;
       declare
-         S : constant Mixer_Setup := Setup_Of (O, Mode, Custom_Mix, Disarm);
+         S : constant Mixer_Setup := Setup_Of (O, Mixer_Mode_Of (M), Custom_Mix_Of (Custom), Disarm);
       begin
          return
            (Count                  => Natural'Max (1, S.Count),

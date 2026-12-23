@@ -39,6 +39,12 @@ package Adaflight.Mixer_Init with SPARK_Mode is
    function Is_Fixed_Wing (Mode : Mixer_Mode) return Boolean is
      (Mode in Flying_Wing | Airplane | Custom_Airplane);
 
+   --  The motors in use: a custom mode counts its table's motors up to the
+   --  first without throttle, another takes its own count, at most the
+   --  build's motors.
+   function Motors_In_Use (O : Options; Mode : Mixer_Mode; Custom_Mix : Mix_Table) return Natural
+     with Post => Motors_In_Use'Result <= O.Max_Motors;
+
    --  Whether the build has the mode's motor table.
    function Has_Table (O : Options; Mode : Mixer_Mode) return Boolean;
 

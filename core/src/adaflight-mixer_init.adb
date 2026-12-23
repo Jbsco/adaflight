@@ -96,6 +96,26 @@ package body Adaflight.Mixer_Init with SPARK_Mode is
          when Y6 | Hex6 | Hex6X | Hex6H => 6,
          when Octo_X8 | Octo_Flat_P | Octo_Flat_X | Octo_X8P => 8);
 
+   -------------------
+   -- Motors_In_Use --
+   -------------------
+
+   function Motors_In_Use (O : Options; Mode : Mixer_Mode; Custom_Mix : Mix_Table) return Natural is
+   begin
+      if O.Quad_Only then
+         return 4;
+      elsif Mode in Custom | Custom_Tri | Custom_Airplane then
+         for I in Motor_Index range 0 .. O.Max_Motors - 1 loop
+            if Custom_Mix (I).Throttle = 0.0 then
+               return I;
+            end if;
+         end loop;
+         return O.Max_Motors;
+      else
+         return Natural'Min (Motor_Count_Of (Mode), O.Max_Motors);
+      end if;
+   end Motors_In_Use;
+
    ---------------
    -- Has_Table --
    ---------------
@@ -119,26 +139,19 @@ package body Adaflight.Mixer_Init with SPARK_Mode is
       Current : in out Mix_Table; Count : out Natural; Launch : in out Mix_Table; Disarmed : in out Motor_Outputs)
    is
    begin
+      Count := Motors_In_Use (O, Mode, Custom_Mix);
       if O.Quad_Only then
-         Count := 4;
          for I in Motor_Index range 0 .. 3 loop
             Current (I) := Quad_X_Table (I);
          end loop;
       elsif Mode in Custom | Custom_Tri | Custom_Airplane then
-         Count := 0;
-         for I in Motor_Index range 0 .. O.Max_Motors - 1 loop
-            pragma Loop_Invariant (Count = I);
-            exit when Custom_Mix (I).Throttle = 0.0;
+         for I in Motor_Index range 0 .. Count - 1 loop
             Current (I) := Custom_Mix (I);
-            Count := Count + 1;
          end loop;
-      else
-         Count := Natural'Min (Motor_Count_Of (Mode), O.Max_Motors);
-         if Has_Table (O, Mode) then
-            for I in Motor_Index range 0 .. Count - 1 loop
-               Current (I) := Table_Of (Mode) (I);
-            end loop;
-         end if;
+      elsif Has_Table (O, Mode) then
+         for I in Motor_Index range 0 .. Count - 1 loop
+            Current (I) := Table_Of (Mode) (I);
+         end loop;
       end if;
       if O.Launch_Control then
          for I in Motor_Index range 0 .. O.Max_Motors - 1 loop
