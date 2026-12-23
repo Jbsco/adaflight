@@ -155,7 +155,8 @@ package Adaflight.STM32.Timers is
    --  The timer channel of a pin by its tag, which the owner holds from then
    --  on: the pin's first map entry at its occurrence among the pin's
    --  channels, with the entry's slot. A pin without an entry, an occurrence
-   --  past the pin's channels, or a channel another owner holds gives none.
+   --  past the pin's channels, or a channel held for this or another pin
+   --  gives none.
    procedure Allocate
      (Tag : Unsigned_8; Who : Adaflight.CLI_Resources.Owner; E : out Timer_Entry; Slot : out Natural;
       Found : out Boolean; Ordinal : Natural := 0);

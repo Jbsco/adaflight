@@ -117,7 +117,7 @@ package body Adaflight.STM32.Timers is
         (if Tagged_Pin (Tag) then Adaflight.Timer_Allocation.Configured_Channel (Table, Tag) else 0);
    begin
       return K /= 0
-        and then (not Adaflight.Timer_Allocation.Channel_Owner (Table, K).Held or else Held_By (Tag, Who) /= 0);
+        and then (not Adaflight.Timer_Allocation.Register_Held (Table, K) or else Held_By (Tag, Who) /= 0);
    end Can_Take;
 
    procedure Take (Tag : Unsigned_8; Who : Adaflight.CLI_Resources.Owner; E : out Timer_Entry; Found : out Boolean)
