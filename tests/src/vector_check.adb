@@ -4886,7 +4886,11 @@ procedure Vector_Check is
       end loop;
    end Check_OSD_Canvas_Line;
 
-   USB_Dev : Adaflight.USB_VCP.Device;
+   --  The device under test, the bytes sent toward the host that it has not
+   --  taken, and those of them in the packet under way.
+   USB_Dev       : Adaflight.USB_VCP.Device;
+   USB_Owed      : Natural := 0;
+   USB_Under_Way : Natural := 0;
 
    --  One event of a USB session: the event through the device, then its
    --  endpoint operations and the state after it against the reference's. A
@@ -4925,6 +4929,8 @@ procedure Vector_Check is
                T (K) := Character'Val (B (B'First + K - 1));
             end loop;
             U.Init (USB_Dev, T, Composite => Composite);
+            USB_Owed := 0;
+            USB_Under_Way := 0;
          end;
       elsif Event = "report" then
          U.Send_Report (USB_Dev, Hex_Bytes (6), A);
@@ -4939,6 +4945,10 @@ procedure Vector_Check is
       elsif Event = "out" then
          U.Data_Out (USB_Dev, Natural (Arg), Hex_Bytes (6), A);
       elsif Event = "in" then
+         if USB_Dev.Status in U.Configured and then (Arg = 1 or else (Arg > 1 and then not Composite)) then
+            USB_Owed := USB_Owed - USB_Under_Way;
+            USB_Under_Way := 0;
+         end if;
          U.Data_In (USB_Dev, Natural (Arg), A);
       elsif Event = "sof" then
          for K in 1 .. Arg loop
@@ -4959,6 +4969,7 @@ procedure Vector_Check is
          begin
             U.Send (USB_Dev, Hex_Bytes (6), Accepted);
             Result := Integer_64 (Accepted);
+            USB_Owed := USB_Owed + Accepted;
          end;
       elsif Event = "recv" then
          U.Receive (USB_Dev, Got (0 .. Natural (Arg) - 1), Got_N);
@@ -4967,6 +4978,12 @@ procedure Vector_Check is
       else
          Record_Int ("usb.event", 0, 1);
       end if;
+      for K in 1 .. A.Count loop
+         if A.List (K).Kind in U.Transmit and then A.List (K).Address in U.Data_In_Address then
+            USB_Under_Way := USB_Under_Way + A.List (K).Count;
+         end if;
+      end loop;
+      Record_Int ("usb.all_taken", Boolean'Pos (USB_Owed = 0), Boolean'Pos (U.All_Taken (USB_Dev)));
       Record_Int ("usb.result", Int (7), Result);
       Record_Int ("usb.actions", Int (9), Integer_64 (A.Count));
       for K in 1 .. Natural (Int (9)) loop

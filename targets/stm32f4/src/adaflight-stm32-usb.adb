@@ -167,6 +167,7 @@ package body Adaflight.STM32.USB is
       procedure Send_Report (Report : Byte_Array);
       procedure Take (Into : out Byte_Array; Count : out Natural);
       function Configured return Boolean;
+      function All_Taken return Boolean;
       function Line_Rate return Interfaces.Unsigned_32;
       function Control_State return Interfaces.Unsigned_16;
       function Control_Count return Interfaces.Unsigned_32;
@@ -525,6 +526,7 @@ package body Adaflight.STM32.USB is
       end Take;
 
       function Configured return Boolean is (U.Configured (D));
+      function All_Taken return Boolean is (U.All_Taken (D));
       function Line_Rate return Interfaces.Unsigned_32 is (D.Line.Bit_Rate);
       function Control_State return Interfaces.Unsigned_16 is (D.Control_Line);
       function Control_Count return Interfaces.Unsigned_32 is (D.Control_Count);
@@ -597,6 +599,8 @@ package body Adaflight.STM32.USB is
    end Init;
 
    function Configured return Boolean is (Controller.Configured);
+
+   function All_Taken return Boolean is (Controller.All_Taken);
 
    procedure Send (Data : Byte_Array; Accepted : out Natural) is
    begin

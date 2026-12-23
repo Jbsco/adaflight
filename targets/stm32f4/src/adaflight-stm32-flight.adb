@@ -1872,6 +1872,9 @@ package body Adaflight.STM32.Flight is
               (Line_Serial (L), Effects.Passthrough_Mode, Natural (Effects.Passthrough_Argument), Unused_Started);
          end;
       end if;
+      if Effects.Reboot then
+         Adaflight.STM32.Serial.Finish (Line_Serial (L));
+      end if;
       Reboot_If_Asked;
    end Answer;
 
@@ -2210,6 +2213,14 @@ package body Adaflight.STM32.Flight is
          Throttle_Manual    => Config.Rx_Config.Rc_Smoothing_Throttle_Cutoff /= 0);
    end Report_Smoothing;
 
+   --  Before a restart that the command line asks for: its last text sent,
+   --  then the motors stopped.
+   procedure Finish_Line (L : MSP_Line) is
+   begin
+      Adaflight.STM32.Serial.Finish (Line_Serial (L));
+      Adaflight.STM32.Motors.Shutdown;
+   end Finish_Line;
+
    --  A command line's effects on the running board, its restart last.
    procedure Apply_Command is
    begin
@@ -2241,14 +2252,14 @@ package body Adaflight.STM32.Flight is
       end if;
       case Changes.Restart is
          when CLI.ROM_Bootloader =>
-            Adaflight.STM32.Motors.Shutdown;
+            Finish_Line (CLI_Line);
             Adaflight.STM32.MCU.Reset_To_Bootloader;
          when CLI.Mass_Storage =>
-            Adaflight.STM32.Motors.Shutdown;
+            Finish_Line (CLI_Line);
             Reset_To_Mass_Storage (Changes.Timezone_Offset);
          when CLI.No_Restart =>
             if Changes.Reboot then
-               Adaflight.STM32.Motors.Shutdown;
+               Finish_Line (CLI_Line);
                Reset;
             end if;
       end case;
