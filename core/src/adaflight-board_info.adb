@@ -322,6 +322,7 @@ package body Adaflight.Board_Info with SPARK_Mode is
       C.Esc_Sensor_Config.Esc_Sensor_Uart := Interfaces.Integer_8 (H.ESC_Sensor_UART);
       Reset_VTX (C.Vtx_Settings_Config, H);
       C.Feature_Config.Enabled_Features := H.Features;
+      C.Board_Alignment := (H.Align_Roll, H.Align_Pitch, H.Align_Yaw);
       C.Pid_Config.Pid_Process_Denom := H.PID_Denom;
    end Reset_Config;
 

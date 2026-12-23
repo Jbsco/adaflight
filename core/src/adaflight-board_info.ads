@@ -185,6 +185,10 @@ package Adaflight.Board_Info with SPARK_Mode is
       --  The features a fresh configuration enables.
       Features              : Interfaces.Unsigned_32 :=
         Adaflight.Config_Groups.Defaults.Feature_Config.Enabled_Features;
+      --  The board's mounting angles in degrees.
+      Align_Roll            : Interfaces.Integer_32 := 0;
+      Align_Pitch           : Interfaces.Integer_32 := 0;
+      Align_Yaw             : Interfaces.Integer_32 := 0;
       --  The PID loop's divider of the gyro rate.
       PID_Denom             : Interfaces.Unsigned_8 := 1;
    end record;
