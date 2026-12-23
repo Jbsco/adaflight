@@ -137,11 +137,13 @@ package Adaflight.OSD_Task with SPARK_Mode is
      (O : in out OSD; C : Context; Now_Us : Unsigned_32; Transfer_In_Progress : Boolean; Due : out Boolean);
 
    --  One state of the update. The clock reads Clock_Us during the call and
-   --  Draw_End_Us after an element draw. Draw_List is work space for a draw.
+   --  Draw_End_Us after an element draw. A draw sets its own clocks in C.
+   --  Draw_List is work space for a draw.
    procedure Update
-     (O : in out OSD; C : Context; Now_Us, Clock_Us, Draw_End_Us : Unsigned_32; Answers : Display_Answers;
+     (O : in out OSD; C : in out Context; Now_Us, Clock_Us, Draw_End_Us : Unsigned_32; Answers : Display_Answers;
       Sched : in out Adaflight.Scheduler.State; Draw_List : in out Adaflight.OSD_Draw.Ops; Result : in out Ops)
-     with Pre => Context_Valid (C) and then Adaflight.OSD_Spec.Valid (O.Spec)
-                 and then O.Render.ESC_Motor < Unsigned_8 (C.Draw.Inputs.Motors);
+     with Pre  => Context_Valid (C) and then Adaflight.OSD_Spec.Valid (O.Spec)
+                  and then O.Render.ESC_Motor < Unsigned_8 (C.Draw.Inputs.Motors),
+          Post => Context_Valid (C);
 
 end Adaflight.OSD_Task;
