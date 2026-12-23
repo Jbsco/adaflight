@@ -653,6 +653,7 @@ package body Adaflight.STM32.Gyro_Chip is
          R.Found := True;
          R.Hardware := Hardware;
          R.Sensor := S.Sensor;
+         R.ICM456xx := Adaflight.Board.Gyro_ICM456xx and then ICM456xx.Is_ICM456xx (S.Sensor);
          R.Sample_Rate_Hz := Rates.Gyro_Hz;
          R.Acc_Sample_Rate_Hz := Rates.Acc_Hz;
          R.Overflow_Protected := Gyro_Start.Overflow_Protected (Hardware);
