@@ -12,9 +12,9 @@ listed where a board has both pins. An axis line's define set must give the valu
 pitch and yaw degrees, its mixer and its yaw motors' direction, and must turn a BMI270's axes where the line's sample
 is turned. A board driver line names a board configuration by its position in the byte-ordered list of configuration
 paths, and whether it builds the SPI MPU6500 gyro driver and the accelerometer one; every board has one. Board pin lines
-list a board configuration's pin defines and timer map entries, by the board's position, as the C preprocessor reads the
-file alone, and the generator must read the same, no more and no fewer. Board lines go unchecked, and are reported,
-where the board configuration submodule is not checked out.
+list a board configuration's pin defines, timer map entries and alignment and mixer defines, by the board's position, as
+the C preprocessor reads the file alone. The generator must read the same, no more and no fewer. Board lines go
+unchecked, and are reported, where the board configuration submodule is not checked out.
 Usage: boardgen-check.py <gyrodev.csv, adcdev.csv, portdev.csv, axisdev.csv, boarddrv.csv or boardpins.csv>"""
 import importlib.util
 import os
@@ -37,6 +37,8 @@ LISTED_PORTS = (-1, 20, 30, 31)
 PORT_NAMES = ("Serial_RX_UART", "Serial_RX_Provider", "GPS_UART", "ESC_Sensor_UART", "MSP_Display_Port_UART",
               "VTX_Type", "VTX_UART")
 AXIS_NAMES = ("Default_Align_Roll", "Default_Align_Pitch", "Default_Align_Yaw", "Default_Mixer")
+AXIS_DEFINES = ("DEFAULT_ALIGN_BOARD_ROLL", "DEFAULT_ALIGN_BOARD_PITCH", "DEFAULT_ALIGN_BOARD_YAW", "DEFAULT_MIXER",
+                "YAW_MOTORS_REVERSED", "ENABLE_BMI270_ALIGN_AS_ICM")
 
 
 def define_set_values(defines: str) -> dict:
@@ -57,10 +59,10 @@ failures = lines = 0
 configs = os.path.join(here, "..", "third_party", "board-configs", "configs")
 boards = sorted(os.path.relpath(d, configs) for d, _, files in os.walk(configs) if "config.h" in files)
 driver_lines = skipped = 0
-pins, timers = {}, {}
+pins, timers, axes = {}, {}, {}
 for line in open(sys.argv[1]):
     f = line.rstrip("\n").split(",")
-    if f[0] in ("boarddrv", "boardpin", "boardtimer") and not boards:
+    if f[0] in ("boarddrv", "boardpin", "boardtimer", "boardaxis") and not boards:
         skipped += 1
         continue
     if f[0] == "boardpin":
@@ -68,6 +70,9 @@ for line in open(sys.argv[1]):
         continue
     if f[0] == "boardtimer":
         timers.setdefault(int(f[1]), []).append((int(f[3]), f[4], int(f[5]), int(f[6])))
+        continue
+    if f[0] == "boardaxis":
+        axes.setdefault(int(f[1]), {})[f[2]] = f[3]
         continue
     if f[0] == "boarddrv":
         lines += 1
@@ -150,6 +155,16 @@ for position in range(len(boards)) if pins or timers else ():
             if failures <= 10:
                 print(f"boardgen-check: {board}: {name} {values[name]}, the vectors' {define} is "
                       f"{pins.get(position, {}).get(define)}")
+    axis = axes.get(position, {})
+    want = [int(axis.get(define, 0)) for define in AXIS_DEFINES[:3]] \
+        + [boardgen.MIXERS[axis.get("DEFAULT_MIXER", "MIXER_QUADX")]] \
+        + [int(int(axis.get(define, 0)) != 0) for define in AXIS_DEFINES[4:]]
+    read = [int(values[name]) for name in AXIS_NAMES] \
+        + [int(values[name] == "True") for name in ("Yaw_Motors_Reversed", "BMI270_Align_As_ICM")]
+    if read != want or {k: v for k, v in defines.items() if k in AXIS_DEFINES} != axis:
+        failures += 1
+        if failures <= 10:
+            print(f"boardgen-check: {board}: alignment and mixer {read}, want {want}")
     listed = LISTED_PORTS + tuple(50 + n for n in range(1, 7) if values[f"Has_UART{n}"] == "True")
     unlisted = [name for name, value in values.items() if name.endswith("_UART") and int(value) not in listed]
     if unlisted:
