@@ -32715,6 +32715,87 @@ procedure Vector_Check is
       end loop;
    end Check_Gyro_Device_Line;
 
+   --  A board's analog inputs with their converters, the board's converter
+   --  and DMA options and the analog meters' defaults in a reset
+   --  configuration, as the reference's resets write them from the board's
+   --  defines.
+   procedure Check_ADC_Device_Line is
+      use Adaflight.Config_Groups;
+      C     : Configuration;
+      Board : Adaflight.Board_Info.State;
+      H     : Adaflight.Board_Info.Hardware_Defaults renames Board.Hardware;
+
+      function Input (First : Positive) return Adaflight.Board_Info.Analog_Input is
+        ((Enabled => Int (First) /= 0, Io_Tag => Byte (Int (First + 1)),
+          Device => Interfaces.Integer_8 (Int (First + 2))));
+
+      procedure Check_Input (Name : String; First : Positive; Got : Adc_Channel_Config_T_Record) is
+      begin
+         Record_Int ("adcdev." & Name & "_on", Int (First), Boolean'Pos (Got.Enabled));
+         Record_Int ("adcdev." & Name & "_tag", Int (First + 1), Integer_64 (Got.Io_Tag));
+         Record_Int ("adcdev." & Name & "_converter", Int (First + 2), Integer_64 (Got.Device));
+      end Check_Input;
+   begin
+      H.Vbat := Input (4);
+      H.RSSI := Input (7);
+      H.Current := Input (10);
+      H.External1 := Input (13);
+      H.ADC_Device := Interfaces.Integer_8 (Int (16));
+      for I in H.ADC_DMA_Options'Range loop
+         H.ADC_DMA_Options (I) := Interfaces.Integer_8 (Int (17 + I - H.ADC_DMA_Options'First));
+      end loop;
+      H.Voltage_Scale := Byte (Int (20));
+      H.Voltage_Divider := Byte (Int (21));
+      H.Voltage_Multiplier := Byte (Int (22));
+      H.Current_Scale := Interfaces.Integer_16 (Int (23));
+      H.Current_Offset := Interfaces.Integer_16 (Int (24));
+      Adaflight.Config_Reset.Reset (Board, False, 1, C);
+      Check_Input ("battery", 4, C.Adc_Config.Vbat);
+      Check_Input ("rssi", 7, C.Adc_Config.Rssi);
+      Check_Input ("current", 10, C.Adc_Config.Current);
+      Check_Input ("external", 13, C.Adc_Config.External1);
+      Record_Int ("adcdev.converter", Int (16), Integer_64 (C.Adc_Config.Device));
+      for I in C.Adc_Config.Dmaopt'Range loop
+         Record_Int ("adcdev.dma_option", Int (17 + I - C.Adc_Config.Dmaopt'First),
+                     Integer_64 (C.Adc_Config.Dmaopt (I)));
+      end loop;
+      Record_Int ("adcdev.voltage_scale", Int (20), Integer_64 (C.Voltage_Sensor_Adc_Config (0).Vbatscale));
+      Record_Int ("adcdev.voltage_divider", Int (21), Integer_64 (C.Voltage_Sensor_Adc_Config (0).Vbatresdivval));
+      Record_Int ("adcdev.voltage_multiplier", Int (22),
+                  Integer_64 (C.Voltage_Sensor_Adc_Config (0).Vbatresdivmultiplier));
+      Record_Int ("adcdev.current_scale", Int (23), Integer_64 (C.Current_Sensor_Adc_Config.Scale));
+      Record_Int ("adcdev.current_offset", Int (24), Integer_64 (C.Current_Sensor_Adc_Config.Offset));
+   end Check_ADC_Device_Line;
+
+   --  A board's serial receiver, GPS, ESC sensor, OSD and video transmitter
+   --  ports, its receiver protocol and its features in a reset
+   --  configuration, as the reference's resets write them from the board's
+   --  defines.
+   procedure Check_Port_Device_Line is
+      use Adaflight.Config_Groups;
+      C     : Configuration;
+      Board : Adaflight.Board_Info.State;
+      H     : Adaflight.Board_Info.Hardware_Defaults renames Board.Hardware;
+   begin
+      H.RX_UART := Integer (Int (4));
+      H.RX_Provider := Byte (Int (5));
+      H.GPS_UART := Integer (Int (6));
+      H.ESC_Sensor_UART := Integer (Int (7));
+      H.MSP_Display_Port_UART := Integer (Int (8));
+      H.VTX_Type := Byte (Int (9));
+      H.VTX_UART := Integer (Int (10));
+      H.Features := Interfaces.Unsigned_32 (Int (11));
+      Adaflight.Config_Reset.Reset (Board, False, 1, C);
+      Record_Int ("portdev.receiver_port", Int (4), Integer_64 (C.Rx_Config.Rx_Uart));
+      Record_Int ("portdev.receiver_protocol", Int (5), Integer_64 (C.Rx_Config.Serialrx_Provider));
+      Record_Int ("portdev.gps_port", Int (6), Integer_64 (C.Gps_Config.Gps_Uart));
+      Record_Int ("portdev.esc_sensor_port", Int (7), Integer_64 (C.Esc_Sensor_Config.Esc_Sensor_Uart));
+      Record_Int ("portdev.osd_port", Int (8), Integer_64 (C.Osd_Config.Osd_Uart));
+      Record_Int ("portdev.vtx_type", Int (9), Integer_64 (C.Vtx_Settings_Config.Vtx_Type));
+      Record_Int ("portdev.vtx_port", Int (10), Integer_64 (C.Vtx_Settings_Config.Vtx_Uart));
+      Record_Int ("portdev.features", Int (11), Integer_64 (C.Feature_Config.Enabled_Features));
+   end Check_Port_Device_Line;
+
    --  Task numbers by build: the options of the build a line names, the
    --  tasks they build, and each task's number among them.
    Task_Build_Options : Adaflight.Task_Init.Options;
@@ -44702,6 +44783,10 @@ procedure Vector_Check is
                   Check_Task_Number_Line;
                elsif Kind = "gyrodev" then
                   Check_Gyro_Device_Line;
+               elsif Kind = "adcdev" then
+                  Check_ADC_Device_Line;
+               elsif Kind = "portdev" then
+                  Check_Port_Device_Line;
                elsif Kind = "settings" or else Kind = "settingswing" or else Kind = "settingsnoplan"
                  or else Kind = "settingswingnoplan" or else Kind = "settingsgyro2" or else Kind = "settingsnoservo"
                  or else Kind = "settingsnoled" or else Kind = "settingsnogps" or else Kind = "settingsnoledgps"
@@ -45135,6 +45220,8 @@ begin
    Run (Dir & "/cx10.csv", "cx10");
    Run (Dir & "/ackrx.csv", "ackrx");
    Run (Dir & "/gyrodev.csv", "gyrodev");
+   Run (Dir & "/adcdev.csv", "adcdev");
+   Run (Dir & "/portdev.csv", "portdev");
    Run (Dir & "/tasknum.csv", "tasknum");
    Run (Dir & "/settings.csv", "settings");
    Run (Dir & "/confgroups.csv", "confgroups");

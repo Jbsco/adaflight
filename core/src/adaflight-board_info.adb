@@ -93,22 +93,19 @@ package body Adaflight.Board_Info with SPARK_Mode is
       if Board.Signature_Set then
          Store_Signature (C, Board);
       end if;
-      C.Adc_Config.Vbat.Enabled := H.Vbat.Enabled;
-      C.Adc_Config.Vbat.Io_Tag := H.Vbat.Io_Tag;
-      C.Adc_Config.External1.Enabled := H.External1.Enabled;
-      C.Adc_Config.External1.Io_Tag := H.External1.Io_Tag;
-      C.Adc_Config.Current.Enabled := H.Current.Enabled;
-      C.Adc_Config.Current.Io_Tag := H.Current.Io_Tag;
-      C.Adc_Config.Rssi.Enabled := H.RSSI.Enabled;
-      C.Adc_Config.Rssi.Io_Tag := H.RSSI.Io_Tag;
+      C.Adc_Config.Vbat := (H.Vbat.Enabled, H.Vbat.Io_Tag, H.Vbat.Device);
+      C.Adc_Config.External1 := (H.External1.Enabled, H.External1.Io_Tag, H.External1.Device);
+      C.Adc_Config.Current := (H.Current.Enabled, H.Current.Io_Tag, H.Current.Device);
+      C.Adc_Config.Rssi := (H.RSSI.Enabled, H.RSSI.Io_Tag, H.RSSI.Device);
+      C.Adc_Config.Device := H.ADC_Device;
       C.Beeper_Dev_Config.Is_Open_Drain := (if H.Beeper_Inverted then 0 else 1);
       C.Beeper_Dev_Config.Is_Inverted := (if H.Beeper_Inverted then 1 else 0);
       C.Beeper_Dev_Config.Io_Tag := H.Beeper_Tag;
       C.Beeper_Dev_Config.Frequency := H.Beeper_Frequency;
       C.Battery_Config.Voltage_Meter_Source := H.Voltage_Source;
       C.Battery_Config.Current_Meter_Source := H.Current_Source;
-      C.Voltage_Sensor_Adc_Config (0).Vbatscale := H.Voltage_Scale;
-      C.Current_Sensor_Adc_Config.Scale := H.Current_Scale;
+      C.Voltage_Sensor_Adc_Config (0) := (H.Voltage_Scale, H.Voltage_Divider, H.Voltage_Multiplier);
+      C.Current_Sensor_Adc_Config := (H.Current_Scale, H.Current_Offset);
       C.Max7456_Config.Cs_Tag := H.OSD_CS_Tag;
       C.Max7456_Config.Spi_Device := H.OSD_SPI_Device;
       C.Sdcard_Config.Device := H.SD_SPI_Device;
@@ -193,6 +190,14 @@ package body Adaflight.Board_Info with SPARK_Mode is
             C.Msp_Config.Msp_Uart (Natural (S) - 1) := Interfaces.Integer_8 (Slots (S));
          end loop;
       end;
+      C.Osd_Config.Osd_Uart := Interfaces.Integer_8 (H.MSP_Display_Port_UART);
+      C.Rx_Config.Rx_Uart := Interfaces.Integer_8 (H.RX_UART);
+      C.Rx_Config.Serialrx_Provider := H.RX_Provider;
+      C.Gps_Config.Gps_Uart := Interfaces.Integer_8 (H.GPS_UART);
+      C.Esc_Sensor_Config.Esc_Sensor_Uart := Interfaces.Integer_8 (H.ESC_Sensor_UART);
+      C.Vtx_Settings_Config.Vtx_Uart := Interfaces.Integer_8 (H.VTX_UART);
+      C.Vtx_Settings_Config.Vtx_Type := H.VTX_Type;
+      C.Feature_Config.Enabled_Features := H.Features;
       C.Pid_Config.Pid_Process_Denom := H.PID_Denom;
    end Reset_Config;
 

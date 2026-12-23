@@ -255,10 +255,15 @@ package body Adaflight.STM32.Flight is
    end Timer_Defaults;
 
    Board_Hardware : constant Adaflight.Board_Info.Hardware_Defaults :=
-     (Vbat             => (Adaflight.Board.ADC_VBAT_Tag /= 0, Adaflight.Board.ADC_VBAT_Tag),
-      Current          => (Adaflight.Board.ADC_CURR_Tag /= 0, Adaflight.Board.ADC_CURR_Tag),
-      RSSI             => (Adaflight.Board.ADC_RSSI_Tag /= 0, Adaflight.Board.ADC_RSSI_Tag),
-      External1        => (Adaflight.Board.ADC_External1_Tag /= 0, Adaflight.Board.ADC_External1_Tag),
+     (Vbat             =>
+        (Adaflight.Board.ADC_VBAT_Tag /= 0, Adaflight.Board.ADC_VBAT_Tag, Adaflight.Board.ADC_VBAT_Device),
+      Current          =>
+        (Adaflight.Board.ADC_CURR_Tag /= 0, Adaflight.Board.ADC_CURR_Tag, Adaflight.Board.ADC_CURR_Device),
+      RSSI             =>
+        (Adaflight.Board.ADC_RSSI_Tag /= 0, Adaflight.Board.ADC_RSSI_Tag, Adaflight.Board.ADC_RSSI_Device),
+      External1        =>
+        (Adaflight.Board.ADC_External1_Tag /= 0, Adaflight.Board.ADC_External1_Tag,
+         Adaflight.Board.ADC_External1_Device),
       Beeper_Tag       => Adaflight.Board.Beeper_Tag,
       Beeper_Inverted  => Adaflight.Board.Beeper_Inverted,
       Beeper_Frequency => Adaflight.Board.Beeper_PWM_Hz,
@@ -335,6 +340,15 @@ package body Adaflight.STM32.Flight is
       MSP_UART              => Adaflight.Board.MSP_UART,
       MSP_Other_UART        => Adaflight.Board.Use_MSP_UART,
       MSP_Display_Port_UART => Adaflight.Board.MSP_Display_Port_UART,
+      RX_UART               => Adaflight.Board.Serial_RX_UART,
+      RX_Provider           => Adaflight.Board.Serial_RX_Provider,
+      GPS_UART              => Adaflight.Board.GPS_UART,
+      ESC_Sensor_UART       => Adaflight.Board.ESC_Sensor_UART,
+      VTX_UART              => Adaflight.Board.VTX_UART,
+      VTX_Type              => Adaflight.Board.VTX_Type,
+      Features              =>
+        Adaflight.Config_Fix.Feature_Airmode or Adaflight.Config_Fix.Feature_Anti_Gravity
+        or Adaflight.Board.Default_RX_Feature or Adaflight.Board.Default_Features,
       Timer_Map             => Timer_Defaults,
       Camera_Control_Tag    => Adaflight.Board.Camera_Control_Tag,
       RX_SPI_Protocol       => Adaflight.Board.RX_SPI_Default_Protocol,
@@ -350,8 +364,12 @@ package body Adaflight.STM32.Flight is
       CC2500_TX_En_Tag      => Adaflight.Board.CC2500_TX_En_Tag,
       CC2500_LNA_En_Tag     => Adaflight.Board.CC2500_LNA_En_Tag,
       CC2500_Ant_Sel_Tag    => Adaflight.Board.CC2500_Ant_Sel_Tag,
+      ADC_Device            => Adaflight.Board.ADC_Device,
       ADC_DMA_Options       => (Adaflight.Board.ADC1_DMA_Option, Adaflight.Board.ADC2_DMA_Option,
                                 Adaflight.Board.ADC3_DMA_Option),
+      Voltage_Divider       => Adaflight.Board.Default_Voltage_Meter_Divider,
+      Voltage_Multiplier    => Adaflight.Board.Default_Voltage_Meter_Multiplier,
+      Current_Offset        => Adaflight.Board.Default_Current_Meter_Offset,
       SPI_Pins              =>
         ((Adaflight.Board.SPI1_SCK_Tag, Adaflight.Board.SPI1_SDI_Tag, Adaflight.Board.SPI1_SDO_Tag,
           Adaflight.Board.SPI1_TX_DMA_Option, Adaflight.Board.SPI1_RX_DMA_Option),
@@ -2577,14 +2595,14 @@ package body Adaflight.STM32.Flight is
    end Allocate_SPI_Streams;
 
    --  The converter's scan as the reference starts it after the motors: the
-   --  configured converter, each input on with a pin the converter reaches
-   --  in order, and the stream of the converter's DMA option unless a motor
-   --  took it.
+   --  configured converter or an AT32F435's first, each input on with a pin
+   --  the converter reaches in order, and the stream of the converter's DMA
+   --  option unless a motor took it.
    procedure Start_ADC_Scan is
       A       : Adaflight.Config_Groups.Adc_Config_Record renames Config.Adc_Config;
       Sources : constant array (Analog_Source) of Adaflight.Config_Groups.Adc_Channel_Config_T_Record :=
         (A.Vbat, A.Current, A.External1, A.Rssi);
-      Device  : constant Integer := Integer (A.Device) - 1;
+      Device  : constant Integer := (if Adaflight.Board.Scans_On_ADC1 then 0 else Integer (A.Device) - 1);
       Pins    : Adaflight.STM32.ADC.Input_Pins := (others => (Port => Adaflight.Pins.Port_A, Number => 0));
       Count   : Adaflight.STM32.ADC.Input_Count := 0;
       Taken   : Adaflight.STM32.ADC.Stream_Flags := (others => False);

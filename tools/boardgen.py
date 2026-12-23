@@ -45,8 +45,20 @@ RX_SPI_PROTOCOLS = {"RX_SPI_NRF24_V202_250K": 0, "RX_SPI_NRF24_V202_1M": 1, "RX_
                     "RX_SPI_A7105_FLYSKY_2A": 11, "RX_SPI_NRF24_KN": 12, "RX_SPI_SFHSS": 13,
                     "RX_SPI_CYRF6936_DSM": 14, "RX_SPI_FRSKY_X_LBT": 15, "RX_SPI_REDPINE": 16,
                     "RX_SPI_FRSKY_X_V2": 17, "RX_SPI_FRSKY_X_LBT_V2": 18, "RX_SPI_EXPRESSLRS": 19}
-RX_FEATURES = {"FEATURE_RX_PPM": 1, "FEATURE_RX_SERIAL": 8, "FEATURE_RX_PARALLEL_PWM": 2 ** 13,
-               "FEATURE_RX_MSP": 2 ** 14, "FEATURE_RX_SPI": 2 ** 25}
+FEATURES = {"FEATURE_RX_PPM": 2 ** 0, "FEATURE_RX_UDP": 2 ** 1, "FEATURE_INFLIGHT_ACC_CAL": 2 ** 2,
+            "FEATURE_RX_SERIAL": 2 ** 3, "FEATURE_MOTOR_STOP": 2 ** 4, "FEATURE_SERVO_TILT": 2 ** 5,
+            "FEATURE_SOFTSERIAL": 2 ** 6, "FEATURE_GPS": 2 ** 7, "FEATURE_OPTICALFLOW": 2 ** 8,
+            "FEATURE_RANGEFINDER": 2 ** 9, "FEATURE_TELEMETRY": 2 ** 10, "FEATURE_3D": 2 ** 12,
+            "FEATURE_RX_PARALLEL_PWM": 2 ** 13, "FEATURE_RX_MSP": 2 ** 14, "FEATURE_RSSI_ADC": 2 ** 15,
+            "FEATURE_LED_STRIP": 2 ** 16, "FEATURE_DASHBOARD": 2 ** 17, "FEATURE_OSD": 2 ** 18,
+            "FEATURE_CHANNEL_FORWARDING": 2 ** 20, "FEATURE_TRANSPONDER": 2 ** 21, "FEATURE_AIRMODE": 2 ** 22,
+            "FEATURE_RX_SPI": 2 ** 25, "FEATURE_ESC_SENSOR": 2 ** 27, "FEATURE_ANTI_GRAVITY": 2 ** 28}
+RX_FEATURES = ("FEATURE_RX_PPM", "FEATURE_RX_SERIAL", "FEATURE_RX_PARALLEL_PWM", "FEATURE_RX_MSP", "FEATURE_RX_SPI")
+SERIAL_RX_PROVIDERS = {"SERIALRX_NONE": 0, "SERIALRX_SPEKTRUM2048": 1, "SERIALRX_SBUS": 2, "SERIALRX_SUMD": 3,
+                       "SERIALRX_SUMH": 4, "SERIALRX_XBUS_MODE_B": 5, "SERIALRX_XBUS_MODE_B_RJ01": 6,
+                       "SERIALRX_IBUS": 7, "SERIALRX_JETIEXBUS": 8, "SERIALRX_CRSF": 9, "SERIALRX_SRXL": 10,
+                       "SERIALRX_TARGET_CUSTOM": 11, "SERIALRX_FPORT": 12, "SERIALRX_SRXL2": 13,
+                       "SERIALRX_GHST": 14, "SERIALRX_SPEKTRUM1024": 15, "SERIALRX_MAVLINK": 16}
 BLACKBOX_DEVICES = {"BLACKBOX_DEVICE_NONE": 0, "BLACKBOX_DEVICE_FLASH": 1, "BLACKBOX_DEVICE_SDCARD": 2,
                     "BLACKBOX_DEVICE_SERIAL": 3}
 VOLTAGE_SOURCES = {"VOLTAGE_METER_NONE": 0, "VOLTAGE_METER_ADC": 1, "VOLTAGE_METER_ESC": 2}
@@ -88,6 +100,29 @@ def spi_device(text: str) -> int:
     return int(match.group(1)) if match else 0
 
 
+def adc_device(defines: dict, name: str, default: int) -> int:
+    """The ADC converter a configuration stores for a define's instance such as ADC2: its number, the default
+    where the board lacks the define. An instance of another form stops the run."""
+    text = defines.get(name)
+    if text is None:
+        return default
+    match = re.fullmatch(r"ADC([1-3])", text.strip())
+    if not match:
+        raise SystemExit(f"boardgen: {name} is {text!r}, not ADC1, ADC2 or ADC3")
+    return int(match.group(1))
+
+
+def whole_number(defines: dict, name: str, default: int) -> int:
+    """A define's whole number, the default where the board lacks the define. A value of another form stops the
+    run."""
+    text = defines.get(name)
+    if text is None:
+        return default
+    if not re.fullmatch(r"-?\d+", text.strip()):
+        raise SystemExit(f"boardgen: {name} is {text!r}, not a whole number")
+    return int(text)
+
+
 # The MCU targets whose own headers name both SD card modes, and those naming the SPI mode alone; a board's
 # configuration can name either mode itself, as F405 boards name the SPI mode.
 SDCARD_SDIO_MCUS = {"STM32F411", "STM32F446", "STM32F722", "STM32F745", "STM32H562", "STM32H563", "STM32H723",
@@ -117,7 +152,7 @@ def serial_port(text) -> int:
     text = re.sub(r"//.*|/\*.*?\*/", "", text or "").strip()
     if not text:
         return -1
-    m = re.fullmatch(r"SERIAL_PORT_(USB_VCP|SOFTSERIAL(\d+)|LPUART(\d+)|UART0|US?ART(\d+)|NONE)", text)
+    m = re.fullmatch(r"SERIAL_PORT_(USB_VCP|SOFTSERIAL(\d+)|LPUART(\d+)|UART0|US?ART(\d+)|PIOUART(\d+)|NONE)", text)
     if not m:
         raise SystemExit(f"boardgen: unknown serial port {text}")
     if m.group(1) == "USB_VCP":
@@ -130,7 +165,38 @@ def serial_port(text) -> int:
         return 50
     if m.group(4):
         return 50 + int(m.group(4))
+    if m.group(5):
+        return 70 + int(m.group(5))
     return -1
+
+
+def has_uart(defines: dict, n: int) -> bool:
+    """Whether the board has both pins of a UART, which an image needs to list it."""
+    return all(re.fullmatch(r"P[A-K]\d{1,2}", defines.get(f"UART{n}_{d}_PIN", "")) for d in ("TX", "RX"))
+
+
+def default_port(defines: dict, define: str) -> int:
+    """The port a define names, -1 where the board's image does not list that port."""
+    port = serial_port(defines.get(define))
+    listed = [20, 30, 31] + [50 + n for n in range(1, 7) if has_uart(defines, n)]
+    return port if port in listed else -1
+
+
+def serial_rx_provider(text) -> int:
+    """A serial receiver protocol's number, CRSF's when the board names none."""
+    text = text or "SERIALRX_CRSF"
+    if text not in SERIAL_RX_PROVIDERS:
+        raise SystemExit(f"boardgen: unknown serial receiver protocol {text}")
+    return SERIAL_RX_PROVIDERS[text]
+
+
+def vtx_port(defines: dict) -> tuple:
+    """The kind of video transmitter a board wires to a serial port, SmartAudio before Tramp before MSP, and that
+    port; no kind and -1 for none."""
+    for define, kind in (("VTX_SMARTAUDIO_UART", 3), ("VTX_TRAMP_UART", 4), ("VTX_MSP_UART", 5)):
+        if define in defines:
+            return kind, default_port(defines, define)
+    return 0, -1
 
 
 # The gyro drivers on an SPI bus: with one of them a board's gyro bus is its SPI instance.
@@ -195,7 +261,16 @@ def rx_feature(text) -> int:
     text = (text or "FEATURE_RX_SERIAL").strip()
     if text not in RX_FEATURES:
         raise SystemExit(f"boardgen: unknown receiver feature {text}")
-    return RX_FEATURES[text]
+    return FEATURES[text]
+
+
+def default_features(text) -> int:
+    """The bits of the features a board turns on besides the receiver's, zero when it names none."""
+    names = set(re.findall(r"[^\s|()]+", text or ""))
+    unknown = sorted(names - set(FEATURES))
+    if unknown:
+        raise SystemExit(f"boardgen: unknown default features {' '.join(unknown)}")
+    return sum(FEATURES[name] for name in names)
 
 
 BMP280_BARO = ("USE_BARO_BMP280", "USE_BARO_SPI_BMP280")
@@ -307,8 +382,7 @@ def generate(config: Path, overrides: dict) -> str:
     for k in fixed:
         v = defines.get(k, "")
         pins.append((ada_name(k), pin_literal(v) if re.fullmatch(r"P[A-K]\d{1,2}", v) else "(Port_A, 0)"))
-    presence = [(f"Has_UART{n}", all(re.fullmatch(r"P[A-K]\d{1,2}", defines.get(f"UART{n}_{d}_PIN", "")) for d in ("TX", "RX")))
-                for n in range(1, 7)] \
+    presence = [(f"Has_UART{n}", has_uart(defines, n)) for n in range(1, 7)] \
         + [(f"Has_SPI{n}", all(re.fullmatch(r"P[A-K]\d{1,2}", defines.get(f"SPI{n}_{d}_PIN", "")) for d in ("SCK", "SDI", "SDO")))
            for n in range(1, 7)] \
         + [(f"Has_I2C{n}", all(re.fullmatch(r"P[A-K]\d{1,2}", defines.get(f"I2C{n}_{d}_PIN", "")) for d in ("SCL", "SDA")))
@@ -343,9 +417,13 @@ def generate(config: Path, overrides: dict) -> str:
     out.append("   --  for a card, the flight log device, the meter defaults, the PINIO")
     out.append("   --  outputs' pins, configurations and boxes by permanent id, and the")
     out.append("   --  motors', the LED strip's, the camera control and the ESC serial pins,")
-    out.append("   --  the ADC devices' DMA options, the first three SPI buses' pins and DMA")
+    out.append("   --  the ADC converter of the board and of each analog input, the ADC devices'")
+    out.append("   --  DMA options, the first three SPI buses' pins and DMA")
     out.append("   --  options, the SPI receiver's pins, bus, protocol,")
-    out.append("   --  radio pins and ExpressLRS timer, and the default receiver feature,")
+    out.append("   --  radio pins and ExpressLRS timer, the serial ports of MSP, the serial")
+    out.append("   --  receiver, the GPS, the ESC sensor and the video transmitter with the")
+    out.append("   --  receiver's protocol and the transmitter's kind, the default receiver")
+    out.append("   --  feature and the default features besides it,")
     out.append("   --  the host defaults where the board names none.")
     ALIGNMENTS = {"ALIGN_DEFAULT": 0, "CW0_DEG": 1, "CW90_DEG": 2, "CW180_DEG": 3, "CW270_DEG": 4, "CW0_DEG_FLIP": 5,
                   "CW90_DEG_FLIP": 6, "CW180_DEG_FLIP": 7, "CW270_DEG_FLIP": 8}
@@ -383,6 +461,9 @@ def generate(config: Path, overrides: dict) -> str:
                                                                              "CURRENT_METER_VIRTUAL")]),
                 ("Default_Voltage_Meter_Scale", number(defines.get("DEFAULT_VOLTAGE_METER_SCALE"), 110)),
                 ("Default_Current_Meter_Scale", number(defines.get("DEFAULT_CURRENT_METER_SCALE"), 400)),
+                ("Default_Current_Meter_Offset", whole_number(defines, "DEFAULT_CURRENT_METER_OFFSET", 0)),
+                ("Default_Voltage_Meter_Divider", whole_number(defines, "DEFAULT_VOLTAGE_METER_DIVIDER", 10)),
+                ("Default_Voltage_Meter_Multiplier", whole_number(defines, "DEFAULT_VOLTAGE_METER_MULTIPLIER", 1)),
                 ("Default_PID_Process_Denom", number(defines.get("DEFAULT_PID_PROCESS_DENOM"), 1)),
                 ("Gyro_1_SPI_Device", spi_device(defines.get("GYRO_1_SPI_INSTANCE", ""))),
                 ("Gyro_SPI", "True" if any(d in defines for d in SPI_GYROS) else "False"),
@@ -442,9 +523,20 @@ def generate(config: Path, overrides: dict) -> str:
                                                                          "BLACKBOX_DEVICE_NONE")])] \
         + [(f"PINIO{i}_Config", pinio_config(defines.get(f"PINIO{i}_CONFIG"))) for i in range(1, 5)] \
         + [(f"PINIO{i}_Box", number(defines.get(f"PINIO{i}_BOX"), 255)) for i in range(1, 5)] \
-        + [("MSP_UART", serial_port(defines.get("MSP_UART"))),
-           ("Use_MSP_UART", serial_port(defines.get("USE_MSP_UART"))),
-           ("MSP_Display_Port_UART", serial_port(defines.get("MSP_DISPLAYPORT_UART")))] \
+        + [("MSP_UART", default_port(defines, "MSP_UART")),
+           ("Use_MSP_UART", default_port(defines, "USE_MSP_UART")),
+           ("MSP_Display_Port_UART", default_port(defines, "MSP_DISPLAYPORT_UART")),
+           ("Serial_RX_UART", default_port(defines, "SERIALRX_UART")),
+           ("Serial_RX_Provider", serial_rx_provider(defines.get("SERIALRX_PROVIDER"))),
+           ("GPS_UART", default_port(defines, "GPS_UART")),
+           ("ESC_Sensor_UART", default_port(defines, "ESC_SENSOR_UART")),
+           ("VTX_Type", vtx_port(defines)[0]),
+           ("VTX_UART", vtx_port(defines)[1])] \
+        + [("ADC_Device", adc_device(defines, "ADC_INSTANCE", 1)),
+           ("Scans_On_ADC1", "True" if defines.get("FC_TARGET_MCU", "").startswith("AT32") else "False")] \
+        + [(f"ADC_{name}_Device", adc_device(defines, f"ADC_{name.upper()}_INSTANCE",
+                                             adc_device(defines, "ADC_INSTANCE", 1)))
+           for name in ("VBAT", "CURR", "RSSI", "External1")] \
         + [(f"ADC{i}_DMA_Option", number(defines.get(f"ADC{i}_DMA_OPT"), -1)) for i in range(1, 4)] \
         + [(f"SPI{n}_{d}_DMA_Option", number(defines.get(f"SPI{n}_{d}_DMA_OPT"), -1))
            for n in range(1, 4) for d in ("TX", "RX")] \
@@ -454,7 +546,8 @@ def generate(config: Path, overrides: dict) -> str:
            ("CC2500_Chip_Detection", "False" if "RX_CC2500_SPI_DISABLE_CHIP_DETECTION" in defines else "True"),
            ("ELRS_Timer", timer_number(defines.get("RX_EXPRESSLRS_TIMER_INSTANCE"))),
            ("Config_On_Flash_Chip", "True" if "CONFIG_IN_EXTERNAL_FLASH" in defines else "False"),
-           ("Default_RX_Feature", rx_feature(defines.get("DEFAULT_RX_FEATURE")))]
+           ("Default_RX_Feature", rx_feature(defines.get("DEFAULT_RX_FEATURE"))),
+           ("Default_Features", default_features(defines.get("DEFAULT_FEATURES")))]
     column = max(len(n) for n, _ in tags + defaults)
     for name, define in tags:
         out.append(f"   {name.ljust(column)} : constant := {pin_tag(define)};")

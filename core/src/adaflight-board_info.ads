@@ -42,11 +42,12 @@ package Adaflight.Board_Info with SPARK_Mode is
    end record;
    type Gyro_Defaults_List is array (0 .. 1) of Gyro_Defaults;
 
-   --  An analog input as the board has it: whether it is on, and its pin's
-   --  tag, zero for none.
+   --  An analog input as the board has it: whether it is on, its pin's tag,
+   --  zero for none, and its ADC converter, numbered from 1.
    type Analog_Input is record
       Enabled : Boolean := False;
       Io_Tag  : Interfaces.Unsigned_8 := 0;
+      Device  : Interfaces.Integer_8 := 1;
    end record;
 
    --  The defaults of the groups that name the board's hardware: the battery
@@ -119,14 +120,19 @@ package Adaflight.Board_Info with SPARK_Mode is
       Mag_CS_Tag       : Interfaces.Unsigned_8 := 0;
       Mag_EXTI_Tag     : Interfaces.Unsigned_8 := 0;
       Mag_Align        : Interfaces.Unsigned_8 := 0;
-      --  The timer pin map, the camera control pin, the ADC devices' DMA
-      --  options and the ESC serial pin of the board; the reference build's
-      --  values when unset.
+      --  The timer pin map, the camera control pin, the board's ADC
+      --  converter, numbered from 1, the ADC devices' DMA options, the voltage
+      --  meter's divider and multiplier, the current meter's offset and the
+      --  ESC serial pin of the board; the reference build's values when unset.
       Timer_Map          : Adaflight.Config_Groups.Timer_Io_Config_Record_List_21 :=
         Adaflight.Config_Groups.Defaults.Timer_Io_Config;
       Camera_Control_Tag : Interfaces.Unsigned_8 := 41;
+      ADC_Device         : Interfaces.Integer_8 := 1;
       ADC_DMA_Options    : Adaflight.Config_Groups.Integer_8_List_3 :=
         (1, Interfaces.Integer_8 (-1), Interfaces.Integer_8 (-1));
+      Voltage_Divider    : Interfaces.Unsigned_8 := 10;
+      Voltage_Multiplier : Interfaces.Unsigned_8 := 1;
+      Current_Offset     : Interfaces.Integer_16 := 0;
       --  The first three SPI buses' pins and DMA options.
       SPI_Pins           : Adaflight.Config_Groups.Spi_Pin_Config_Record_List_3 :=
         Adaflight.Config_Groups.Defaults.Spi_Pin_Config;
@@ -161,11 +167,24 @@ package Adaflight.Board_Info with SPARK_Mode is
       CC2500_LNA_En_Tag   : Interfaces.Unsigned_8 := 0;
       CC2500_Ant_Sel_Tag  : Interfaces.Unsigned_8 := 0;
       --  The ports a fresh configuration's MSP slots name: the board's
-      --  first port, the USB one, then the target's MSP UARTs.
+      --  first port, the USB one, then the target's MSP UARTs, whose display
+      --  one is the OSD's port too.
       MSP_First_Port        : Serial_Port := 20;
       MSP_UART              : Serial_Port := -1;
       MSP_Other_UART        : Serial_Port := -1;
       MSP_Display_Port_UART : Serial_Port := -1;
+      --  The ports of the serial receiver, the GPS, the ESC sensor and the
+      --  video transmitter, -1 for none, with the receiver's protocol and the
+      --  transmitter's kind by the numbers their settings store.
+      RX_UART               : Serial_Port := -1;
+      RX_Provider           : Interfaces.Unsigned_8 := 9;
+      GPS_UART              : Serial_Port := -1;
+      ESC_Sensor_UART       : Serial_Port := -1;
+      VTX_UART              : Serial_Port := -1;
+      VTX_Type              : Interfaces.Unsigned_8 := 0;
+      --  The features a fresh configuration enables.
+      Features              : Interfaces.Unsigned_32 :=
+        Adaflight.Config_Groups.Defaults.Feature_Config.Enabled_Features;
       --  The PID loop's divider of the gyro rate.
       PID_Denom             : Interfaces.Unsigned_8 := 1;
    end record;
