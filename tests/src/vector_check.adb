@@ -33294,6 +33294,8 @@ procedure Vector_Check is
       C       : Configuration := Defaults;
       H       : Fix.Hardware;
       Runtime : Interfaces.Unsigned_32;
+      Mixed   : Integer_64;
+      Custom  : Motor_Mixer_Record_List_8;
       R       : Fix.Results;
 
       procedure Apply_Diffs (Text : String; D : in out Codec.Data) is
@@ -33350,6 +33352,11 @@ procedure Vector_Check is
       end loop;
       Runtime := C.Feature_Config.Enabled_Features;
       Fix.Fix (C, H, Ports, Runtime, R);
+      --  The custom mix has as many motors as the scripted count.
+      Custom := C.Custom_Motor_Mixer;
+      for M in Custom'Range loop
+         Custom (M).Throttle := (if M < Natural (H.Motors) then 1.0 else 0.0);
+      end loop;
       for I in C.Pid_Profiles'Range loop
          declare
             P : constant Adaflight.PID_Profile.Profile := Adaflight.Config_Runtime.PID_Profile_Of (C.Pid_Profiles (I));
@@ -33391,7 +33398,7 @@ procedure Vector_Check is
              (C.Mixer_Config, C.Motor_Config, C.Flight3_D_Config, C.Rx_Config,
               C.Control_Rate_Profiles (Natural (C.System_Config.Active_Rate_Profile)),
               C.Pid_Profiles (Natural (C.System_Config.Pid_Profile_Index)),
-              C.Battery_Profiles (Natural (C.System_Config.Active_Battery_Profile)), C.Custom_Motor_Mixer, Runtime,
+              C.Battery_Profiles (Natural (C.System_Config.Active_Battery_Profile)), Custom, Runtime,
               (others => <>));
          IM : constant Adaflight.Attitude.Settings :=
            Adaflight.Config_Runtime.Attitude_Settings_Of (C.Imu_Config, C.Throttle_Correction_Config);
@@ -33514,6 +33521,7 @@ procedure Vector_Check is
                                       (Natural (C.System_Config.Active_Rate_Profile)).Throttle_Limit_Percent))),
                      Integer_64 (MX.Throttle_Limit_Percent));
          Record_Int ("conffix.mixer_range", 1, Boolean'Pos (MX.Output_Low < MX.Output_High));
+         Mixed := Integer_64 (MX.Count);
          Record_Int ("conffix.attitude_kp", Integer_64 (Interfaces.Unsigned_16'Min (32_000, C.Imu_Config.Imu_Dcm_Kp)),
                      Integer_64 (IM.DCM_Kp));
          Record_Int ("conffix.baro_virtual", Boolean'Pos (C.Barometer_Config.Baro_Hardware = 13),
@@ -33632,8 +33640,8 @@ procedure Vector_Check is
          declare
             G : constant Adaflight.Gyro_Filters.Settings := Adaflight.Config_Runtime.Gyro_Settings_Of
               (C.Gyro_Config, C.Dyn_Notch_Config, C.Rpm_Filter_Config, C.Gyro_Device_Config (0), C.Board_Alignment,
-               C.Motor_Config, C.Pid_Config, Integer (1_000_000 / H.Gyro_Sample_Rate_Hz), 1.0, Integer (H.Motors),
-               False);
+               C.Motor_Config, C.Pid_Config, Integer (1_000_000 / H.Gyro_Sample_Rate_Hz), 1.0, C.Mixer_Config,
+               Custom, False);
             RC : constant Adaflight.RC_Command.Config := Adaflight.Config_Runtime.RC_Config_Of
               (C.Rx_Config, C.Rc_Controls_Config,
                C.Control_Rate_Profiles (Natural (C.System_Config.Active_Rate_Profile)), C.Pid_Config,
@@ -33645,6 +33653,7 @@ procedure Vector_Check is
             Record_Int ("conffix.gyro_lpf1",
                         Integer_64 (Interfaces.Unsigned_16'Min (1000, C.Gyro_Config.Gyro_Lpf1_Static_Hz)),
                         Integer_64 (G.LPF1_Static_Hz));
+            Record_Int ("conffix.motors", Mixed, Integer_64 (G.Motors));
             Record_Int ("conffix.rc_deadband",
                         Integer_64 (Interfaces.Unsigned_8'Min (32, C.Rc_Controls_Config.Deadband)),
                         Integer_64 (RC.Controls.Deadband));

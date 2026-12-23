@@ -1309,8 +1309,6 @@ package body Adaflight.STM32.Flight is
    --  loop setting, the gyro filters with its scale, the accelerometer at
    --  its sample rate and count for one g, and the attitude estimate.
    procedure Init_Loop_Units is
-      Mode   : Adaflight.Mixer_Init.Mixer_Mode := Adaflight.Mixer_Init.Quad_X;
-      Motors : Adaflight.Mixer.Motor_Count := 4;
       Acc_Hz : Adaflight.Accelerometer.Sample_Rate := 1_000;
    begin
       if Selection.Sample_Rate_Hz > 0 then
@@ -1318,17 +1316,12 @@ package body Adaflight.STM32.Flight is
       end if;
       Loop_Ratio := Adaflight.Core_Loop.Loop_Ratio'Max (1,
                       Adaflight.Core_Loop.Loop_Ratio (Natural'Max (1, Natural (Config.Pid_Config.Pid_Process_Denom))));
-      if Config.Mixer_Config.Mixer_Mode in
-           1 .. Adaflight.Mixer_Init.Mixer_Mode'Pos (Adaflight.Mixer_Init.Mixer_Mode'Last) + 1
-      then
-         Mode := Adaflight.Mixer_Init.Mixer_Mode'Val (Config.Mixer_Config.Mixer_Mode - 1);
-      end if;
-      Motors := Adaflight.Mixer.Motor_Count'Max (1, Adaflight.Mixer_Init.Motor_Count_Of (Mode));
       Gyro_Settings := Adaflight.Config_Runtime.Gyro_Settings_Of
         (G => Config.Gyro_Config, N => Config.Dyn_Notch_Config, R => Config.Rpm_Filter_Config,
          Device => Config.Gyro_Device_Config (0), Board => Config.Board_Alignment, Motor => Config.Motor_Config,
          Loop_Rate => Config.Pid_Config, Sample_Time_Us => Adaflight.PID_Config.Loop_Time_Us (Sample_Us),
-         Scale => Selection.Scale, Motors => Motors, Overflow_Protected => Selection.Overflow_Protected);
+         Scale => Selection.Scale, Mix => Config.Mixer_Config, Custom => Config.Custom_Motor_Mixer,
+         Overflow_Protected => Selection.Overflow_Protected);
       --  Each of the board's gyros at its own placement, and the enabled ones
       --  in the readings; the first stays in them when no gyro was found.
       for G in 0 .. Gyro_Count - 1 loop
@@ -1377,7 +1370,8 @@ package body Adaflight.STM32.Flight is
         (G => Config.Gyro_Config, N => Config.Dyn_Notch_Config, R => Config.Rpm_Filter_Config,
          Device => Config.Gyro_Device_Config (0), Board => Config.Board_Alignment, Motor => Config.Motor_Config,
          Loop_Rate => Rate, Sample_Time_Us => Adaflight.PID_Config.Loop_Time_Us (Sample_Us),
-         Scale => Selection.Scale, Motors => Gyro_Settings.Motors, Overflow_Protected => Selection.Overflow_Protected);
+         Scale => Selection.Scale, Mix => Config.Mixer_Config, Custom => Config.Custom_Motor_Mixer,
+         Overflow_Protected => Selection.Overflow_Protected);
       Next.LPF1_Type := Fresh.LPF1_Type;
       Next.LPF1_Static_Hz := Fresh.LPF1_Static_Hz;
       Next.LPF1_Dyn_Min_Hz := 0;

@@ -126,16 +126,23 @@ package Adaflight.Config_Runtime with SPARK_Mode is
    --  angles within a full turn.
    function Gyro_Placement_Of (Device : Gyro_Device_Config_Record) return Gyro_Filters.Sensor_Placement;
 
+   --  The motors in use with the stored mixer and custom motor mix, at least
+   --  one, which is the mixer configuration's count.
+   function Motors_Of
+     (M : Mixer_Config_Record; Custom : Motor_Mixer_Record_List_8; O : Mixer_Init.Options) return Mixer.Motor_Count;
+
    --  The gyro settings from the stored gyro, dynamic notch, RPM filter,
-   --  gyro device, board alignment, motor and PID loop groups, with what the
-   --  hardware gives: the sample time, whose product with the loop ratio is
-   --  the loop time, the gyro's scale, the motors in use, and whether the
-   --  gyro protects against overflow.
+   --  gyro device, board alignment, motor, PID loop, mixer and custom motor
+   --  mix groups, with what the hardware gives: the sample time, whose
+   --  product with the loop ratio is the loop time, the gyro's scale, and
+   --  whether the gyro protects against overflow. The RPM filter covers the
+   --  motors that a mixer with default options drives.
    function Gyro_Settings_Of
      (G : Gyro_Config_Record; N : Dyn_Notch_Config_Record; R : Rpm_Filter_Config_Record;
       Device : Gyro_Device_Config_Record; Board : Board_Alignment_Record; Motor : Motor_Config_Record;
       Loop_Rate : Pid_Config_Record; Sample_Time_Us : PID_Config.Loop_Time_Us; Scale : Float;
-      Motors : Mixer.Motor_Count; Overflow_Protected : Boolean) return Gyro_Filters.Settings
+      Mix : Mixer_Config_Record; Custom : Motor_Mixer_Record_List_8; Overflow_Protected : Boolean)
+      return Gyro_Filters.Settings
      with Pre => Config_Fix.Fixed_Gyro_Filters (G) and then Loop_Rate.Pid_Process_Denom >= 1
                  and then Sample_Time_Us * Integer (Loop_Rate.Pid_Process_Denom) <= PID_Config.Loop_Time_Us'Last
                  and then Scale in 2.0 ** (-10) .. 1.0;
@@ -1388,7 +1395,8 @@ private
      (G : Gyro_Config_Record; N : Dyn_Notch_Config_Record; R : Rpm_Filter_Config_Record;
       Device : Gyro_Device_Config_Record; Board : Board_Alignment_Record; Motor : Motor_Config_Record;
       Loop_Rate : Pid_Config_Record; Sample_Time_Us : PID_Config.Loop_Time_Us; Scale : Float;
-      Motors : Mixer.Motor_Count; Overflow_Protected : Boolean) return Gyro_Filters.Settings is
+      Mix : Mixer_Config_Record; Custom : Motor_Mixer_Record_List_8; Overflow_Protected : Boolean)
+      return Gyro_Filters.Settings is
      (LPF1_Type          => Lowpass_Kind'Val (Code (G.Gyro_Lpf1_Type, Lowpass_Kind'Pos (Lowpass_Kind'Last))),
       LPF1_Static_Hz     => Held (Integer (G.Gyro_Lpf1_Static_Hz), 0, 1000),
       LPF1_Dyn_Min_Hz    => Held (Integer (G.Gyro_Lpf1_Dyn_Min_Hz), 0, 1000),
@@ -1434,7 +1442,7 @@ private
          Min_Hz        => Held (Integer (R.Rpm_Filter_Min_Hz), 30, 200),
          Fade_Range_Hz => Held (Integer (R.Rpm_Filter_Fade_Range_Hz), 0, 1_000),
          Q             => Held (Integer (R.Rpm_Filter_Q), 250, 3_000)),
-      Motors             => Motors,
+      Motors             => Motors_Of (Mix, Custom, (others => <>)),
       Motor_Telemetry    => Motor.Dev.Use_Dshot_Telemetry /= 0,
       Simplified_Filter  => G.Simplified_Gyro_Filter /= 0,
       Simplified_Filter_Multiplier => Held (Integer (G.Simplified_Gyro_Filter_Multiplier), 10, 200),
