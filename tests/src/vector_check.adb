@@ -45704,6 +45704,7 @@ begin
    Run (Dir & "/batevent.csv", "battery");
    Run (Dir & "/batcont.csv", "battery");
    Run (Dir & "/batprof.csv", "battery");
+   Run (Dir & "/batrun.csv", "battery");
    Run (Dir & "/cellprof.csv", "cellprof");
    Run (Dir & "/osdcanvas.csv", "osdcanvas");
    Run (Dir & "/arming.csv", "arming");
