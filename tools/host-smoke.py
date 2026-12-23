@@ -2525,19 +2525,22 @@ def chirp_checks(image, work):
 
 
 class RateFeed(threading.Thread):
-    """A level craft's sensors over the simulator link at 100 Hz, with its roll and yaw rates in rad/s."""
+    """A level craft's sensors over the simulator link at 100 Hz, with its roll and yaw rates in rad/s and its heading
+    in degrees to the right."""
 
     def __init__(self):
         super().__init__(daemon=True)
-        self.roll = self.yaw = 0.0
+        self.roll = self.yaw = self.heading = 0.0
         self.stop = threading.Event()
 
     def run(self):
         tick = 0
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sim:
             while not self.stop.is_set():
-                sim.sendto(struct.pack("<18d", tick * 0.01, self.roll, 0.0, self.yaw, 0.0, 0.0, -9.80665, 1.0, 0.0,
-                                       0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), ("127.0.0.1", 9003))
+                half = math.radians(self.heading) / 2.0
+                sim.sendto(struct.pack("<18d", tick * 0.01, self.roll, 0.0, self.yaw, 0.0, 0.0, -9.80665,
+                                       math.cos(half), 0.0, 0.0, math.sin(half), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                                       0.0), ("127.0.0.1", 9003))
                 tick += 1
                 time.sleep(0.01)
 
@@ -2753,6 +2756,134 @@ def saved_settings_checks(image, work):
     check("roll stick outside a deadband saved over MSP turns the craft", outside > 60, repr(outside))
     check("I term relax cutoff written in flight slows its filter down",
           advanced[46] == 15 and advanced_ack == b"" and 0 < fast < 15 and slow > 25, repr((advanced[46], fast, slow)))
+
+
+def heading_hold_checks(image, work):
+    """MAG mode on a craft with the simulator's compass and its direct attitude, over a configuration store of its
+    own. A mode range written over MSP starts the heading hold task. With the switch on, a heading turned away brings a
+    yaw correction, and the yaw stick takes a new heading. Off, the craft's yaw is left alone. POSHOLD without the GPS
+    feature flies no hold, so the heading hold goes on under it, and a MAG range removed there leaves no yaw rate
+    behind. A mode range removed and added on the command line stops and starts that task. Stick deadbands take up the
+    receiver's rounding, which this unmoving craft's integral terms would add up."""
+    store = os.path.join(work, "heading-hold.bin")
+    sim_link = {"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1", "ADAFLIGHT_SIMULATOR_ATTITUDE": "direct"}
+    proc, sock = start(image, store, extra=sim_link)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in ("set rx_uart = UART3", "aux 0 0 0 1700 2100 0 0",
+                                                "set runaway_takeoff_prevention = OFF",
+                                                "set debug_mode = AUTOPILOT_HEADING", "set deadband = 3",
+                                                "set yaw_deadband = 3", "feature -GPS", "aux 2 11 2 1700 2100 0 0")]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("heading hold checks have stick deadbands and record the heading controller",
+          "debug_mode set to AUTOPILOT_HEADING" in replies[3] and "yaw_deadband set to 3" in replies[5], repr(replies))
+    proc, sock = start(image, store, extra=sim_link)
+    receiver = Receiver()
+    receiver.channels[5], receiver.channels[6] = 172, 172
+    receiver.start()
+    feed = RateFeed()
+    feed.start()
+
+    def mode_shown(box=5):
+        """Whether the status reply's flags have MAG mode, or another box, by its place among the box ids."""
+        ids, status = msp(sock, 119), msp(sock, 101)
+        return bool(ids and status and box in ids and int.from_bytes(status[6:10], "little") >> ids.index(box) & 1)
+
+    def yaw_correction():
+        """How far the motor values turn a quad about its yaw axis, in microseconds."""
+        rear_right, front_right, rear_left, front_left = motor_values(sock)
+        return (front_right + rear_left - rear_right - front_left) // 4
+    try:
+        time.sleep(8.0)
+        idle = debug_values(sock)
+        ack = msp(sock, 35, bytes([1, 5, 1, 32, 48]))
+        started, running = until(lambda: debug_values(sock), lambda d: len(d) == 8 and d[7] == 4, wait=3.0)
+        arming_free(sock)
+        receiver.channels[4] = 1811
+        time.sleep(1.0)
+        armed, status = arm_flag(sock)
+        receiver.channels[2] = 992
+        time.sleep(1.0)
+        feed.heading = 30.0
+        time.sleep(1.5)
+        off_shown, off = mode_shown(), yaw_correction()
+        receiver.channels[5] = 1811
+        on_shown = until(mode_shown, lambda shown: shown, wait=3.0)[0]
+        level = yaw_correction()
+        feed.heading = 60.0
+        right_held, right = until(yaw_correction, lambda y: abs(y) > 40, wait=5.0)
+        held = debug_values(sock)
+        feed.heading = 0.0
+        left_held, left = until(yaw_correction, lambda y: abs(y) > 40 and (y > 0) != (right > 0), wait=8.0)
+        receiver.channels[3] = 172
+        feed.heading = 300.0
+        time.sleep(1.0)
+        receiver.channels[3] = 992
+        taken, new = until(lambda: debug_values(sock), lambda d: len(d) == 8 and abs(d[2]) <= 10, wait=4.0)
+        feed.heading = 330.0
+        turned = until(lambda: debug_values(sock), lambda d: len(d) == 8 and abs(d[2] - 300) <= 20, wait=4.0)
+        receiver.channels[6] = 1811
+        position = until(lambda: mode_shown(11), lambda shown: shown, wait=3.0)[0]
+        steering = yaw_correction()
+        feed.heading = 270.0
+        followed, other = until(yaw_correction, lambda y: abs(y) > 40 and (y > 0) != (steering > 0), wait=8.0)
+        feed.heading = 303.0
+        time.sleep(0.5)
+        msp(sock, 35, bytes([1, 5, 1, 48, 48]))
+        gone = until(mode_shown, lambda shown: not shown, wait=3.0)[0]
+        first = yaw_correction()
+        time.sleep(1.5)
+        drift = yaw_correction() - first
+        msp(sock, 35, bytes([1, 5, 1, 32, 48]))
+        again = until(mode_shown, lambda shown: shown, wait=3.0)[0]
+        receiver.channels[6] = 172
+        until(lambda: mode_shown(11), lambda shown: not shown, wait=3.0)
+        receiver.channels[5] = 172
+        released = until(mode_shown, lambda shown: not shown, wait=3.0)[0]
+        time.sleep(0.5)
+        before = yaw_correction()
+        receiver.channels[3] = 172
+        time.sleep(0.5)
+        stick = yaw_correction() - before
+        receiver.channels[3] = 992
+        receiver.channels[2], receiver.channels[4] = 172, 172
+        time.sleep(1.0)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        cli(sock, "aux 1 0 0 900 900 0 0")
+        without = cli(sock, "tasks", wait=1.5)
+        cli(sock, "aux 1 5 1 1700 2100 0 0")
+        time.sleep(0.5)
+        with_range = cli(sock, "tasks", wait=1.5)
+    finally:
+        feed.stop.set()
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+    check("mode range written over MSP starts the heading hold task",
+          len(idle) == 8 and idle[7] == 0 and ack == b"" and started, repr((idle, ack, running)))
+    check("craft arms for its heading hold", armed, repr(status))
+    check("craft without MAG mode leaves its heading alone", not off_shown and abs(off) < 10, repr((off_shown, off)))
+    check("MAG mode takes the present heading", on_shown and abs(level) < 10, repr((on_shown, level)))
+    check("craft turned to the right in MAG mode steers back",
+          right_held and len(held) == 8 and abs(held[2] - 300) <= 20, repr((right, held)))
+    check("craft turned to the left in MAG mode steers the other way", left_held, repr((right, left)))
+    check("heading error to the right acts as a yaw stick to the left", abs(stick) > 40 and (stick > 0) == (right > 0),
+          repr((right, stick)))
+    check("yaw stick takes a new heading in MAG mode", taken and turned[0], repr((new, turned[1])))
+    check("heading hold goes on under POSHOLD without its task", position and followed,
+          repr((position, steering, other)))
+    check("MAG range removed under POSHOLD leaves no yaw rate behind", gone and abs(drift) < 30,
+          repr((gone, first, drift)))
+    check("MAG mode ends with its switch", again and released, repr((again, released)))
+    check("mode range from the command line stops and starts the heading hold task",
+          "MAGHOLD" not in without and "MAGHOLD" in with_range, repr((without[-400:], with_range[-400:])))
 
 
 def optical_flow_velocity_checks(image, work):
@@ -7527,6 +7658,8 @@ class Checks:
         chirp_checks(image, work)
         settings_in_flight_checks(image, work)
         saved_settings_checks(image, work)
+        if contains("Compass"):
+            heading_hold_checks(image, work)
         rangefinder_altitude_checks(image, work)
         optical_flow_velocity_checks(image, work)
         battery_profile_checks(image, work)
