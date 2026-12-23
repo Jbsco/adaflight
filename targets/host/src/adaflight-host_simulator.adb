@@ -190,13 +190,16 @@ package body Adaflight.Host_Simulator is
                Arrival : constant Ada.Real_Time.Time :=
                  (if Arrived then Last_Arrival + (Now - Last_Arrival) * K / Count else Now);
                Stamp   : constant Interfaces.Unsigned_64 := Micros_At (Arrival);
+               Step_S  : constant Long_Float := Batch (K).Timestamp - FDM.Last_Timestamp;
             begin
                Adaflight.Sim_FDM.Step (FDM, Batch (K), Bridge, Stamp, Stamp, Spec_At (Arrival), F);
-               Adaflight.Host_Clock.Set_Rate (Float (FDM.Sim_Rate));
                case F.Kind is
                   when Adaflight.Sim_FDM.Timeout =>
                      Send_Motor_Packets;
                   when Adaflight.Sim_FDM.Update =>
+                     if Step_S > 0.0 and then Step_S < 0.02 then
+                        Adaflight.Host_Clock.Set_Rate (FDM.Sim_Rate, Interfaces.Unsigned_64 (Step_S * 1.0e9));
+                     end if;
                      Feed_Gyro := F.Gyro;
                      Feed_Acc := F.Acc;
                      Feed_Mag := F.Mag;

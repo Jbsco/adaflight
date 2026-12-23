@@ -4481,6 +4481,59 @@ def cli(sock, line, wait=0.8):
     return read_all(sock, wait).decode(errors="replace")
 
 
+def simulator_pair_checks(image, work):
+    """Simulator packets that a busy host delivers in pairs: two packets 0.3 ms apart look like a simulator more than
+    thirty times as fast as real time. The image's clock follows real time after one pair, and with a pair every 60 ms
+    it does not run ahead."""
+    proc, sock = start(image, os.path.join(work, "simpair.bin"), extra={"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1"})
+    out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    done = threading.Event()
+    stamp = 0.0
+
+    def pair():
+        nonlocal stamp
+        for _ in range(2):
+            out.sendto(struct.pack("<18d", stamp, 0.0, 0.0, 0.0, 0.0, 0.0, -9.80665, 1.0, *[0.0] * 10),
+                       ("127.0.0.1", 9003))
+            stamp += 0.01
+            until_time = time.perf_counter() + 0.0003
+            while time.perf_counter() < until_time:
+                pass
+
+    def feed():
+        while not done.is_set():
+            pair()
+            time.sleep(0.06)
+
+    def uptime():
+        asked = time.monotonic()
+        found = re.search(r"System Uptime: (\d+)", cli(sock, "status", wait=1.0))
+        return (int(found.group(1)) if found else None), asked
+
+    def growth(act, seconds):
+        """How far the image's uptime and real time go on over an act and that many seconds."""
+        first, started = uptime()
+        act()
+        time.sleep(seconds)
+        second, ended = uptime()
+        return (None if first is None or second is None else second - first), round(ended - started, 2)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        grown, real = growth(pair, 3.0)
+        check("one pair of simulator packets leaves the image's clock at real time",
+              grown is not None and abs(grown - real) <= 2.0, repr((grown, real)))
+        grown, real = growth(threading.Thread(target=feed, daemon=True).start, 5.0)
+        check("simulator packets in pairs do not drive the image's clock ahead",
+              grown is not None and grown <= 1.5 * real + 1.0, repr((grown, real)))
+    finally:
+        done.set()
+        stop(proc)
+        sock.close()
+        out.close()
+
+
 class Checks:
     """The smoke's checks in runs that each take the image and a work directory for their files. The runs on the
     first store share its configuration from one to the next, so they go in one part and in their order; every
@@ -5357,6 +5410,7 @@ class Checks:
                 sock.close()
                 sim.close()
         simulator_gap_checks()
+        simulator_pair_checks(image, work)
         # Battery profile on the OSD: the battery profile name element shows the selected profile's number and
         # then its name.
         def osd_battery_profile_checks():
