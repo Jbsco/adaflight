@@ -854,12 +854,21 @@ package body Adaflight.STM32.Gyro_Chip is
       Raw := (S.Acc_Raw (0), S.Acc_Raw (1), S.Acc_Raw (2));
    end Read_Acc;
 
-   function Mode return Read_Mode is
-     (case States (Active).Mode is
+   function Mode_At (P : Gyro_Position) return Read_Mode is
+     (case States (P).Mode is
          when Layer.EXTI_Init    => Interrupt_Init,
          when Layer.EXTI_Int_DMA => Interrupt_DMA,
          when Layer.EXTI_Int     => Interrupt,
          when Layer.EXTI_No_Int  => No_Interrupt);
+
+   function Mode return Read_Mode is (Mode_At (Active));
+
+   function Link_Of (Position : Natural) return Link is
+     (if Position in Gyro_Position and then Devices (Position).Attached
+      then (Bus     => SPI.Bus'Pos (Devices (Position).Bus) + 1,
+            Devices => SPI.Devices (Devices (Position).Bus),
+            Mode    => Mode_At (Position))
+      else (others => <>));
 
    function Interrupt_Count return Unsigned_32 is (States (Active).Detected_EXTI);
 
