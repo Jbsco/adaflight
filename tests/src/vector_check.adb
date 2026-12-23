@@ -34079,7 +34079,6 @@ procedure Vector_Check is
       Baro            => <>,
       Mag             => <>,
       Raw_Gyro_ICM456 => False,
-      Interactive     => False,
       DMA_Owners      => <>,
       Pacers          => <>,
       Timer_Owners    => <>,
@@ -34852,7 +34851,8 @@ procedure Vector_Check is
                CLI_Env.Motors := MSP_Motors;
                CLI_Env.Motor_Device := MSP_Motor_Kind;
                CLI_Env.Three_D := MSP_Three_D;
-               CLI.Process_Line (CLI_Reply, CLI_Config, Command, Ports, CLI_Env, CLI_Board, CLI_Sched, CLI_Changes);
+               CLI.Process_Line
+                 (CLI_Reply, CLI_Config, Command, Ports, CLI_Env, False, CLI_Board, CLI_Sched, CLI_Changes);
                if CLI_Changes.Motor and then CLI_Changes.Every_Motor then
                   for M in 0 .. CLI_Env.Motors - 1 loop
                      CLI_Disarmed (M) := CLI_Changes.Motor_Value;
@@ -42912,10 +42912,10 @@ procedure Vector_Check is
                                   Port    => Natural (S.Ports (P).Port));
             end if;
          end loop;
-         CLI.Process_Line (Reply, Config, "timer show", Ports, Env, Board, Sched, Changes);
+         CLI.Process_Line (Reply, Config, "timer show", Ports, Env, False, Board, Sched, Changes);
          Record_Text ("bbsetup.timer_show", Str (129), Bars (Ada.Strings.Unbounded.To_String (Reply.Target.Text)));
          Reply.Target.Text := Ada.Strings.Unbounded.Null_Unbounded_String;
-         CLI.Process_Line (Reply, Config, "dma show", Ports, Env, Board, Sched, Changes);
+         CLI.Process_Line (Reply, Config, "dma show", Ports, Env, False, Board, Sched, Changes);
          Record_Text ("bbsetup.dma_show", Str (130), Bars (Ada.Strings.Unbounded.To_String (Reply.Target.Text)));
       end;
    end Check_BB_Setup_Line;
@@ -42950,7 +42950,7 @@ procedure Vector_Check is
          Sched   : Adaflight.Scheduler.State;
          Changes : CLI.Effects;
       begin
-         CLI.Process_Line (Into, C, Line, Ports, CLI_Identity, B, Sched, Changes);
+         CLI.Process_Line (Into, C, Line, Ports, CLI_Identity, False, B, Sched, Changes);
          Append (Text, Into.Target.Text);
       end Run;
 
