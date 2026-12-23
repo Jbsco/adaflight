@@ -2356,9 +2356,10 @@ def pid_disarm_checks(image, work):
         threading.Thread(target=feed_sim, daemon=True).start()
         try:
             time.sleep(8.0)
+            arming_free(sock)
             receiver.channels = rest + [1811] + [992] * 11
-            time.sleep(1.5)
-            before = armed_and_reasons()
+            time.sleep(1.0)
+            _, before = until(armed_and_reasons, lambda v: v[0] == 1, wait=8.0)
             event(receiver, feed)
             time.sleep(0.5)
             return before, armed_and_reasons()
@@ -2433,10 +2434,10 @@ def acro_trainer_checks(image, work):
     threading.Thread(target=trainer_feed, daemon=True).start()
     try:
         time.sleep(8.0)
+        arming_free(sock)
         receiver.channels = [992, 992, 172, 992, 1811, 172] + [992] * 10
-        time.sleep(1.5)
-        status = msp(sock, 150)
-        armed = bool(status and len(status) > 6 and status[6] & 1)
+        time.sleep(1.0)
+        armed, status = arm_flag(sock)
         receiver.channels[0] = 1400
         time.sleep(1.0)
         idle = debug_values(sock)
@@ -2494,10 +2495,10 @@ def chirp_checks(image, work):
     threading.Thread(target=chirp_feed, daemon=True).start()
     try:
         time.sleep(8.0)
+        arming_free(sock)
         receiver.channels = [992, 992, 172, 992, 1811, 172] + [992] * 10
-        time.sleep(1.5)
-        status = msp(sock, 150)
-        armed = bool(status and len(status) > 6 and status[6] & 1)
+        time.sleep(1.0)
+        armed, status = arm_flag(sock)
         idle = debug_values(sock)
         receiver.channels[5] = 1811
         swept, early = until(lambda: debug_values(sock), lambda d: len(d) == 8 and d[1] == 0 and d[2] > 0, wait=3.0)
@@ -2567,10 +2568,10 @@ def optical_flow_velocity_checks(image, work):
     try:
         time.sleep(8.0)
         idle = debug_values(sock)
+        arming_free(sock)
         receiver.channels = [992, 992, 172, 992, 1811] + [992] * 11
-        time.sleep(1.5)
-        status = msp(sock, 150)
-        armed = bool(status and len(status) > 6 and status[6] & 1)
+        time.sleep(1.0)
+        armed, status = arm_flag(sock)
         fused, values = until(lambda: debug_values(sock),
                               lambda d: len(d) == 8 and 100 <= math.hypot(d[2], d[3]) <= 250, wait=3.0)
     finally:
@@ -4295,6 +4296,25 @@ def until(probe, ok, wait=10.0):
     return ok(value), value
 
 
+def arming_reasons(sock):
+    """The reasons against arming in the status reply, a bit each, or None without a whole reply."""
+    status = msp(sock, 150)
+    if status is None or len(status) < 16 or len(status) < 21 + status[15]:
+        return None
+    return int.from_bytes(status[17 + status[15]:21 + status[15]], "little")
+
+
+def arming_free(sock, wait=20.0):
+    """Waits until nothing keeps the craft from arming, for a check that raises the arm switch next. A switch that rises
+    while a reason is left becomes one itself, and the craft then stays disarmed until it falls again."""
+    return until(lambda: arming_reasons(sock), lambda r: r == 0, wait)
+
+
+def arm_flag(sock, wait=8.0):
+    """Waits until the status reply names the craft armed, and returns the verdict with that reply."""
+    return until(lambda: msp(sock, 150), lambda s: bool(s and len(s) > 6 and s[6] & 1), wait)
+
+
 def stick_gesture(receiver, probe, ok, wait, tries=3):
     """The menu's stick gesture, pitch up with yaw left for 0.3 s and the sticks back at rest, repeated while the
     probe's value does not satisfy ok within the wait: an image short of processor time can miss one gesture.
@@ -5096,6 +5116,7 @@ class Checks:
             sticks = [992, 992, 172, 992]
             try:
                 time.sleep(8.0)
+                arming_free(sock)
                 receiver.channels = sticks + [992, 1811] + [992] * 10
                 time.sleep(3.0)
                 beacons, spins = counts()
@@ -5259,6 +5280,7 @@ class Checks:
                 # A loaded host can starve the image or the stick frames for a moment, which blocks the arming for
                 # another reason, so the attempt repeats, up to three times, until both of the guard's lines show.
                 for attempt in range(3):
+                    arming_free(sock)
                     receiver.channels = sticks + [992, 1811] + [992] * 10
                     time.sleep(2.0)
                     receiver.channels = sticks + [1811, 1811] + [992] * 10
@@ -5385,9 +5407,11 @@ class Checks:
                 check("configuration save holds arming for the receiver's recovery",
                       before & 0x4 == 0 and held & 0x4 != 0 and after & 0x4 == 0,
                       repr((hex(before), hex(held), hex(after))))
+                arming_free(sock)
                 receiver.channels = sticks + [1811] + [992] * 11
-                time.sleep(1.5)
-                check("craft arms before the runaway", armed_and_reasons()[0] == 1, repr(armed_and_reasons()))
+                time.sleep(1.0)
+                armed, value = until(armed_and_reasons, lambda v: v[0] == 1, wait=8.0)
+                check("craft arms before the runaway", armed, repr(value))
                 # Ten radians a second of roll with the sticks centred, as a craft that runs away at takeoff.
                 roll_rate[0] = 10.0
                 time.sleep(0.6)
@@ -5576,6 +5600,7 @@ class Checks:
                                                                     for i in (0, 3, 11, 27, 56))
                     check(f"boxes of arming, both holds, failsafe and the autopilot exist for the {part}",
                           arm and alt_hold and pos_hold and failsafe and autopilot, repr(ids))
+                    arming_free(sock)
                     pulses[4] = 1800
                     armed, value = until(state, lambda s: s is not None and s[0] & arm, wait=8.0)
                     check(f"craft arms for the {part}", armed, repr(value))
@@ -5816,6 +5841,7 @@ class Checks:
                     arm, failsafe, rescue, autopilot = (1 << ids.index(i) if i in ids else 0 for i in (0, 27, 46, 56))
                     check(f"boxes of arming, failsafe, GPS rescue and the autopilot exist for the {part}",
                           arm and failsafe and rescue and autopilot, repr(ids))
+                    arming_free(sock)
                     pulses[4] = 1800
                     armed, value = until(state, lambda s: s is not None and s[0] & arm, wait=8.0)
                     check(f"craft arms for the {part}", armed, repr(value))
@@ -6062,6 +6088,7 @@ class Checks:
                 time.sleep(4.0)
                 ids = list(msp(sock, 119) or b"")
                 arm, autopilot = (1 << ids.index(i) if i in ids else 0 for i in (0, 56))
+                arming_free(sock)
                 pulses[4] = 1800
                 armed, value = until(modes, lambda m: m is not None and m & arm, wait=8.0)
                 check("craft arms for the capture in flight", armed and autopilot, repr((value, ids)))
@@ -9822,6 +9849,7 @@ class Checks:
             feeder.start()
             time.sleep(6.0)
             check("craft stays disarmed with the arm switch off", armed() is False, repr(armed()))
+            arming_free(sock)
             arm_sticks[4] = 1800
             passed, value = until(armed, lambda a: a is True, wait=8.0)
             check("arm switch arms the craft under the simulator link", passed, repr(value))
