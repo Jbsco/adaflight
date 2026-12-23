@@ -3,8 +3,8 @@
 --  family's alternate function in open drain with pull-ups, a register read as a write of the register with the
 --  transfer kept open and a read of the bytes ended automatically, and a
 --  register write as one two-byte transfer ended automatically. A missing
---  acknowledge or a wait past the timeout fails the transfer and restarts
---  the peripheral.
+--  acknowledge or a wait past the timeout fails the transfer, which counts as
+--  an error, and the timeout restarts the peripheral.
 with System;
 with Interfaces;
 with Adaflight.I2C_Timing;
@@ -16,6 +16,7 @@ with Adaflight.STM32.I2C.Family;
 package body Adaflight.STM32.I2C is
    package GPIO renames Adaflight.STM32.GPIO;
    subtype Unsigned_32 is Interfaces.Unsigned_32;
+   use type Interfaces.Unsigned_16;
    use type Interfaces.Unsigned_32;
    function Shift_Left (Value : Unsigned_32; Amount : Natural) return Unsigned_32 renames Interfaces.Shift_Left;
 
@@ -71,6 +72,7 @@ package body Adaflight.STM32.I2C is
    Busy                      : constant Unsigned_32 := 2 ** 15;
 
    Running : array (Bus) of Boolean := (others => False);
+   Failed  : Interfaces.Unsigned_16 := 0;
 
    --  The digital filter, written while the peripheral is off, then the
    --  peripheral on.
@@ -108,6 +110,8 @@ package body Adaflight.STM32.I2C is
 
    function Started (B : Bus) return Boolean is (Running (B));
 
+   function Errors return Interfaces.Unsigned_16 is (Failed);
+
    --  The transfer's control word for a device: its address, the byte count
    --  and the direction, with the end automatic when asked.
    function Control (Address : Byte; Count : Natural; Reading : Boolean; Auto : Boolean) return Unsigned_32 is
@@ -115,7 +119,7 @@ package body Adaflight.STM32.I2C is
       or (if Reading then Read_Request else 0) or (if Auto then Auto_End else 0) or Start);
 
    --  Wait for any of the flags, failing at a missing acknowledge or the
-   --  timeout; the failure restarts the peripheral, which clears its state.
+   --  timeout; the timeout restarts the peripheral, which clears its state.
    procedure Wait (B : Bus; Flags : Unsigned_32; OK : out Boolean) is
       Regs  : Registers with Import, Address => Base (B);
       Since : constant Unsigned_32 := Adaflight.STM32.Time.Micros;
@@ -123,6 +127,7 @@ package body Adaflight.STM32.I2C is
       loop
          if (Regs.ISR and Not_Acknowledged) /= 0 then
             Regs.ICR := Not_Acknowledged or Stop_Detected;
+            Failed := Failed + 1;
             OK := False;
             return;
          end if;
@@ -133,6 +138,7 @@ package body Adaflight.STM32.I2C is
          if Adaflight.STM32.Time.Micros - Since > Timeout_Us then
             Regs.CR1 := 0;
             Switch_On (B);
+            Failed := Failed + 1;
             OK := False;
             return;
          end if;

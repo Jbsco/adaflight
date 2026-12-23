@@ -2103,6 +2103,7 @@ package body Adaflight.STM32.Flight is
       Env.Status.Uptime_Ms := Now_Ms;
       Ctx.Out_Views.State.Status.PID_Delta_Us := Scheduler.Task_Delta_Time (Sched, Scheduler.PID);
       Ctx.Out_Views.State.Status.Load_Percent := Unsigned_16 (Sched.Average_Load_Percent);
+      Ctx.Out_Views.State.Status.I2C_Errors := Adaflight.STM32.I2C.Errors;
       Ctx.Out_Views.State.Debug := Adaflight.MSP_Out.Debug_Values (Adaflight.STM32.Debug_Values.State.Data);
       Env.Gyros (0).Mode := Gyro_Mode;
       Env.SD_Card := SD_Status;
@@ -2269,6 +2270,7 @@ package body Adaflight.STM32.Flight is
       Env.Three_D := (Runtime_Features and Adaflight.Config_Fix.Feature_3D) /= 0;
       Report_Smoothing;
       Env.Status.Clock := Adaflight.STM32.RTC.Running;
+      Env.Status.I2C_Errors := Adaflight.STM32.I2C.Errors;
    end Report_Environment;
 
    --  Before a restart that the command line asks for: its last text sent,
