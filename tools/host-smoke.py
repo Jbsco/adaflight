@@ -3216,6 +3216,7 @@ def failure_mode_checks(image, work):
         leds_before = len(stamps(log, led))
         beeps_before = len(stamps(store + ".beeper.txt"))
         sock.sendall(b"save\r\n")
+        answer = read_all(sock, 3.0)
         try:
             code = proc.wait(timeout=75)
         except subprocess.TimeoutExpired:
@@ -3233,6 +3234,7 @@ def failure_mode_checks(image, work):
           len(beeps) == 20 and all(s in (9, 10) for s in beeps[0::2]) and all(s == 12 for s in beeps[1::2]),
           repr(beeps))
     check("the failure mode ends in a restart into the bootloader", code == 2, repr(code))
+    check("a save to such a store is echoed and gets no answer", answer == b"save\r\n", repr(answer))
 
 
 def hott_checks(image, work):

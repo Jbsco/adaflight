@@ -12,9 +12,9 @@
 --  seconds after its entry. A command that leaves the command line or
 --  restarts the board closes the session, so nothing follows its text. A step
 --  runs one line at most, so the board applies that line's effects before the
---  next line runs. The completion lists only the names that match the typed text;
---  the reference lists every name between its first and last match (finding
---  F286).
+--  next line runs, and Put_Line_End then ends its answer. The completion lists
+--  only the names that match the typed text; the reference lists every name
+--  between its first and last match (finding F286).
 with Adaflight.Bytes; use Adaflight.Bytes;
 
 generic
@@ -46,8 +46,8 @@ package Adaflight.Command_Line.Terminal with SPARK_Mode is
 
    --  The first bytes waiting on the port, each taken as the reference's poll
    --  takes it, up to the end of a line or of the session. Consumed counts
-   --  them. Changes has that line's effects, with the leave and the restart
-   --  the session itself asks for.
+   --  them. Changes has that line's effects, with the leave, the restart and
+   --  the prompt the session itself asks for.
    procedure Process
      (T        : in out Session;
       Into     : in out Output;
