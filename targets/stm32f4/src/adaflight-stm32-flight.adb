@@ -6261,8 +6261,12 @@ package body Adaflight.STM32.Flight is
       Adaflight.STM32.RunCam.Init (Config, Adaflight.STM32.Time.Millis);
       Ctx.Out_Views.State.Status.Sensors (Adaflight.MSP_Out.GPS) := Adaflight.STM32.GPS.Current.Present;
       Ctx.Out_Views.State.Status.Sensors (Adaflight.MSP_Out.Rangefinder) := Adaflight.STM32.Rangefinder.Detected;
-      Ctx.Out_Views.Hardware.Detected (Adaflight.MSP_Hardware_Out.Rangefinder) :=
-        (if Adaflight.STM32.Rangefinder.Detected then Config.Rangefinder_Config.Rangefinder_Hardware else 0);
+      Env.Rangefinder :=
+        (Detected => Adaflight.STM32.Rangefinder.Detected,
+         Hardware => (if Adaflight.STM32.Rangefinder.Detected then Config.Rangefinder_Config.Rangefinder_Hardware
+                      else 0),
+         Bus      => (Kind => CLI.No_Bus, Number => 0, Address => 0));
+      Ctx.Out_Views.Hardware.Detected (Adaflight.MSP_Hardware_Out.Rangefinder) := Env.Rangefinder.Hardware;
       Pilot_Facts := (Sensors        => (Gyro => Selection.Found, Acc => Gyro_Report.Acc_Found,
                                          Baro => Adaflight.STM32.Baro.Detected,
                                          Mag  => Adaflight.STM32.Compass.Detected),
