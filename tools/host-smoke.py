@@ -2524,6 +2524,237 @@ def chirp_checks(image, work):
     check("chirp takes pitch once its box goes off and on again", moved, repr(pitch))
 
 
+class RateFeed(threading.Thread):
+    """A level craft's sensors over the simulator link at 100 Hz, with its roll and yaw rates in rad/s."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.roll = self.yaw = 0.0
+        self.stop = threading.Event()
+
+    def run(self):
+        tick = 0
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sim:
+            while not self.stop.is_set():
+                sim.sendto(struct.pack("<18d", tick * 0.01, self.roll, 0.0, self.yaw, 0.0, 0.0, -9.80665, 1.0, 0.0,
+                                       0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), ("127.0.0.1", 9003))
+                tick += 1
+                time.sleep(0.01)
+
+
+def motor_values(sock):
+    """The four motor values of the MSP motor reply, zeros without one."""
+    reply = msp(sock, 104)
+    return [int.from_bytes(reply[i:i + 2], "little") for i in range(0, 8, 2)] if reply and len(reply) >= 8 else [0] * 4
+
+
+def roll_correction(sock):
+    """How far the motor values turn a quad about its roll axis, in microseconds."""
+    rear_right, front_right, rear_left, front_left = motor_values(sock)
+    return abs(rear_left + front_left - rear_right - front_right) // 2
+
+
+def roll_corrections(sock, seconds):
+    """The least and the largest roll correction over that time."""
+    end = time.time() + seconds
+    seen = [roll_correction(sock)]
+    while time.time() < end:
+        seen.append(roll_correction(sock))
+    return min(seen), max(seen)
+
+
+def settings_in_flight_checks(image, work):
+    """Settings that change on an armed craft, over the simulator link and a configuration store of its own. A rate
+    profile selected over MSP and an adjustment on AUX3 bring their throttle curves. A steady roll rate builds up an
+    integral correction, which an adjustment step on AUX2 and MSP writes of PID gains, advanced PID settings and
+    filters keep. The filter write moves the gyro's dynamic lowpass at a steady throttle. Yaw spin recovery leaves
+    roll alone from 870 degrees per second of yaw, 200 past the maximum rate. An adjustment on AUX4 lowers that."""
+    store = os.path.join(work, "settings-in-flight.bin")
+    sim_link = {"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1"}
+    proc, sock = start(image, store, extra=sim_link)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in ("set rx_uart = UART3", "aux 0 0 0 1700 2100 0 0",
+                                                "adjrange 0 0 1 900 2100 1 1 0 0", "set runaway_takeoff_prevention = OFF",
+                                                "rateprofile 1", "set thr_expo = 100", "rateprofile 0",
+                                                "adjrange 1 0 2 900 2100 3 2 50 50",
+                                                "adjrange 2 0 3 900 2100 5 3 47 20", "set debug_mode = DYN_LPF")]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("settings in flight have adjustments on three switches and a second throttle curve",
+          "adjrange 0 0 1 900 2100 1 1 0 0" in replies[2] and "thr_expo set to 100" in replies[5]
+          and "adjrange 1 0 2 900 2100 3 2 50 50" in replies[7] and "adjrange 2 0 3 900 2100 5 3 47 20" in replies[8]
+          and "debug_mode set to DYN_LPF" in replies[9], repr(replies))
+    proc, sock = start(image, store, extra=sim_link)
+    receiver = Receiver()
+    receiver.channels[6:8] = [172, 1811]
+    receiver.start()
+    feed = RateFeed()
+    feed.start()
+
+    def spinning():
+        """Whether five readings in a row leave roll alone while yaw steers."""
+        seen = [motor_values(sock) for _ in range(5)]
+        return all(abs(m[0] + m[1] - m[2] - m[3]) < 80 and max(m) - min(m) > 400 for m in seen), seen
+    try:
+        time.sleep(8.0)
+        arming_free(sock)
+        receiver.channels[4] = 1811
+        time.sleep(1.0)
+        armed, status = arm_flag(sock)
+        receiver.channels[2] = 580
+        time.sleep(1.0)
+        first = motor_values(sock)
+        msp(sock, 210, bytes([0x80 | 1]))
+        time.sleep(1.0)
+        second = motor_values(sock)
+        msp(sock, 210, bytes([0x80]))
+        time.sleep(1.0)
+        back = motor_values(sock)
+        receiver.channels[6] = 1811
+        time.sleep(1.0)
+        curved = motor_values(sock)
+        receiver.channels[6] = 172
+        time.sleep(1.0)
+        flat = motor_values(sock)
+        receiver.channels[2] = 992
+        feed.roll = 0.2
+        time.sleep(3.0)
+        built, _ = roll_corrections(sock, 0.3)
+        rate = msp(sock, 111)
+        receiver.channels[5] = 1811
+        stepped, _ = roll_corrections(sock, 1.2)
+        receiver.channels[5] = 992
+        new_rate = msp(sock, 111)
+        ack = msp(sock, 202, msp(sock, 112))
+        written, _ = roll_corrections(sock, 1.0)
+        advanced_ack = msp(sock, 95, msp(sock, 94))
+        advanced, _ = roll_corrections(sock, 1.0)
+        wide = debug_values(sock)
+        filters = msp(sock, 92)
+        filter_ack = msp(sock, 93, filters[:31] + (300).to_bytes(2, "little") + filters[33:])
+        filtered, _ = roll_corrections(sock, 1.0)
+        narrow = debug_values(sock)
+        feed.yaw = 14.8
+        time.sleep(0.5)
+        turning, _ = roll_corrections(sock, 0.3)
+        feed.yaw = 15.7
+        time.sleep(0.5)
+        spun = spinning()
+        feed.yaw = 10.5
+        ended, after = until(lambda: roll_correction(sock), lambda part: part > 100, wait=6.0)
+        receiver.channels[7] = 172
+        slowed = until(spinning, lambda seen: seen[0], wait=4.0)
+        feed.yaw = 0.0
+        settled, last = until(lambda: roll_correction(sock), lambda part: part > 0.8 * built, wait=6.0)
+    finally:
+        feed.stop.set()
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+    check("craft arms for its settings in flight", armed, repr(status))
+    check("rate profile selected over MSP in flight brings its throttle curve",
+          sum(second) - sum(first) > 300 and abs(sum(back) - sum(first)) < 100, repr((first, second, back)))
+    check("throttle expo adjustment in flight brings its throttle curve",
+          sum(curved) - sum(back) > 300 and abs(sum(flat) - sum(back)) < 100, repr((back, curved, flat)))
+    check("steady roll rate builds up a motor correction", built > 150, repr(built))
+    check("adjustment step in flight keeps the motor correction",
+          rate is not None and new_rate is not None and new_rate[0] > rate[0] and stepped > 0.8 * built,
+          repr((rate and rate[0], new_rate and new_rate[0], built, stepped)))
+    check("PID write in flight keeps the motor correction", ack == b"" and written > 0.8 * built, repr((ack, built, written)))
+    check("advanced PID write in flight keeps the motor correction",
+          advanced_ack == b"" and advanced > 0.8 * built, repr((advanced_ack, built, advanced)))
+    check("filter write in flight keeps the motor correction",
+          filter_ack == b"" and filtered > 0.8 * built, repr((filter_ack, built, filtered)))
+    check("filter write in flight moves the dynamic lowpass to its new range at a steady throttle",
+          len(wide) == 8 and len(narrow) == 8 and wide[2] > 350 and 250 <= narrow[2] <= 300, repr((wide, narrow)))
+    check("yaw rate of 848 degrees per second keeps the roll correction", turning > 100, repr((built, turning)))
+    check("yaw rate of 900 degrees per second starts yaw spin recovery, which leaves roll alone", spun[0],
+          repr(spun[1]))
+    check("yaw spin recovery ends at 602 degrees per second", ended, repr((built, after)))
+    check("yaw rate adjustment in flight starts yaw spin recovery at 602 degrees per second", slowed[0],
+          repr(slowed[1][1]))
+    check("yaw spin recovery ends with the spin", settled, repr((built, last)))
+
+
+def saved_settings_checks(image, work):
+    """Settings that a craft takes into use without a restart, over the simulator link and a configuration store of its
+    own. A roll deadband of 32 microseconds, written and saved over MSP before arming, ignores a stick 20 microseconds
+    off its centre and follows one 60 off. An advanced PID write in flight sets I term relax to 1 Hz: its filter then
+    lags a full roll step for longer than at 15 Hz."""
+    store = os.path.join(work, "saved-settings.bin")
+    sim_link = {"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1"}
+    proc, sock = start(image, store, extra=sim_link)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in ("set rx_uart = UART3", "aux 0 0 0 1700 2100 0 0",
+                                                "set runaway_takeoff_prevention = OFF", "set debug_mode = ITERM_RELAX")]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("saved settings show the I term relax debug values", "debug_mode set to ITERM_RELAX" in replies[3],
+          repr(replies))
+    proc, sock = start(image, store, extra=sim_link)
+    receiver = Receiver()
+    receiver.start()
+    feed = RateFeed()
+    feed.start()
+
+    def lags():
+        """How many of 100 debug replies, asked for 10 milliseconds apart, show the relax filter over 40 degrees per
+        second behind a full roll step."""
+        receiver.channels[0] = 1811
+        for _ in range(100):
+            sock.sendall(msp_frame(254))
+            time.sleep(0.01)
+        replies = read_all(sock, 0.5).split(b"$M>\x10\xfe")[1:]
+        receiver.channels[0] = 992
+        time.sleep(1.0)
+        return sum(int.from_bytes(reply[:2], "little", signed=True) > 40 for reply in replies)
+    try:
+        time.sleep(8.0)
+        deadbands = msp(sock, 125)
+        ack = msp(sock, 218, bytes([32]) + deadbands[1:])
+        saved = msp(sock, 250)
+        time.sleep(1.0)
+        arming_free(sock)
+        receiver.channels[4] = 1811
+        time.sleep(1.0)
+        armed, status = arm_flag(sock)
+        receiver.channels[2] = 992
+        time.sleep(1.0)
+        receiver.channels[0] = 1024
+        _, inside = roll_corrections(sock, 3.0)
+        receiver.channels[0] = 1088
+        time.sleep(2.0)
+        outside, _ = roll_corrections(sock, 1.0)
+        receiver.channels[0] = 992
+        time.sleep(1.0)
+        fast = lags()
+        advanced = msp(sock, 94)
+        advanced_ack = msp(sock, 95, advanced[:46] + bytes([1]) + advanced[47:])
+        slow = lags()
+    finally:
+        feed.stop.set()
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+    check("craft arms with its saved deadband", armed and ack == b"" and saved == b"", repr((status, ack, saved)))
+    check("roll stick inside a deadband saved over MSP does not turn the craft", inside < 20, repr(inside))
+    check("roll stick outside a deadband saved over MSP turns the craft", outside > 60, repr(outside))
+    check("I term relax cutoff written in flight slows its filter down",
+          advanced[46] == 15 and advanced_ack == b"" and 0 < fast < 15 and slow > 25, repr((advanced[46], fast, slow)))
+
+
 def optical_flow_velocity_checks(image, work):
     """Optical flow velocity in the position estimate, over a configuration store of its own: a UP-T1 module on
     UART4 sends 150 cm with flow integrals, optical flow as the only position source and the velocity debug values.
@@ -7187,6 +7418,8 @@ class Checks:
             mass_storage_checks(image, store, chip, work)
         acro_trainer_checks(image, work)
         chirp_checks(image, work)
+        settings_in_flight_checks(image, work)
+        saved_settings_checks(image, work)
         rangefinder_altitude_checks(image, work)
         optical_flow_velocity_checks(image, work)
         sim_servo_checks(image, work)
