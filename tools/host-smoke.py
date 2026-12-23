@@ -10289,6 +10289,10 @@ class Checks:
                 try:
                     time.sleep(2.5)
                     done = subprocess.run([client, *words], capture_output=True, text=True, timeout=180)
+                    try:
+                        proc.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        return done.returncode, done.stdout, done.stderr + "(the image did not end)"
                     return done.returncode, done.stdout, done.stderr
                 finally:
                     stop(proc)
