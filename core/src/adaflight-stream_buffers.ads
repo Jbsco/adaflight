@@ -15,9 +15,10 @@ package Adaflight.Stream_Buffers with SPARK_Mode, Pure is
 
    subtype Position is Natural range 0 .. Max_Buffer + 1;
 
+   --  Its components are aliased for a smaller image (DESIGN.md D1027).
    type Stream is record
-      Next : Position := 0;
-      Last : Position := 0;
+      Next : aliased Position := 0;
+      Last : aliased Position := 0;
    end record
      with Dynamic_Predicate => Stream.Next <= Stream.Last;
 
