@@ -10,9 +10,9 @@ field of any that no source under targets/ names is a reply or a decision that r
 does nothing.
 
 A field counts as named when its path under Out_Views, Effects, Ctx, Inputs or Env appears in a target source
-outside a comment, directly or through a renaming of a record on that path. It also counts when such a record is
-assigned or passed whole, or when the aggregate that Env starts with gives it a value other than a box or its
-declared default. An array of records counts as its elements' fields.
+outside a comment, directly or through a renaming of a record on that path in that source. It also counts when
+such a record is assigned or passed whole, or when the aggregate that Env starts with gives it a value other than
+a box or its declared default. An array of records counts as its elements' fields.
 
 A source that only reads a field names it too, so the check does not show a field that a board reads and no
 longer fills.
@@ -174,8 +174,8 @@ def uses(targets, names):
 
 
 def read(targets, roots):
-    """The paths that the board sources name, directly or through a renaming of a record on them, and the paths
-    of the records that they assign or pass whole."""
+    """The paths that one board source names, directly or through a renaming of a record on them, and the paths
+    of the records that it assigns or passes whole."""
     named, whole, renamed = set(), set(), {}
     for start, path, end in uses(targets, roots):
         named.update(path[:k] for k in range(2, len(path) + 1))
@@ -185,7 +185,7 @@ def read(targets, roots):
     for found in re.finditer(renaming, targets):
         path = next(uses(targets[found.end():found.end() + 200], roots))[1]
         renamed.setdefault(found.group(1), set()).add(path)
-    for _, (name, *rest), end in uses(targets, renamed):
+    for _, (name, *rest), end in uses(targets, renamed) if renamed else ():
         for path in renamed[name]:
             named.update(path + tuple(rest[:k]) for k in range(1, len(rest) + 1))
             if rest and WHOLE.match(targets, end):
@@ -197,7 +197,8 @@ def main():
     if len(sys.argv) != 1 or not PROCESSOR.exists():
         raise SystemExit(__doc__)
     processor = PROCESSOR.read_text()
-    targets = "\n".join(code_of(p.read_text()) for p in sorted(pathlib.Path("targets").glob("*/src/*.ad[sb]")))
+    sources = [code_of(p.read_text()) for p in sorted(pathlib.Path("targets").glob("*/src/*.ad[sb]"))]
+    targets = "\n".join(sources)
     without = set()
     task_init = TASK_INIT.read_text()
     command_line = COMMAND_LINE.read_text()
@@ -205,7 +206,11 @@ def main():
     first = aggregate(targets, start.end()) if start else {}
     records = {"Out_Views": ("Views", processor), "Effects": ("Effects", processor), "Ctx": ("Context", processor),
                "Inputs": ("Inputs", task_init), "Env": ("Environment", command_line)}
-    named, whole = read(targets, records)
+    named, whole = set(), set()
+    for source in sources:
+        found = read(source, records)
+        named |= found[0]
+        whole |= found[1]
     for root, (record, text) in records.items():
         for field, field_type in fields(text, record):
             if (root, field) == ("Ctx", "Out_Views"):
