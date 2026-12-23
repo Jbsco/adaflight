@@ -171,6 +171,8 @@ Each document describes a Betaflight bug that adaflight fixes: the Betaflight ve
 - [Battery profile change leaves sag compensation on the previous warning voltage](battery-profile-sag-compensation.md)
 - [Consumption alarm goes on under a battery profile without a capacity](consumption-alarm-without-capacity.md)
 - [MAG mode has no effect since heading hold moved into the autopilot](mag-mode-flag.md)
+- [Timer channel goes to a second pin's owner](timer-channel-shared-by-pins.md)
+- [Save hides the port of a GPS provider that needs none](gps-port-hidden-by-save.md)
 - [A rescue's maximum altitude can take the altitude from before arming](rescue-max-altitude-arming.md)
 - [Chirp shaping filter with a zero lag or lead](chirp-shaping-zero-cutoff.md)
 - [LPUART1 DMA options on STM32H7 select another peripheral's request](h7-lpuart1-dma-request.md)
