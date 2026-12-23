@@ -12,6 +12,9 @@ After start-up the raw gyro debug values must be the model's. The debug values a
 half an emulated second. The script then reports instructions per task run and their sum per gyro sample, flight loops
 per second and the median of each of the PID loop's four stage times. Stage times run at 100 MIPS. With --budget the run
 fails when the sum per gyro sample exceeds it.
+
+Instructions of an interrupt count apart from those of the task that it falls in, so a task's figure does not depend on
+where interrupts fall. The sum per gyro sample includes them.
 """
 import argparse
 import os
@@ -98,18 +101,25 @@ def script(work, elf, state, raw_mode, mode, entry, returns):
              "sysbus WriteDoubleWord 0x%x %d" % (state, mode), 'emulation RunFor "0.05"']
     # The hooks can start inside a task run, so a return with no entry before it counts for no task.
     lines += ['python "import sys; sys.bench_sum = {}; sys.bench_runs = {}; sys.bench_at = 0; sys.bench_id = -1"',
-              'cpu AddHook 0x%x "import sys; sys.bench_at = self.ExecutedInstructions; '
+              'cpu AddHook 0x%x "import sys; sys.bench_at = self.ExecutedInstructions - sys.irq_sum; '
               'sys.bench_id = int(self.GetRegisterUnsafe(0).RawValue)"' % entry]
+    # A window can start inside an interrupt, so a return without its entry counts nothing.
+    lines += ['python "import sys; sys.irq_sum = sys.irq_runs = sys.irq_depth = sys.irq_at = 0"',
+              'cpu AddHookAtInterruptBegin "import sys; sys.irq_at = sys.irq_at if sys.irq_depth else '
+              'self.ExecutedInstructions; sys.irq_depth += 1; sys.irq_runs += 1"',
+              'cpu AddHookAtInterruptEnd "import sys; sys.irq_sum += self.ExecutedInstructions - sys.irq_at '
+              'if sys.irq_depth == 1 else 0; sys.irq_depth = max(0, sys.irq_depth - 1)"']
+    irq = 'python "import sys; print(\'IRQ %d %d\' % (sys.irq_sum, sys.irq_runs))"'
     for site in returns:
         lines.append('cpu AddHook 0x%x "import sys; sys.bench_sum[sys.bench_id] = sys.bench_sum.get(sys.bench_id, 0) + '
-                     'self.ExecutedInstructions - sys.bench_at; sys.bench_runs[sys.bench_id] = '
+                     'self.ExecutedInstructions - sys.irq_sum - sys.bench_at; sys.bench_runs[sys.bench_id] = '
                      'sys.bench_runs.get(sys.bench_id, 0) + 1"' % site)
-    lines += ['echo "COUNT"', "cpu ExecutedInstructions", "spi1.mpu SampleReads"]
+    lines += [irq, 'echo "COUNT"', "cpu ExecutedInstructions", "spi1.mpu SampleReads"]
     # Without this clear, a run with these hooks does not end within its time limit.
     for _ in range(SAMPLES):
         lines += ["cpu ClearTranslationCache", 'emulation RunFor "%g"' % (WINDOW_S / SAMPLES), 'echo "STAGE"',
                   "sysbus ReadDoubleWord 0x%x" % (state + 4), "sysbus ReadDoubleWord 0x%x" % (state + 8)]
-    lines += ['echo "COUNT"', "cpu ExecutedInstructions", "spi1.mpu SampleReads",
+    lines += [irq, 'echo "COUNT"', "cpu ExecutedInstructions", "spi1.mpu SampleReads",
               'python "import sys; print(\'TASKS \' + \' \'.join(\'%d:%d:%d\' % '
               '(k, sys.bench_sum[k], sys.bench_runs[k]) for k in sorted(sys.bench_sum) if k >= 0))"', "quit"]
     path = os.path.join(work, "bench.resc")
@@ -163,7 +173,8 @@ def main():
     counts = re.findall(r"^COUNT\s*\n(0x[0-9A-Fa-f]+)\s*\n(0x[0-9A-Fa-f]+)", out, re.M)
     stages = re.findall(r"^STAGE\s*\n(0x[0-9A-Fa-f]+)\s*\n(0x[0-9A-Fa-f]+)", out, re.M)
     tasks = re.search(r"^TASKS ([0-9: ]*)$", out, re.M)
-    if not raw or len(counts) != 2 or not stages or not tasks:
+    irqs = [(int(s), int(n)) for s, n in re.findall(r"^IRQ (\d+) (\d+)$", out, re.M)]
+    if not raw or len(counts) != 2 or len(irqs) != 2 or not stages or not tasks:
         print(out[-2000:])
         sys.exit("bench: the Renode run did not finish its readings")
     low, high = (int(word, 16) for word in raw.groups())
@@ -179,9 +190,11 @@ def main():
     for name in ("Gyro", "Filter", "PID"):
         total, count = runs.get(name, (0, 0))
         print("bench: %-6s task %6d instructions per run, %d runs" % (name, total // max(count, 1), count))
-    per_sample = sum(total for total, _ in runs.values()) // gyro_runs
-    print("bench: %d instructions per gyro sample in flight tasks, %d flight loops per second"
-          % (per_sample, gyro_runs / WINDOW_S))
+    in_irqs, irq_runs = irqs[1][0] - irqs[0][0], irqs[1][1] - irqs[0][1]
+    print("bench: interrupts  %6d instructions per run, %d runs" % (in_irqs // max(irq_runs, 1), irq_runs))
+    per_sample = (sum(total for total, _ in runs.values()) + in_irqs) // gyro_runs
+    print("bench: %d instructions per gyro sample, %d of them in interrupts, %d flight loops per second"
+          % (per_sample, in_irqs // gyro_runs, gyro_runs / WINDOW_S))
     rows = [(signed(int(a, 16)), signed(int(a, 16) >> 16), signed(int(b, 16)), signed(int(b, 16) >> 16))
             for a, b in stages]
     for i, name in enumerate(STAGES):
