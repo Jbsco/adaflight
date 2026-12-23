@@ -42880,6 +42880,333 @@ procedure Vector_Check is
       end;
    end Check_BB_Setup_Line;
 
+   --  The command line and the configurator's setting query on a board whose
+   --  hardware has other defaults than the build: both compare with the
+   --  configuration that a reset gives there, and the lines of diff all
+   --  bring a configuration back after that reset.
+   procedure Check_Board_Reset is
+      use Ada.Strings.Unbounded;
+      use type Interfaces.Integer_8;
+      package Groups renames Adaflight.Config_Groups;
+      package Codec renames Adaflight.Config_Codec;
+      package Query renames Adaflight.MSP_CLI_Setting;
+      package Table renames Adaflight.Settings_Table;
+
+      Ports    : constant Adaflight.Serial_Feature_Map.Port_List := (20, 51, 52, 53, 54, 55, 56, 30, 31);
+      Line_End : constant String := (ASCII.CR, ASCII.LF);
+      Built    : Groups.Configuration renames Groups.Defaults;
+      Plain    : CLI.Board_State;
+      Board    : CLI.Board_State;
+      H        : Adaflight.Board_Info.Hardware_Defaults renames Board.Hardware;
+      Fresh    : Groups.Configuration;
+      User     : Groups.Configuration;
+      Replies  : Unbounded_String;
+
+      --  A line run on a board, with its reply added to a text.
+      procedure Run
+        (B : in out CLI.Board_State; C : in out Groups.Configuration; Line : String; Text : in out Unbounded_String)
+      is
+         Into    : CLI.Output;
+         Sched   : Adaflight.Scheduler.State;
+         Changes : CLI.Effects;
+      begin
+         CLI.Process_Line (Into, C, Line, Ports, CLI_Identity, B, Sched, Changes);
+         Append (Text, Into.Target.Text);
+      end Run;
+
+      --  A text's lines run on a board, all but a save.
+      procedure Run_Lines
+        (B : in out CLI.Board_State; C : in out Groups.Configuration; Lines : String; Separator : String;
+         Text : in out Unbounded_String)
+      is
+         First : Positive := Lines'First;
+         Last  : Natural;
+      begin
+         while First <= Lines'Last loop
+            Last := Ada.Strings.Fixed.Index (Lines, Separator, First);
+            Last := (if Last = 0 then Lines'Last else Last - 1);
+            if Lines (First .. Last) /= "save" then
+               Run (B, C, Lines (First .. Last), Text);
+            end if;
+            First := Last + Separator'Length + 1;
+         end loop;
+      end Run_Lines;
+
+      --  The reply to a line that changes nothing.
+      function Reply (B : CLI.Board_State; C : Groups.Configuration; Line : String) return String is
+         Same_Board : CLI.Board_State := B;
+         Same       : Groups.Configuration := C;
+         Text       : Unbounded_String;
+      begin
+         Run (Same_Board, Same, Line, Text);
+         return To_String (Text);
+      end Reply;
+
+      function Errors (Text : String) return Integer_64 is
+        (Integer_64 (Ada.Strings.Fixed.Count (Text, "###") + Ada.Strings.Fixed.Count (Text, "ERR_CMD_NA")));
+
+      --  A configuration's bytes with its timer map in pin order, since a
+      --  pin that the board's map lacks takes the first free slot.
+      function Image (C : Groups.Configuration) return Codec.Data is
+         use type Interfaces.Unsigned_8;
+         R      : Groups.Configuration := C;
+         M      : Groups.Timer_Io_Config_Record_List_21 renames R.Timer_Io_Config;
+         Pin    : Groups.Timer_Io_Config_Record;
+         Result : Codec.Data;
+      begin
+         for Entry_Of_Pin of M loop
+            if Entry_Of_Pin.Io_Tag = 0 then
+               Entry_Of_Pin := (0, 0, 0);
+            end if;
+         end loop;
+         for I in M'First + 1 .. M'Last loop
+            for J in reverse M'First + 1 .. I loop
+               exit when M (J - 1).Io_Tag <= M (J).Io_Tag;
+               Pin := M (J);
+               M (J) := M (J - 1);
+               M (J - 1) := Pin;
+            end loop;
+         end loop;
+         Codec.Encode (R, Result);
+         return Result;
+      end Image;
+
+      --  The lines of diff all, run on the board from another configuration.
+      procedure Check_Replay (Name : String; C : Groups.Configuration) is
+         B        : CLI.Board_State := Board;
+         Restored : Groups.Configuration := Built;
+         Text     : Unbounded_String;
+      begin
+         Restored.Pid_Config.Pid_Process_Denom := 8;
+         Run_Lines (B, Restored, Reply (Board, C, "diff all"), Line_End, Text);
+         Record_Int (Name & ".errors", 0, Errors (To_String (Text)));
+         declare
+            Expected : constant Codec.Data := Image (C);
+            Actual   : constant Codec.Data := Image (Restored);
+         begin
+            for G of Codec.Registry loop
+               declare
+                  subtype Of_Group is Natural range G.Offset .. G.Offset + G.Size - 1;
+                  Same : constant Boolean := Expected (Of_Group) = Actual (Of_Group);
+               begin
+                  if not Same then
+                     Put_Line (Name & ": diff all does not restore group" & G.Number'Image);
+                  end if;
+                  Record_Int (Name & ".groups", 1, Boolean'Pos (Same));
+               end;
+            end loop;
+         end;
+      end Check_Replay;
+
+      --  A setting's name as a request, with the zero at its end.
+      function Request (S : Table.Setting) return Byte_Array is
+         N : constant String := Table.Name (S);
+         R : Byte_Array (0 .. N'Length) := (others => 0);
+      begin
+         for K in N'Range loop
+            R (K - N'First) := Character'Pos (N (K));
+         end loop;
+         return R;
+      end Request;
+
+      --  A setting's value by the configurator's get message.
+      function Value (C : Groups.Configuration; S : Table.Setting) return String is
+         Same : Groups.Configuration := C;
+         R    : Query.Result;
+         Text : Query.Reply_Text;
+      begin
+         Query.Process (Same, Request (S), Ports, False, 1, R, Text);
+         return Text.Text (Table.Name (S)'Length + 4 .. Text.Length);
+      end Value;
+
+      --  The default in a setting's description on the board.
+      function Described_Default (C : Groups.Configuration; S : Table.Setting) return String is
+         Mark : constant String := ASCII.LF & "default=";
+         R    : Query.Result;
+         Info : Query.Info_Reply;
+      begin
+         Query.Setting_Info (C, Board, Request (S), Ports, False, 1, R, Info);
+         declare
+            Text : String (1 .. Info.Length - 2);
+         begin
+            for K in Text'Range loop
+               Text (K) := Character'Val (Info.Data (K + 1));
+            end loop;
+            return Text (Ada.Strings.Fixed.Index (Text, Mark, Text'Last, Ada.Strings.Backward) + Mark'Length
+                         .. Text'Last);
+         end;
+      end Described_Default;
+
+      --  The default that get prints under a setting, none as an empty text.
+      function Printed_Default (C : Groups.Configuration; S : Table.Setting) return String is
+         Mark  : constant String := Line_End & "Default value: ";
+         Text  : constant String := Line_End & Reply (Board, C, "get " & Table.Name (S));
+         First : constant Natural := Ada.Strings.Fixed.Index (Text, Line_End & Table.Name (S) & " = ") + 2;
+         Next  : constant Natural := Ada.Strings.Fixed.Index (Text, Line_End & Line_End, First);
+         Last  : constant Natural := (if Next = 0 then Text'Last else Next + 1);
+         At_Mark : constant Natural := Ada.Strings.Fixed.Index (Text (First .. Last), Mark);
+      begin
+         return (if At_Mark = 0 then "" else Text (At_Mark + Mark'Length .. Last - 2));
+      end Printed_Default;
+
+      --  The default that a diff with defaults prints above a setting, none as an empty text.
+      function Diff_Default (Text : String; S : Table.Setting) return String is
+         Mark  : constant String := Line_End & "#set " & Table.Name (S) & " = ";
+         First : constant Natural := Ada.Strings.Fixed.Index (Text, Mark);
+      begin
+         if First = 0 then
+            return "";
+         end if;
+         return Text (First + Mark'Length .. Ada.Strings.Fixed.Index (Text, Line_End, First + Mark'Length) - 1);
+      end Diff_Default;
+   begin
+      H.Vbat.Io_Tag := 16#32#;
+      H.Current.Io_Tag := 16#31#;
+      H.RSSI.Io_Tag := 16#30#;
+      H.External1.Io_Tag := 16#33#;
+      H.Beeper_Tag := 16#24#;
+      H.Beeper_Inverted := True;
+      H.Beeper_Frequency := 2_500;
+      H.Voltage_Source := 1;
+      H.Current_Source := 1;
+      H.Voltage_Scale := 108;
+      H.Current_Scale := 250;
+      H.OSD_CS_Tag := 16#1F#;
+      H.OSD_SPI_Device := 3;
+      H.SD_SPI_Device := 2;
+      H.SD_Mode := 1;
+      H.SD_CS_Tag := 16#2C#;
+      H.SD_Detect_Tag := 16#27#;
+      H.SD_Detect_Low := True;
+      H.Flash_SPI_Device := 3;
+      H.Flash_CS_Tag := 16#23#;
+      --  No setting names a gyro's alignment, so this board's gyro has none.
+      H.Gyros (0) := (SPI_Device => 1, CS_Tag => 16#14#, EXTI_Tag => 16#34#, Clkin_Tag => 16#2F#, Align => 0,
+                      Custom_Align => (others => 0));
+      H.Blackbox_Device := 1;
+      H.PINIO_Tags := (16#2A#, 16#2B#, 0, 0);
+      H.PINIO_Configs := (129, 1, 1, 1);
+      H.PINIO_Boxes := (0, 40, 255, 255);
+      H.Motor_Tags := (16#20#, 16#21#, 16#13#, 16#12#, 0, 0, 0, 0);
+      H.LED_Strip_Tag := 16#26#;
+      H.PPM_Tag := 16#28#;
+      H.PWM_Tags := (16#36#, 16#37#, 0, 0);
+      H.Baro_Bus_Type := 1;
+      H.Baro_I2C_Device := 1;
+      H.Baro_I2C_Address := 118;
+      H.Baro_SPI_Device := 2;
+      H.Baro_CS_Tag := 16#40#;
+      H.Baro_EOC_Tag := 16#41#;
+      H.Baro_XCLR_Tag := 16#42#;
+      H.Baro_Hardware := 1;
+      H.Mag_Bus_Type := 2;
+      H.Mag_I2C_Device := 2;
+      H.Mag_I2C_Address := 30;
+      H.Mag_SPI_Device := 2;
+      H.Mag_CS_Tag := 16#43#;
+      H.Mag_EXTI_Tag := 16#44#;
+      H.Mag_Align := 3;
+      H.Timer_Map := ((16#20#, 2, 0), (16#21#, 2, 0), (16#13#, 1, 1), (16#12#, 2, 0), (16#36#, 2, 0), (16#18#, 1, 1),
+                      (16#26#, 1, 0), others => (0, 0, 0));
+      H.Camera_Control_Tag := 16#45#;
+      H.ADC_Device := 3;
+      H.ADC_DMA_Options := (-1, 0, 1);
+      H.Voltage_Divider := 11;
+      H.Voltage_Multiplier := 2;
+      H.Current_Offset := -20;
+      H.SPI_Pins := ((16#15#, 16#16#, 16#17#, 1, 0), (16#2D#, 16#2E#, 16#2F#, -1, -1), (16#3A#, 16#3B#, 16#3C#, 0, 1));
+      H.ESC_Serial_Tag := 16#1A#;
+      H.LED0_Tag := 16#25#;
+      H.LED1_Tag := 16#46#;
+      H.LED2_Tag := 16#47#;
+      H.LED_Inversion := 5;
+      H.VTX_CS_Tag := 16#48#;
+      H.VTX_Power_Tag := 16#49#;
+      H.VTX_Clock_Tag := 16#4A#;
+      H.VTX_Data_Tag := 16#4B#;
+      H.VTX_SPI_Device := 2;
+      H.RX_SPI_Protocol := 3;
+      H.RX_SPI_Bus := 2;
+      H.RX_SPI_CS_Tag := 16#50#;
+      H.RX_SPI_EXTI_Tag := 16#51#;
+      H.RX_SPI_Bind_Tag := 16#52#;
+      H.RX_SPI_LED_Tag := 16#53#;
+      H.RX_SPI_LED_Inverted := True;
+      H.ELRS_Reset_Tag := 16#54#;
+      H.ELRS_Busy_Tag := 16#55#;
+      H.CC2500_Chip_Detect := False;
+      H.CC2500_TX_En_Tag := 16#56#;
+      H.CC2500_LNA_En_Tag := 16#57#;
+      H.CC2500_Ant_Sel_Tag := 16#58#;
+      H.MSP_UART := 53;
+      H.MSP_Other_UART := 54;
+      H.MSP_Display_Port_UART := 51;
+      H.RX_UART := 52;
+      H.RX_Provider := 2;
+      H.GPS_UART := 55;
+      H.ESC_Sensor_UART := 56;
+      H.VTX_UART := 30;
+      H.VTX_Type := 3;
+      H.Features := 16#0045_0408#;
+      H.PID_Denom := 2;
+      Fresh := Adaflight.Config_Reset.Reset (Board);
+
+      --  A fresh configuration has the same diff on either board.
+      Record_Text ("boardreset.diff", Reply (Plain, Built, "diff all"), Reply (Board, Fresh, "diff all"));
+      Record_Text
+        ("boardreset.diff", Reply (Plain, Built, "diff all defaults"), Reply (Board, Fresh, "diff all defaults"));
+      Record_Text ("boardreset.dump", Reply (Board, Fresh, "dump all"), Reply (Board, Fresh, "dump all defaults"));
+
+      --  The build's defaults on this board, then a user's configuration with
+      --  a timer pin moved to another slot and each section changed.
+      Check_Replay ("boardreset.built", Built);
+      User := Fresh;
+      Run_Lines
+        (Board, User,
+         "feature -OSD|feature GPS|resource MOTOR 1 C06|resource BEEPER NONE|timer B00 NONE|timer B01 NONE|"
+         & "timer B01 AF2|dma pin B01 0|dma ADC 3 NONE|dma SPI_SDO 1 0|mixer HEX6X|mmix 0 1 -0.5 0.25 1|"
+         & "servo 1 1100 1900 1500 50 -1|smix 0 2 1 100 0 0 100 0|beeper -GYRO_CALIBRATED|beacon RX_LOST|map TAER1234|"
+         & "led 1 1,2:N:C:3|color 2 120,40,143|mode_color 1 2 7|aux 0 1 1 1700 2100 0 0|"
+         & "adjrange 1 0 1 900 2100 3 2 0 0|rxrange 1 1100 1900|rxfail 4 s 1500|vtxtable bands 1|vtxtable channels 8|"
+         & "vtxtable band 1 RACEBAND R FACTORY 5658 5695 5732 5769 5806 5843 5880 5917|vtxtable powerlevels 2|"
+         & "vtxtable powervalues 25 200|vtxtable powerlabels 25 200|vtx 1 2 1 3 1 900 1300|set pid_process_denom = 1|"
+         & "set serialrx_provider = CRSF|set rx_uart = UART4|set craft_name = Test|profile 1|set p_pitch = 60|"
+         & "rateprofile 2|set thr_mid = 40|battery_profile 1|set vbat_min_cell_voltage = 340", "|", Replies);
+      Record_Int ("boardreset.user.lines", 0, Errors (To_String (Replies)));
+      Check_Replay ("boardreset.user", User);
+
+      --  Every setting's default by the query, and by get and diff, which
+      --  print one where the value differs.
+      declare
+         Shown : constant String := Reply (Board, Built, "diff all defaults");
+      begin
+         for S in Table.Setting loop
+            if Table.In_Build (S, False, 1) then
+               declare
+                  Default : constant String := Value (Fresh, S);
+                  Printed : constant String := (if Default = Value (Built, S) then "" else Default);
+               begin
+                  Record_Text ("boardreset.query", Default, Described_Default (Built, S));
+                  Record_Text ("boardreset.get", Printed, Printed_Default (Built, S));
+                  Record_Text ("boardreset.defaults", Printed, Diff_Default (Shown, S));
+               end;
+            end if;
+         end loop;
+      end;
+
+      --  A video transmitter's type under its port.
+      declare
+         Shown : constant String := "set vtx_type = ";
+         Other : Groups.Configuration := Fresh;
+      begin
+         Other.Vtx_Settings_Config.Vtx_Type := Built.Vtx_Settings_Config.Vtx_Type;
+         Record_Int
+           ("boardreset.serial", 0, Integer_64 (Ada.Strings.Fixed.Count (Reply (Board, Fresh, "serial"), Shown)));
+         Record_Int
+           ("boardreset.serial", 1, Integer_64 (Ada.Strings.Fixed.Count (Reply (Board, Other, "serial"), Shown)));
+      end;
+   end Check_Board_Reset;
+
    --  The menu contents: the reference's menus over the configuration on one
    --  display, with the readings the setup popup takes, the keys pressed and
    --  the draws after them, the requests to the runtime and the
@@ -45820,6 +46147,7 @@ begin
    Run (Dir & "/imusim.csv", "imusim");
    Run (Dir & "/dshotread.csv", "dshotread");
    Check_Twiddles;
+   Check_Board_Reset;
    New_Line;
    Put_Line ("case                      cases    exact  max_ulp  tol");
    for C in Tallies.Iterate loop
