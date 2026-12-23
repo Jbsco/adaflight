@@ -95,7 +95,7 @@ package Adaflight.STM32.Control is
    --  then a 50 ms wait for the timers and ESCs, which a reboot from the
    --  menus does first.
    procedure Stop_Motors;
-   --  The RPM limiter's reset when a battery connects.
+   --  The RPM limiter's reset when a battery connects and at arming.
    procedure Reset_RPM_Limiter (Battery_Voltage : Interfaces.Unsigned_16);
    --  The mixer's throttle, which the virtual current meter reads.
    function Throttle return Float;
