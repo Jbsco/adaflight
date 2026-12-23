@@ -3352,10 +3352,18 @@ def rangefinder_altitude_checks(image, work):
         lidar.frame = tfmini_frame(250)
         stepped, values = until(lambda: debug_values(sock), lambda d: len(d) == 8 and d[0] == 100, wait=3.0)
         climbed, after = until(altitude, lambda a: a is not None and before is not None and a - before >= 90, wait=3.0)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        status = cli(sock, "status", 1.5)
+        ports = cli(sock, "peripherals", 1.5)
     finally:
         lidar.stop.set()
         stop(proc)
         sock.close()
+    check("status names the rangefinder found", "RANGEFINDER: TFMINI\r\n" in status,
+          status[status.find("GYRO:"):][:160])
+    check("peripheral list stars the rangefinder on the port it opened",
+          re.search(r"serial UART4: [^\r\n]*\*", ports) is not None, ports[:300])
     check("relative rangefinder altitude starts at zero", ground and start_values[0] == 0, repr(start_values))
     check("relative rangefinder altitude reads the 100 cm step", stepped, repr(values))
     check("estimated altitude follows the rangefinder", climbed, repr((before, after)))
@@ -3451,6 +3459,95 @@ def filter_order_checks(image, work):
                   all(back[o:o + 2] == v.to_bytes(2, "little") for o, v in fields.items()), back.hex())
             api = msp(sock, 1)
             check("board answers after the D term " + name, api is not None and len(api) == 3, repr(api))
+    finally:
+        stop(proc)
+        sock.close()
+
+
+def command_line_fact_checks(image, work):
+    """What a board reports to the command line alone, over a configuration store of its own: the debug mode in use,
+    the failed I2C transfers, each gyro's bus, and the function that each serial port is open for."""
+    store = os.path.join(work, "command-line-facts.bin")
+    gps, flow, log = built("GPS"), built("Optical_Flow"), built("Blackbox")
+
+    proc, sock = start(image, store)
+    try:
+        time.sleep(2.5)
+        status = msp(sock, 101)
+        counted = int.from_bytes(status[2:4], "little") if status is not None and len(status) >= 4 else None
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        text = cli(sock, "status", 1.5)
+        found = re.search(r"I2C=\d+ \((\d+) errors\)", text)
+        check("status counts the I2C transfers that failed at this start",
+              found is not None and int(found.group(1)) > 0, text[text.find("DEVICES"):][:60])
+        check("MSP status reply counts the same failed I2C transfers",
+              found is not None and counted is not None and int(found.group(1)) == counted,
+              repr((counted, text[text.find("DEVICES"):][:60])))
+        text = cli(sock, "tasks", 1.5)
+        check("task list without the scheduler's debug mode leaves its cycle line out",
+              "Scheduler start cycles" not in text, text[-200:])
+        text = cli(sock, "peripherals", 1.5)
+        check("peripheral list gives the virtual gyro no bus",
+              re.search(r"gyro 1: \w+\*\r\n", text) is not None and "acc: " in text
+              and " on SPI" not in text[text.find("gyro 1:"):], text[text.find("gyro 1:"):][:200])
+        check("peripheral list stars the MSP on the port of this session",
+              re.search(r"serial UART1: [^\r\n]*msp[^\r\n,]*\*", text) is not None, text[:300])
+        for line in (["debug_mode = SCHEDULER_DETERMINISM"] + ["gps_uart = UART3"] * gps
+                     + ["opticalflow_hardware = UPT1", "opticalflow_uart = UART4"] * flow
+                     + ["blackbox_device = SERIAL", "blackbox_uart = UART6"] * log):
+            text = cli(sock, "set " + line)
+            check(f"{line} set for the command line facts", line.replace(" = ", " set to ") in text, text[-120:])
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    proc, sock = start(image, store, {"ADAFLIGHT_GYRO_CHIP": "MPU6000"})
+    try:
+        time.sleep(3.0)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        text = cli(sock, "tasks", 1.5)
+        check("task list adds the scheduler's cycle line in its debug mode", "Scheduler start cycles" in text,
+              text[-200:])
+        text = cli(sock, "peripherals", 1.5)
+        check("peripheral list puts a gyro chip and its accelerometer on the chip's SPI bus",
+              "gyro 1: MPU6000* on SPI1\r\n" in text and "acc: MPU6000 on SPI1\r\n" in text,
+              text[text.find("gyro 1:"):][:200])
+        if gps:
+            check("peripheral list stars no function on a port that nothing opened",
+                  "serial UART3: gps\r\n" in text, text[:300])
+            text_set = cli(sock, "feature GPS")
+            check("GPS feature set for the command line facts", "Enabled GPS" in text_set, text_set[-80:])
+        if flow:
+            check("peripheral list stars the flow module that opened its port",
+                  "serial UART4: opticalflow*\r\n" in text, text[:300])
+        if log:
+            check("peripheral list stars no flight log on its port before a log starts",
+                  "serial UART6: blackbox\r\n" in text, text[:300])
+            text_set = cli(sock, "set blackbox_mode = ALWAYS")
+            check("log from the start set for the command line facts", "blackbox_mode set to ALWAYS" in text_set,
+                  text_set[-80:])
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    proc, sock = start(image, store)
+    try:
+        time.sleep(3.0)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        text = cli(sock, "peripherals", 1.5)
+        if gps:
+            check("peripheral list stars the GPS on the port that it opened", "serial UART3: gps*\r\n" in text,
+                  text[:300])
+        if log:
+            check("peripheral list stars the flight log on its port while a log is open",
+                  "serial UART6: blackbox*\r\n" in text, text[:300])
+            check("peripheral list keeps the MSP star on this session's port beside that log",
+                  re.search(r"serial UART1: [^\r\n]*msp[^\r\n,]*\*", text) is not None, text[:300])
     finally:
         stop(proc)
         sock.close()
@@ -4362,7 +4459,7 @@ def menu_live_config_checks(image, work):
 GYRO_CHIPS = (("MPU6000", 0x68, 8000, "8 kHz"), ("LSM6DSK320X", None, 8000, "8 kHz"), ("LSM6DSV32X", None, 8000, "8 kHz"),
               ("ICM20689", 0x98, 8000, "8 kHz"), ("ICM20602", 0x12, 8000, "8 kHz"), ("MPU9250", 0x71, 8000, "8 kHz"),
               ("BMI270", None, 3200, "3.2 kHz"), ("ICM42688P", 0x47, 8000, "8 kHz"), ("IIM42653", 0x56, 8000, "8 kHz"),
-              ("ICM45686", None, 6400, "6.4 kHz"), ("LSM6DSO", None, 6664, "6.66 kHz"))
+              ("ICM45686", 0xE9, 6400, "6.4 kHz"), ("LSM6DSO", None, 6664, "6.66 kHz"))
 
 
 def gyro_chip_checks(image, work, chips=GYRO_CHIPS, turn=lambda v: v):
@@ -4437,6 +4534,9 @@ def gyro_chip_checks(image, work, chips=GYRO_CHIPS, turn=lambda v: v):
         if identity is not None:
             check(f"a register dump reads the {chip}'s identity",
                   re.search(rf"WHO_AM_I\s+0x{identity:x}\b", registers, re.I) is not None, repr(registers[:200]))
+        if chip == "ICM45686":
+            check(f"a register dump reads the {chip} by its own register map",
+                  "PWR_MGMT0" in registers and "(0x72)" in registers, repr(registers[:200]))
         if chip in ("MPU6000", "ICM20689", "ICM20602", "MPU9250"):
             check(f"its start writes the gyro's range to the {chip}",
                   re.search(r"GYRO_CONFIG\s+0x18\b", registers) is not None, repr(registers[:200]))
@@ -5633,6 +5733,10 @@ class Checks:
             flags = text.split("Arming disable flags:")[-1]
             check("receiver link clears the signal loss", "RXLOSS" not in flags and "CLI" in flags, flags.strip()[:80])
             check("status shows the GPS connected", "GPS: connected" in text, text[text.find("GPS:"):][:60])
+            found = re.search(r"Current Time: (\d+)-(\d+)-(\d+)T(\d+):(\d+):(\d+)", text)
+            shown = calendar.timegm(tuple(int(part) for part in found.groups())) if found else None
+            check("status shows the clock that MSP set", shown is not None and now <= shown <= now + 30,
+                  text[text.find("System Uptime"):][:80])
             text = cli(vcp, "tasks", 1.5)
             for task, name in (("ALTHOLD", "altitude hold task runs on the position estimate's updates"),
                                ("POSHOLD", "position hold task runs on the position estimate's updates"),
@@ -7914,6 +8018,7 @@ class Checks:
         sim_servo_checks(image, work)
         filter_order_checks(image, work)
         status_request_checks(image, work)
+        command_line_fact_checks(image, work)
         activity_led_checks(image, work)
         flash_read_checks(image, store, chip)
         proc, sock = start(image, store, {"ADAFLIGHT_FLASH_IMAGE": chip})
@@ -10856,6 +10961,15 @@ class Checks:
             check("motor writes with the 3D feature on read back as written",
                   read_back == [[1500] * 4, [1300] * 4], repr(read_back))
             msp(sock, 214, (1500).to_bytes(2, "little") * 8)
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            text = cli(sock, "motor 0 1500")
+            check("motor command at mid range stops a motor with the 3D feature on", "motor 0: 0\r\n" in text,
+                  text[-120:])
+            text = cli(sock, "motor 0 1300")
+            check("motor command below mid range asks for reverse with the 3D feature on", "motor 0: 446\r\n" in text,
+                  text[-120:])
+            cli(sock, "motor 0 1500")
         finally:
             stop(proc)
             sock.close()
