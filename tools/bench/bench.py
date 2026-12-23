@@ -5,10 +5,12 @@ usage: bench.py [--renode PATH] [--budget N] ELF
 
 The image starts on Renode's STM32F4 platform with the core coupled RAM mapped, Renode's DWT cycle counter and a USB
 core stub. Hooks on each call of the flight unit's Run_Task count the instructions each gyro, filter and PID task run
-executes. After start-up the debug values are set to the PID loop mode, and over half an emulated second the script
-reports the instructions per task run, their sum per gyro sample, the flight loops per second and the median of each
-of the PID loop's four stage times. Stage times run at 100 MIPS. With --budget the run fails when the sum per gyro
-sample exceeds it.
+executes.
+
+After start-up the debug values are set to the PID loop mode for half an emulated second. The script then reports
+instructions per task run and their sum per gyro sample, flight loops per second and the median of each of the PID
+loop's four stage times. Stage times run at 100 MIPS. With --budget the run fails when the sum per gyro sample exceeds
+it.
 """
 import argparse
 import os
@@ -120,10 +122,14 @@ def main():
     state = symbol(elf, "adaflight__stm32__debug_values__state")
     mode = debug_mode_number("PID_Loop")
     run_task = "adaflight__stm32__flight__run_task"
+    # Renode fills its memory from a console input at end of file, so it gets a pipe that stays open.
+    quiet, held = os.pipe()
     with tempfile.TemporaryDirectory() as work:
         resc = script(work, elf, state, mode, symbol(elf, run_task), call_returns(elf, run_task))
         run = subprocess.run([args.renode, "--disable-xwt", "--console", "-e", "include @" + resc],
-                             capture_output=True, text=True, timeout=900)
+                             stdin=quiet, capture_output=True, text=True, timeout=900)
+    os.close(quiet)
+    os.close(held)
     out = re.sub(r"\x1b\[[0-9;]*m", "", run.stdout + run.stderr)
     counts = re.findall(r"^COUNT\s*\n(0x[0-9A-Fa-f]+)\s*\n(0x[0-9A-Fa-f]+)", out, re.M)
     stages = re.findall(r"^STAGE\s*\n(0x[0-9A-Fa-f]+)\s*\n(0x[0-9A-Fa-f]+)", out, re.M)
