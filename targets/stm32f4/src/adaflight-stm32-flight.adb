@@ -545,6 +545,7 @@ package body Adaflight.STM32.Flight is
    procedure Run_Plan_Position_Hold (Inp : Adaflight.Position_Control.Inputs; Enable_XY : out Boolean);
    procedure Sync_Reasons;
    procedure Report_Battery;
+   procedure Reload_Loop_Settings (Changed : Adaflight.STM32.Control.Loop_Parts) with No_Inline;
    function Flight_Channels return Adaflight.RC_Command.Channel_Values;
    function Pos_Hold_Failure return Boolean;
    function Pos_Hold_Ready return Boolean;
@@ -1057,9 +1058,9 @@ package body Adaflight.STM32.Flight is
    --  The stored configuration loaded with the receiver signal suspended:
    --  every group from its defaults and its stored bytes, the running
    --  features, the checks, the board's information taken in, the failsafe
-   --  reset, the accelerometer's zero and lowpass and the attitude settings
-   --  once the loop units run, and the mode boxes offered; Success says the
-   --  image held every group.
+   --  reset, the settings of accelerometer, attitude and control loop once
+   --  the loop units run, and the mode boxes offered; Success says the image
+   --  held every group.
    procedure Load_Configuration (Success : out Boolean) is
       Data : Adaflight.Config_Codec.Data;
    begin
@@ -1083,6 +1084,7 @@ package body Adaflight.STM32.Flight is
          Adaflight.Accelerometer.Activate (Acc_State, Acc_Settings, Stored_Acc_Zero);
          Att_Config := Adaflight.Attitude.Configure
            (Adaflight.Config_Runtime.Attitude_Settings_Of (Config.Imu_Config, Config.Throttle_Correction_Config));
+         Reload_Loop_Settings ((RC_Commands => True, others => False));
       end if;
       Offered := Available_Boxes;
       Adaflight.STM32.Radio.Resume_Signal;
@@ -1400,7 +1402,7 @@ package body Adaflight.STM32.Flight is
    --  The RC commands, the controller and the mixer take their settings from
    --  the configuration. Disarmed, every part starts over with them. Armed,
    --  only the parts that a change names do.
-   procedure Reload_Loop_Settings (Changed : Adaflight.STM32.Control.Loop_Parts) with No_Inline is
+   procedure Reload_Loop_Settings (Changed : Adaflight.STM32.Control.Loop_Parts) is
       Again : constant Adaflight.STM32.Control.Loop_Parts :=
         (if Adaflight.STM32.Pilot.Armed then Changed else Adaflight.STM32.Control.Every_Part);
    begin
