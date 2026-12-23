@@ -168,7 +168,7 @@ package Adaflight.Dashboard with SPARK_Mode is
 
    --  The start: the display started, the welcome page set and drawn, and
    --  the next page change five seconds on.
-   procedure Init (S : in out State; Now_Us : Unsigned_32; R : Readings; O : out Output)
+   procedure Init (S : in out State; Now_Us : Unsigned_32; R : Readings; O : in out Output)
      with Global => null;
 
    --  An update every 200 milliseconds while the menu system leaves the

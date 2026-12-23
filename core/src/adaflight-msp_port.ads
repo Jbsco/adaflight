@@ -50,20 +50,21 @@ package Adaflight.MSP_Port with SPARK_Mode is
         when Payload_V1 | Payload_V2_Over_V1 | Payload_V2_Native => Offset < Data_Size,
         when others => True);
 
+   --  Its components are aliased for a smaller image (DESIGN.md D1027).
    type Port is record
-      Phase            : Port_Phase := Idle;
-      Decoder          : Decoder_Phase := Idle;
-      Kind             : Packet_Kind := Command;
-      Version          : Framing := V1;
-      Data             : In_Buffer := (others => 0);
-      Command_Id       : Command_Code := 0;
-      Flags            : Byte := 0;
-      Offset           : Size := 0;
-      Data_Size        : Size := 0;
-      Checksum_1       : Byte := 0;
-      Checksum_2       : Byte := 0;
-      Pending          : Pending_Request := None;
-      Last_Activity_Ms : Unsigned_32 := 0;
+      Phase            : aliased Port_Phase := Idle;
+      Decoder          : aliased Decoder_Phase := Idle;
+      Kind             : aliased Packet_Kind := Command;
+      Version          : aliased Framing := V1;
+      Data             : aliased In_Buffer := (others => 0);
+      Command_Id       : aliased Command_Code := 0;
+      Flags            : aliased Byte := 0;
+      Offset           : aliased Size := 0;
+      Data_Size        : aliased Size := 0;
+      Checksum_1       : aliased Byte := 0;
+      Checksum_2       : aliased Byte := 0;
+      Pending          : aliased Pending_Request := None;
+      Last_Activity_Ms : aliased Unsigned_32 := 0;
    end record
      with Dynamic_Predicate => Offset_In_Range (Port.Decoder, Port.Offset, Port.Data_Size);
 

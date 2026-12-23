@@ -28,7 +28,6 @@ package body Adaflight.OSD_Task with SPARK_Mode is
       for K in 1 .. W.Count loop
          declare
             P : constant Adaflight.OSD_Page.Write := W.List (K);
-            T : Adaflight.OSD_Format.Text;
          begin
             case P.Kind is
                when Clear =>
@@ -37,9 +36,9 @@ package body Adaflight.OSD_Task with SPARK_Mode is
                   if P.Text.Length > 0 then
                      Add (O, (Kind => Write, X => P.X, Y => P.Y, Attr => Unsigned_8 (P.Font_Sel), Line => P.Text));
                   end if;
-               when Char_Write =>
-                  Adaflight.OSD_Format.Append (T, P.Char);
-                  Add (O, (Kind => Write_Char, X => P.X, Y => P.Y, Attr => Unsigned_8 (P.Font_Sel), Line => T));
+               when Logo_Characters =>
+                  Add (O, (Kind => Write_Logo_Characters, X => P.X, Y => P.Y, Attr => Unsigned_8 (P.Font_Sel),
+                           others => <>));
                when Logo_Write =>
                   Add (O, (Kind => Write_Logo, others => <>));
             end case;
@@ -82,51 +81,62 @@ package body Adaflight.OSD_Task with SPARK_Mode is
        Launch_Time_Us => O.Page.Launch_Time_Us,
        Armed          => C.Page_Inputs.Armed));
 
-   procedure Set_Clocks (O : OSD; C : Context; Clock_Us : Unsigned_32; X : in out Adaflight.OSD_Draw.Context)
-     with Post => Adaflight.OSD_Draw.Context_Valid (X) = Adaflight.OSD_Draw.Context_Valid (X)'Old
-                  and then X.Inputs.Motors = X.Inputs.Motors'Old
+   procedure Set_Clocks (O : OSD; C : in out Context; Clock_Us : Unsigned_32)
+     with Global => null,
+          Post   => Context_Valid (C) = Context_Valid (C)'Old and then C.Draw.Inputs.Motors = C.Draw.Inputs.Motors'Old
    is
    begin
-      X.Inputs.Clocks := Clocks (O, C, Clock_Us);
-      X.Inputs.Aux_Value := O.Page.Aux_Value;
+      C.Draw.Inputs.Clocks := Clocks (O, C, Clock_Us);
+      C.Draw.Inputs.Aux_Value := O.Page.Aux_Value;
    end Set_Clocks;
 
    procedure Analyze
-     (O : in out OSD; C : Context; Clock_Us : Unsigned_32; Sched : in out Adaflight.Scheduler.State;
-      Result : in out Ops)
-     with Global => null
+     (O : in out OSD; C : in out Context; Clock_Us : Unsigned_32; Sched : in out Adaflight.Scheduler.State;
+      Draw_List : in out Adaflight.OSD_Draw.Ops; Result : in out Ops)
+     with Global => null,
+          Pre    => Context_Valid (C),
+          Post   => Context_Valid (C)
    is
-      X : Adaflight.OSD_Draw.Context := C.Draw;
-      D : Adaflight.OSD_Draw.Ops;
    begin
       Adaflight.Scheduler.Ignore_Task_Exec_Time (Sched);
       Adaflight.OSD_Elements.Add_Active_Elements (O.Active, C.Positions, 1, C.Element_Inputs);
-      Set_Clocks (O, C, Clock_Us, X);
-      Adaflight.OSD_Draw.Draw_Backgrounds (O.Cycle, O.Active, C.Positions, O.Blink, O.Render, X, O.Craft, D);
-      Add_Draw_Ops (Result, D);
+      Set_Clocks (O, C, Clock_Us);
+      Adaflight.OSD_Draw.Draw_Backgrounds
+        (O.Cycle, O.Active, C.Positions, O.Blink, O.Render, C.Draw, O.Craft, Draw_List);
+      Add_Draw_Ops (Result, Draw_List);
    end Analyze;
 
-   procedure Complete_Initialization
-     (O : in out OSD; C : Context; Clock_Us : Unsigned_32; Sched : in out Adaflight.Scheduler.State;
-      Result : in out Ops)
+   procedure Add_Boot_Screen (C : Context; Result : in out Ops)
      with Global => null,
           Pre    => Context_Valid (C)
    is
       W : Adaflight.OSD_Page.Writes;
+   begin
+      Adaflight.OSD_Page.Boot_Screen
+        (C.Page_Settings, C.Version (1 .. C.Version_Length), C.RTC_Variant, C.Has_Time, C.Date, C.Zone, W);
+      Add_Page_Writes (Result, W);
+   end Add_Boot_Screen;
+   pragma No_Inline (Add_Boot_Screen);
+
+   procedure Complete_Initialization
+     (O : in out OSD; C : in out Context; Clock_Us : Unsigned_32; Sched : in out Adaflight.Scheduler.State;
+      Draw_List : in out Adaflight.OSD_Draw.Ops; Result : in out Ops)
+     with Global => null,
+          Pre    => Context_Valid (C),
+          Post   => Context_Valid (C)
+   is
    begin
       O.Page.Arm_State := C.Page_Inputs.Armed;
       Adaflight.OSD_Elements.Reset_Alarms (O.Blink);
       O.Background_Layer := C.Background_Layer;
       Add (Result, (Kind => Select_Layer, Attr => 0, others => <>));
       Add (Result, (Kind => Begin_Transaction, Attr => Reset_Drawing, others => <>));
-      Adaflight.OSD_Page.Boot_Screen
-        (C.Page_Settings, C.Version (1 .. C.Version_Length), C.RTC_Variant, C.Has_Time, C.Date, C.Zone, W);
-      Add_Page_Writes (Result, W);
+      Add_Boot_Screen (C, Result);
       O.Page.Resume_Refresh_At := Clock_Us + 4 * Adaflight.OSD_Page.Refresh_1S;
       Adaflight.OSD_Render.Init (O.Render, C.Draw.Settings);
       Adaflight.OSD_Draw.Init (O.Cycle, O.Background_Layer);
       O.Active := (others => <>);
-      Analyze (O, C, Clock_Us, Sched, Result);
+      Analyze (O, C, Clock_Us, Sched, Draw_List, Result);
    end Complete_Initialization;
    pragma No_Inline (Complete_Initialization);
 
@@ -157,7 +167,7 @@ package body Adaflight.OSD_Task with SPARK_Mode is
      (if not C.Page_Inputs.Armed and then C.Show_Spec then Refresh_Prearm else Commit);
 
    procedure Update
-     (O : in out OSD; C : Context; Now_Us, Clock_Us, Draw_End_Us : Unsigned_32; Answers : Display_Answers;
+     (O : in out OSD; C : in out Context; Now_Us, Clock_Us, Draw_End_Us : Unsigned_32; Answers : Display_Answers;
       Sched : in out Adaflight.Scheduler.State; Draw_List : in out Adaflight.OSD_Draw.Ops; Result : in out Ops)
    is
       Current : constant Task_State := O.State;
@@ -207,11 +217,10 @@ package body Adaflight.OSD_Task with SPARK_Mode is
       procedure Run_Draw_Element is
          Element : constant Natural := O.Cycle.Active_Number;
          Exec    : constant Unsigned_32 := Draw_End_Us - Clock_Us;
-         X       : Adaflight.OSD_Draw.Context := C.Draw;
       begin
-         Set_Clocks (O, C, Clock_Us, X);
+         Set_Clocks (O, C, Clock_Us);
          Adaflight.OSD_Draw.Draw_Next
-           (O.Cycle, O.Active, C.Positions, O.Blink, C.Device_Blink, O.Render, O.Warnings, X, O.Craft,
+           (O.Cycle, O.Active, C.Positions, O.Blink, C.Device_Blink, O.Render, O.Warnings, C.Draw, O.Craft,
             O.More_Elements, Draw_List);
          Add_Draw_Ops (Result, Draw_List);
          if Exec > Interfaces.Shift_Right (O.Element_Time (Element), Exec_Time_Shift) then
@@ -252,7 +261,7 @@ package body Adaflight.OSD_Task with SPARK_Mode is
                end if;
                return;
             end if;
-            Complete_Initialization (O, C, Clock_Us, Sched, Result);
+            Complete_Initialization (O, C, Clock_Us, Sched, Draw_List, Result);
             Add (Result, (Kind => Redraw, others => <>));
             O.State := Commit;
          when Check =>
@@ -308,7 +317,7 @@ package body Adaflight.OSD_Task with SPARK_Mode is
                end if;
                if O.Last_GPS /= C.Element_Inputs.GPS_Present then
                   O.Last_GPS := C.Element_Inputs.GPS_Present;
-                  Analyze (O, C, Clock_Us, Sched, Result);
+                  Analyze (O, C, Clock_Us, Sched, Draw_List, Result);
                end if;
                Adaflight.OSD_Elements.Sync_Blink (O.Blink, Now_Us);
                O.State := Draw_Element;

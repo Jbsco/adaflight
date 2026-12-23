@@ -16,6 +16,12 @@ package Adaflight.Config_Codec with SPARK_Mode is
 
    subtype Data is Adaflight.Bytes.Byte_Array (0 .. Data_Size - 1);
 
+   --  The storage image, with the groups' bytes at its end until it is built.
+   Image_Size : constant := Adaflight.Config_Store.Header_Size + Group_Count * Adaflight.Config_Store.Record_Header
+     + Data_Size + Adaflight.Config_Store.Trailer_Size;
+   subtype Image_Bytes is Adaflight.Bytes.Byte_Array (0 .. Image_Size - 1);
+   subtype Image_Data is Natural range Image_Size - Data_Size .. Image_Size - 1;
+
    --  Each group's number, version, offset and size in the data.
    Registry : constant Adaflight.Config_Store.Registry (1 .. Group_Count) :=
      ((Number => 5, Version => 4, Offset => 0, Size => 10),
@@ -127,10 +133,10 @@ package Adaflight.Config_Codec with SPARK_Mode is
       (Number => 570, Version => 1, Offset => 4692, Size => 25),
       (Number => 3133, Version => 1, Offset => 4717, Size => 1));
 
-   --  Each group's bytes lie inside the data, as the storage image needs.
-   function Groups_Within return Boolean is
-     (Adaflight.Config_Store.Within (Registry, Data'(others => 0)))
-     with Post => Groups_Within'Result;
+   --  The groups' bytes fill the data in the registry's order, as the storage image needs.
+   function Groups_Fill return Boolean is
+     (Adaflight.Config_Store.Fills (Registry, Data_Size))
+     with Ghost, Post => Groups_Fill'Result;
 
    procedure Encode (C : Configuration; D : out Data);
 
@@ -148,6 +154,10 @@ package Adaflight.Config_Codec with SPARK_Mode is
 
    --  A group, or a profile group's element, from the start of the data.
    procedure Decode_Group (D : Group_Data; Number : Natural; Profile : Natural; C : in out Configuration)
+     with Global => null, Always_Terminates;
+
+   --  A group, with every element of a profile group, from one configuration into another.
+   procedure Copy_Group (From : Configuration; Number : Natural; To : in out Configuration)
      with Global => null, Always_Terminates;
 
 end Adaflight.Config_Codec;

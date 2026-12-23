@@ -63,8 +63,7 @@ package body Adaflight.Config_Store with SPARK_Mode is
    ----------
 
    procedure Load
-     (Image : Byte_Array; Reg : Registry; Defaults : Byte_Array; Data : in out Byte_Array; Hashes : out Hash_List;
-      Success : out Boolean)
+     (Image : Byte_Array; Reg : Registry; Data : in out Byte_Array; Hashes : out Hash_List; Success : out Boolean)
    is
    begin
       Hashes := (others => 0);
@@ -75,8 +74,6 @@ package body Adaflight.Config_Store with SPARK_Mode is
             First : constant Integer := Data'First + G.Offset;
             R     : constant Natural := Find (Image, G.Number, System_Class);
          begin
-            Data (First .. First + G.Size - 1) :=
-              Defaults (Defaults'First + G.Offset .. Defaults'First + G.Offset + G.Size - 1);
             if R = 0 then
                Success := False;
             elsif Byte_At (Image, R + 4) = G.Version then
@@ -125,34 +122,20 @@ package body Adaflight.Config_Store with SPARK_Mode is
       return False;
    end Dirty;
 
-   ------------------
-   -- Image_Length --
-   ------------------
+   -----------
+   -- Build --
+   -----------
 
-   function Image_Length (Reg : Registry) return Natural is
-      Length : Natural := Header_Size;
-   begin
-      for I in Reg'Range loop
-         pragma Loop_Invariant (Length <= Header_Size + (I - Reg'First) * (Record_Header + Max_Group_Size));
-         Length := Length + Record_Header + Reg (I).Size;
-      end loop;
-      return Length + Trailer_Size;
-   end Image_Length;
-
-   ----------
-   -- Save --
-   ----------
-
-   procedure Save
-     (Reg : Registry; Data : Byte_Array; Hashes : Hash_List; Image : in out Byte_Array; Written : out Boolean;
-      Fits : out Boolean)
-   is
-      P   : Natural := 0;
-      CRC : Unsigned_16 := CRC_Start;
+   procedure Build (Reg : Registry; Image : in out Byte_Array) is
+      Data : constant Natural := Overhead (Reg);
+      P    : Natural := 0;
+      CRC  : Unsigned_16 := CRC_Start;
 
       procedure Put (B : Byte)
         with Pre  => P < Image'Length,
-             Post => P = P'Old + 1
+             Post => P = P'Old + 1 and then Image (Image'First + P'Old) = B
+                     and then (for all K in Image'Range =>
+                                 (if K /= Image'First + P'Old then Image (K) = Image'Old (K)))
       is
       begin
          Image (Image'First + P) := B;
@@ -160,44 +143,33 @@ package body Adaflight.Config_Store with SPARK_Mode is
          P := P + 1;
       end Put;
    begin
-      Written := False;
-      Fits := True;
-      if not Dirty (Image, Reg, Data, Hashes) then
-         return;
-      end if;
-      if Image_Length (Reg) > Image'Length then
-         Fits := False;
-         return;
-      end if;
-      Image := (others => 0);
-      Written := True;
       Put (Storage_Version);
       Put (Magic);
       for I in Reg'Range loop
-         pragma Loop_Invariant (P in Header_Size .. Image'Length);
+         pragma Loop_Invariant (P = Header_Size + (I - Reg'First) * Record_Header + Reg (I).Offset);
+         pragma Loop_Invariant (Version_Valid (Image) and then Image (Image'First + 1) = Magic);
          declare
-            G         : constant Group := Reg (I);
-            Rec_Size  : constant Natural := Record_Header + G.Size;
-            First     : constant Integer := Data'First + G.Offset;
+            G        : constant Group := Reg (I);
+            Rec_Size : constant Natural := Record_Header + G.Size;
+            From     : constant Integer := Image'First + Data + G.Offset;
+            To       : Integer;
          begin
-            exit when Rec_Size > Image'Length - P;
             Put (Byte (Rec_Size mod 256));
             Put (Byte (Rec_Size / 256));
             Put (Byte (G.Number and 16#FF#));
             Put (Byte (Interfaces.Shift_Right (G.Number, 8)));
             Put (G.Version);
             Put (System_Class);
-            Image (Image'First + P .. Image'First + P + G.Size - 1) := Data (First .. First + G.Size - 1);
-            CRC := CRC16_CCITT_Update (CRC, Data (First .. First + G.Size - 1));
+            To := Image'First + P;
+            Image (To .. To + G.Size - 1) := Image (From .. From + G.Size - 1);
+            CRC := CRC16_CCITT_Update (CRC, Image (To .. To + G.Size - 1));
             P := P + G.Size;
          end;
       end loop;
-      if Trailer_Size <= Image'Length - P then
-         Put (0);
-         Put (0);
-         Image (Image'First + P) := not Byte (Interfaces.Shift_Right (CRC, 8));
-         Image (Image'First + P + 1) := not Byte (CRC and 16#FF#);
-      end if;
-   end Save;
+      Put (0);
+      Put (0);
+      Image (Image'First + P) := not Byte (Interfaces.Shift_Right (CRC, 8));
+      Image (Image'First + P + 1) := not Byte (CRC and 16#FF#);
+   end Build;
 
 end Adaflight.Config_Store;

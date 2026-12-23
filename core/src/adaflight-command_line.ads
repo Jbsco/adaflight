@@ -162,28 +162,29 @@ package Adaflight.Command_Line with SPARK_Mode is
    --  motor's disarmed value, or every motor's, set to a value; the beeper
    --  silenced and a sound requested; the flash erase's sound; a receiver
    --  bind started; a restart into the ROM bootloader, or into mass storage
-   --  with its timezone offset in minutes.
+   --  with its timezone offset in minutes. The components are aliased for a
+   --  smaller image (DESIGN.md D1027).
    type Restart_Mode is (No_Restart, ROM_Bootloader, Mass_Storage);
    type Effects is record
-      PID_Profile     : Boolean := False;
-      Rate_Profile    : Boolean := False;
-      Battery_Profile : Boolean := False;
-      Modes           : Boolean := False;
-      Adjustments     : Boolean := False;
-      LEDs            : Boolean := False;
-      Save            : Boolean := False;
-      Reboot          : Boolean := False;
-      Leave           : Boolean := False;
-      Motor           : Boolean := False;
-      Every_Motor     : Boolean := False;
-      Motor_Index     : Natural range 0 .. MSP_Motor_In.Max_Motors - 1 := 0;
-      Motor_Value     : Float := 0.0;
-      Sound           : Boolean := False;
-      Sound_Mode      : Beeper.Sound := Beeper.Gyro_Calibrated;
-      Erase_Sound     : Boolean := False;
-      Bind            : RX_Bind.Bind := RX_Bind.No_Bind;
-      Restart         : Restart_Mode := No_Restart;
-      Timezone_Offset : Interfaces.Integer_16 := 0;
+      PID_Profile     : aliased Boolean := False;
+      Rate_Profile    : aliased Boolean := False;
+      Battery_Profile : aliased Boolean := False;
+      Modes           : aliased Boolean := False;
+      Adjustments     : aliased Boolean := False;
+      LEDs            : aliased Boolean := False;
+      Save            : aliased Boolean := False;
+      Reboot          : aliased Boolean := False;
+      Leave           : aliased Boolean := False;
+      Motor           : aliased Boolean := False;
+      Every_Motor     : aliased Boolean := False;
+      Motor_Index     : aliased Natural range 0 .. MSP_Motor_In.Max_Motors - 1 := 0;
+      Motor_Value     : aliased Float := 0.0;
+      Sound           : aliased Boolean := False;
+      Sound_Mode      : aliased Beeper.Sound := Beeper.Gyro_Calibrated;
+      Erase_Sound     : aliased Boolean := False;
+      Bind            : aliased RX_Bind.Bind := RX_Bind.No_Bind;
+      Restart         : aliased Restart_Mode := No_Restart;
+      Timezone_Offset : aliased Interfaces.Integer_16 := 0;
    end record;
 
    --  The flight plan executor's state the waypoint status reports: whether

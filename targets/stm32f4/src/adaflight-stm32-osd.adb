@@ -1136,11 +1136,16 @@ package body Adaflight.STM32.OSD is
                when Write =>
                   DPM.Write_String (MSP_Profile.Font, Op.X, Op.Y, Op.Attr, Op.Line.Data (1 .. Op.Line.Length), D, L);
                   Push (D, L);
-               when Write_Char =>
-                  if Op.Line.Length > 0 then
-                     DPM.Write_Char (MSP_Profile.Font, Op.X, Op.Y, Op.Attr, Op.Line.Data (1), D, L);
-                     Push (D, L);
-                  end if;
+               when Write_Logo_Characters =>
+                  for Row in Adaflight.OSD_Page.Logo_Row loop
+                     for Column in Adaflight.OSD_Page.Logo_Column loop
+                        DPM.Write_Char
+                          (MSP_Profile.Font, Op.X + Interfaces.Unsigned_8 (Column),
+                           Op.Y + Interfaces.Unsigned_8 (Row), Op.Attr,
+                           Adaflight.OSD_Page.Logo_Character (Row, Column), D, L);
+                        Push (D, L);
+                     end loop;
+                  end loop;
                when Write_Sys =>
                   DPM.Write_Sys (Op.X, Op.Y, Op.Attr, D, L);
                   Push (D, L);
@@ -1172,10 +1177,14 @@ package body Adaflight.STM32.OSD is
                   Chip_Port.Clear_Screen (Dev, Chip_State, Port, Display_Settings);
                when Write =>
                   Chip_Port.Write_String (Chip_State, Op.X, Op.Y, Bytes_Of (Op.Line));
-               when Write_Char =>
-                  if Op.Line.Length > 0 then
-                     Chip.Write_Char (Chip_State, Op.X, Op.Y, Byte (Character'Pos (Op.Line.Data (1))));
-                  end if;
+               when Write_Logo_Characters =>
+                  for Row in Adaflight.OSD_Page.Logo_Row loop
+                     for Column in Adaflight.OSD_Page.Logo_Column loop
+                        Chip.Write_Char
+                          (Chip_State, Op.X + Interfaces.Unsigned_8 (Column), Op.Y + Interfaces.Unsigned_8 (Row),
+                           Byte (Character'Pos (Adaflight.OSD_Page.Logo_Character (Row, Column))));
+                     end loop;
+                  end loop;
                when Select_Layer =>
                   Chip.Layer_Select (Chip_State, Natural (Op.Attr), Unused);
                when Layer_Copy =>

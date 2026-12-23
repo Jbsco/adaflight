@@ -2232,8 +2232,8 @@ run out. The arming screen clears the display, draws the logo when the setting s
 until the first arming, and writes the armed word in the middle and the crash flip warning below it
 when that mode is on. The pause after it lasts the logo's duration or half a second. The boot screen
 clears the display and draws the logo, the version in capitals, the menu help and the clock when
-there is one, with a pause of four seconds. The logo goes to the display as a whole when the display
-draws it itself, else as the font's logo characters row by row.
+there is one, with a pause of four seconds. The logo is one display operation: a display that draws it
+itself takes it whole, and for any other its driver writes the font's logo characters row by row.
 
 The first step of a cycle sees the arming transitions. Arming resets the statistics and starts the
 pause with the arming screen. Disarming enables the page when a statistic is enabled, the page is
@@ -3549,18 +3549,20 @@ version 178 and magic byte, one record per group with its size, group number, ve
 zero terminator, and the CRC over all of it, inverted and big-endian, so the CRC of the whole image
 is a constant. The structure check scans the records to the terminator, each record at least its own
 header long and ending before the region does. Lookup finds a group's first record of a class with
-the same scan. Loading resets every group to its defaults, takes its stored bytes when a system
-record has the group's version, as many as the group holds, and hashes each group with FNV-1a.
-Saving writes only when the image's version or structure is invalid or a group's bytes no longer
-match its hash. It zeroes the region, as the reference's RAM storage does, then writes header,
-records, terminator and CRC. Each group's bytes are adaflight's own layout, so an image the
-reference writes does not load. Bytes past the region read as erased and an image longer than the
-region is not written (D6).
+the same scan. Loading starts from data with every group's defaults, takes a group's stored bytes when
+a system record has the group's version, as many as the group has, and hashes each group with FNV-1a.
+A save writes only when the image's version or structure is invalid or a group's bytes no longer match
+its hash. `Build` then makes an image in one buffer: group bytes lie in order at that buffer's end,
+and each group moves up behind its record header, with header, terminator and CRC around them.
+Each group's bytes are adaflight's own layout, so an image the reference writes does not load. Bytes
+past the region read as erased. A flight image whose configuration passes its flash region does not
+compile (D6).
 
 The harness replays 4800 operations recorded from the reference storage code over a 512-byte RAM
 region with six parameter groups: structure checks, lookups, loads and saves on images built from
 random records, about a third of them clean and the rest often corrupted, never one whose scan reads
-past the region. Every result, group, hash and image byte of the 4808 lines replays exactly.
+past the region. The harness zeroes that region and puts a built image into it, and a longer image
+counts as refused. Every result, group, hash and image byte of the 4808 lines replays exactly.
 
 ## D159. Mixer setup (2026-10-13)
 
@@ -3727,8 +3729,9 @@ every parameter group in declaration order, little-endian, without padding, and 
 another, 4591 bytes for the settings oracle's build. `Registry` gives each group's number, version,
 offset and size for the storage image (D158), whose image of all groups is 5203 bytes. `Encode`
 writes a configuration's bytes and `Decode` reads them back into the groups. A local tool generates
-both from the group records of D164. `Groups_Within` proves that every group lies inside the data,
-which the storage image's load and save require. The specification is SPARK and the body is not:
+both from the group records of D164. `Groups_Fill` proves that the groups fill the data one after
+another, which the storage image's load and build require. `Copy_Group` copies one group from a
+configuration into another. The specification is SPARK and the body is not:
 every offset is a constant and every encode and decode runs every statement, so the vectors show
 what a proof of the body would, and the proof of the PID profile's record alone ran for over 20
 minutes without finishing.
@@ -4201,8 +4204,7 @@ byte, and so does the configuration's hash after every command.
 
 The command line's `defaults` with `nosave` resets the configuration to its defaults, then applies
 the simplified tuning to every PID profile. With `group_id` and a number it resets one parameter
-group: the reset configuration, tuned, is encoded with `Config_Codec`, and that group's bytes
-replace the group in the encoded configuration before it is decoded back. A word with neither
+group: `Config_Codec.Copy_Group` copies it from the reset configuration, tuned. A word with neither
 keyword, a missing group or a zero group is the parse error. A word is its whole keyword, in any
 case, and a group number outside 1 to 65535 is the parse error, where the reference takes any word
 containing the keyword and wraps the number to 16 bits (finding F178, amended 2026-10-25 as declared
@@ -4475,7 +4477,7 @@ sensor deadlines drawn at random.
 
 - a line's element and flags in the reference's encoding, with the element in the low five bits and
   the guard type standing for every code above the table's
-- a menu as a bounded table of up to 192 lines with its count before the end marker
+- a menu as a bounded table of up to 80 lines with its count before the end marker
 - the screen geometry from the display's size, with the smallest display at eight rows so a page
   holds at least four items
 - the page count
@@ -18518,3 +18520,75 @@ read 59.0 µs. The attitude task, due 100 times per second, ran at most 5 times 
 Code past sector 0 grows by 704 bytes, from 766,168 to 766,872.
 
 While armed, the runaway check computes its rates and sums as before, and a log that runs gathers its facts.
+
+## D1017. Large temporary records off main stack (2026-12-23)
+
+An STM32F405 image keeps 36 KB of its 128 KB main RAM for one stack. Few procedures need that much: those with a copy
+of a whole configuration, a buffer for its stored image or a long list of drawing operations as local variables.
+
+Frames in bytes, each unit compiled alone at `-Os` for an STM32F405:
+
+| Procedure | Before | After |
+|---|---|---|
+| menu line drawn on a page | 19,080 | 8,328 |
+| configuration load | 14,672 | 4,928 |
+| configuration write | 12,984 | 5,448 |
+| dashboard start | 9,304 | 80 |
+| OSD task's search for active elements | 6,248 | 48 |
+| OSD statistics page | 5,136 | 496 |
+
+These changes made them smaller:
+
+- Menu pages have room for 80 entries instead of 192. The longest menu, which selects OSD elements, has 79.
+- Configuration loads reset the live configuration, encode it and take stored bytes over that one buffer. They had
+  three copies before.
+- Configuration writes encode their groups at the end of an image buffer. `Config_Store.Build` moves each group up
+  behind its record header. Another attempt after a failed write uses the same image. A write that reports an error is
+  always tried again, where matching content in flash ended the attempts before.
+- OSD boot logos are one display operation, and a display's driver writes their characters. A page's operation list
+  needs 8 entries instead of 104.
+- OSD element draws set their clock values in the task's own context, where each draw copied it.
+- `defaults group_id` copies one group between two configurations, where it encoded both as a whole.
+
+Vectors of stored configurations and OSD drawing pass with their recorded values unchanged. These changes alone take
+OMNIBUSF4 from 766,872 to 765,308 bytes of code past sector 0, and GEPRCF411 from 470,403 to 469,069.
+
+## D1027. Room for default images of STM32F722 boards (2026-12-23)
+
+Default images of some STM32F722 boards did not build. Their feature set has a barometer, a flight log on a flash
+chip, GPS and long MSP replies. SPEDIXF722 passed its flash by 1,510 bytes, and HOBBYWING_XROTORF7CONV its main RAM by
+160. No build in CI had that set: its packed STM32F7 image was KAKUTEF7's set for 512 KB, which has no flight log.
+
+Smaller temporary records (D1017) save 1,429 bytes of flash on SPEDIXF722. Two more changes make room:
+
+- Main stack on an STM32F722 goes from 40 KB (D647) to 36 KB, as on an STM32F405. Its deepest path needs 30,548 bytes
+  at most. A packed build's stack also has to fit boot code with room above it for elaboration. That room was 16 KB,
+  or 8 KB on an STM32F411 and an STM32F446 (D824), and is 8 KB in every packed build now, with 2 KB for unpacking. On
+  SPEDIXF722, elaboration's deepest path takes 5,860 bytes and unpacking's 304. `stackdepth.py` checks all three paths
+  in each build.
+- Three records have `aliased` on each component: `Stream_Buffers.Stream`, `MSP_Port.Port` and `Command_Line.Effects`.
+  GNAT tells GCC of any other component that its address is never taken. GCC then writes longer code for procedures
+  that fill an MSP reply or take a received byte. With those three, SPEDIXF722 is 1,069 bytes smaller. Marks on every
+  configuration group would save 463 bytes more. They have about 950 components, so we left them as they are. DShot
+  telemetry's records save 48 bytes, and the mixer's cost 35.
+
+Twelve boards with least room, what their default images lacked before, and bytes of flash left after, out of 491,520.
+A link that lacks main RAM gives no flash figure.
+
+| Board | Lacked before | Flash left after |
+|---|---|---|
+| HOBBYWING_XROTORF7CONV | 160 bytes of main RAM | 770 |
+| JHEF722HD | 88 bytes of main RAM | 892 |
+| SPEDIXF722 | 1,510 bytes of flash | 987 |
+| RADIOLINKF722 | 32 bytes of main RAM | 1,641 |
+| SEQUOIARCF722 | 753 bytes of flash | 1,826 |
+| GEPRC_F722_AIO | 628 bytes of flash | 1,871 |
+| DAKEFPVF722X8 | 668 bytes of flash | 1,873 |
+| DAKEFPVF722 | 8 bytes of main RAM | 1,924 |
+| JHEF7DUAL | 488 bytes of flash | 1,987 |
+| DREAMWORKSF722 | 610 bytes of flash | 2,020 |
+| GEPRCF722 | 360 bytes of flash | 2,236 |
+| AOCODARCF722_AIO | 32 bytes of main RAM | 2,248 |
+
+We built one board of each set of drivers that STM32F722 boards have, and each image fits. CI builds
+HOBBYWING_XROTORF7CONV, which has least room of them, and MATEKF722SE, whose set has no flight log.

@@ -60,36 +60,17 @@ package body Adaflight.OSD_Page with SPARK_Mode is
    end Add_Line;
 
    procedure Draw_Logo (C : Settings; X, Y : Unsigned_8; Font_Sel : Font; W : in out Writes) is
-      Offset : Natural := Logo_Start;
+      Item : Write;
    begin
       if C.Logo_Supported then
-         declare
-            Item : Write;
-         begin
-            Item.Kind := Logo_Write;
-            Add (W, Item);
-         end;
-         return;
+         Item.Kind := Logo_Write;
+      else
+         Item.Kind := Logo_Characters;
+         Item.X := X;
+         Item.Y := Y;
+         Item.Font_Sel := Font_Sel;
       end if;
-      for Row in 0 .. Logo_Rows - 1 loop
-         pragma Loop_Invariant (W.Count = W.Count'Loop_Entry + Row * Logo_Cols);
-         pragma Loop_Invariant (Offset = Logo_Start + Row * Logo_Cols);
-         for Column in 0 .. Logo_Cols - 1 loop
-            pragma Loop_Invariant (W.Count = W.Count'Loop_Entry + Column);
-            pragma Loop_Invariant (Offset = Logo_Start + Row * Logo_Cols + Column);
-            declare
-               Item : Write;
-            begin
-               Item.Kind := Char_Write;
-               Item.X := X + Unsigned_8 (Column);
-               Item.Y := Y + Unsigned_8 (Row);
-               Item.Font_Sel := Font_Sel;
-               Item.Char := Character'Val (Offset);
-               Add (W, Item);
-            end;
-            Offset := Offset + 1;
-         end loop;
-      end loop;
+      Add (W, Item);
    end Draw_Logo;
 
    procedure Show_Armed (C : Settings; Inp : Inputs; W : out Writes) is

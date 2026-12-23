@@ -920,38 +920,35 @@ package body Adaflight.STM32.Flight is
    end Note_Config_Size;
 
    --  The configuration written to the store after its checks, with the
-   --  receiver signal suspended: the region as it reads, the image of every
-   --  group when any changed, programmed and checked back, in up to three
-   --  attempts; a store that still fails ends in the failure mode with its
-   --  code.
+   --  receiver signal suspended: the image of every group when any changed,
+   --  programmed and checked back, in up to three attempts; a store that
+   --  still fails ends in the failure mode with its code.
    procedure Write_Configuration is
-      Data    : Adaflight.Config_Codec.Data;
-      Image   : Adaflight.Bytes.Byte_Array (Adaflight.STM32.Flash.Config'Range);
-      Written : Boolean;
-      Fits    : Boolean;
-      OK      : Boolean;
-      Valid   : Boolean;
-      Size    : Natural;
-      Stored  : Boolean := False;
+      package Codec renames Adaflight.Config_Codec;
+      package Store renames Adaflight.Config_Store;
+      pragma Compile_Time_Error
+        (Codec.Image_Size > Adaflight.STM32.Flash.Config_Size, "the configuration's image passes its flash region");
+      Image  : Codec.Image_Bytes;
+      OK     : Boolean;
+      Valid  : Boolean;
+      Size   : Natural;
+      Stored : Boolean;
    begin
       Adj_State.Config_Dirty := False;
       Fix_Configuration;
-      Adaflight.Config_Codec.Encode (Config, Data);
+      Codec.Encode (Config, Codec.Data (Image (Codec.Image_Data)));
       Adaflight.STM32.Radio.Suspend_Signal;
-      for Attempt in 1 .. 3 loop
-         Image := Adaflight.STM32.Flash.Config;
-         Adaflight.Config_Store.Save (Adaflight.Config_Codec.Registry, Data, Hashes, Image, Written, Fits);
-         Stored := not Written;
-         exit when not Written;
-         Adaflight.Config_Store.Check_Structure (Image, Valid, Size);
-         Adaflight.STM32.Flash.Write (Image (0 .. Size - 1), OK);
-         Adaflight.Config_Store.Check_Structure (Adaflight.STM32.Flash.Config, Valid, Size);
-         if OK and then Valid and then Adaflight.Config_Store.Version_Valid (Adaflight.STM32.Flash.Config) then
-            Note_Config_Size;
-            Stored := True;
-            exit;
-         end if;
-      end loop;
+      Stored := not Store.Dirty (Adaflight.STM32.Flash.Config, Codec.Registry, Image (Codec.Image_Data), Hashes);
+      if not Stored then
+         Store.Build (Codec.Registry, Image);
+         for Attempt in 1 .. 3 loop
+            Adaflight.STM32.Flash.Write (Image, OK);
+            Store.Check_Structure (Adaflight.STM32.Flash.Config, Valid, Size);
+            Stored := OK and then Valid and then Store.Version_Valid (Adaflight.STM32.Flash.Config);
+            exit when Stored;
+         end loop;
+         Note_Config_Size;
+      end if;
       if not Stored then
          Adaflight.STM32.Failure_Flashes.Mode (Failure_Config_Store_Failure);
       end if;
@@ -1057,15 +1054,13 @@ package body Adaflight.STM32.Flight is
    --  once the loop units run, and the mode boxes offered; Success says the
    --  image held every group.
    procedure Load_Configuration (Success : out Boolean) is
-      Fresh    : Adaflight.Config_Groups.Configuration;
-      Defaults : Adaflight.Config_Codec.Data;
-      Data     : Adaflight.Config_Codec.Data;
+      Data : Adaflight.Config_Codec.Data;
    begin
       Adaflight.STM32.Radio.Suspend_Signal;
-      Adaflight.Config_Reset.Reset (Board, Adaflight.Build_Features.Wing, Gyro_Count, Fresh);
-      Adaflight.Config_Codec.Encode (Fresh, Defaults);
+      Adaflight.Config_Reset.Reset (Board, Adaflight.Build_Features.Wing, Gyro_Count, Config);
+      Adaflight.Config_Codec.Encode (Config, Data);
       Adaflight.Config_Store.Load
-        (Adaflight.STM32.Flash.Config, Adaflight.Config_Codec.Registry, Defaults, Data, Hashes, Success);
+        (Adaflight.STM32.Flash.Config, Adaflight.Config_Codec.Registry, Data, Hashes, Success);
       Adaflight.Config_Codec.Decode (Data, Config);
       Runtime_Features := Config.Feature_Config.Enabled_Features;
       Fix_Configuration;

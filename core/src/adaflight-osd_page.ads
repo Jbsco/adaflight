@@ -30,7 +30,7 @@ package Adaflight.OSD_Page with SPARK_Mode is
    Logo_Start    : constant := 16#A0#;
    End_Of_Font   : constant := 16#FF#;
    Stick_High    : constant := 1_750.0;
-   Max_Writes    : constant := 104;
+   Max_Writes    : constant := 8;
    Heading       : constant String := "--- STATS ---";
    Armed_Word    : constant String := "ARMED";
    Crash_Warning : constant String := ">CRASH FLIP<";
@@ -40,17 +40,22 @@ package Adaflight.OSD_Page with SPARK_Mode is
 
    subtype Font is Natural range 0 .. 3;
 
-   --  A request to the display: a clear, text at a column and row, one
-   --  character there in a font, or the logo as a whole when the display
-   --  draws it itself.
-   type Write_Kind is (Clear, Text_Write, Char_Write, Logo_Write);
+   --  The font's character at a row and column of the logo.
+   subtype Logo_Row is Natural range 0 .. Logo_Rows - 1;
+   subtype Logo_Column is Natural range 0 .. Logo_Cols - 1;
+   function Logo_Character (Row : Logo_Row; Column : Logo_Column) return Character is
+     (Character'Val (Logo_Start + Row * Logo_Cols + Column));
+
+   --  A request to the display: a clear, text at a column and row, the
+   --  logo's characters in a font from there on, or the logo as a whole
+   --  when the display draws it itself.
+   type Write_Kind is (Clear, Text_Write, Logo_Characters, Logo_Write);
    type Write is record
       Kind     : Write_Kind := Clear;
       Wait     : Boolean := False;
       X        : Unsigned_8 := 0;
       Y        : Unsigned_8 := 0;
       Text     : Adaflight.OSD_Format.Text;
-      Char     : Character := ' ';
       Font_Sel : Font := 0;
    end record;
    type Write_List is array (1 .. Max_Writes) of Write;
@@ -146,10 +151,10 @@ package Adaflight.OSD_Page with SPARK_Mode is
       then Unsigned_32 (C.Logo_Duration_Tenths) * 100_000 else Refresh_1S / 2);
 
    --  The logo at a column and row: drawn by the display when it can, else
-   --  the font's logo characters row by row.
+   --  the font's logo characters.
    procedure Draw_Logo (C : Settings; X, Y : Unsigned_8; Font_Sel : Font; W : in out Writes)
-     with Pre  => W.Count <= Max_Writes - Logo_Rows * Logo_Cols,
-          Post => W.Count <= W.Count'Old + Logo_Rows * Logo_Cols;
+     with Pre  => W.Count < Max_Writes,
+          Post => W.Count = W.Count'Old + 1;
 
    --  The armed screen: a cleared screen, the logo when the setting shows
    --  it, the armed word, and the crash flip warning when that mode is on.

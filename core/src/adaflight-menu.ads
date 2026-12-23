@@ -70,7 +70,8 @@ package Adaflight.Menu with SPARK_Mode is
       Value_Text : Label_Text;
    end record;
 
-   Max_Lines : constant := 192;
+   --  Room for the longest menu, the active OSD elements with title and BACK.
+   Max_Lines : constant := 80;
    subtype Line_Index is Natural range 0 .. Max_Lines - 1;
    subtype Line_Count is Natural range 0 .. Max_Lines;
    type Line_Table is array (Line_Index) of Line;
