@@ -4263,26 +4263,64 @@ def read_all(sock, wait):
     return data
 
 
+def whole_reply(data, cmd):
+    """Whether the bytes have a whole answer to an MSP command, and its payload, None for a refusal. An answer to an
+    earlier command is passed over."""
+    at = data.find(b"$")
+    while at >= 0:
+        frame = data[at:]
+        if frame[1:3] in (b"M>", b"M!"):
+            jumbo = frame[3:4] == b"\xff"
+            head = 7 if jumbo else 5
+            if len(frame) <= head:
+                return False, None
+            code, size = frame[4], frame[5] | frame[6] << 8 if jumbo else frame[3]
+        elif frame[1:3] in (b"X>", b"X!"):
+            head = 8
+            if len(frame) <= head:
+                return False, None
+            code, size = frame[4] | frame[5] << 8, frame[6] | frame[7] << 8
+        else:
+            at = data.find(b"$", at + 1)
+            continue
+        if len(frame) <= head + size:
+            return False, None
+        if code == cmd:
+            return True, frame[head:head + size] if frame[2:3] == b">" else None
+        at = data.find(b"$", at + head + size + 1)
+    return False, None
+
+
+def msp_answer(sock, cmd, late=3.0):
+    """The payload of the answer to an MSP command, None for a refusal or no answer. Checks pace themselves by the half
+    second that is read first. An image short of processor time can answer later, so a missing answer gets more time."""
+    data = read_all(sock, 0.5)
+    found, payload = whole_reply(data, cmd)
+    if not found:
+        began = time.time()
+        while not found and time.time() < began + late:
+            more = read_all(sock, 0.1)
+            if not more:
+                time.sleep(0.02)
+            data += more
+            found, payload = whole_reply(data, cmd)
+        print(f"late: MSP {cmd} " + (f"answered {0.5 + time.time() - began:.1f} s after it" if found else "got no answer"),
+              flush=True)
+    return payload
+
+
 def msp(sock, cmd, payload=b""):
     check = len(payload) ^ cmd
     for b in payload:
         check ^= b
     sock.sendall(b"$M<" + bytes([len(payload), cmd]) + payload + bytes([check]))
-    data = read_all(sock, 0.5)
-    if len(data) < 6 or data[:3] != b"$M>":
-        return None
-    if data[3] == 255:
-        return data[7:7 + (data[5] | data[6] << 8)]
-    return data[5:5 + data[3]]
+    return msp_answer(sock, cmd)
 
 
 def msp2(sock, cmd, payload=b""):
     body = bytes([0]) + cmd.to_bytes(2, "little") + len(payload).to_bytes(2, "little") + payload
     sock.sendall(b"$X<" + body + bytes([crc8(body)]))
-    data = read_all(sock, 0.5)
-    if len(data) < 9 or data[:3] != b"$X>":
-        return None
-    return data[8:8 + (data[6] | data[7] << 8)]
+    return msp_answer(sock, cmd)
 
 
 def until(probe, ok, wait=10.0):
