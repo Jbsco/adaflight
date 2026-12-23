@@ -7,10 +7,11 @@ the battery, RSSI, current and external inputs (whether the board has the input,
 board's converter, the three converters' DMA options, the voltage meter's scale, divider and multiplier and the current
 meter's scale and offset. A port line's define set must give the values it lists for the serial receiver's port and
 protocol, the GPS, ESC sensor and OSD ports, the video transmitter's kind and port and the enabled features, air mode
-and anti gravity among them. A board driver line names a board configuration by its position in the byte-ordered list of
-configuration paths, and whether it builds the SPI MPU6500 gyro driver and the accelerometer one; every board has one.
-Board pin lines list a board configuration's pin defines and timer map entries, by the board's position, as the C
-preprocessor reads the file alone, and the generator must read the same, no more and no fewer. Board lines go
+and anti gravity among them. A port that an image of the board does not list must come out as none: UART1 to UART6 are
+listed where a board has both pins. A board driver line names a board configuration by its position in the byte-ordered
+list of configuration paths, and whether it builds the SPI MPU6500 gyro driver and the accelerometer one; every board
+has one. Board pin lines list a board configuration's pin defines and timer map entries, by the board's position, as
+the C preprocessor reads the file alone, and the generator must read the same, no more and no fewer. Board lines go
 unchecked, and are reported, where the board configuration submodule is not checked out.
 Usage: boardgen-check.py <gyrodev.csv, adcdev.csv, portdev.csv, boarddrv.csv or boardpins.csv>"""
 import importlib.util
@@ -30,6 +31,7 @@ NAMES = (("Gyro_1_SPI_Device", "Gyro_1_CS_Tag", "Gyro_1_EXTI_Tag", "Gyro_Clkin_T
 ADC_NAMES = ("ADC_Device", "ADC1_DMA_Option", "ADC2_DMA_Option", "ADC3_DMA_Option", "Default_Voltage_Meter_Scale",
              "Default_Voltage_Meter_Divider", "Default_Voltage_Meter_Multiplier", "Default_Current_Meter_Scale",
              "Default_Current_Meter_Offset")
+LISTED_PORTS = (-1, 20, 30, 31)
 PORT_NAMES = ("Serial_RX_UART", "Serial_RX_Provider", "GPS_UART", "ESC_Sensor_UART", "MSP_Display_Port_UART",
               "VTX_Type", "VTX_UART")
 
@@ -90,14 +92,19 @@ for line in open(sys.argv[1]):
         continue
     if f[0] == "portdev":
         lines += 1
-        values = define_set_values(f[2])
-        features = (boardgen.FEATURES["FEATURE_AIRMODE"] | boardgen.FEATURES["FEATURE_ANTI_GRAVITY"]
-                    | int(values["Default_RX_Feature"]) | int(values["Default_Features"]))
-        got = [int(values[name]) for name in PORT_NAMES] + [features]
-        wanted = [int(v) for v in f[3:]]
-        if got != wanted:
-            failures += 1
-            print(f"boardgen: port define set {f[1]} gives {got}, the vectors list {wanted}")
+        for directions in (("TX", "RX"), ("RX",), ("TX",), ()):
+            uart_pins = "".join(f";UART{n}_{d}_PIN=PA{n}" for n in range(1, 11) for d in directions)
+            values = define_set_values(f[2] + uart_pins)
+            features = (boardgen.FEATURES["FEATURE_AIRMODE"] | boardgen.FEATURES["FEATURE_ANTI_GRAVITY"]
+                        | int(values["Default_RX_Feature"]) | int(values["Default_Features"]))
+            got = [int(values[name]) for name in PORT_NAMES] + [features]
+            listed = LISTED_PORTS + (tuple(range(51, 57)) if len(directions) == 2 else ())
+            wanted = [int(v) if not name.endswith("_UART") or int(v) in listed else -1
+                      for name, v in zip(PORT_NAMES + ("Features",), f[3:], strict=True)]
+            if got != wanted:
+                failures += 1
+                print(f"boardgen: port define set {f[1]} with {' and '.join(directions) or 'no'} pins gives {got}, "
+                      f"the vectors list {wanted}")
         continue
     if f[0] != "gyrodev":
         continue
@@ -130,6 +137,12 @@ for position in range(len(boards)) if pins or timers else ():
             if failures <= 10:
                 print(f"boardgen-check: {board}: {name} {values[name]}, the vectors' {define} is "
                       f"{pins.get(position, {}).get(define)}")
+    listed = LISTED_PORTS + tuple(50 + n for n in range(1, 7) if values[f"Has_UART{n}"] == "True")
+    unlisted = [name for name, value in values.items() if name.endswith("_UART") and int(value) not in listed]
+    if unlisted:
+        failures += 1
+        if failures <= 10:
+            print(f"boardgen-check: {board}: {unlisted} name ports that an image of the board does not list")
     if got != pins.get(position, {}) or entries != timers.get(position, []):
         failures += 1
         if failures <= 10:

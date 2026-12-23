@@ -170,6 +170,18 @@ def serial_port(text) -> int:
     return -1
 
 
+def has_uart(defines: dict, n: int) -> bool:
+    """Whether the board has both pins of a UART, which an image needs to list it."""
+    return all(re.fullmatch(r"P[A-K]\d{1,2}", defines.get(f"UART{n}_{d}_PIN", "")) for d in ("TX", "RX"))
+
+
+def default_port(defines: dict, define: str) -> int:
+    """The port a define names, -1 where the board's image does not list that port."""
+    port = serial_port(defines.get(define))
+    listed = [20, 30, 31] + [50 + n for n in range(1, 7) if has_uart(defines, n)]
+    return port if port in listed else -1
+
+
 def serial_rx_provider(text) -> int:
     """A serial receiver protocol's number, CRSF's when the board names none."""
     text = text or "SERIALRX_CRSF"
@@ -183,7 +195,7 @@ def vtx_port(defines: dict) -> tuple:
     port; no kind and -1 for none."""
     for define, kind in (("VTX_SMARTAUDIO_UART", 3), ("VTX_TRAMP_UART", 4), ("VTX_MSP_UART", 5)):
         if define in defines:
-            return kind, serial_port(defines[define])
+            return kind, default_port(defines, define)
     return 0, -1
 
 
@@ -370,8 +382,7 @@ def generate(config: Path, overrides: dict) -> str:
     for k in fixed:
         v = defines.get(k, "")
         pins.append((ada_name(k), pin_literal(v) if re.fullmatch(r"P[A-K]\d{1,2}", v) else "(Port_A, 0)"))
-    presence = [(f"Has_UART{n}", all(re.fullmatch(r"P[A-K]\d{1,2}", defines.get(f"UART{n}_{d}_PIN", "")) for d in ("TX", "RX")))
-                for n in range(1, 7)] \
+    presence = [(f"Has_UART{n}", has_uart(defines, n)) for n in range(1, 7)] \
         + [(f"Has_SPI{n}", all(re.fullmatch(r"P[A-K]\d{1,2}", defines.get(f"SPI{n}_{d}_PIN", "")) for d in ("SCK", "SDI", "SDO")))
            for n in range(1, 7)] \
         + [(f"Has_I2C{n}", all(re.fullmatch(r"P[A-K]\d{1,2}", defines.get(f"I2C{n}_{d}_PIN", "")) for d in ("SCL", "SDA")))
@@ -512,13 +523,13 @@ def generate(config: Path, overrides: dict) -> str:
                                                                          "BLACKBOX_DEVICE_NONE")])] \
         + [(f"PINIO{i}_Config", pinio_config(defines.get(f"PINIO{i}_CONFIG"))) for i in range(1, 5)] \
         + [(f"PINIO{i}_Box", number(defines.get(f"PINIO{i}_BOX"), 255)) for i in range(1, 5)] \
-        + [("MSP_UART", serial_port(defines.get("MSP_UART"))),
-           ("Use_MSP_UART", serial_port(defines.get("USE_MSP_UART"))),
-           ("MSP_Display_Port_UART", serial_port(defines.get("MSP_DISPLAYPORT_UART"))),
-           ("Serial_RX_UART", serial_port(defines.get("SERIALRX_UART"))),
+        + [("MSP_UART", default_port(defines, "MSP_UART")),
+           ("Use_MSP_UART", default_port(defines, "USE_MSP_UART")),
+           ("MSP_Display_Port_UART", default_port(defines, "MSP_DISPLAYPORT_UART")),
+           ("Serial_RX_UART", default_port(defines, "SERIALRX_UART")),
            ("Serial_RX_Provider", serial_rx_provider(defines.get("SERIALRX_PROVIDER"))),
-           ("GPS_UART", serial_port(defines.get("GPS_UART"))),
-           ("ESC_Sensor_UART", serial_port(defines.get("ESC_SENSOR_UART"))),
+           ("GPS_UART", default_port(defines, "GPS_UART")),
+           ("ESC_Sensor_UART", default_port(defines, "ESC_SENSOR_UART")),
            ("VTX_Type", vtx_port(defines)[0]),
            ("VTX_UART", vtx_port(defines)[1])] \
         + [("ADC_Device", adc_device(defines, "ADC_INSTANCE", 1)),
