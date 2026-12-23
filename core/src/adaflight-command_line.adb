@@ -7403,8 +7403,9 @@ package body Adaflight.Command_Line with SPARK_Mode is
    --  The dma section: every device's option against its default, then each
    --  timer map entry's against the default entry of the same pin, equal
    --  only with the same channel or no option, then the default entries
-   --  with an option whose map slot has no pin, as changed, each with its
-   --  default and NONE. The dma command's listing hides the unused options.
+   --  with an option whose pins the map no longer has, as changed, each with
+   --  its default and NONE. The dma command's listing hides the unused
+   --  options.
    procedure Put_DMA_Dump
      (Into : in out Output; C : Configuration; Mode : Dump_Mode; Dump : Boolean; Hide_Unused : Boolean;
       Fresh : Configuration := Defaults)
@@ -7451,7 +7452,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
                         Default := Fresh.Timer_Io_Config (J).Dmaopt;
                         Equal := Default = Option
                           and then (Natural (Fresh.Timer_Io_Config (J).Index) = Index or else Option = -1);
-                        In_Use (I) := True;
+                        In_Use (J) := True;
                         exit;
                      end if;
                   end loop;
