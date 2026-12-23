@@ -18462,3 +18462,34 @@ Betaflight.
 On a Mini Magnum 2 (OMNIBUSF4), `defaults` set `adc_device` to 1 before and sets it to 2 now. Every other setting named
 in D1008 and D1009 keeps its value there. With 2 stored, `dma show` lists ADC 2 on DMA2 stream 3 and SPI1's transmit
 side on DMA2 stream 5. With 1 stored, SPI1's transmit side has DMA2 stream 3 and no stream serves the converter.
+
+## D1009. Receiver, feature and serial port board defaults (2026-12-22)
+
+Board configurations name serial ports for a receiver, GPS, an ESC sensor, an MSP display and a video transmitter, a
+serial receiver's protocol, and features a board starts with. Betaflight's settings start from them. adaflight read
+only a display port for its MSP slots and a receiver feature for its configuration fix. MATEKH743 names USART6 for its
+receiver, and `rx_uart` started there without a port. GEPRCF411SX1280 has an SPI receiver on board and started with
+`RX_SERIAL` on, so that receiver stayed off until a user changed its receiver feature.
+
+The board generator now writes these ports, a receiver protocol, a video transmitter's kind and default features as
+board constants. Board defaults set `rx_uart`, `serialrx_provider`, `gps_uart`, `esc_sensor_uart`, `osd_uart`,
+`vtx_uart`, `vtx_type` and enabled features from them. A board that names ports for more than one kind of video
+transmitter gets SmartAudio before Tramp and Tramp before MSP. A port, protocol or feature name that the generator does
+not know stops the build.
+
+The generator reads a board's file as a Betaflight build without `OPTIONS` does. A build that passes options such as
+`USE_GPS` or `USE_OSD_HD` can set a port that stays unset in adaflight, or a different one. AEDROXH7 names its GPS port
+only under `USE_GPS`. BETAFPVH725 gives UART5 to its receiver, and to its MSP display where `USE_OSD_HD` is passed.
+
+An image lists USB, two software serial ports and those of UART1 to UART6 that have both pins on its board. A default
+port outside that list starts as `NONE`: `get` and `diff` would print its number as a corrupted value. PRINCIPIOTH7PI
+names USART8 for its receiver. SPEEDYBEEF405V4 names UART5 for its ESC sensor and wires a receive pin alone, so
+`esc_sensor_uart` starts without a port there. Betaflight lists every UART of an MCU and opens one with a single pin.
+MSP slots of a board such as GEPRC_TAKER_H743V2, whose MSP port is USART8, printed that corrupted value before.
+
+`diff` compares with build-wide defaults, so after `defaults` it lists these values as changes, where Betaflight's
+`diff` lists none. A setting that a user puts back to its build-wide default gets no `diff` line, so a replay of that
+`diff` after `defaults` leaves the board's value. A configuration saved before keeps its stored values until
+`defaults`.
+
+This entry and D1008 together grow OMNIBUSF4's code past sector 0 by 208 bytes, from 765,960 to 766,168.
