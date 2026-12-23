@@ -521,7 +521,8 @@ def generate(config: Path, overrides: dict) -> str:
            ("ESC_Sensor_UART", serial_port(defines.get("ESC_SENSOR_UART"))),
            ("VTX_Type", vtx_port(defines)[0]),
            ("VTX_UART", vtx_port(defines)[1])] \
-        + [("ADC_Device", adc_device(defines, "ADC_INSTANCE", 1))] \
+        + [("ADC_Device", adc_device(defines, "ADC_INSTANCE", 1)),
+           ("Scans_On_ADC1", "True" if defines.get("FC_TARGET_MCU", "").startswith("AT32") else "False")] \
         + [(f"ADC_{name}_Device", adc_device(defines, f"ADC_{name.upper()}_INSTANCE",
                                              adc_device(defines, "ADC_INSTANCE", 1)))
            for name in ("VBAT", "CURR", "RSSI", "External1")] \

@@ -2595,14 +2595,14 @@ package body Adaflight.STM32.Flight is
    end Allocate_SPI_Streams;
 
    --  The converter's scan as the reference starts it after the motors: the
-   --  configured converter, each input on with a pin the converter reaches
-   --  in order, and the stream of the converter's DMA option unless a motor
-   --  took it.
+   --  configured converter or an AT32F435's first, each input on with a pin
+   --  the converter reaches in order, and the stream of the converter's DMA
+   --  option unless a motor took it.
    procedure Start_ADC_Scan is
       A       : Adaflight.Config_Groups.Adc_Config_Record renames Config.Adc_Config;
       Sources : constant array (Analog_Source) of Adaflight.Config_Groups.Adc_Channel_Config_T_Record :=
         (A.Vbat, A.Current, A.External1, A.Rssi);
-      Device  : constant Integer := Integer (A.Device) - 1;
+      Device  : constant Integer := (if Adaflight.Board.Scans_On_ADC1 then 0 else Integer (A.Device) - 1);
       Pins    : Adaflight.STM32.ADC.Input_Pins := (others => (Port => Adaflight.Pins.Port_A, Number => 0));
       Count   : Adaflight.STM32.ADC.Input_Count := 0;
       Taken   : Adaflight.STM32.ADC.Stream_Flags := (others => False);
