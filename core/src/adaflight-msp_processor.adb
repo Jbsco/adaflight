@@ -302,7 +302,7 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
             Reply : MSP_CLI_Setting.Info_Reply;
             Room  : Natural;
          begin
-            MSP_CLI_Setting.Setting_Info (C, Request, Ports, Ctx.Wing, Ctx.Gyros, SR, Reply);
+            MSP_CLI_Setting.Setting_Info (C, Board, Request, Ports, Ctx.Wing, Ctx.Gyros, SR, Reply);
             R := (if SR = MSP_CLI_Setting.Ack then Ack else Error);
             Room := Natural'Min (Reply.Length, Remaining (S));
             Write_Data (B, S, Reply.Data (0 .. Room - 1));

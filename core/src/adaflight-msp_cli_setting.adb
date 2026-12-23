@@ -1,3 +1,4 @@
+with Adaflight.Config_Reset;
 with Adaflight.Settings_Table; use Adaflight.Settings_Table;
 
 package body Adaflight.MSP_CLI_Setting with SPARK_Mode is
@@ -464,17 +465,14 @@ package body Adaflight.MSP_CLI_Setting with SPARK_Mode is
       end loop;
    end Add;
 
-   --  The description: the parameter group, the type with its range, its
-   --  values or its lengths, each on a line, then the default without a line
-   --  end, at most 255 characters of it.
-   procedure Describe_Setting (C : Configuration; S : Setting; Ports : Port_List; Wing : Boolean; D : out Description)
+   --  The description up to the default: the parameter group, the type with
+   --  its range, its values or its lengths, each on a line.
+   procedure Describe_Setting (S : Setting; Ports : Port_List; Wing : Boolean; D : out Description)
      with Global => null,
-          Pre    => Ports'Length <= Serial_Feature_Map.Max_Ports and then Valid_Profiles (C)
+          Pre    => Ports'Length <= Serial_Feature_Map.Max_Ports
    is
-      I            : constant Info := Describe (S, Wing);
-      LF           : constant String := (1 => ASCII.LF);
-      Default      : Reply_Text := No_Reply;
-      Ignore_Named : Boolean;
+      I  : constant Info := Describe (S, Wing);
+      LF : constant String := (1 => ASCII.LF);
 
       procedure Add_Range (Type_Name : String; Min, Max : Integer_64)
         with Global => (In_Out => D)
@@ -550,21 +548,35 @@ package body Adaflight.MSP_CLI_Setting with SPARK_Mode is
             Add (D, CLI_Text.Decimal (Integer_64 (I.Count)));
             Add (D, LF);
       end case;
-      Add (D, "default=");
-      Append_Value
-        (Default, (if Wing then Config_Groups.Wing_Defaults else Config_Groups.Defaults), S, Profile_Of (C, S), Ports,
-         Wing, Ignore_Named);
-      Add (D, Default.Text (1 .. Natural'Min (Default.Length, 255)));
    end Describe_Setting;
+
+   --  The description's last line, without a line end: the setting's value
+   --  after a reset on the board, at most 255 characters of it. The reset
+   --  configuration has a frame of its own on the stack.
+   procedure Add_Default
+     (D : in out Description; C : Configuration; Board : Board_Info.State; S : Setting; Ports : Port_List;
+      Wing : Boolean; Gyros : Positive)
+     with Global => null,
+          Pre    => Ports'Length <= Serial_Feature_Map.Max_Ports and then Valid_Profiles (C)
+   is
+      Fresh        : Configuration;
+      Default      : Reply_Text := No_Reply;
+      Ignore_Named : Boolean;
+   begin
+      Config_Reset.Reset (Board, Wing, Gyros, Fresh);
+      Add (D, "default=");
+      Append_Value (Default, Fresh, S, Profile_Of (C, S), Ports, Wing, Ignore_Named);
+      Add (D, Default.Text (1 .. Natural'Min (Default.Length, 255)));
+   end Add_Default;
+   pragma No_Inline (Add_Default);
 
    ------------------
    -- Setting_Info --
    ------------------
 
    procedure Setting_Info
-     (C : Configuration; Request : Byte_Array; Ports : Port_List; Wing : Boolean; Gyros : Positive;
-      R : out Result;
-      Reply : out Info_Reply)
+     (C : Configuration; Board : Board_Info.State; Request : Byte_Array; Ports : Port_List; Wing : Boolean;
+      Gyros : Positive; R : out Result; Reply : out Info_Reply)
    is
       Max_Info_Request : constant := 128;
       Name             : String (1 .. Max_Info_Request) := (others => ' ');
@@ -594,7 +606,8 @@ package body Adaflight.MSP_CLI_Setting with SPARK_Mode is
       if not Found then
          return;
       end if;
-      Describe_Setting (C, S, Ports, Wing, D);
+      Describe_Setting (S, Ports, Wing, D);
+      Add_Default (D, C, Board, S, Ports, Wing, Gyros);
       Reply.Data (0) := Byte (D.Length mod 256);
       Reply.Data (1) := Byte (D.Length / 256);
       for K in 1 .. D.Length loop
