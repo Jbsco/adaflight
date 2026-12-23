@@ -274,6 +274,27 @@ package body Adaflight.Battery with SPARK_Mode is
       S.MSP_mAh := mAh;
    end Set_MSP_Current;
 
+   --  The forced cell count, or the one that the voltage at the pack's
+   --  connection suggests.
+   function Counted (S : State; C : Settings) return Cell_Count is
+     (if C.Force_Cell_Count /= 0 then C.Force_Cell_Count
+      else Natural'Min (S.Connect_Voltage / C.Max_Cell_Voltage + 1, Max_Auto_Detect_Cells));
+
+   --  The warning and critical voltages of the cell count, and each less the
+   --  hysteresis.
+   procedure Set_Thresholds (S : in out State; C : Settings)
+     with Global => null
+   is
+      Warning_V  : constant Unsigned_16 := Unsigned_16 (S.Cells) * Unsigned_16 (C.Warning_Cell_Voltage);
+      Critical_V : constant Unsigned_16 := Unsigned_16 (S.Cells) * Unsigned_16 (C.Min_Cell_Voltage);
+      Hysteresis : constant Unsigned_16 := Unsigned_16 (C.Hysteresis);
+   begin
+      S.Warning_Voltage := Centivolts (Warning_V);
+      S.Critical_Voltage := Centivolts (Critical_V);
+      S.Warning_Hysteresis := (if Warning_V > Hysteresis then Centivolts (Warning_V - Hysteresis) else 0);
+      S.Critical_Hysteresis := (if Critical_V > Hysteresis then Centivolts (Critical_V - Hysteresis) else 0);
+   end Set_Thresholds;
+
    ---------------------
    -- Update_Presence --
    ---------------------
@@ -287,23 +308,13 @@ package body Adaflight.Battery with SPARK_Mode is
       then
          S.Voltage_State := OK;
          S.Consumption_State := OK;
-         if C.Force_Cell_Count /= 0 then
-            S.Cells := C.Force_Cell_Count;
-         else
-            S.Cells := Natural'Min (S.Voltage.Display_Filtered / C.Max_Cell_Voltage + 1, Max_Auto_Detect_Cells);
+         S.Connect_Voltage := S.Voltage.Display_Filtered;
+         S.Cells := Counted (S, C);
+         if C.Force_Cell_Count = 0 then
             Events.Detected_Cells := S.Cells;
          end if;
          Events.Connected := True;
-         declare
-            Warning_V  : constant Unsigned_16 := Unsigned_16 (S.Cells) * Unsigned_16 (C.Warning_Cell_Voltage);
-            Critical_V : constant Unsigned_16 := Unsigned_16 (S.Cells) * Unsigned_16 (C.Min_Cell_Voltage);
-            Hysteresis : constant Unsigned_16 := Unsigned_16 (C.Hysteresis);
-         begin
-            S.Warning_Voltage := Centivolts (Warning_V);
-            S.Critical_Voltage := Centivolts (Critical_V);
-            S.Warning_Hysteresis := (if Warning_V > Hysteresis then Centivolts (Warning_V - Hysteresis) else 0);
-            S.Critical_Hysteresis := (if Critical_V > Hysteresis then Centivolts (Critical_V - Hysteresis) else 0);
-         end;
+         Set_Thresholds (S, C);
          S.LVC_Percentage := 100;
          S.LVC_Start_Us := 0;
       elsif S.Voltage_State /= Not_Present and then Stable and then not Voltage_From_Battery (S, C) then
@@ -317,6 +328,19 @@ package body Adaflight.Battery with SPARK_Mode is
          S.Watt_Hours := 0.0;
       end if;
    end Update_Presence;
+
+   --------------------
+   -- Change_Profile --
+   --------------------
+
+   procedure Change_Profile (S : in out State; C : Settings) is
+   begin
+      if S.Voltage_State = Not_Present or else S.Voltage_State = Init then
+         return;
+      end if;
+      S.Cells := Counted (S, C);
+      Set_Thresholds (S, C);
+   end Change_Profile;
 
    --------------------------
    -- Percentage_Remaining --
