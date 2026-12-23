@@ -449,7 +449,8 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
          declare
             TR : MSP_Tuning_In.Result;
          begin
-            MSP_Tuning_In.Process (C, Command, Request, Ctx.Gyro_Sample_Rate_Hz, TR, E.Tuning);
+            MSP_Tuning_In.Process
+              (C, Command, Request, Ctx.Gyro_Sample_Rate_Hz, Ctx.Limits_DShot_Telemetry, TR, E.Tuning);
             R := (if TR = MSP_Tuning_In.Ack then Ack else Error);
          end;
       elsif MSP_Receiver_In.Handles (Command) then

@@ -385,18 +385,18 @@ package body Adaflight.Config_Fix with SPARK_Mode is
       end if;
    end Fix_Gyro_Filters;
 
-   --  Bidirectional DShot below the overclock level runs at DShot300 and,
+   --  Bidirectional DShot on a processor that limits it runs at DShot300 and,
    --  above 4 kHz, every second gyro sample at most; then the motor update
    --  rate of the protocol holds back the continuous update rate, or slows
    --  the PID loop to a whole number of gyro samples.
    procedure Fix_Loop_Rate
-     (Dev : in out Motor_Dev_Config_Record; Denom : in out Unsigned_8; Overclock : Unsigned_8; Rate : Gyro_Rate)
+     (Dev : in out Motor_Dev_Config_Record; Denom : in out Unsigned_8; Limits_Telemetry : Boolean; Rate : Gyro_Rate)
      with Pre => Rate > 0
    is
       Sampling_Time : constant Float := 1.0 / Float (Rate);
       Restriction   : Float;
    begin
-      if Overclock < 2 and then Dev.Use_Dshot_Telemetry /= 0 then
+      if Limits_Telemetry and then Dev.Use_Dshot_Telemetry /= 0 then
          if Dev.Motor_Protocol = Protocol_DShot_600 then
             Dev.Motor_Protocol := Protocol_DShot_300;
          end if;
@@ -465,12 +465,14 @@ package body Adaflight.Config_Fix with SPARK_Mode is
       end if;
    end Fix_Profile_Selections;
 
-   procedure Fix_Gyro (C : in out Configuration; Gyro_Sample_Rate_Hz : Gyro_Rate) is
+   procedure Fix_Gyro
+     (C : in out Configuration; Gyro_Sample_Rate_Hz : Gyro_Rate; Limits_DShot_Telemetry : Boolean)
+   is
    begin
       Fix_Gyro_Filters (C.Gyro_Config);
       if Gyro_Sample_Rate_Hz > 0 then
          Fix_Loop_Rate
-           (C.Motor_Config.Dev, C.Pid_Config.Pid_Process_Denom, C.System_Config.Cpu_Overclock, Gyro_Sample_Rate_Hz);
+           (C.Motor_Config.Dev, C.Pid_Config.Pid_Process_Denom, Limits_DShot_Telemetry, Gyro_Sample_Rate_Hz);
       end if;
       Fix_Profile_Selections (C.System_Config);
       if C.Flight_Plan_Config.Waypoint_Count > C.Flight_Plan_Config.Waypoints'Length then
@@ -931,7 +933,7 @@ package body Adaflight.Config_Fix with SPARK_Mode is
       Fix_GPS_Port (C.Gps_Config, C.Feature_Config.Enabled_Features, Runtime_Features, R.Removed_GPS_Port);
       Fix_PID_Profiles (C.Pid_Profiles, C.Battery_Config.Voltage_Meter_Source = 1);
       Fix_Motor_Output (C.Motor_Config, C.Feature_Config.Enabled_Features, Runtime_Features);
-      Fix_Gyro (C, H.Gyro_Sample_Rate_Hz);
+      Fix_Gyro (C, H.Gyro_Sample_Rate_Hz, H.Limits_DShot_Telemetry);
       Align_From_Standard (C.Compass_Config.Mag_Custom_Alignment, C.Compass_Config.Mag_Alignment);
       Align_Gyros (C.Gyro_Device_Config);
       Fix_Acc_Zero (C.Accelerometer_Config.Acc_Zero);
