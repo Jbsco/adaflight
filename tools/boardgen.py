@@ -304,7 +304,9 @@ ICM456XX = ("USE_ACCGYRO_ICM45686", "USE_ACCGYRO_ICM45605")
 
 
 def find_config(configs: Path, board: str) -> Path:
-    hits = sorted(configs.glob(f"*/{board}/config.h"))
+    """A board's configuration file, from a folder of its own or from one in a manufacturer's folder."""
+    flat = configs / board / "config.h"
+    hits = [flat] if flat.is_file() else sorted(configs.glob(f"*/{board}/config.h"))
     if len(hits) != 1:
         raise SystemExit(f"{len(hits)} configuration files for {board} under {configs}")
     return hits[0]
