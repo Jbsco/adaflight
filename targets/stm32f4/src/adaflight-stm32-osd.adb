@@ -729,6 +729,11 @@ package body Adaflight.STM32.OSD is
       Visual_Beeper_On := True;
    end Set_Visual_Beeper;
 
+   procedure Suppress_Stats (Value : Boolean) is
+   begin
+      Task_Data.Page.Suppress_Stats := Value;
+   end Suppress_Stats;
+
    procedure Set_Plan (Plan : Adaflight.Flight_Plan.Plan) is
       Nav : Adaflight.OSD_Nav_Map.Inputs renames Context.Draw.Inputs.Nav;
    begin
