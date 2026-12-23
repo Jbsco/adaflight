@@ -449,12 +449,14 @@ package body Adaflight.STM32.Motors is
 
    --  A channel in PWM mode 1 at zero with its output on, low when the
    --  output is inverted, its preload off during the setup and on after.
+   --  The channel goes off first, since its direction changes only then.
    procedure Output_Compare (O : Output) is
       Regs : Timer_Registers with Import, Address => Timer_Base (O.Timer);
       Byte : constant Natural := (if O.Channel mod 2 = 1 then 0 else 8);
       Base : constant Natural := 4 * (O.Channel - 1);
       Mode : Unsigned_32;
    begin
+      Regs.CCER := Regs.CCER and not Shift_Left (16#F#, Base);
       Mode := (if O.Channel <= 2 then Regs.CCMR1 else Regs.CCMR2);
       Mode := Mode and not Shift_Left (16#08#, Byte);
       Mode := (Mode and not Shift_Left (16#73#, Byte)) or Shift_Left (16#60#, Byte);
@@ -463,7 +465,6 @@ package body Adaflight.STM32.Motors is
       else
          Regs.CCMR2 := Mode;
       end if;
-      Regs.CCER := Regs.CCER and not Shift_Left (16#F#, Base);
       if O.N then
          Regs.CCER := Regs.CCER or Shift_Left (Unsigned_32'(2#0100#), Base)
            or (if O.Low then Shift_Left (Unsigned_32'(2#1000#), Base) else Unsigned_32'(0));
