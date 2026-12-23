@@ -89,6 +89,15 @@ package body Adaflight.Battery with SPARK_Mode is
        and then S.Voltage.Display_Filtered <= C.Max_Cell_Voltage)
       or else S.Voltage.Display_Filtered > C.Not_Present_Cell_Voltage * 2);
 
+   --  Which batteries read the filtered voltage: none, one of a single cell,
+   --  or one of several.
+   type Battery_Range is (No_Battery, One_Cell, Several_Cells);
+
+   function Range_Of (S : State; C : Settings) return Battery_Range is
+     (if not Voltage_From_Battery (S, C) then No_Battery
+      elsif S.Voltage.Display_Filtered <= C.Max_Cell_Voltage then One_Cell
+      else Several_Cells);
+
    ----------
    -- Init --
    ----------
@@ -120,6 +129,8 @@ package body Adaflight.Battery with SPARK_Mode is
    procedure Update_Voltage (S : in out State; C : Settings; Raw : ADC_Count; Now_Ms : Time_Ms;
                              Meters : Meter_Inputs := No_Meters)
    is
+      Before       : constant Centivolts := S.Voltage.Display_Filtered;
+      Range_Before : constant Battery_Range := Range_Of (S, C);
    begin
       case C.Voltage_Meter is
          when Analog =>
@@ -151,9 +162,13 @@ package body Adaflight.Battery with SPARK_Mode is
          when None =>
             S.Voltage := (others => <>);
       end case;
-      --  The stability record: a jump beyond the delta clears the current
-      --  period's bit and resets the reference, and each period shifts in a
-      --  stable bit.
+      --  The stability record: a voltage that rises into the range of one
+      --  cell or of several starts it again, a jump beyond the delta clears
+      --  the current period's bit and resets the reference, and each period
+      --  shifts in a stable bit.
+      if S.Voltage.Display_Filtered > Before and then Range_Of (S, C) not in No_Battery | Range_Before then
+         S.Voltage.Stable_Bits := 0;
+      end if;
       if abs (Integer (S.Voltage.Stable_Prev_Filtered) - Integer (S.Voltage.Display_Filtered)) > Stable_Max_Delta then
          S.Voltage.Stable_Prev_Filtered := S.Voltage.Display_Filtered;
          S.Voltage.Stable_Bits := S.Voltage.Stable_Bits and not 1;
