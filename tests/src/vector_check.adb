@@ -33158,7 +33158,7 @@ procedure Vector_Check is
       use Adaflight.Config_Groups;
       package Codec renames Adaflight.Config_Codec;
       package Store renames Adaflight.Config_Store;
-      D, Defaults_Data, Loaded : Codec.Data;
+      D, Loaded : Codec.Data;
       Back  : Configuration := Defaults;
    begin
       Codec.Encode (C, D);
@@ -33166,15 +33166,16 @@ procedure Vector_Check is
       Record_Int ("confcodec.round_trip", 1, Boolean'Pos (Back = C));
       if Through_Image then
          declare
-            Image   : Adaflight.Bytes.Byte_Array (0 .. 8_191) := (others => 16#FF#);
+            Erased  : constant Adaflight.Bytes.Byte_Array (0 .. 8_191) := (others => 16#FF#);
+            Image   : Codec.Image_Bytes := (others => 0);
             Hashes  : Store.Hash_List (Codec.Registry'Range) := (others => 0);
-            Written, Fits, Success : Boolean;
+            Success : Boolean;
          begin
-            Codec.Encode (Defaults, Defaults_Data);
-            Store.Save (Codec.Registry, D, Hashes, Image, Written, Fits);
-            Record_Int ("confcodec.image_written", 1, Boolean'Pos (Written and then Fits));
-            Loaded := Defaults_Data;
-            Store.Load (Image, Codec.Registry, Defaults_Data, Loaded, Hashes, Success);
+            Record_Int ("confcodec.image_due", 1, Boolean'Pos (Store.Dirty (Erased, Codec.Registry, D, Hashes)));
+            Image (Codec.Image_Data) := D;
+            Store.Build (Codec.Registry, Image);
+            Codec.Encode (Defaults, Loaded);
+            Store.Load (Image, Codec.Registry, Loaded, Hashes, Success);
             Record_Int ("confcodec.image_loaded", 1, Boolean'Pos (Success));
             Back := Defaults;
             Codec.Decode (Loaded, Back);
@@ -41083,18 +41084,27 @@ procedure Vector_Check is
                declare
                   Ok : Boolean;
                begin
-                  CS.Load (Image, Reg, Defaults, Data, Hashes, Ok);
+                  Data := Defaults;
+                  CS.Load (Image, Reg, Data, Hashes, Ok);
                   Expect ("load_ok", Boolean'Pos (Ok));
                   Expect_Groups ("loaded_");
                end;
             when others =>
                declare
-                  Written, Fits : Boolean;
+                  Built : Byte_Array (0 .. CS.Overhead (Reg) + CS_Total - 1) := (others => 0);
+                  Fits  : constant Boolean := Built'Length <= Image'Length;
+                  Dirty : Boolean;
                begin
                   Image (Image'Last) := 16#A5#;
-                  CS.Save (Reg, Data, Hashes, Image, Written, Fits);
-                  Expect ("save_ok", Boolean'Pos (Fits));
-                  Expect ("written", Boolean'Pos (Written));
+                  Dirty := CS.Dirty (Image, Reg, Data, Hashes);
+                  if Dirty and then Fits then
+                     Built (CS.Overhead (Reg) .. Built'Last) := Data;
+                     CS.Build (Reg, Built);
+                     Image := (others => 0);
+                     Image (0 .. Built'Last) := Built;
+                  end if;
+                  Expect ("save_ok", Boolean'Pos (Fits or else not Dirty));
+                  Expect ("written", Boolean'Pos (Dirty and then Fits));
                   Record_Bytes (Name & ".image", Hex_Bytes (K), Image);
                   K := K + 1;
                end;

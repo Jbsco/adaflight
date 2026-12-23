@@ -3549,18 +3549,20 @@ version 178 and magic byte, one record per group with its size, group number, ve
 zero terminator, and the CRC over all of it, inverted and big-endian, so the CRC of the whole image
 is a constant. The structure check scans the records to the terminator, each record at least its own
 header long and ending before the region does. Lookup finds a group's first record of a class with
-the same scan. Loading resets every group to its defaults, takes its stored bytes when a system
-record has the group's version, as many as the group holds, and hashes each group with FNV-1a.
-Saving writes only when the image's version or structure is invalid or a group's bytes no longer
-match its hash. It zeroes the region, as the reference's RAM storage does, then writes header,
-records, terminator and CRC. Each group's bytes are adaflight's own layout, so an image the
-reference writes does not load. Bytes past the region read as erased and an image longer than the
-region is not written (D6).
+the same scan. Loading starts from data with every group's defaults, takes a group's stored bytes when
+a system record has the group's version, as many as the group has, and hashes each group with FNV-1a.
+A save writes only when the image's version or structure is invalid or a group's bytes no longer match
+its hash. `Build` then makes an image in one buffer: group bytes lie in order at that buffer's end,
+and each group moves up behind its record header, with header, terminator and CRC around them.
+Each group's bytes are adaflight's own layout, so an image the reference writes does not load. Bytes
+past the region read as erased. A flight image whose configuration passes its flash region does not
+compile (D6).
 
 The harness replays 4800 operations recorded from the reference storage code over a 512-byte RAM
 region with six parameter groups: structure checks, lookups, loads and saves on images built from
 random records, about a third of them clean and the rest often corrupted, never one whose scan reads
-past the region. Every result, group, hash and image byte of the 4808 lines replays exactly.
+past the region. The harness zeroes that region and puts a built image into it, and a longer image
+counts as refused. Every result, group, hash and image byte of the 4808 lines replays exactly.
 
 ## D159. Mixer setup (2026-10-13)
 
@@ -3727,8 +3729,9 @@ every parameter group in declaration order, little-endian, without padding, and 
 another, 4591 bytes for the settings oracle's build. `Registry` gives each group's number, version,
 offset and size for the storage image (D158), whose image of all groups is 5203 bytes. `Encode`
 writes a configuration's bytes and `Decode` reads them back into the groups. A local tool generates
-both from the group records of D164. `Groups_Within` proves that every group lies inside the data,
-which the storage image's load and save require. The specification is SPARK and the body is not:
+both from the group records of D164. `Groups_Fill` proves that the groups fill the data one after
+another, which the storage image's load and build require. `Copy_Group` copies one group from a
+configuration into another. The specification is SPARK and the body is not:
 every offset is a constant and every encode and decode runs every statement, so the vectors show
 what a proof of the body would, and the proof of the PID profile's record alone ran for over 20
 minutes without finishing.
@@ -4201,8 +4204,7 @@ byte, and so does the configuration's hash after every command.
 
 The command line's `defaults` with `nosave` resets the configuration to its defaults, then applies
 the simplified tuning to every PID profile. With `group_id` and a number it resets one parameter
-group: the reset configuration, tuned, is encoded with `Config_Codec`, and that group's bytes
-replace the group in the encoded configuration before it is decoded back. A word with neither
+group: `Config_Codec.Copy_Group` copies it from the reset configuration, tuned. A word with neither
 keyword, a missing group or a zero group is the parse error. A word is its whole keyword, in any
 case, and a group number outside 1 to 65535 is the parse error, where the reference takes any word
 containing the keyword and wraps the number to 16 bits (finding F178, amended 2026-10-25 as declared

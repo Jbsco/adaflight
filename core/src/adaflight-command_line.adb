@@ -4260,19 +4260,9 @@ package body Adaflight.Command_Line with SPARK_Mode is
          Put (Into, " to defaults" & CRLF);
          declare
             Reset : Configuration;
-            Kept  : Config_Codec.Data;
-            Fresh : Config_Codec.Data;
          begin
             Config_Reset.Reset (Board, Wing, Gyros, Reset);
-            Config_Codec.Encode (C, Kept);
-            Config_Codec.Encode (Reset, Fresh);
-            pragma Assert (Config_Codec.Groups_Within);
-            for G of Config_Codec.Registry loop
-               if G.Number = Group then
-                  Kept (G.Offset .. G.Offset + G.Size - 1) := Fresh (G.Offset .. G.Offset + G.Size - 1);
-               end if;
-            end loop;
-            Config_Codec.Decode (Kept, C);
+            Config_Codec.Copy_Group (Reset, Natural (Group), C);
          end;
       end if;
       Into.Batch_Error := False;

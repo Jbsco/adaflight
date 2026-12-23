@@ -186,4 +186,16 @@ package body Adaflight.Config_Codec with SPARK_Mode => Off is
       end if;
    end Decode_Group;
 
+   procedure Copy_Group (From : Configuration; Number : Natural; To : in out Configuration) is
+      K : constant Natural := Index_Of (Number);
+      D : Group_Data;
+   begin
+      if K /= 0 then
+         for P in 0 .. Copies (K) - 1 loop
+            Encode_Group (From, Number, P, D);
+            Decode_Group (D, Number, P, To);
+         end loop;
+      end if;
+   end Copy_Group;
+
 end Adaflight.Config_Codec;
