@@ -19,6 +19,10 @@ import sys
 CORE = pathlib.Path("core/src")
 PROCESSOR = CORE / "adaflight-msp_processor.ads"
 TASK_INIT = CORE / "adaflight-task_init.ads"
+#: An array element's index, the components after a name, and what follows a record assigned or passed whole.
+INDEX = r"\s*\([^()]*(?:\([^()]*\)[^()]*)*\)"
+COMPONENTS = re.compile(rf"(?:(?:{INDEX})?\.\w+)*")
+WHOLE = re.compile(rf"(?:{INDEX})?\s*(?::=|\)|,|;)")
 
 ALWAYS = "every board build contains it, as the default says"
 FOLDED = "the processor folds it into an effect the boards read"
@@ -94,20 +98,32 @@ def leaves(path, type_ref, home, depth=0):
     return found
 
 
-def named(targets, root, path):
-    """Whether a target source names the field, assigns or passes a record on its path whole, or names the
-    field through a renaming of such a record."""
-    if re.search(root + r"\." + r"\.".join(path) + r"\b", targets):
-        return True
-    for k in range(len(path) - 1, 0, -1):
-        whole = root + r"\." + r"\.".join(path[:k])
-        if re.search(r"(?<!renames )(?<!renames Ctx\.)" + whole + r"\s*(:=|\)|,|;)", targets):
-            return True
-        rest = r"\.".join(path[k:])
-        for alias in re.findall(r"(\w+)\s*:\s*[\w.]+\s+renames\s+(?:Ctx\.)?" + whole + r"\s*;", targets):
-            if re.search(r"\b" + alias + r"\." + rest + r"\b", targets):
-                return True
-    return False
+def uses(targets, names):
+    """Each use of one of these names in the board sources, as its start, the name with the components after it,
+    and their end."""
+    for use in re.finditer(r"\b(" + "|".join(names) + r")\b", targets):
+        components = COMPONENTS.match(targets, use.end())
+        yield use.start(), (use.group(1), *re.sub(INDEX, "", components.group()).split(".")[1:]), components.end()
+
+
+def read(targets, roots):
+    """The paths that the board sources name, directly or through a renaming of a record on them, and the paths
+    of the records that they assign or pass whole."""
+    named, whole, renamed = set(), set(), {}
+    for start, path, end in uses(targets, roots):
+        named.update(path[:k] for k in range(2, len(path) + 1))
+        if WHOLE.match(targets, end) and not targets.endswith(("renames ", "renames Ctx."), 0, start):
+            whole.add(path)
+    renaming = r"\b(\w+)\s*:\s*[\w.]+\s+renames\s+(?:Ctx\.)?(?=(?:" + "|".join(roots) + r")\.)"
+    for found in re.finditer(renaming, targets):
+        path = next(uses(targets[found.end():found.end() + 200], roots))[1]
+        renamed.setdefault(found.group(1), set()).add(path)
+    for _, (name, *rest), end in uses(targets, renamed):
+        for path in renamed[name]:
+            named.update(path + tuple(rest[:k]) for k in range(1, len(rest) + 1))
+            if rest and WHOLE.match(targets, end):
+                whole.add(path + tuple(rest))
+    return named, whole
 
 
 def main():
@@ -117,14 +133,17 @@ def main():
     targets = "\n".join(p.read_text() for p in sorted(pathlib.Path("targets").glob("*/src/*.ad[sb]")))
     without = set()
     task_init = TASK_INIT.read_text()
-    for root, record, text in (("Out_Views", "Views", processor), ("Effects", "Effects", processor),
-                               ("Ctx", "Context", processor), ("Inputs", "Inputs", task_init)):
+    records = {"Out_Views": ("Views", processor), "Effects": ("Effects", processor), "Ctx": ("Context", processor),
+               "Inputs": ("Inputs", task_init)}
+    named, whole = read(targets, records)
+    for root, (record, text) in records.items():
         for field, field_type in fields(text, record):
             if (root, field) == ("Ctx", "Out_Views"):
                 continue
             for path in leaves([field], field_type, text):
-                if not named(targets, root, path):
-                    without.add(root + "." + ".".join(path))
+                full = (root, *path)
+                if not (full in named or any(full[:k] in whole for k in range(2, len(full)))):
+                    without.add(".".join(full))
     problems = [f"{name}: no board source names it" for name in sorted(without - set(OPEN))]
     problems += [f"{name}: listed as open, and a board source names it now" for name in sorted(set(OPEN) - without)]
     for line in problems:
