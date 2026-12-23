@@ -6175,12 +6175,7 @@ package body Adaflight.STM32.Flight is
          end;
       end loop;
       Ctx.Out_Views.Serial_Count := Ports'Length;
-      if Tagged_Pin (Config.Beeper_Dev_Config.Io_Tag) then
-         Adaflight.STM32.Sound.Init
-           (Pin_Of (Config.Beeper_Dev_Config.Io_Tag), Config.Beeper_Dev_Config.Frequency,
-            Inverted => Config.Beeper_Dev_Config.Is_Inverted /= 0,
-            Open_Drain => Config.Beeper_Dev_Config.Is_Open_Drain /= 0);
-      end if;
+      Adaflight.STM32.Sound.Init (Config);
       Adaflight.STM32.ADC.Init;
       Start_Buses;
       Start_Gyro;
