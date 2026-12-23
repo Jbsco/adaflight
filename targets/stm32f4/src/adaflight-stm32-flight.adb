@@ -2268,6 +2268,7 @@ package body Adaflight.STM32.Flight is
       Env.Debug_Mode := Unsigned_8 (Adaflight.STM32.Debug_Values.State.Selected);
       Env.Three_D := (Runtime_Features and Adaflight.Config_Fix.Feature_3D) /= 0;
       Report_Smoothing;
+      Env.Status.Clock := Adaflight.STM32.RTC.Running;
    end Report_Environment;
 
    --  Before a restart that the command line asks for: its last text sent,
