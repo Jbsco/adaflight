@@ -45,8 +45,15 @@ RX_SPI_PROTOCOLS = {"RX_SPI_NRF24_V202_250K": 0, "RX_SPI_NRF24_V202_1M": 1, "RX_
                     "RX_SPI_A7105_FLYSKY_2A": 11, "RX_SPI_NRF24_KN": 12, "RX_SPI_SFHSS": 13,
                     "RX_SPI_CYRF6936_DSM": 14, "RX_SPI_FRSKY_X_LBT": 15, "RX_SPI_REDPINE": 16,
                     "RX_SPI_FRSKY_X_V2": 17, "RX_SPI_FRSKY_X_LBT_V2": 18, "RX_SPI_EXPRESSLRS": 19}
-RX_FEATURES = {"FEATURE_RX_PPM": 1, "FEATURE_RX_SERIAL": 8, "FEATURE_RX_PARALLEL_PWM": 2 ** 13,
-               "FEATURE_RX_MSP": 2 ** 14, "FEATURE_RX_SPI": 2 ** 25}
+FEATURES = {"FEATURE_RX_PPM": 2 ** 0, "FEATURE_RX_UDP": 2 ** 1, "FEATURE_INFLIGHT_ACC_CAL": 2 ** 2,
+            "FEATURE_RX_SERIAL": 2 ** 3, "FEATURE_MOTOR_STOP": 2 ** 4, "FEATURE_SERVO_TILT": 2 ** 5,
+            "FEATURE_SOFTSERIAL": 2 ** 6, "FEATURE_GPS": 2 ** 7, "FEATURE_OPTICALFLOW": 2 ** 8,
+            "FEATURE_RANGEFINDER": 2 ** 9, "FEATURE_TELEMETRY": 2 ** 10, "FEATURE_3D": 2 ** 12,
+            "FEATURE_RX_PARALLEL_PWM": 2 ** 13, "FEATURE_RX_MSP": 2 ** 14, "FEATURE_RSSI_ADC": 2 ** 15,
+            "FEATURE_LED_STRIP": 2 ** 16, "FEATURE_DASHBOARD": 2 ** 17, "FEATURE_OSD": 2 ** 18,
+            "FEATURE_CHANNEL_FORWARDING": 2 ** 20, "FEATURE_TRANSPONDER": 2 ** 21, "FEATURE_AIRMODE": 2 ** 22,
+            "FEATURE_RX_SPI": 2 ** 25, "FEATURE_ESC_SENSOR": 2 ** 27, "FEATURE_ANTI_GRAVITY": 2 ** 28}
+RX_FEATURES = ("FEATURE_RX_PPM", "FEATURE_RX_SERIAL", "FEATURE_RX_PARALLEL_PWM", "FEATURE_RX_MSP", "FEATURE_RX_SPI")
 SERIAL_RX_PROVIDERS = {"SERIALRX_NONE": 0, "SERIALRX_SPEKTRUM2048": 1, "SERIALRX_SBUS": 2, "SERIALRX_SUMD": 3,
                        "SERIALRX_SUMH": 4, "SERIALRX_XBUS_MODE_B": 5, "SERIALRX_XBUS_MODE_B_RJ01": 6,
                        "SERIALRX_IBUS": 7, "SERIALRX_JETIEXBUS": 8, "SERIALRX_CRSF": 9, "SERIALRX_SRXL": 10,
@@ -242,7 +249,16 @@ def rx_feature(text) -> int:
     text = (text or "FEATURE_RX_SERIAL").strip()
     if text not in RX_FEATURES:
         raise SystemExit(f"boardgen: unknown receiver feature {text}")
-    return RX_FEATURES[text]
+    return FEATURES[text]
+
+
+def default_features(text) -> int:
+    """The bits of the features a board turns on besides the receiver's, zero when it names none."""
+    names = set(re.findall(r"[^\s|()]+", text or ""))
+    unknown = sorted(names - set(FEATURES))
+    if unknown:
+        raise SystemExit(f"boardgen: unknown default features {' '.join(unknown)}")
+    return sum(FEATURES[name] for name in names)
 
 
 BMP280_BARO = ("USE_BARO_BMP280", "USE_BARO_SPI_BMP280")
@@ -395,8 +411,8 @@ def generate(config: Path, overrides: dict) -> str:
     out.append("   --  options, the SPI receiver's pins, bus, protocol,")
     out.append("   --  radio pins and ExpressLRS timer, the serial ports of MSP, the serial")
     out.append("   --  receiver, the GPS, the ESC sensor and the video transmitter with the")
-    out.append("   --  receiver's protocol and the transmitter's kind, and the default")
-    out.append("   --  receiver feature,")
+    out.append("   --  receiver's protocol and the transmitter's kind, the default receiver")
+    out.append("   --  feature and the default features besides it,")
     out.append("   --  the host defaults where the board names none.")
     ALIGNMENTS = {"ALIGN_DEFAULT": 0, "CW0_DEG": 1, "CW90_DEG": 2, "CW180_DEG": 3, "CW270_DEG": 4, "CW0_DEG_FLIP": 5,
                   "CW90_DEG_FLIP": 6, "CW180_DEG_FLIP": 7, "CW270_DEG_FLIP": 8}
@@ -518,7 +534,8 @@ def generate(config: Path, overrides: dict) -> str:
            ("CC2500_Chip_Detection", "False" if "RX_CC2500_SPI_DISABLE_CHIP_DETECTION" in defines else "True"),
            ("ELRS_Timer", timer_number(defines.get("RX_EXPRESSLRS_TIMER_INSTANCE"))),
            ("Config_On_Flash_Chip", "True" if "CONFIG_IN_EXTERNAL_FLASH" in defines else "False"),
-           ("Default_RX_Feature", rx_feature(defines.get("DEFAULT_RX_FEATURE")))]
+           ("Default_RX_Feature", rx_feature(defines.get("DEFAULT_RX_FEATURE"))),
+           ("Default_Features", default_features(defines.get("DEFAULT_FEATURES")))]
     column = max(len(n) for n, _ in tags + defaults)
     for name, define in tags:
         out.append(f"   {name.ljust(column)} : constant := {pin_tag(define)};")

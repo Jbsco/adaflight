@@ -346,6 +346,9 @@ package body Adaflight.STM32.Flight is
       ESC_Sensor_UART       => Adaflight.Board.ESC_Sensor_UART,
       VTX_UART              => Adaflight.Board.VTX_UART,
       VTX_Type              => Adaflight.Board.VTX_Type,
+      Features              =>
+        Adaflight.Config_Fix.Feature_Airmode or Adaflight.Config_Fix.Feature_Anti_Gravity
+        or Adaflight.Board.Default_RX_Feature or Adaflight.Board.Default_Features,
       Timer_Map             => Timer_Defaults,
       Camera_Control_Tag    => Adaflight.Board.Camera_Control_Tag,
       RX_SPI_Protocol       => Adaflight.Board.RX_SPI_Default_Protocol,

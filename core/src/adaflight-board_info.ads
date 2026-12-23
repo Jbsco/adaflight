@@ -182,6 +182,9 @@ package Adaflight.Board_Info with SPARK_Mode is
       ESC_Sensor_UART       : Serial_Port := -1;
       VTX_UART              : Serial_Port := -1;
       VTX_Type              : Interfaces.Unsigned_8 := 0;
+      --  The features a fresh configuration enables.
+      Features              : Interfaces.Unsigned_32 :=
+        Adaflight.Config_Groups.Defaults.Feature_Config.Enabled_Features;
       --  The PID loop's divider of the gyro rate.
       PID_Denom             : Interfaces.Unsigned_8 := 1;
    end record;
