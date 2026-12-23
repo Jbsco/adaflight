@@ -206,22 +206,21 @@ package body Adaflight.PID_Filters with SPARK_Mode is
          Cutoff := Float'Max (Dynamic_Throttle (Throttle) * Float (R.Dyn_LPF_Max), Float (R.Dyn_LPF_Min));
       end if;
       Cutoff := Constrain_F (Cutoff, 0.0, 2300.0);
-      case R.Dyn_LPF_Filter is
-         when None => null;
-         when PID_Config.PT1 =>
+      case S.Lowpass1 (Axis'First).Kind is
+         when PID_Profile.PT1 =>
             for A in Axis loop
                PT1_Update_Cutoff (S.Lowpass1 (A).P1, PT1_Gain (Cutoff, R.Dt));
             end loop;
-         when PID_Config.SVF =>
+         when PID_Profile.SVF =>
             Cutoff := Float'Min (Cutoff, 0.475 / R.Dt);
             for A in Axis loop
                SVF_Lowpass_Update (S.Lowpass1 (A).S, Cutoff, R.Dt);
             end loop;
-         when PID_Config.PT2 =>
+         when PID_Profile.PT2 =>
             for A in Axis loop
                PT2_Update_Cutoff (S.Lowpass1 (A).P2, PT2_Gain (Cutoff, R.Dt));
             end loop;
-         when PID_Config.PT3 =>
+         when PID_Profile.PT3 =>
             for A in Axis loop
                PT3_Update_Cutoff (S.Lowpass1 (A).P3, PT3_Gain (Cutoff, R.Dt));
             end loop;

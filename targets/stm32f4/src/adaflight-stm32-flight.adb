@@ -1397,6 +1397,20 @@ package body Adaflight.STM32.Flight is
       Adaflight.Gyro_Filters.Init_Filters (Gyro_State, Gyro_Settings);
    end Reload_Gyro_Filters;
 
+   --  The RC commands, the controller and the mixer take their settings from
+   --  the configuration. Disarmed, every part starts over with them. Armed,
+   --  only the parts that a change names do.
+   procedure Reload_Loop_Settings (Changed : Adaflight.STM32.Control.Loop_Parts) with No_Inline is
+      Again : constant Adaflight.STM32.Control.Loop_Parts :=
+        (if Adaflight.STM32.Pilot.Armed then Changed else Adaflight.STM32.Control.Every_Part);
+   begin
+      Adaflight.STM32.Pilot.Configure (Config, Runtime_Features, Pilot_Facts);
+      if Again.RC_Commands then
+         Adaflight.STM32.Pilot.Reload_RC_Commands;
+      end if;
+      Adaflight.STM32.Control.Reload (Config, Runtime_Features, Again, Unsigned_16 (Bat.Voltage.Display_Filtered));
+   end Reload_Loop_Settings;
+
    --  The scheduler with the tasks the image serves: the system load, the
    --  main and serial tasks, the realtime gyro, filter and PID tasks, the
    --  accelerometer and attitude tasks, and the receiver task whose check
@@ -1730,8 +1744,11 @@ package body Adaflight.STM32.Flight is
       if Effects.Tuning.PID_Init or else Effects.Tuning.RC_Init or else Effects.Tuning.PID_Filters
         or else Effects.Tuning.ESC_Endpoints or else Effects.Tuning.Mixer_Profile or else Effects.Peripheral.PID_Init
       then
-         Adaflight.STM32.Pilot.Configure (Config, Runtime_Features, Pilot_Facts);
-         Adaflight.STM32.Control.Init (Config, Runtime_Features);
+         Reload_Loop_Settings
+           ((RC_Commands  => Effects.Tuning.RC_Init or else Effects.Tuning.Mixer_Profile,
+             Chirp_Series => Effects.Tuning.PID_Init or else Effects.Peripheral.PID_Init,
+             Filters      => Effects.Tuning.PID_Filters,
+             RPM_Limiter  => Effects.Tuning.Mixer_Profile));
       end if;
       if Effects.Tuning.Gyro_Filters then
          Reload_Gyro_Filters;
@@ -2235,8 +2252,7 @@ package body Adaflight.STM32.Flight is
          Scheduler.Set_Task_Enabled (Sched, Scheduler.PINIO_Box, Adaflight.STM32.PINIO.Task_Enabled);
       end if;
       if Changes.PID_Profile or else Changes.Rate_Profile then
-         Adaflight.STM32.Pilot.Configure (Config, Runtime_Features, Pilot_Facts);
-         Adaflight.STM32.Control.Init (Config, Runtime_Features);
+         Reload_Loop_Settings ((RC_Commands => True, others => Changes.PID_Profile));
       end if;
       if Changes.Motor then
          if Changes.Every_Motor then
@@ -2789,8 +2805,7 @@ package body Adaflight.STM32.Flight is
          Chosen := Adaflight.Config_Runtime.Profile_For_Cells (Config.Pid_Profiles, Current, Events.Detected_Cells);
          if Chosen /= Current then
             Config.System_Config.Pid_Profile_Index := Unsigned_8 (Chosen);
-            Adaflight.STM32.Pilot.Configure (Config, Runtime_Features, Pilot_Facts);
-            Adaflight.STM32.Control.Init (Config, Runtime_Features, Unsigned_16 (Bat.Voltage.Display_Filtered));
+            Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
          end if;
       end if;
       Adaflight.STM32.Control.Reset_RPM_Limiter (Unsigned_16 (Bat.Voltage.Display_Filtered));
@@ -3242,8 +3257,7 @@ package body Adaflight.STM32.Flight is
             Config.System_Config.Pid_Profile_Index :=
               Unsigned_8 (Adaflight.Arming.Stick_Command'Pos (Profile)
                           - Adaflight.Arming.Stick_Command'Pos (Adaflight.Arming.PID_Profile_1));
-            Adaflight.STM32.Pilot.Configure (Config, Runtime_Features, Pilot_Facts);
-            Adaflight.STM32.Control.Init (Config, Runtime_Features);
+            Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
          end if;
       end loop;
       for Profile in Adaflight.Arming.Rate_Profile_1 .. Adaflight.Arming.Rate_Profile_4 loop
@@ -3251,8 +3265,7 @@ package body Adaflight.STM32.Flight is
             Config.System_Config.Active_Rate_Profile :=
               Unsigned_8 (Adaflight.Arming.Stick_Command'Pos (Profile)
                           - Adaflight.Arming.Stick_Command'Pos (Adaflight.Arming.Rate_Profile_1));
-            Adaflight.STM32.Pilot.Configure (Config, Runtime_Features, Pilot_Facts);
-            Adaflight.STM32.Control.Init (Config, Runtime_Features);
+            Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
          end if;
       end loop;
       if Step.Commands (Adaflight.Arming.Dashboard_Cycling_Off) then
@@ -3751,8 +3764,9 @@ package body Adaflight.STM32.Flight is
       Config.Led_Strip_Config.Ledstrip_Profile := Unsigned_8 (Sel.LED_Profile);
       Config.Led_Strip_Config.Ledstrip_Brightness := Unsigned_8 (Sel.LED_Brightness);
       if Result.PID_Reinit or else Result.RC_Reinit or else Sel.Rate_Profile /= Rate_Was then
-         Adaflight.STM32.Pilot.Configure (Config, Runtime_Features, Pilot_Facts);
-         Adaflight.STM32.Control.Init (Config, Runtime_Features);
+         Reload_Loop_Settings
+           ((RC_Commands  => Result.RC_Reinit or else Sel.Rate_Profile /= Rate_Was,
+             Chirp_Series => Result.PID_Reinit, others => False));
       end if;
       if Result.Battery_Reinit then
          Bat_Settings := Battery_Settings;
@@ -4169,8 +4183,7 @@ package body Adaflight.STM32.Flight is
          Adaflight.Battery.Set_mAh_Drawn (Bat, R.MAh_Restored);
       end if;
       if R.PID_Profile or else R.Rate_Profile or else R.PID_Init then
-         Adaflight.STM32.Pilot.Configure (Config, Runtime_Features, Pilot_Facts);
-         Adaflight.STM32.Control.Init (Config, Runtime_Features);
+         Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
       end if;
       if R.Elements or else R.OSD_Profile or else R.PID_Profile or else R.Rate_Profile then
          Adaflight.STM32.OSD.Configure (Config, Version_Text);
@@ -6152,10 +6165,10 @@ package body Adaflight.STM32.Flight is
                       Sample_Time_Us => Natural (Sample_Us),
                       Loop_Ratio     => Positive (Loop_Ratio),
                       CRSF           => Adaflight.STM32.Radio.Is_CRSF);
-      Adaflight.STM32.Pilot.Init (Config, Runtime_Features, Pilot_Facts);
+      Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
+      Adaflight.STM32.Pilot.Init;
       Adaflight.STM32.PINIO.Init_Boxes (Config);
       Adaflight.STM32.Pilot.Set_Reason (Adaflight.Arming.No_Gyro, not Selection.Found);
-      Adaflight.STM32.Control.Init (Config, Runtime_Features);
       Adaflight.STM32.Control.Reset_Disarmed;
       Adaflight.STM32.Motors.Init
         (Config, Adaflight.STM32.Control.Motor_Count, (Runtime_Features and Adaflight.Config_Fix.Feature_3D) /= 0);
