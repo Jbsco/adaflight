@@ -188,7 +188,7 @@ def default_port(defines: dict, define: str) -> int:
 
 def serial_rx_provider(text) -> int:
     """A serial receiver protocol's number, CRSF's when the board names none."""
-    text = text or "SERIALRX_CRSF"
+    text = "SERIALRX_CRSF" if text is None else text
     if text not in SERIAL_RX_PROVIDERS:
         raise SystemExit(f"boardgen: unknown serial receiver protocol {text}")
     return SERIAL_RX_PROVIDERS[text]
@@ -196,7 +196,7 @@ def serial_rx_provider(text) -> int:
 
 def mixer(text) -> int:
     """A mixer's number, quad X when the board names none."""
-    text = text or "MIXER_QUADX"
+    text = "MIXER_QUADX" if text is None else text
     if text not in MIXERS:
         raise SystemExit(f"boardgen: unknown mixer {text}")
     return MIXERS[text]
