@@ -156,6 +156,10 @@ package body Adaflight.STM32.VTX is
    function Holds (N : USART.Number) return Boolean is
      (Open and then V.Kind /= Core.MSP_Device and then N = Which);
 
+   function Port_Function return Interfaces.Unsigned_32 is
+     (if V.Kind = Core.Tramp_Device then Adaflight.Serial_Feature_Map.Function_Tramp
+      else Adaflight.Serial_Feature_Map.Function_SmartAudio);
+
    procedure Run
      (C                    : in out Adaflight.Config_Groups.Configuration;
       Now_Ms               : Interfaces.Unsigned_32;

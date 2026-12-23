@@ -24,8 +24,10 @@ package Adaflight.STM32.VTX is
    procedure Init (C : in out Adaflight.Config_Groups.Configuration; Save : out Boolean);
    --  The running table read again from the configuration, which a save does after a message changed the table.
    procedure Reload_Table (C : Adaflight.Config_Groups.Configuration);
-   --  Whether the transmitter holds a UART.
+   --  Whether the transmitter holds a UART, and the serial function it opened
+   --  that one for.
    function Holds (N : Adaflight.STM32.USART.Number) return Boolean;
+   function Port_Function return Interfaces.Unsigned_32;
    --  The VTX task: the stored settings, the inputs and the device's bytes
    --  into the control layer, its frames out, and the settings it changed
    --  written back; Save asks for the configuration to be stored. The MSP
