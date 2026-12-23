@@ -18636,6 +18636,26 @@ Vectors of the configuration check now include a processor that has the limit at
 never has it. Those of the filter configuration message draw an overclock level before each message. No STM32H7 or
 AT32F435 board was measured with bidirectional DShot at 8 kHz.
 
+## D1016. DShot reply samples without end interrupt (2026-12-23)
+
+With bidirectional DShot, the bit-banged driver raised two interrupts for each port group and motor update: one at a
+frame's end and one at the end of its reply samples. That second interrupt ended a wait, turned the group's DMA request
+off and cleared its stream's flags. Each update then copied 140 samples of every port before it decoded them.
+
+The end of a group's samples now raises no interrupt. A wait before each update reads the stream's transfer complete
+flag, and the update that sends the next frames turns the request off, stops that stream and clears its flags. Streams
+write two sample sets in turn, and `DShot_Bitbang.Read_Replies` decodes replies from the set filled last, where a stream
+wrote it. While a group still sends a frame or takes samples, the set before that one is read.
+
+A Mini Magnum 2 (STM32F405) ran bidirectional DSHOT300 at an 8 kHz gyro rate and a 4 kHz PID loop with no ESC connected,
+twice with each image. CPU load went from 79 and 80 % to 74 % in both runs, and mean PID task time from 94 and 95 us to
+89 and 87 us.
+
+In a test image each motor pin answered frames with the levels of an ESC reply. Before and after this change, that board
+read the four speeds that were sent: 120,000, 150,000, 200,000 and 240,000 eRPM. It read about thirty replies for each
+motor after a start and none later. Over twelve starts, 58 of 1,494 replies failed their checksum before and 50 of 1,473
+after.
+
 ## D1017. Large temporary records off main stack (2026-12-23)
 
 An STM32F405 image keeps 36 KB of its 128 KB main RAM for one stack. Few procedures need that much: those with a copy
