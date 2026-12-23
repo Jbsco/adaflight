@@ -3,9 +3,9 @@
 
 usage: bench.py [--renode PATH] [--budget N] ELF
 
-The image starts on Renode's STM32F4 platform with the core coupled RAM mapped, Renode's DWT cycle counter and a USB
-core stub. Hooks on each call of the flight unit's Run_Task count the instructions each gyro, filter and PID task run
-executes.
+The image starts on Renode's STM32F4 platform with SysTick at 168 MHz, the core coupled RAM mapped, Renode's DWT cycle
+counter and a USB core stub. Hooks on each call of the flight unit's Run_Task count the instructions each gyro, filter
+and PID task run executes.
 
 After start-up the debug values are set to the PID loop mode for half an emulated second. The script then reports
 instructions per task run and their sum per gyro sample, flight loops per second and the median of each of the PID
@@ -76,6 +76,7 @@ def script(work, elf, state, mode, entry, returns):
     platform = os.path.join(work, "stm32f405.repl")
     with open(platform, "w") as f:
         f.write('using "platforms/cpus/stm32f4.repl"\n\n'
+                "nvic:\n    systickFrequency: 168000000\n\n"
                 "ccm: Memory.MappedMemory @ sysbus 0x10000000\n    size: 0x10000\n\n"
                 "dwt: Miscellaneous.DWT @ sysbus 0xE0001000\n    frequency: 168000000\n\n"
                 "otg: Python.PythonPeripheral @ sysbus 0x50000000\n    size: 0x40000\n    initable: true\n"
