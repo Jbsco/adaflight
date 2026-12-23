@@ -302,22 +302,27 @@ package body Adaflight.Filters with SPARK_Mode is
    --------------------------
 
    procedure Weighted_Notch_Apply (Filt : in out Weighted_Notch; Values : in out Axis_Signals) is
+
+      procedure Step (A : Axis)
+        with Inline_Always, Global => (In_Out => (Filt, Values))
+      is
+         V3 : constant Float := Values (A) - Filt.IC2 (A);
+         V1 : constant Float := Filt.A1 * Filt.IC1 (A) + Filt.A2 * V3;
+         V2 : constant Float := Filt.IC2 (A) + Filt.F * V1;
+         N1 : Wide := 2.0 * V1 - Filt.IC1 (A);
+         N2 : Wide := 2.0 * V2 - Filt.IC2 (A);
+         O  : Wide := Values (A) - Filt.WQ * V1;
+      begin
+         Saturation.Saturate_Each (N1, N2, O, Signal_Bound);
+         Filt.IC1 (A) := N1;
+         Filt.IC2 (A) := N2;
+         Values (A) := O;
+      end Step;
+
    begin
-      for A in Axis loop
-         declare
-            V3 : constant Float := Values (A) - Filt.IC2 (A);
-            V1 : constant Float := Filt.A1 * Filt.IC1 (A) + Filt.A2 * V3;
-            V2 : constant Float := Filt.IC2 (A) + Filt.F * V1;
-            N1 : Wide := 2.0 * V1 - Filt.IC1 (A);
-            N2 : Wide := 2.0 * V2 - Filt.IC2 (A);
-            O  : Wide := Values (A) - Filt.WQ * V1;
-         begin
-            Saturation.Saturate_Each (N1, N2, O, Signal_Bound);
-            Filt.IC1 (A) := N1;
-            Filt.IC2 (A) := N2;
-            Values (A) := O;
-         end;
-      end loop;
+      Step (Axes.Roll);
+      Step (Axes.Pitch);
+      Step (Axes.Yaw);
    end Weighted_Notch_Apply;
 
    -----------------------
