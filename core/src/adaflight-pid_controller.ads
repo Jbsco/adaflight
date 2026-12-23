@@ -244,6 +244,16 @@ package Adaflight.PID_Controller with SPARK_Mode, Pure is
    --  Prepares the controller from a profile and its runtime constants.
    procedure Init (S : out State; P : Profile; R : Runtime);
 
+   --  Filters and the chirp's sweep start over from changed settings while the
+   --  controller runs; its terms, its modes and a wing's airspeed stay.
+   procedure Restart_Filters (S : in out State; P : Profile; R : Runtime);
+
+   --  A changed cutoff on the running relax filter, which keeps its value.
+   procedure Set_Relax_Cutoff (S : in out State; R : Runtime);
+
+   --  The chirp series starts over at its first axis.
+   procedure Restart_Chirp_Series (S : in out State);
+
    --  The throttle-side terms the mixer refreshes every loop: the
    --  anti-gravity throttle derivative and the TPA factor, from the throttle
    --  or, for a fixed wing in a wing build, from the airspeed; a wing build

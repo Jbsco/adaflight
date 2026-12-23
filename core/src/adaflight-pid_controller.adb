@@ -54,9 +54,31 @@ package body Adaflight.PID_Controller with SPARK_Mode is
    procedure Init (S : out State; P : Profile; R : Runtime) is
    begin
       S := (others => <>);
-      PID_Filters.Init (S.Filters, P, R);
-      Init_Chirp (S, R);
+      Restart_Filters (S, P, R);
    end Init;
+
+   procedure Restart_Filters (S : in out State; P : Profile; R : Runtime) is
+   begin
+      PID_Filters.Init (S.Filters, P, R);
+      S.Angle_Yaw_Setpoint := 0.0;
+      S.SPA := (others => 1.0);
+      Init_Chirp (S, R);
+   end Restart_Filters;
+
+   procedure Set_Relax_Cutoff (S : in out State; R : Runtime) is
+      K : constant Unit_Interval := Filters.PT1_Gain (Float (R.Iterm_Relax_Cutoff), R.Dt);
+   begin
+      for A in Axis loop
+         Filters.PT1_Update_Cutoff (S.Filters.Windup (A), K);
+      end loop;
+   end Set_Relax_Cutoff;
+
+   procedure Restart_Chirp_Series (S : in out State) is
+   begin
+      S.Chirp.Repeats_Remaining := 0;
+      S.Chirp.Active_Axis := Roll;
+      S.Chirp.Series_Finished := False;
+   end Restart_Chirp_Series;
 
    procedure Set_Stabilisation (S : in out State; Enabled : Boolean) is
    begin
