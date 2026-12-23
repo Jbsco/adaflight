@@ -3425,9 +3425,7 @@ package body Adaflight.STM32.Flight is
       for A in Adaflight.Axes.Axis loop
          F.Conditions.PID_D (Adaflight.Axes.Axis'Pos (A)) := Integer_32 (Profile.Gains (A).D);
       end loop;
-      if not Adaflight.STM32.Blackbox.Idle then
-         F.Slow.Flight_Mode_Flags := Box_Word;
-      end if;
+      F.Slow.Flight_Mode_Flags := Box_Word;
       if Adaflight.STM32.Blackbox.Logging then
          Frame_Facts;
       end if;
@@ -3447,11 +3445,13 @@ package body Adaflight.STM32.Flight is
       I        : Adaflight.STM32.Control.Inputs renames Adaflight.STM32.Control.Next;
       Trims    : Adaflight.Config_Groups.Integer_16_List_2 renames Config.Accelerometer_Config.Accelerometer_Trims;
    begin
-      Update_Log_Facts;
-      Adaflight.STM32.Blackbox.Set_Facts (Facts_Now);
-      if Adaflight.STM32.Blackbox.Needs_Info then
-         Adaflight.STM32.Blackbox.Set_Info (Adaflight.Blackbox_Info.Sysinfo_Of
-           (Config, Log_Facts, Wing => Adaflight.Build_Features.Wing));
+      if not Adaflight.STM32.Blackbox.Idle then
+         Update_Log_Facts;
+         Adaflight.STM32.Blackbox.Set_Facts (Facts_Now);
+         if Adaflight.STM32.Blackbox.Needs_Info then
+            Adaflight.STM32.Blackbox.Set_Info (Adaflight.Blackbox_Info.Sysinfo_Of
+              (Config, Log_Facts, Wing => Adaflight.Build_Features.Wing));
+         end if;
       end if;
       I.Now_Us := Before;
       I.Armed := Adaflight.STM32.Pilot.Armed;
