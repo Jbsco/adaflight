@@ -18521,6 +18521,43 @@ Code past sector 0 grows by 704 bytes, from 766,168 to 766,872.
 
 While armed, the runaway check computes its rates and sums as before, and a log that runs gathers its facts.
 
+## D1011. Direct vector entry for gyro interrupts (2026-12-23)
+
+A gyro's data ready interrupt went through GNAT's run-time library before its handler ran. That library looks a
+handler up by exception number, raises a priority, enters a protected object, and undoes each step on return. A gyro
+raises this interrupt once per sample, 8,000 times a second, and its handler reads a cycle counter and keeps a few
+variables.
+
+External interrupt lines 0 to 15 have seven vectors. `tools/runtimegen.py` now writes `adaflight_exti_trap`, an entry
+of the image's own, into those words of the vector table. That entry reads every line that is enabled and pending.
+Where all of them are direct, it clears their flags and calls their callbacks, highest line first. Otherwise it calls
+the library's entry, which finds its handler by the exception number as before.
+
+A driver registers its line as direct when its callback uses nothing of the run-time library, since the library does
+not know that this callback runs. Both gyro callbacks are direct. An SPI receiver's edge and busy callbacks use
+protected objects and stay with the library. This entry compares lines of all seven vectors, so a gyro line takes the
+direct path whenever no line that needs the library is pending.
+
+We chose to decide this at run time, because a pin that a user moves with `resource` then keeps working and the vector
+table needs no board configuration. D630's protected object still attaches those vectors, which sets their priority. A
+direct line of another vector can be served early, and its own vector then enters once with nothing pending.
+
+`Adaflight.EXTI_Lines.Take_Highest` finds its line in four comparisons, where it walked down from line 15. Its
+contract is unchanged and proved.
+
+`tools/stackdepth.py` (D741) counts this entry as a handler of its own, and as entry code of the library's path for
+those lines. It fails a build where a direct callback can reach a routine of the run-time library other than its last
+chance handler.
+
+Under Renode with OMNIBUSF4 (D1037), an interrupt runs 53 instructions on average, 320 before, over 4,500 interrupts
+in half a second, 4,000 of them data ready. Each gyro sample costs 4,142 instructions against 4,442, 60 of them in
+interrupts against 360. Its budget drops from 4,550 to 4,270.
+
+On a Mini Magnum 2 (OMNIBUSF4) with `pid_process_denom` 1, gyro, filter and PID tasks together drop from 92.2 to 89.6
+µs per gyro sample, since fewer of their cycles go to interrupts. Its loop reaches 8 kHz: 7,974 to 8,065 passes per
+second, 7,812 to 7,880 before. Code past sector 0 grows by 360 bytes, from 764,780 to 765,140. That image's interrupt
+stack needs 1,344 of 2,048 bytes, as before.
+
 ## D1017. Large temporary records off main stack (2026-12-23)
 
 An STM32F405 image keeps 36 KB of its 128 KB main RAM for one stack. Few procedures need that much: those with a copy
