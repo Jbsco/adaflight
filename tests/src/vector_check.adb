@@ -42923,8 +42923,8 @@ procedure Vector_Check is
    --  The command line and the configurator's setting query on a board whose
    --  hardware has other defaults than the build: both compare with the
    --  configuration that a reset gives there, and the lines of diff all
-   --  bring a configuration back after that reset.
-   procedure Check_Board_Reset is
+   --  or dump all bring a configuration back after that reset.
+   procedure Check_Board_Reset (Wing : Boolean; Gyros : Positive) is
       use Ada.Strings.Unbounded;
       use type Interfaces.Integer_8;
       package Groups renames Adaflight.Config_Groups;
@@ -42934,13 +42934,21 @@ procedure Vector_Check is
 
       Ports    : constant Adaflight.Serial_Feature_Map.Port_List := (20, 51, 52, 53, 54, 55, 56, 30, 31);
       Line_End : constant String := (ASCII.CR, ASCII.LF);
-      Built    : Groups.Configuration renames Groups.Defaults;
       Plain    : CLI.Board_State;
+      Built    : constant Groups.Configuration := Adaflight.Config_Reset.Reset (Plain, Wing, Gyros);
       Board    : CLI.Board_State;
       H        : Adaflight.Board_Info.Hardware_Defaults renames Board.Hardware;
       Fresh    : Groups.Configuration;
       User     : Groups.Configuration;
       Replies  : Unbounded_String;
+
+      function Build return CLI.Environment is
+         E : CLI.Environment := CLI_Identity;
+      begin
+         E.Wing := Wing;
+         E.Gyro_Positions := Gyros;
+         return E;
+      end Build;
 
       --  A line run on a board, with its reply added to a text.
       procedure Run
@@ -42950,7 +42958,7 @@ procedure Vector_Check is
          Sched   : Adaflight.Scheduler.State;
          Changes : CLI.Effects;
       begin
-         CLI.Process_Line (Into, C, Line, Ports, CLI_Identity, False, B, Sched, Changes);
+         CLI.Process_Line (Into, C, Line, Ports, Build, False, B, Sched, Changes);
          Append (Text, Into.Target.Text);
       end Run;
 
@@ -43011,14 +43019,21 @@ procedure Vector_Check is
          return Result;
       end Image;
 
-      --  The lines of diff all, run on the board from another configuration.
-      procedure Check_Replay (Name : String; C : Groups.Configuration) is
-         B        : CLI.Board_State := Board;
+      --  The lines a command prints, run on a board from another
+      --  configuration.
+      procedure Check_Replay
+        (Name : String; On : CLI.Board_State; C : Groups.Configuration; Command : String := "diff all")
+      is
+         B        : CLI.Board_State := On;
          Restored : Groups.Configuration := Built;
          Text     : Unbounded_String;
       begin
          Restored.Pid_Config.Pid_Process_Denom := 8;
-         Run_Lines (B, Restored, Reply (Board, C, "diff all"), Line_End, Text);
+         --  A diff has its own reset line, and a dump has none.
+         if Command = "dump all" then
+            Run (B, Restored, "defaults nosave", Text);
+         end if;
+         Run_Lines (B, Restored, Reply (On, C, Command), Line_End, Text);
          Record_Int (Name & ".errors", 0, Errors (To_String (Text)));
          declare
             Expected : constant Codec.Data := Image (C);
@@ -43030,7 +43045,7 @@ procedure Vector_Check is
                   Same : constant Boolean := Expected (Of_Group) = Actual (Of_Group);
                begin
                   if not Same then
-                     Put_Line (Name & ": diff all does not restore group" & G.Number'Image);
+                     Put_Line (Name & ": " & Command & " does not restore group" & G.Number'Image);
                   end if;
                   Record_Int (Name & ".groups", 1, Boolean'Pos (Same));
                end;
@@ -43055,7 +43070,7 @@ procedure Vector_Check is
          R    : Query.Result;
          Text : Query.Reply_Text;
       begin
-         Query.Process (Same, Request (S), Ports, False, 1, R, Text);
+         Query.Process (Same, Request (S), Ports, Wing, Gyros, R, Text);
          return Text.Text (Table.Name (S)'Length + 4 .. Text.Length);
       end Value;
 
@@ -43067,7 +43082,7 @@ procedure Vector_Check is
          St   : Adaflight.Stream_Buffers.Stream;
       begin
          Adaflight.Stream_Buffers.Init (St, 0, Info'Length);
-         Query.Setting_Info (C, Board, Request (S), Ports, False, 1, R, Info, St);
+         Query.Setting_Info (C, Board, Request (S), Ports, Wing, Gyros, R, Info, St);
          declare
             Text : String (1 .. St.Next - 2);
          begin
@@ -43191,7 +43206,12 @@ procedure Vector_Check is
       H.VTX_Type := 3;
       H.Features := 16#0045_0408#;
       H.PID_Denom := 2;
-      Fresh := Adaflight.Config_Reset.Reset (Board);
+      if Gyros > 1 then
+         H.Gyros (1) := (SPI_Device => 2, CS_Tag => 16#1C#, EXTI_Tag => 16#1D#, Clkin_Tag => 0, Align => 0,
+                         Custom_Align => (others => 0));
+         H.Gyros_Enabled := 3;
+      end if;
+      Fresh := Adaflight.Config_Reset.Reset (Board, Wing, Gyros);
 
       --  A fresh configuration has the same diff on either board.
       Record_Text ("boardreset.diff", Reply (Plain, Built, "diff all"), Reply (Board, Fresh, "diff all"));
@@ -43201,13 +43221,14 @@ procedure Vector_Check is
 
       --  The build's defaults on this board, then a user's configuration with
       --  a timer pin moved to another slot and each section changed.
-      Check_Replay ("boardreset.built", Built);
+      Check_Replay ("boardreset.built", Board, Built);
       User := Fresh;
       Run_Lines
         (Board, User,
          "feature -OSD|feature GPS|resource MOTOR 1 C06|resource BEEPER NONE|timer B00 NONE|timer B01 NONE|"
          & "timer B01 AF2|dma pin B01 0|dma ADC 3 NONE|dma SPI_SDO 1 0|mixer HEX6X|mmix 0 1 -0.5 0.25 1|"
-         & "servo 1 1100 1900 1500 50 -1|smix 0 2 1 100 0 0 100 0|beeper -GYRO_CALIBRATED|beacon RX_LOST|map TAER1234|"
+         & "servo 1 1100 1900 1500 50 -1|smix 0 2 1 100 0 0 100 0|smix reverse 1 2 r|smix reverse 3 0 r|"
+         & "beeper -GYRO_CALIBRATED|beacon RX_LOST|map TAER1234|"
          & "led 1 1,2:N:C:3|color 2 120,40,143|mode_color 1 2 7|aux 0 1 1 1700 2100 0 0|"
          & "adjrange 1 0 1 900 2100 3 2 0 0|rxrange 1 1100 1900|rxfail 4 s 1500|vtxtable bands 1|vtxtable channels 8|"
          & "vtxtable band 1 RACEBAND R FACTORY 5658 5695 5732 5769 5806 5843 5880 5917|vtxtable powerlevels 2|"
@@ -43215,7 +43236,27 @@ procedure Vector_Check is
          & "set serialrx_provider = CRSF|set rx_uart = UART4|set craft_name = Test|profile 1|set p_pitch = 60|"
          & "rateprofile 2|set thr_mid = 40|battery_profile 1|set vbat_min_cell_voltage = 340", "|", Replies);
       Record_Int ("boardreset.user.lines", 0, Errors (To_String (Replies)));
-      Check_Replay ("boardreset.user", User);
+      Check_Replay ("boardreset.user", Board, User);
+      Check_Replay ("boardreset.user", Board, User, "dump all");
+
+      --  A board whose timer map is full, with a new pin in the place of two
+      --  and a servo reversal that has no rule.
+      declare
+         Crowded : CLI.Board_State := Board;
+      begin
+         Crowded.Hardware.Timer_Map :=
+           ((16#25#, 1, 0), (16#24#, 1, 0), (16#20#, 2, 0), (16#21#, 2, 0), (16#39#, 2, 0), (16#38#, 2, 1),
+            (16#29#, 2, -1), (16#28#, 2, -1), (16#27#, 1, 0), (16#19#, 1, 0), (16#2F#, 3, -1), (16#26#, 1, 0),
+            (16#12#, 3, -1), (16#13#, 3, -1), (16#2A#, 1, 0), (16#2B#, 1, 0), (16#10#, 2, 0), (16#11#, 2, 0),
+            (16#36#, 2, 0), (16#37#, 2, 1), (16#1A#, 1, 0));
+         User := Adaflight.Config_Reset.Reset (Crowded, Wing, Gyros);
+         Replies := Null_Unbounded_String;
+         Run_Lines
+           (Crowded, User, "timer B15 NONE|timer A10 NONE|timer A08 AF1|smix reverse 2 1 r", "|", Replies);
+         Record_Int ("boardreset.full.lines", 0, Errors (To_String (Replies)));
+         Check_Replay ("boardreset.full", Crowded, User);
+         Check_Replay ("boardreset.full", Crowded, User, "dump all");
+      end;
 
       --  Every setting's default by the query, and by get and diff, which
       --  print one where the value differs.
@@ -43223,7 +43264,7 @@ procedure Vector_Check is
          Shown : constant String := Reply (Board, Built, "diff all defaults");
       begin
          for S in Table.Setting loop
-            if Table.In_Build (S, False, 1) then
+            if Table.In_Build (S, Wing, Gyros) then
                declare
                   Default : constant String := Value (Fresh, S);
                   Printed : constant String := (if Default = Value (Built, S) then "" else Default);
@@ -46193,7 +46234,8 @@ begin
    Run (Dir & "/imusim.csv", "imusim");
    Run (Dir & "/dshotread.csv", "dshotread");
    Check_Twiddles;
-   Check_Board_Reset;
+   Check_Board_Reset (Wing => False, Gyros => 1);
+   Check_Board_Reset (Wing => True, Gyros => 2);
    New_Line;
    Put_Line ("case                      cases    exact  max_ulp  tol");
    for C in Tallies.Iterate loop
