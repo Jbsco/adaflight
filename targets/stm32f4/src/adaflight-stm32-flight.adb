@@ -6114,7 +6114,9 @@ package body Adaflight.STM32.Flight is
       Init_Configuration;
       Adaflight.STM32.Status_LED.Init (Config.Status_Led_Config);
       Adaflight.STM32.Status_LED.Set (2, True);
-      Adaflight.STM32.Timers.Load (Config.Timer_Io_Config);
+      Adaflight.STM32.Timers.Load
+        (Config, Motors => Adaflight.Config_Runtime.Motors_Of
+                             (Config.Mixer_Config, Config.Custom_Motor_Mixer, (others => <>)));
       Adaflight.STM32.PINIO.Init (Config);
       declare
          Bind_Saved : Boolean;
