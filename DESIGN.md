@@ -11915,7 +11915,7 @@ sixteen bits at protocol bit clock. Handlers cover every stream a motor's timer 
 controllers, at lowest interrupt priority like other handlers.
 
 Capture runs only on hardware. Host motors model replies (D525), and vectors check read and decode (D523, D524), so this
-driver waits for a bench check on Kakute F7 and CLRacing F4S. Kakute F7 image builds at 654748 bytes of code and
+driver waits for an ESC on a bench. D1024 measures frames alone. Kakute F7 image builds at 654748 bytes of code and
 CLRacing F4S image at 657268. Host smoke, style and vectors pass.
 
 ## D530. Bit-band sample decode on F4 (2026-10-30)
@@ -12000,8 +12000,8 @@ group for a motor its setup stopped before (F312). Adaflight keeps no pin owners
 device holds does not stop start with a pin conflict. F7 keeps frames and samples in data tightly coupled memory outside
 data cache, where reference cleans and invalidates cache lines.
 
-This driver runs only on hardware and waits for a bench check on Kakute F7 and CLRacing F4S. Host keeps its timer DShot
-model. Command line timer and dma listings do not show bit-banged owners yet.
+This driver runs only on hardware. D1024 measures its frames on an STM32F4 board, and STM32F7 still waits for a bench
+check. Host keeps its timer DShot model. Command line timer and dma listings do not show bit-banged owners yet.
 
 ## D536. Bit-banged owners in timer and DMA listings (2026-10-30)
 
@@ -18768,6 +18768,29 @@ On a Mini Magnum 2 (OMNIBUSF4, four motors at DSHOT600, PID loop at 8 kHz) a PID
 50.6 µs. Its motor stage, timed by cycle counter in images built with stage timers, goes from 22.9 to 21.7 µs. Under
 Renode (D1037), each gyro sample costs 4,209 instructions against 4,248. Code past sector 0 goes from 760,392 to
 760,712 bytes.
+
+## D1024. Timer channel off before its direction changes (2026-12-24)
+
+Bidirectional DShot on timers sent one frame after power-up and none after it. To read a reply, each motor's timer
+channel goes from PWM to input capture, and `Output_Compare` sets it back before the next frame. That procedure wrote PWM
+mode with its channel still on. A channel's direction bits accept a write only while the channel is off, so every channel
+stayed in capture mode and its pin idled.
+
+`Output_Compare` now switches its channel off first. It also clears the compare value before the output goes on. After a
+capture that register has an edge's time, and an output that went on with it could go low for a moment.
+
+A build with a probe timed edges on motor pins of a Mini Magnum 2 (OMNIBUSF4) at DSHOT300, on one write in eight and one
+motor in turn. Its motors are on TIM2 and TIM3. No pin had an edge before this change. Now each measured write sends a
+frame, with bit periods of 558 to 572 cycles against a nominal 560. Bit-banged frames (D535), timed the same way, have
+544 to 561. No ESC was connected, so replies are not measured.
+
+In two runs each at a 4 kHz setting, PID task mean time was 327 and 336 µs at 1,732 and 1,992 passes per second, and is
+110 µs at 3,997 and 3,989 now. That difference fits four waits of 1,000 polls for streams that never ran out.
+
+At 4 kHz this driver leaves little time for other tasks. Filter task mean time goes from 51 and 52 to 83 µs, and the
+attitude task falls from 89 and 94 runs per second to 3. With a 2 kHz PID loop it runs 100 times per second, at a CPU
+load of 46 %. STM32F4 boards use bit-banged output for bidirectional DShot by default, and this driver only with
+`dshot_bitbang = OFF`.
 
 ## D1027. Room for default images of STM32F722 boards (2026-12-23)
 
