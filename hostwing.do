@@ -1,13 +1,14 @@
 #!/bin/bash
-# Gate: a multirotor build of the host image without the flight plan, servos, LED strip, SD card, flash chip,
-# compass, barometer and rangefinders leaves out the flight plan's boxes, build option and command, the servo, LED,
-# SD card and flash commands, the compass and barometer lines and the sonar pins, a build without the GPS, the
-# flight log, the pitot sensor, the OLED dashboard, the race transponder, the gimbal control, the software serial
-# ports and the iBus and MAVLink telemetry leaves out the GPS command, lines, settings and messages, the msc
-# command, the pitot, dashboard, gimbal and telemetry settings and the transponder and software serial pins, a wing
-# build answers with the wing's boxes, build options and settings, a build for a board that names a gyro alignment
-# reads its gyro turned by it, a build for a board with two gyros runs both, and a build for a board that builds
-# only the MPU9250 driver starts its gyro with it.
+# Gate: host images without flight plan, each build followed by its checks.
+# - multirotor build without servos, LED strip, SD card, flash chip, compass, barometer and rangefinders: no box, build
+#   option, command, line or pin of these or of the flight plan
+# - multirotor build without GPS, flight log, pitot sensor, OLED dashboard, race transponder, gimbal control, software
+#   serial ports and iBus and MAVLink telemetry: no command, line, setting, message or pin of these, and no msc command
+# - wing build: wing boxes, build options and settings, then a board's alignment, mixer and gyro axes in its readings
+#   and fresh configuration
+# - build for a board with a gyro alignment: readings turned by it
+# - build for a board with two gyros: both run
+# - build for a board with the MPU9250 driver alone: gyro start with it
 set -e
 cd "$(dirname "$0")/targets/host"
 # Neither build has the flight plan, so the core project leaves it out here.
@@ -37,8 +38,9 @@ python3 ../../tools/host-gimbal-off-check.py bin/adaflight_host
 python3 ../../tools/host-soft-serial-off-check.py bin/adaflight_host
 python3 ../../tools/host-ibus-telemetry-off-check.py bin/adaflight_host
 python3 ../../tools/host-mavlink-telemetry-off-check.py bin/adaflight_host
-FEATURES=+wing,+flash_chip alr -n build
+BOARD_DEFINES="$(python3 ../../tools/host-axes-check.py --defines)" FEATURES=+wing,+flash_chip alr -n build
 python3 ../../tools/host-wing-check.py bin/adaflight_host
+python3 ../../tools/host-axes-check.py bin/adaflight_host
 BOARD=LUXF4OSD FEATURES=+wing,+flash_chip alr -n build
 python3 ../../tools/host-board-check.py bin/adaflight_host
 BOARD=IFLIGHT_F405_TWING FEATURES=+wing,+flash_chip alr -n build
