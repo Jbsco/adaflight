@@ -18158,10 +18158,8 @@ That floor sits with each MCU's clocks, which the memory generator writes: 2 for
 host image's own clocks file has a floor of 1, so a host image takes its board file's value. A stored
 configuration keeps its divider.
 
-`get` and `diff` still compare with a default of 1. On a fresh STM32F4 board `diff` lists `pid_process_denom = 2`
-beside its other board defaults, and `get` prints a default value of 1. A board set to 1 gets no `diff` line, and
-`defaults` gives 2, so a replay of that diff after `defaults` leaves 2. Once flight tasks leave room at 8 kHz,
-that floor returns to 1.
+`get` and `diff` compare with the board's default (D1013), so a board set to 1 gets a `diff` line. Once flight tasks
+leave room at 8 kHz, that floor returns to 1.
 
 ## D993. Board task inputs on demand (2026-12-08)
 
@@ -18405,8 +18403,7 @@ keeps its stored SPI pin settings until `defaults`, as a stored parameter group 
 
 Buses still start from the board's pins, so a changed SPI setting lists and saves but moves no bus. Settings have room
 for three buses: Betaflight lists four on STM32F7 and AT32F435 builds and six on STM32H7, and adaflight has no entry for
-their fourth and later buses yet. `diff` compares resources with build-wide defaults, so after `defaults` it lists the
-board's SPI pins beside the other board pins it already listed, where Betaflight's `diff` lists none.
+their fourth and later buses yet. After `defaults`, `diff` lists none of these pins (D1013).
 
 Under Renode, OMNIBUSF4's gyro, filter and PID tasks read 1,345, 2,452 and 4,715 instructions per run against 1,346,
 2,452 and 4,716. Vector checks pass within tolerance, and code past sector 0 grows by 24 bytes.
@@ -18489,9 +18486,7 @@ names USART8 for its receiver. SPEEDYBEEF405V4 names UART5 for its ESC sensor an
 `esc_sensor_uart` starts without a port there. Betaflight lists every UART of an MCU and opens one with a single pin.
 MSP slots of a board such as GEPRC_TAKER_H743V2, whose MSP port is USART8, printed that corrupted value before.
 
-`diff` compares with build-wide defaults, so after `defaults` it lists these values as changes, where Betaflight's
-`diff` lists none. A setting that a user puts back to its build-wide default gets no `diff` line, so a replay of that
-`diff` after `defaults` leaves the board's value. A configuration saved before keeps its stored values until
+After `defaults`, `diff` lists none of these values (D1013). A configuration saved before keeps its stored values until
 `defaults`.
 
 This entry and D1008 together grow OMNIBUSF4's code past sector 0 by 208 bytes, from 765,960 to 766,168.
@@ -18616,6 +18611,36 @@ That bench joins SPI1's receive requests to DMA2 stream 0, and its gyro model co
 temperature and gyro registers in one transfer: 4,000 over 4,000 gyro task runs. Samples follow a changed register
 within 1 ms. With receive requests cut while reads ran, and with data ready stopped, that gyro went on by polled reads
 with fresh values.
+
+## D1013. Command line comparison with board defaults (2026-12-24)
+
+`get`, `dump` and `diff` compared a configuration with one set of defaults for every board, while `defaults` wrote a
+board's own values over that set. After `defaults`, `diff` listed a board's pins, timers, DMA options and settings as
+changes. A value that a user set back to its build-wide default got no `diff` line, so a replay of that `diff` after
+`defaults` left the board's value. A backup of an STM32F4 board with `pid_process_denom = 1` restored a divider of 2.
+
+These commands now build the configuration that `defaults` gives on their board and compare with it. `serial` does so
+for its provider line, and so does the setting query that a configurator sends over MSP, whose default is now the
+board's. On a Mini Magnum 2 (OMNIBUSF4), `diff all` after `defaults` listed 77 such lines and now lists none.
+
+That configuration has 5,016 bytes and sits on the main stack while such a command runs, in a frame of its own. The
+deepest stack path belonged to a configurator's setting query. On OMNIBUSF4 that query goes from 30,204 to 21,084 of
+36,864 bytes and stays the deepest path. `serial` takes 13,244 and `diff` 12,740. On GEPRCF411 the deepest path goes
+from 29,148 to 20,028 of 32,768 bytes.
+
+On the Mini Magnum 2, an image with a stack check had used 11,520 bytes of its main stack after start-up, before this
+change and with it. After `diff all`, `dump all`, `get` and `defaults`, it had used 12,220 before this change and 12,832
+with it.
+
+`dump` and `diff` print a moved timer pin's DMA option once. Betaflight can add a second line that sets it to `NONE`,
+and a replay then clears that option (F376).
+
+A check gives a board other defaults in every group that a command can set. A `diff all` of that board after
+`defaults` has no setting in it. Two configurations come back in every group from their `diff all` after `defaults`:
+the build's own, and one with a user's changes. Neither has a servo reversal. For each setting, `get` and the setting
+query name that board's default.
+
+Code past sector 0 goes from 765,860 to 760,956 bytes on OMNIBUSF4.
 
 ## D1015. Bidirectional DShot limit by processor family (2026-12-23)
 
