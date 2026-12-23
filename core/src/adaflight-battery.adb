@@ -315,6 +315,7 @@ package body Adaflight.Battery with SPARK_Mode is
          end if;
          Events.Connected := True;
          Set_Thresholds (S, C);
+         S.LVC_Enabled := False;
          S.LVC_Percentage := 100;
          S.LVC_Start_Us := 0;
       elsif S.Voltage_State /= Not_Present and then Stable and then not Voltage_From_Battery (S, C) then
@@ -340,6 +341,9 @@ package body Adaflight.Battery with SPARK_Mode is
       end if;
       S.Cells := Counted (S, C);
       Set_Thresholds (S, C);
+      if S.Voltage.Display_Filtered > S.Warning_Voltage then
+         S.LVC_Enabled := False;
+      end if;
    end Change_Profile;
 
    --------------------------
@@ -432,23 +436,26 @@ package body Adaflight.Battery with SPARK_Mode is
          if S.Voltage_State = Critical and then not S.LVC_Enabled then
             S.LVC_Enabled := True;
             S.LVC_Start_Us := Now_Us;
-            S.LVC_Percentage := 100;
          end if;
          if S.LVC_Enabled then
             declare
                Since : constant Integer_32 := Clock.Elapsed (Now_Us, S.LVC_Start_Us);
             begin
                if Since < LVC_Affect_Time_Us then
-                  --  Held to the percent range, which the reference's byte leaves
-                  --  only when the clock wraps during the ramp.
+                  --  Never more than the share left, from which a cutoff on
+                  --  its way back up goes on.
                   S.LVC_Percentage :=
-                    Percent (Interfaces.Integer_64'Max (0, Interfaces.Integer_64'Min (100,
+                    Percent (Interfaces.Integer_64'Max (0, Interfaces.Integer_64'Min
+                     (Interfaces.Integer_64 (S.LVC_Percentage),
                       100 - Interfaces.Integer_64 (Since) * Interfaces.Integer_64 (100 - C.LVC_Percentage)
                             / LVC_Affect_Time_Us)));
                else
                   S.LVC_Percentage := C.LVC_Percentage;
                end if;
             end;
+         elsif S.LVC_Percentage < 100 then
+            --  One percent a call, so that thrust does not jump.
+            S.LVC_Percentage := S.LVC_Percentage + 1;
          end if;
       end if;
       S.Overall := Battery_State'Max (S.Voltage_State, S.Consumption_State);
