@@ -25,7 +25,8 @@ package body Adaflight.STM32.Time is
 
    --  A delay in the image's time takes its real share at the rate.
    function Real_Span (Us : Natural) return Ada.Real_Time.Time_Span is
-     (Ada.Real_Time.To_Time_Span (Duration (Float (Us) / Adaflight.Host_Clock.Rate / 1.0e6)));
+     (Ada.Real_Time.To_Time_Span
+        (Duration (Long_Float (Adaflight.Host_Clock.Real_Wait_Ns (Unsigned_64 (Us) * 1_000)) / 1.0e9)));
 
    procedure Delay_Ms (Ms : Natural) is
    begin
