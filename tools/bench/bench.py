@@ -10,8 +10,8 @@ unit's Run_Task count the instructions each gyro, filter and PID task run execut
 
 After start-up the raw gyro debug values must be the model's. The debug values are then set to the PID loop mode for
 half an emulated second. The script then reports instructions per task run and their sum per gyro sample, flight loops
-per second and the median of each of the PID loop's four stage times. Stage times run at 100 MIPS. With --budget the run
-fails when the sum per gyro sample exceeds it.
+per second, gyro samples that DMA read and the median of each of the PID loop's four stage times. Stage times run at 100
+MIPS. With --budget the run fails when the sum per gyro sample exceeds it.
 
 Instructions of an interrupt count apart from those of the task that it falls in, so a task's figure does not depend on
 where interrupts fall. The sum per gyro sample includes them.
@@ -119,12 +119,12 @@ def script(work, elf, state, raw_mode, mode, entry, returns):
                      'sys.bench_open * (self.ExecutedInstructions - sys.irq_sum - sys.bench_at); '
                      'sys.bench_runs[sys.bench_id] = sys.bench_runs.get(sys.bench_id, 0) + sys.bench_open; '
                      'sys.bench_open = 0"' % site)
-    lines += [irq, 'echo "COUNT"', "cpu ExecutedInstructions", "spi1.mpu SampleReads"]
+    lines += [irq, 'echo "COUNT"', "cpu ExecutedInstructions", "spi1.mpu SampleReads", "spi1.mpu FrameReads"]
     # Without this clear, a run with these hooks does not end within its time limit.
     for _ in range(SAMPLES):
         lines += ["cpu ClearTranslationCache", 'emulation RunFor "%g"' % (WINDOW_S / SAMPLES), 'echo "STAGE"',
                   "sysbus ReadDoubleWord 0x%x" % (state + 4), "sysbus ReadDoubleWord 0x%x" % (state + 8)]
-    lines += [irq, 'echo "COUNT"', "cpu ExecutedInstructions", "spi1.mpu SampleReads",
+    lines += [irq, 'echo "COUNT"', "cpu ExecutedInstructions", "spi1.mpu SampleReads", "spi1.mpu FrameReads",
               'python "import sys; print(\'TASKS \' + \' \'.join(\'%d:%d:%d\' % '
               '(k, sys.bench_sum[k], sys.bench_runs[k]) for k in sorted(sys.bench_sum) if k >= 0))"', "quit"]
     path = os.path.join(work, "bench.resc")
@@ -175,7 +175,7 @@ def main():
         resc = script(work, elf, state, raw_mode, mode, symbol(elf, run_task), call_returns(elf, run_task))
         out = emulate(args.renode, resc)
     raw = re.search(r"^RAW\s*\n(0x[0-9A-Fa-f]+)\s*\n(0x[0-9A-Fa-f]+)", out, re.M)
-    counts = re.findall(r"^COUNT\s*\n(0x[0-9A-Fa-f]+)\s*\n(0x[0-9A-Fa-f]+)", out, re.M)
+    counts = re.findall(r"^COUNT\s*\n(0x[0-9A-Fa-f]+)\s*\n(0x[0-9A-Fa-f]+)\s*\n(0x[0-9A-Fa-f]+)", out, re.M)
     stages = re.findall(r"^STAGE\s*\n(0x[0-9A-Fa-f]+)\s*\n(0x[0-9A-Fa-f]+)", out, re.M)
     tasks = re.search(r"^TASKS ([0-9: ]*)$", out, re.M)
     irqs = [(int(s), int(n)) for s, n in re.findall(r"^IRQ (\d+) (\d+)$", out, re.M)]
@@ -187,6 +187,7 @@ def main():
     if values != RAW_GYRO:
         sys.exit("bench: raw gyro values %d, %d, %d differ from the model's %d, %d, %d" % (values + RAW_GYRO))
     samples = int(counts[1][1], 16) - int(counts[0][1], 16)
+    frames = int(counts[1][2], 16) - int(counts[0][2], 16)
     names = task_names()
     runs = {names[int(k)]: (int(s), int(n)) for k, s, n in (f.split(":") for f in tasks.group(1).split())}
     gyro_runs = runs.get("Gyro", (0, 0))[1]
@@ -200,6 +201,7 @@ def main():
     per_sample = (sum(total for total, _ in runs.values()) + in_irqs) // gyro_runs
     print("bench: %d instructions per gyro sample, %d of them in interrupts, %d flight loops per second"
           % (per_sample, in_irqs // gyro_runs, gyro_runs / WINDOW_S))
+    print("bench: %d gyro samples read by DMA over %d gyro task runs" % (frames, gyro_runs))
     rows = [(signed(int(a, 16)), signed(int(a, 16) >> 16), signed(int(b, 16)), signed(int(b, 16) >> 16))
             for a, b in stages]
     for i, name in enumerate(STAGES):

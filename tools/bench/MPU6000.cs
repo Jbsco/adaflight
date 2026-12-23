@@ -25,6 +25,9 @@ namespace Antmicro.Renode.Peripherals.Sensors
         // Reads that start at the first accelerometer or gyro data register: one per sample the flight code takes.
         public ulong SampleReads { get; private set; }
 
+        // Reads of the accelerometer, temperature and gyro data registers in one transfer, as the DMA streams make.
+        public ulong FrameReads { get; private set; }
+
         public void Reset()
         {
             Array.Clear(registers, 0, registers.Length);
@@ -44,6 +47,7 @@ namespace Antmicro.Renode.Peripherals.Sensors
             {
                 reading = (data & 0x80) != 0;
                 address = data & 0x7F;
+                first = address;
                 if(reading && (address == 0x3B || address == 0x43))
                 {
                     SampleReads++;
@@ -54,6 +58,10 @@ namespace Antmicro.Renode.Peripherals.Sensors
             if(reading)
             {
                 reply = registers[address];
+                if(first == 0x3B && address == 0x48)
+                {
+                    FrameReads++;
+                }
             }
             else
             {
@@ -99,6 +107,7 @@ namespace Antmicro.Renode.Peripherals.Sensors
         private readonly byte[] registers = new byte[128];
         private readonly LimitTimer ready;
         private int address;
+        private int first;
         private bool reading;
     }
 }
