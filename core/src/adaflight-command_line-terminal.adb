@@ -70,11 +70,10 @@ package body Adaflight.Command_Line.Terminal with SPARK_Mode is
          end if;
          if Valid (Current (C)) then
             declare
-               Line_Env     : Environment := Env;
                Line_Changes : Effects;
             begin
-               Line_Env.Interactive := T.Interactive;
-               Process_Line (Into, C, T.Text (1 .. T.Length), Ports, Line_Env, Board, Sched, Line_Changes);
+               Process_Line
+                 (Into, C, T.Text (1 .. T.Length), Ports, Env, T.Interactive, Board, Sched, Line_Changes);
                Changes := Line_Changes;
             end;
          end if;

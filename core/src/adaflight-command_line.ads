@@ -513,7 +513,6 @@ package Adaflight.Command_Line with SPARK_Mode is
       GPS             : GPS_Status;
       Status          : System_Status;
       Raw_Gyro_ICM456 : Boolean := False;
-      Interactive     : Boolean := False;
       DMA_Owners      : DMA_Owner_List := (others => <>);
       Pacers          : Pacer_Owner_List := (others => <>);
       Timer_Owners    : Timer_Owner_List := (others => <>);
@@ -530,12 +529,13 @@ package Adaflight.Command_Line with SPARK_Mode is
 
    --  A typed line without its line end: printable characters past the
    --  leading spaces, up to 255 of them, a comment from the first number sign
-   --  and trailing spaces cut, then its command run, or the ERR_CMD_NA reply
-   --  for a line naming no command. Sched is the scheduler's state, which the
-   --  tasks command reads and whose peak times it resets.
+   --  and trailing spaces cut, then its command run, or for a line naming no
+   --  command an error in an interactive session and the ERR_CMD_NA reply
+   --  otherwise. Sched is the scheduler's state, which the tasks command
+   --  reads and whose peak times it resets.
    procedure Process_Line
      (Into : in out Output; C : in out Configuration; Line : String; Ports : Port_List; Env : Environment;
-      Board : in out Board_State; Sched : in out Scheduler.State; Changes : out Effects)
+      Interactive : Boolean; Board : in out Board_State; Sched : in out Scheduler.State; Changes : out Effects)
      with Pre => Valid (Current (C)) and then Ports'Length <= Serial_Feature_Map.Max_Ports;
 
    --  The command names in the order of the reference's table, which the

@@ -851,7 +851,6 @@ package body Adaflight.STM32.Flight is
       Baro            => <>,
       Mag             => <>,
       Raw_Gyro_ICM456 => False,
-      Interactive     => True,
       DMA_Owners      => <>,
       Pacers          => <>,
       Rangefinder     => <>,
@@ -1497,7 +1496,6 @@ package body Adaflight.STM32.Flight is
    --  mark, a configurator session from the start of text.
    procedure Enter_Command_Line (Interactive : Boolean) is
    begin
-      Env.Interactive := Interactive;
       Terminal.Enter (Session, Into, Interactive, Now_Ms);
    end Enter_Command_Line;
 

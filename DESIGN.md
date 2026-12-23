@@ -9205,7 +9205,7 @@ postcondition. A configurator session takes the common path without echo, and cl
 text at an end of text or at any byte more than two seconds after its entry, leaving the rest of the
 poll's bytes. An unknown command in an interactive session gets the `###ERROR IN input: UNKNOWN
 COMMAND, TRY 'HELP'###` line and the prompt, where a configurator gets `ERR_CMD_NA` with the line,
-so the command line's environment has the interactive flag. The command line also names its 62
+so the interactive flag is a parameter of `Process_Line`. The command line also names its 62
 commands in the order of the reference's table, which `help` already follows and the completion
 walks. The reference extends the line while its first and last matching names agree and lists every
 name between them, and its table keeps `battery_profile` after `play_sound`, so a typed `b` lists 38
