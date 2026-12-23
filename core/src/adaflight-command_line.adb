@@ -4147,15 +4147,6 @@ package body Adaflight.Command_Line with SPARK_Mode is
       end if;
    end Version_Command;
 
-   --  The restart: the Rebooting line after an empty one, and the restart
-   --  requested.
-   procedure Reboot_Board (Into : in out Output; Changes : in out Effects) is
-   begin
-      Put (Into, CRLF);
-      Put (Into, "Rebooting");
-      Changes.Reboot := True;
-   end Reboot_Board;
-
    --  The save's preparation: inside a batch that printed an error, the
    --  batch warning, the batch closed and no save; else the board's updated
    --  information stored, and its updated signature while none is stored.
@@ -4183,8 +4174,8 @@ package body Adaflight.Command_Line with SPARK_Mode is
    end Prepare_Save;
 
    --  save: after the save's preparation, the configuration marked
-   --  configured and its write requested, the saving line, and the restart
-   --  unless noreboot follows.
+   --  configured and its write requested, the saving line behind that write,
+   --  and the restart unless noreboot follows.
    procedure Save_Command
      (Into : in out Output; C : in out Configuration; Board : in out Board_State; Arguments : String;
       Changes : in out Effects)
@@ -4197,11 +4188,8 @@ package body Adaflight.Command_Line with SPARK_Mode is
       end if;
       C.System_Config.Configuration_State := 1;
       Changes.Save := True;
-      Put_Hash_Line (Into, "saving");
-      if CLI_Text.Same_Ignoring_Case (Arguments, "noreboot") then
-         return;
-      end if;
-      Reboot_Board (Into, Changes);
+      Changes.Saving_Line := True;
+      Changes.Reboot := not CLI_Text.Same_Ignoring_Case (Arguments, "noreboot");
    end Save_Command;
 
    --  exit: the leaving line, the command line left, and the restart unless
@@ -4212,9 +4200,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
       Put_Hash_Line
         (Into, (if Reboot then "leaving CLI mode, unsaved changes lost" else "leaving CLI mode, no reboot"));
       Changes.Leave := True;
-      if Reboot then
-         Reboot_Board (Into, Changes);
-      end if;
+      Changes.Reboot := Reboot;
    end Exit_Command;
 
    --  defaults with nosave: the configuration reset to its defaults, or one
@@ -4288,7 +4274,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
          Prepare_Save (Into, C, Board, "defaults", OK);
          if OK then
             Changes.Save := True;
-            Reboot_Board (Into, Changes);
+            Changes.Reboot := True;
          end if;
       end if;
    end Defaults_Command;
@@ -5226,7 +5212,6 @@ package body Adaflight.Command_Line with SPARK_Mode is
                  and then CLI_Text.Same_Ignoring_Case (Arguments (Arguments'First .. Arguments'First + 2), "rom"))
       then
          Put_Hash_Line (Into, "restarting in ROM bootloader mode");
-         Put (Into, CRLF & "Rebooting");
          Changes.Restart := ROM_Bootloader;
       else
          Put_Error (Into, "bl: Invalid option###" & CRLF);
@@ -5259,7 +5244,6 @@ package body Adaflight.Command_Line with SPARK_Mode is
          end if;
       end if;
       Put_Hash_Line (Into, "Restarting in mass storage mode");
-      Put (Into, CRLF & "Rebooting");
       Changes.Restart := Mass_Storage;
       Changes.Timezone_Offset := Interfaces.Integer_16 (Offset);
    end MSC_Command;
@@ -8579,5 +8563,17 @@ package body Adaflight.Command_Line with SPARK_Mode is
          end case;
       end;
    end Process_Line;
+
+   procedure Put_Line_End (Into : in out Output; Changes : Effects) is
+   begin
+      if Changes.Saving_Line then
+         Put_Hash_Line (Into, "saving");
+      end if;
+      if Changes.Reboot or else Changes.Restart /= No_Restart then
+         Put (Into, CRLF & "Rebooting");
+      elsif Changes.Prompt then
+         Put (Into, CRLF & "# ");
+      end if;
+   end Put_Line_End;
 
 end Adaflight.Command_Line;

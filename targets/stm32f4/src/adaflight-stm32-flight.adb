@@ -2221,7 +2221,9 @@ package body Adaflight.STM32.Flight is
       Adaflight.STM32.Motors.Shutdown;
    end Finish_Line;
 
-   --  A command line's effects on the running board, its restart last.
+   --  A command line's effects on the running board, then the end of its
+   --  answer, its restart last. A restart's line or a prompt comes behind the
+   --  configuration's write, so it confirms that write.
    procedure Apply_Command is
    begin
       Adj_Config_Checked := False;
@@ -2250,6 +2252,7 @@ package body Adaflight.STM32.Flight is
       if Changes.Save then
          Write_Configuration;
       end if;
+      CLI.Put_Line_End (Into, Changes);
       case Changes.Restart is
          when CLI.ROM_Bootloader =>
             Finish_Line (CLI_Line);
