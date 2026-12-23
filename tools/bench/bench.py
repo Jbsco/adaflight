@@ -8,10 +8,10 @@ counter and a USB core stub. That platform connects each port's pin 4 to interru
 taken off it and data ready on PC4 stays. Hooks on each call of the flight unit's Run_Task count the instructions each
 gyro, filter and PID task run executes.
 
-After start-up the debug values are set to the PID loop mode for half an emulated second. The script then reports
-instructions per task run and their sum per gyro sample, flight loops per second and the median of each of the PID
-loop's four stage times. Stage times run at 100 MIPS. With --budget the run fails when the sum per gyro sample exceeds
-it.
+After start-up the raw gyro debug values must be the model's. The debug values are then set to the PID loop mode for
+half an emulated second. The script then reports instructions per task run and their sum per gyro sample, flight loops
+per second and the median of each of the PID loop's four stage times. Stage times run at 100 MIPS. With --budget the run
+fails when the sum per gyro sample exceeds it.
 """
 import argparse
 import os
@@ -27,6 +27,8 @@ STAGES = ("gyro update", "PID controller", "motor update", "PID subprocesses")
 WARMUP_S = 3.0
 WINDOW_S = 0.5
 SAMPLES = 50
+# The gyro registers' values in the MPU6000 model.
+RAW_GYRO = (12, -7, 3)
 
 
 def debug_mode_number(name):
@@ -73,7 +75,7 @@ def call_returns(elf, name):
     return [int(s, 16) + 4 for s in sites]
 
 
-def script(work, elf, state, mode, entry, returns):
+def script(work, elf, state, raw_mode, mode, entry, returns):
     platform = os.path.join(work, "stm32f405.repl")
     with open(platform, "w") as f:
         f.write('using "platforms/cpus/stm32f4.repl"\n\n'
@@ -95,7 +97,10 @@ def script(work, elf, state, mode, entry, returns):
                      'self.ExecutedInstructions - sys.bench_at; sys.bench_runs[sys.bench_id] = '
                      'sys.bench_runs.get(sys.bench_id, 0) + 1"' % site)
     lines += ['python "import sys; sys.bench_sum = {}; sys.bench_runs = {}"',
-              'emulation RunFor "%g"' % WARMUP_S, "sysbus WriteDoubleWord 0x%x %d" % (state, mode),
+              'emulation RunFor "%g"' % WARMUP_S, "sysbus WriteDoubleWord 0x%x %d" % (state, raw_mode),
+              'emulation RunFor "0.01"', 'echo "RAW"',
+              "sysbus ReadDoubleWord 0x%x" % (state + 4), "sysbus ReadDoubleWord 0x%x" % (state + 8),
+              "sysbus WriteDoubleWord 0x%x %d" % (state, mode),
               'emulation RunFor "0.05"', 'python "import sys; sys.bench_sum = {}; sys.bench_runs = {}"',
               'echo "COUNT"', "cpu ExecutedInstructions", "spi1.mpu SampleReads"]
     for _ in range(SAMPLES):
@@ -123,23 +128,29 @@ def main():
     args = parser.parse_args()
     elf = os.path.abspath(args.elf)
     state = symbol(elf, "adaflight__stm32__debug_values__state")
+    raw_mode = debug_mode_number("Gyro_Raw")
     mode = debug_mode_number("PID_Loop")
     run_task = "adaflight__stm32__flight__run_task"
     # Renode fills its memory from a console input at end of file, so it gets a pipe that stays open.
     quiet, held = os.pipe()
     with tempfile.TemporaryDirectory() as work:
-        resc = script(work, elf, state, mode, symbol(elf, run_task), call_returns(elf, run_task))
+        resc = script(work, elf, state, raw_mode, mode, symbol(elf, run_task), call_returns(elf, run_task))
         run = subprocess.run([args.renode, "--disable-xwt", "--console", "-e", "include @" + resc],
                              stdin=quiet, capture_output=True, text=True, timeout=900)
     os.close(quiet)
     os.close(held)
     out = re.sub(r"\x1b\[[0-9;]*m", "", run.stdout + run.stderr)
+    raw = re.search(r"^RAW\s*\n(0x[0-9A-Fa-f]+)\s*\n(0x[0-9A-Fa-f]+)", out, re.M)
     counts = re.findall(r"^COUNT\s*\n(0x[0-9A-Fa-f]+)\s*\n(0x[0-9A-Fa-f]+)", out, re.M)
     stages = re.findall(r"^STAGE\s*\n(0x[0-9A-Fa-f]+)\s*\n(0x[0-9A-Fa-f]+)", out, re.M)
     tasks = re.search(r"^TASKS ([0-9: ]*)$", out, re.M)
-    if len(counts) != 2 or not stages or not tasks:
+    if not raw or len(counts) != 2 or not stages or not tasks:
         print(out[-2000:])
         sys.exit("bench: the Renode run did not finish its readings")
+    low, high = (int(word, 16) for word in raw.groups())
+    values = (signed(low), signed(low >> 16), signed(high))
+    if values != RAW_GYRO:
+        sys.exit("bench: raw gyro values %d, %d, %d differ from the model's %d, %d, %d" % (values + RAW_GYRO))
     samples = int(counts[1][1], 16) - int(counts[0][1], 16)
     names = task_names()
     runs = {names[int(k)]: (int(s), int(n)) for k, s, n in (f.split(":") for f in tasks.group(1).split())}
