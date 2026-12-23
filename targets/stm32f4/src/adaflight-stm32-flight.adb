@@ -170,6 +170,7 @@ with Adaflight.STM32.Sound;
 with Adaflight.STM32.Serial;
 with Adaflight.STM32.Platform;
 with Adaflight.STM32.SPI;
+with Adaflight.STM32.SPI.Streams;
 with Adaflight.STM32.USB;
 with Adaflight.STM32.VTX;
 with Adaflight.MSP_OSD_Out;
@@ -2539,13 +2540,16 @@ package body Adaflight.STM32.Flight is
       No_DMA2 : constant Boolean :=
         Adaflight.STM32.Platform.F4 and then Adaflight.STM32.Motors.Bitbang_Active (Config);
 
-      procedure Take (Which : Adaflight.Timer_Tables.Peripheral; Device : Natural; Option : Integer) is
+      procedure Take
+        (Which : Adaflight.Timer_Tables.Peripheral; Device : Natural; Option : Integer; Taken : out Boolean;
+         S     : out Adaflight.Timer_Tables.DMA_Stream)
+      is
          First : constant Integer := (if Option = -1 then 0 else Option);
          Last  : constant Integer :=
            (if Option = -1 then Adaflight.Timer_Tables.Max_Peripheral_Options - 1 else Option);
          Found : Boolean;
-         S     : Adaflight.Timer_Tables.DMA_Stream;
       begin
+         Taken := False;
          for Opt in First .. Last loop
             Adaflight.Timer_Tables.Peripheral_Option (Which, Device, Opt, Found, S);
             if Found then
@@ -2558,6 +2562,7 @@ package body Adaflight.STM32.Flight is
                        (Kind  => (if Adaflight.Timer_Tables."=" (Which, Adaflight.Timer_Tables.SPI_SDO)
                                   then CLI.SPI_SDO else CLI.SPI_SDI),
                         Index => Device + 1);
+                     Taken := True;
                      exit;
                   end if;
                end;
@@ -2565,19 +2570,24 @@ package body Adaflight.STM32.Flight is
          end loop;
       end Take;
    begin
-      if Adaflight.Board.MCU_Name /= "STM32F405" and then Adaflight.Board.MCU_Name /= "STM32F446" then
+      if not Adaflight.Board.SPI_Streams then
          return;
       end if;
       for B in Adaflight.STM32.SPI.Bus loop
          if Adaflight.STM32.SPI.Started (B) and then Adaflight.STM32.SPI.Registered (B) then
             declare
-               Device : constant Natural := Adaflight.STM32.SPI.Bus'Pos (B);
-               Listed : constant Boolean := Device <= Config.Spi_Pin_Config'Last;
+               Device            : constant Natural := Adaflight.STM32.SPI.Bus'Pos (B);
+               Listed            : constant Boolean := Device <= Config.Spi_Pin_Config'Last;
+               Transmit, Receive : Adaflight.Timer_Tables.DMA_Stream;
+               Sends, Receives   : Boolean;
             begin
                Take (Adaflight.Timer_Tables.SPI_SDO, Device,
-                     (if Listed then Integer (Config.Spi_Pin_Config (Device).Tx_Dmaopt) else -1));
+                     (if Listed then Integer (Config.Spi_Pin_Config (Device).Tx_Dmaopt) else -1), Sends, Transmit);
                Take (Adaflight.Timer_Tables.SPI_SDI, Device,
-                     (if Listed then Integer (Config.Spi_Pin_Config (Device).Rx_Dmaopt) else -1));
+                     (if Listed then Integer (Config.Spi_Pin_Config (Device).Rx_Dmaopt) else -1), Receives, Receive);
+               if Sends and then Receives then
+                  Adaflight.STM32.SPI.Streams.Assign (B, Transmit, Receive);
+               end if;
             end;
          end if;
       end loop;

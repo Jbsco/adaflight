@@ -62,6 +62,8 @@ project Adaflight_Stm32f4 is
                     Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
                   for Switches ("adaflight-stm32-spi.adb") use
                     Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                  for Switches ("adaflight-stm32-spi-streams.adb") use
+                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
                   for Switches ("adaflight-stm32-gyro_chip.adb") use
                     Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
                   for Switches ("adaflight-stm32-exti_dispatch.adb") use
