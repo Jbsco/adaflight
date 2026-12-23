@@ -430,6 +430,8 @@ package body Adaflight.Battery with SPARK_Mode is
                S.Consumption_State := OK;
             end if;
          end;
+      elsif S.Cells > 0 then
+         S.Consumption_State := OK;
       end if;
       --  The low voltage cutoff ramps the throttle limit over ten seconds.
       if C.LVC_Percentage < 100 then
