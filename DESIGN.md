@@ -18617,6 +18617,25 @@ temperature and gyro registers in one transfer: 4,000 over 4,000 gyro task runs.
 within 1 ms. With receive requests cut while reads ran, and with data ready stopped, that gyro went on by polled reads
 with fresh values.
 
+## D1015. Bidirectional DShot limit by processor family (2026-12-23)
+
+With `dshot_bidir` on, the configuration check changes DSHOT600 to DSHOT300. With a gyro above 4 kHz it also raises
+`pid_process_denom` to at least 2, since STM32F4 and STM32F7 have little time to read each ESC reply before a next frame
+at 8 kHz. adaflight applied that limit on every processor. STM32H7 and AT32F435 boards ran bidirectional DShot at
+DSHOT300 and half their gyro's rate, whatever a user set. Betaflight does not limit either of them.
+
+`Limits_DShot_Telemetry` now says whether a board's processor has this limit. The memory generator writes it with the
+board's clocks: true for STM32F4 and STM32F7, false for STM32H7 and AT32F435. The configuration check reads it at start.
+MSP messages that store the advanced and filter configuration run the same check, and read it from their board context.
+
+On an STM32F405, Betaflight lifts the limit at 216 MHz and above, which a user selects with `cpu_overclock`. That
+setting changes no clock in adaflight: an STM32F405 runs at 168 MHz at each level, so it keeps the limit. An STM32F446
+also runs at 168 MHz (D919) and keeps it, where Betaflight has no limit.
+
+Vectors of the configuration check now include a processor that has the limit at every overclock level and one that
+never has it. Those of the filter configuration message draw an overclock level before each message. No STM32H7 or
+AT32F435 board was measured with bidirectional DShot at 8 kHz.
+
 ## D1017. Large temporary records off main stack (2026-12-23)
 
 An STM32F405 image keeps 36 KB of its 128 KB main RAM for one stack. Few procedures need that much: those with a copy
