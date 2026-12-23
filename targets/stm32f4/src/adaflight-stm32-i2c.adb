@@ -3,6 +3,7 @@
 package body Adaflight.STM32.I2C is
    procedure Init (B : Bus; SCL, SDA : Adaflight.Pins.Pin) is null;
    function Started (B : Bus) return Boolean is (False);
+   function Errors return Interfaces.Unsigned_16 is (0);
    procedure Read (B : Bus; Address : Byte; Register : Byte; Data : out Byte_Array; OK : out Boolean) is
    begin
       Data := (others => 0);

@@ -27,7 +27,6 @@ OPEN = {
     "Out_Views.Receiver.USB_HID": ALWAYS,
     "Out_Views.Hardware.DShot_Telemetry": ALWAYS,
     "Out_Views.Hardware.ESC_Sensor": ALWAYS,
-    "Out_Views.State.Status.I2C_Errors": "no board counts I2C errors",
     "Out_Views.Peripheral.Servo_Count": "the boards serve the default count",
     "Out_Views.Peripheral.VTX_Built": ALWAYS,
     "Out_Views.Peripheral.VTX_Table": ALWAYS,
