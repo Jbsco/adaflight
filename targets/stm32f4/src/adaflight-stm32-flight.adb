@@ -2265,6 +2265,7 @@ package body Adaflight.STM32.Flight is
    procedure Report_Environment is
    begin
       Env.Now_Us := Adaflight.STM32.Time.Micros;
+      Env.Debug_Mode := Unsigned_8 (Adaflight.STM32.Debug_Values.State.Selected);
       Report_Smoothing;
    end Report_Environment;
 
