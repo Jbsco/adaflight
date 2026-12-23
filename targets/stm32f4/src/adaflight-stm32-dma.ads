@@ -49,11 +49,12 @@ package Adaflight.STM32.DMA is
    --  A new count of transfers for a stopped stream.
    procedure Set_Count (S : Stream; Count : Natural) with Inline;
    --  A stream's registers and the clearing of its flags, found once for
-   --  restarts on the motor path.
+   --  its restarts.
    type Restart_Handle is private;
    function Handle_Of (S : Stream) return Restart_Handle;
-   --  A stream started again with a new count of transfers: off, a wait of
-   --  at most Spins reads for it to stop, its flags cleared, the count, on.
+   --  A stream started again with a new count of transfers: where it still
+   --  runs, off and a wait of at most Spins reads for it to stop, then its
+   --  flags cleared, the count, on.
    procedure Restart (H : Restart_Handle; Count : Natural; Spins : Positive);
    function Running (S : Stream) return Boolean with Inline;
    function Remaining (S : Stream) return Natural with Inline;
