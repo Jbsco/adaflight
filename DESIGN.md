@@ -18625,3 +18625,37 @@ motor count from its caller, so a board has no count of its own to pass.
 
 The configuration check builds a custom mix of zero to eight motors for each configuration, and compares the filter's
 motor count with the mixer's. Vectors of mixer setup compare that count with Betaflight's.
+
+## D1037. Flight loop bench counts (2026-12-23)
+
+`tools/bench/bench.py` (D962) hooks each return address of a direct call to Run_Task in its flight unit, and counts
+one task run there. A pass that skips its filter or PID call branches around that call and lands on that same address.
+That hook then added its previous task's instructions a second time and counted one more run of it.
+
+STM32F4 boards run their PID loop at half their gyro rate by default (D992), so every pass skips one of the two calls.
+Two passes then counted 3 gyro, 2 filter and 1 PID run where 2, 1 and 1 ran. Sums per gyro sample were divided by that
+gyro count and read low. A hook on Run_Task's entry now sets a flag, and a return hook counts a run only with that
+flag set.
+
+An interrupt handler's instructions counted for whichever task it fell in (D962), and a handler between task runs was
+in no sum. Handlers now count apart, so a task's figure does not depend on where interrupts fall. Each sum per gyro
+sample now has every handler in its window, and its budget applies to that sum.
+
+Renode's STM32F4 platform runs SysTick at 72 MHz and joins PA4 as well as PC4 to interrupt line 4. An OMNIBUSF4 runs
+SysTick at 168 MHz, with gyro chip select on PA4 and data ready on PC4, so chip select raised that line's interrupt
+too. At 72 MHz, start-up delays ended 3.16 s into a run, inside that script's window from 3.05 to 3.55 s. That bench
+now sets 168 MHz and takes PA4 off that line.
+
+After start-up, that script compares raw gyro debug values with its gyro model's registers and fails on a difference.
+Its hooks start after start-up, and it clears Renode's translation cache before each sample window. Two runs without
+that clear did not end within 900 s, and a run with it took 63 s. Renode gets a console input that stays open, since
+it fills its memory from an input at end of file. A run past 900 s is stopped with each process it started, and prints
+its last output.
+
+On main's OMNIBUSF4 image that script read 4,423 instructions per gyro sample before, with 1,316, 2,435 and 4,454 per
+gyro, filter and PID run over 4,757, 3,170 and 1,585 runs. With every change but that flag it read 4,044 over 6,000,
+4,000 and 2,000 runs.
+
+It reads 802, 2,432 and 4,127 per run now, over 4,000, 2,000 and 2,000 runs, with 320 per interrupt over 4,500
+interrupts. That is 802 + 2,432 / 2 + 4,127 / 2 + 360 = 4,442 per gyro sample at 8,000 flight loops per second. Its
+budget stays at 4,550. D1010's sums of 4,552 and 4,424 were read with that earlier count.
