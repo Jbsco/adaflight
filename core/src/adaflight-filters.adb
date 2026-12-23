@@ -17,12 +17,7 @@ package body Adaflight.Filters with SPARK_Mode is
      (if Scaled_Delay <= 0.0 then 1.0 else Float'Min (1.0, Dt / (Dt + Scaled_Delay)))
      with Inline;
 
-   procedure Saturate (V : in out Float)
-     with Inline, Post => V in Signal
-   is
-   begin
-      V := Adaflight.Maths.Saturation.Saturate (V);
-   end Saturate;
+   subtype Wide is Saturation.Wide;
 
    --------------
    -- PT1_Gain --
@@ -213,13 +208,11 @@ package body Adaflight.Filters with SPARK_Mode is
       V3 : constant Float := Input - Filt.IC2;
       V1 : constant Float := Filt.A1 * Filt.IC1 + Filt.A2 * V3;
       V2 : constant Float := Filt.IC2 + Filt.F * V1;
-      N1 : Float := 2.0 * V1 - Filt.IC1;
-      N2 : Float := 2.0 * V2 - Filt.IC2;
-      O  : Float := V2;
+      N1 : Wide := 2.0 * V1 - Filt.IC1;
+      N2 : Wide := 2.0 * V2 - Filt.IC2;
+      O  : Wide := V2;
    begin
-      Saturate (N1);
-      Saturate (N2);
-      Saturate (O);
+      Saturation.Saturate_Each (N1, N2, O, Signal_Bound);
       Filt.IC1 := N1;
       Filt.IC2 := N2;
       Output := O;
@@ -263,13 +256,11 @@ package body Adaflight.Filters with SPARK_Mode is
       V3  : constant Float := Input - Filt.IC2;
       V1Q : constant Float := Filt.A1 * Filt.IC1Q + Filt.A2Q * V3;
       V2  : constant Float := Filt.IC2 + Filt.FQ * V1Q;
-      N1  : Float := 2.0 * V1Q - Filt.IC1Q;
-      N2  : Float := 2.0 * V2 - Filt.IC2;
-      O   : Float := Input - V1Q;
+      N1  : Wide := 2.0 * V1Q - Filt.IC1Q;
+      N2  : Wide := 2.0 * V2 - Filt.IC2;
+      O   : Wide := Input - V1Q;
    begin
-      Saturate (N1);
-      Saturate (N2);
-      Saturate (O);
+      Saturation.Saturate_Each (N1, N2, O, Signal_Bound);
       Filt.IC1Q := N1;
       Filt.IC2 := N2;
       Output := O;
@@ -317,13 +308,11 @@ package body Adaflight.Filters with SPARK_Mode is
             V3 : constant Float := Values (A) - Filt.IC2 (A);
             V1 : constant Float := Filt.A1 * Filt.IC1 (A) + Filt.A2 * V3;
             V2 : constant Float := Filt.IC2 (A) + Filt.F * V1;
-            N1 : Float := 2.0 * V1 - Filt.IC1 (A);
-            N2 : Float := 2.0 * V2 - Filt.IC2 (A);
-            O  : Float := Values (A) - Filt.WQ * V1;
+            N1 : Wide := 2.0 * V1 - Filt.IC1 (A);
+            N2 : Wide := 2.0 * V2 - Filt.IC2 (A);
+            O  : Wide := Values (A) - Filt.WQ * V1;
          begin
-            Saturate (N1);
-            Saturate (N2);
-            Saturate (O);
+            Saturation.Saturate_Each (N1, N2, O, Signal_Bound);
             Filt.IC1 (A) := N1;
             Filt.IC2 (A) := N2;
             Values (A) := O;
@@ -379,9 +368,8 @@ package body Adaflight.Filters with SPARK_Mode is
    ----------------------
 
    procedure Phase_Comp_Apply (Filt : in out Phase_Comp; Input : Signal; Output : out Signal) is
-      Result : Float := Filt.B0 * Input + Filt.B1 * Filt.X1 - Filt.A1 * Filt.Y1;
+      Result : constant Signal := Saturation.Saturate (Filt.B0 * Input + Filt.B1 * Filt.X1 - Filt.A1 * Filt.Y1);
    begin
-      Saturate (Result);
       Filt.X1 := Input;
       Filt.Y1 := Result;
       Output := Result;

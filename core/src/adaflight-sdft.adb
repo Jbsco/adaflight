@@ -7,13 +7,16 @@ package body Adaflight.SDFT with SPARK_Mode is
    --  One recursion step on a bin: multiply the shifted value by the
    --  twiddle factor and saturate at the spectrum bound.
    procedure Advance (D : in out Complex; W : Twiddle_Factor; Delta_Value : Shifted_Value)
-     with Inline
+     with Inline, Global => null
    is
-      Re : constant Float := D.Re + Delta_Value;
-      Im : constant Float := D.Im;
+      Re      : constant Float := D.Re + Delta_Value;
+      Im      : constant Float := D.Im;
+      Next_Re : Adaflight.Maths.Saturation.Wide := W.Re * Re - W.Im * Im;
+      Next_Im : Adaflight.Maths.Saturation.Wide := W.Re * Im + W.Im * Re;
    begin
-      D.Re := Adaflight.Maths.Saturation.Saturate_Within (W.Re * Re - W.Im * Im, Spectrum_Bound);
-      D.Im := Adaflight.Maths.Saturation.Saturate_Within (W.Re * Im + W.Im * Re, Spectrum_Bound);
+      Adaflight.Maths.Saturation.Saturate_Each (Next_Re, Next_Im, Spectrum_Bound);
+      D.Re := Next_Re;
+      D.Im := Next_Im;
    end Advance;
 
    procedure Update_Edges (T : in out Transform; Value : Shifted_Value; Batch_Idx : Natural)
