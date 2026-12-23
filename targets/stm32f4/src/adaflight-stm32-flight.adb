@@ -672,23 +672,66 @@ package body Adaflight.STM32.Flight is
       return Integer_16 (Integer_32'Max (-32_768, Integer_32'Min (32_767, V)));
    end Estimated_Vario;
 
-   --  Whether a telemetry stream holds a UART.
-   function Telemetry_Holds (N : Adaflight.STM32.USART.Number) return Boolean is
-     (Adaflight.STM32.FrSky_Hub.Holds (N) or else Adaflight.STM32.SmartPort.Holds (N)
-      or else (Adaflight.Build_Features.HoTT_Telemetry and then Adaflight.STM32.HoTT.Holds (N))
-      or else (Adaflight.Build_Features.LTM_Telemetry and then Adaflight.STM32.LTM.Holds (N))
-      or else (Adaflight.Build_Features.MAVLink_Telemetry and then Adaflight.STM32.MAVLink.Holds (N))
-      or else (Adaflight.Build_Features.IBus_Telemetry and then Adaflight.STM32.IBus.Holds (N)));
+   --  The serial function of the telemetry stream that holds a UART, none
+   --  without one.
+   function Telemetry_Function (N : Adaflight.STM32.USART.Number) return Unsigned_32 is
+     (if Adaflight.STM32.FrSky_Hub.Holds (N) then Adaflight.Serial_Feature_Map.Function_FrSky_Hub
+      elsif Adaflight.STM32.SmartPort.Holds (N) then Adaflight.Serial_Feature_Map.Function_SmartPort
+      elsif Adaflight.Build_Features.HoTT_Telemetry and then Adaflight.STM32.HoTT.Holds (N)
+      then Adaflight.Serial_Feature_Map.Function_HoTT
+      elsif Adaflight.Build_Features.LTM_Telemetry and then Adaflight.STM32.LTM.Holds (N)
+      then Adaflight.Serial_Feature_Map.Function_LTM
+      elsif Adaflight.Build_Features.MAVLink_Telemetry and then Adaflight.STM32.MAVLink.Holds (N)
+      then Adaflight.Serial_Feature_Map.Function_MAVLink
+      elsif Adaflight.Build_Features.IBus_Telemetry and then Adaflight.STM32.IBus.Holds (N)
+      then Adaflight.Serial_Feature_Map.Function_IBus
+      else 0);
+   function Telemetry_Holds (N : Adaflight.STM32.USART.Number) return Boolean is (Telemetry_Function (N) /= 0);
 
-   --  Whether one of the functions that open their ports before the MSP holds
-   --  a UART.
-   function Held_Before_MSP (N : Adaflight.STM32.USART.Number) return Boolean is
-     (Adaflight.STM32.Rangefinder.Holds (N) or else Adaflight.STM32.Radio.Holds (N)
-      or else Adaflight.STM32.GPS.Holds (N) or else Adaflight.STM32.OSD_Custom_Text.Holds (N)
-      or else Adaflight.STM32.ESC_Sensor.Holds (N) or else Adaflight.STM32.Blackbox.Holds (N)
-      or else Adaflight.STM32.VTX.Holds (N)
-      or else (Adaflight.Build_Features.Gimbal and then Adaflight.STM32.Gimbal.Holds (N))
-      or else Adaflight.STM32.RunCam.Holds (N));
+   --  The serial function that opened a UART before the MSP, none without
+   --  one.
+   function Function_Before_MSP (N : Adaflight.STM32.USART.Number) return Unsigned_32 is
+     (if Adaflight.STM32.Rangefinder.Holds (N) then Adaflight.Serial_Feature_Map.Function_Lidar
+      elsif Adaflight.STM32.Radio.Holds (N) then Adaflight.Serial_Feature_Map.Function_RX_Serial
+      elsif Adaflight.STM32.GPS.Holds (N) then Adaflight.Serial_Feature_Map.Function_GPS
+      elsif Adaflight.STM32.OSD_Custom_Text.Holds (N) then Adaflight.Serial_Feature_Map.Function_OSD_Custom_Text
+      elsif Adaflight.STM32.ESC_Sensor.Holds (N) then Adaflight.Serial_Feature_Map.Function_ESC_Sensor
+      elsif Adaflight.STM32.Blackbox.Holds (N) then Adaflight.Serial_Feature_Map.Function_Blackbox
+      elsif Adaflight.STM32.VTX.Holds (N) then Adaflight.STM32.VTX.Port_Function
+      elsif Adaflight.Build_Features.Gimbal and then Adaflight.STM32.Gimbal.Holds (N)
+      then Adaflight.Serial_Feature_Map.Function_Gimbal
+      elsif Adaflight.STM32.RunCam.Holds (N) then Adaflight.Serial_Feature_Map.Function_RCDevice
+      else 0);
+   function Held_Before_MSP (N : Adaflight.STM32.USART.Number) return Boolean is (Function_Before_MSP (N) /= 0);
+
+   --  The serial function that one of the board's ports is open for: that of
+   --  the unit that holds it, the MSP where one of its lines serves it, none
+   --  for a closed port.
+   function Open_Function (Id : Adaflight.Serial_Feature_Map.Port_Id) return Unsigned_32 is
+      package Map renames Adaflight.Serial_Feature_Map;
+      Holder : Unsigned_32 := 0;
+   begin
+      if Id in 51 .. 56 | Map.Soft_Serial_1 .. Map.Soft_Serial_1 + 1 then
+         declare
+            N : constant Adaflight.STM32.USART.Number :=
+              Adaflight.STM32.USART.Number'Val
+                (if Id in 51 .. 56 then Id - 51
+                 else Adaflight.STM32.USART.Number'Pos (Adaflight.STM32.USART.Soft1) + Id - Map.Soft_Serial_1);
+         begin
+            Holder := Function_Before_MSP (N);
+            if Holder = 0 and then Adaflight.STM32.Blackbox.Logs_To (N) then
+               Holder := Map.Function_Blackbox;
+            end if;
+            if Holder = 0 then
+               Holder := Telemetry_Function (N);
+            end if;
+         end;
+      end if;
+      if Holder = 0 and then (for some L in 1 .. Line_Count => Line_Id (Line_Serial (L)) = Id) then
+         Holder := Map.Function_MSP;
+      end if;
+      return Holder;
+   end Open_Function;
 
    function Text (S : String) return Common.Text is
       T : Common.Text;
@@ -2281,6 +2324,9 @@ package body Adaflight.STM32.Flight is
          end;
       end loop;
       Env.Acc.Bus := Env.Gyros (Active_Gyro).Bus;
+      for I in Ports'Range loop
+         Env.Serial_Ports (I).Open_Function := Open_Function (Ports (I));
+      end loop;
    end Report_Environment;
 
    --  Before a restart that the command line asks for: its last text sent,
