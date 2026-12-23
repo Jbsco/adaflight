@@ -4682,6 +4682,7 @@ mode, unsaved changes lost`, or `# leaving CLI mode, no reboot` after `noreboot`
 command line's end and, without `noreboot`, for the restart. `defaults` without `nosave` resets as
 with it, prepares the save the same way, and asks for the write and the restart. The restart prints
 `Rebooting` after an empty line. The requests are the `Effects` fields `Save`, `Reboot` and `Leave`.
+`Put_Line_End` prints a save's line and the `Rebooting` line once a board has applied those requests (D1022).
 `Process_Line` loses `Handled`, since every line is handled now.
 
 The reference's write runs its configuration fix before storing. In adaflight the fix belongs to the
@@ -9194,9 +9195,9 @@ start of text. Each byte of a poll is taken in the reference's order. Interactiv
 - control-L clears the screen and prompts
 - delete takes the last character back with a backspace, a space and a backspace
 - any other byte goes to the common path, where a line end on a non-empty line echoes a line end,
-  runs the line through `Process_Line` with the interactive flag set, clears the line and prompts
-  again unless the command ends the session, and a printable character past the leading spaces
-  joins the line and echoes
+  runs the line through `Process_Line` with the interactive flag set, clears the line and asks for a
+  prompt behind the line's effects unless the command ends the session, and a printable character
+  past the leading spaces joins the line and echoes
 
 A line runs while the configuration's profile indices are valid, the line processor's precondition.
 The configuration fix sets them at load and the profile commands keep them in range, and the
@@ -18823,6 +18824,36 @@ The command line oracle's restarts no longer return while a terminal runs, as on
 that terminal closed, and it reports the bytes left.
 A new family draws batches of up to six lines. They set disarmed motors, start sounds and binds, write or reset the
 configuration, restart the board and leave the command line, among unknown words, comments and empty lines.
+
+## D1022. Confirmed configuration save (2026-12-24)
+
+`adaflight_msp restore` sent `save`, gave up after eight empty reads, 0.4 s on a TCP port, and printed that it had saved
+whatever came back. A refused save and a board with no answer both read as saved, with exit status 0.
+
+Boards printed `saving` and `Rebooting` before they wrote their configuration, so a write that failed read as a save
+too. A line's answer now ends after its effects. `Process_Line` returns a save's line, a restart and a prompt as
+effects, and `Put_Line_End` prints them once a board has applied all others. A save that fails gets no answer.
+Betaflight prints in this order as well.
+
+`restore` waits for a save's answer as long as for any other line's:
+
+| Answer to `save` | Report | Exit status |
+|---|---|---|
+| `Rebooting` line | `restored N lines and saved` | 0 |
+| Error line | that error, `the board did not save` | 1 |
+| Prompt alone | `the board did not save` | 1 |
+| None, port open | `no answer to save` | 1 |
+| None, port gone | `the port closed after save` | 0 |
+
+A board that restarts takes its USB port with it, and Betaflight's last text can be lost with that port (F379). A port
+that closes after `save` is so no failure. One that closes before `save` goes out is.
+
+`MSP.Console` ends a text at a restart's line as it does at a prompt. A restart over a UART adapter, whose port stays,
+needs no long wait. `MSP.Transport.Check` tells a port that is gone from a quiet one: on TCP a closed connection reads as
+no bytes at once, and a serial device that is gone refuses a write of no bytes.
+
+The host smoke stopped its image as soon as a restore returned, with its store written or not. It now waits until that
+image ends by itself. Its new cases are a store that cannot be written and a restore for each row of this table.
 
 ## D1024. Timer channel off before its direction changes (2026-12-24)
 
