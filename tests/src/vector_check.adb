@@ -42557,6 +42557,7 @@ procedure Vector_Check is
    BBR_Counts : Adaflight.DShot.Read_Counts;
    BBR_Q      : Adaflight.DShot.Qualities;
    BBR_D      : Adaflight.DShot.Edge_Decoder;
+   BBR_Inputs : Adaflight.DShot_Bitbang.Port_Samples := (others => (others => 0));
    BBR_Ports  : Adaflight.DShot_Bitbang.Port_Inputs;
    BBR_Dbg    : Adaflight.Debug.State;
 
@@ -42595,7 +42596,7 @@ procedure Vector_Check is
          BBR_Ports (P).Count := D.Sample_Count (Values (0));
          BBR_Ports (P).Aborted := Values (1) /= 0;
          for J in B.Input_Buffer'Range loop
-            BBR_Ports (P).Buffer (J) := Interfaces.Unsigned_16 (Values (2 + J));
+            BBR_Inputs (P) (J) := Interfaces.Unsigned_16 (Values (2 + J));
          end loop;
       end loop;
       for M in D.Motor_Index loop
@@ -42606,7 +42607,7 @@ procedure Vector_Check is
       if Int (7) /= 0 and then (for some P in 0 .. B.Port_Total (Int (6)) - 1 => BBR_Ports (P).Aborted) then
          Adaflight.DShot_Debug.Record_Timeout (BBR_Dbg);
       end if;
-      B.Read_Replies (BBR_T, BBR_Counts, BBR_Q, BBR_D, BBR_Ports, B.Port_Total (Int (6)), Motors,
+      B.Read_Replies (BBR_T, BBR_Counts, BBR_Q, BBR_D, BBR_Inputs, BBR_Ports, B.Port_Total (Int (6)), Motors,
                       D.Motor_Total (Int (5)), Int (7) /= 0, Commands, Interfaces.Unsigned_32 (Int (8)),
                       Interfaces.Unsigned_32 (Int (9)));
       Adaflight.DShot_Debug.Record_Read (BBR_Dbg, BBR_Counts);
