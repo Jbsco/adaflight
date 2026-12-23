@@ -42648,6 +42648,11 @@ procedure Vector_Check is
                else TA.Channel_Owner (TA_Table, K));
          begin
             Record_Int ("timeralloc.configured", Int (5), Integer_64 (K));
+            Record_Text ("timeralloc.kind",
+                         (if Int (5) = 0 then "NO_TIMER"
+                          elsif Int (8) = 1 then "N_CHANNEL"
+                          else "NORMAL_CHANNEL"),
+                         Adaflight.Config_Fix.Timers_Of (TA_Table.Map) (Interfaces.Unsigned_8 (Int (4)))'Image);
             Record_Text ("timeralloc.owner", Str (6), Owner_Text (O));
             Record_Int ("timeralloc.ordinal", Int (7), Integer_64 (O.Ordinal));
          end;
