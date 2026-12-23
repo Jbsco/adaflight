@@ -19080,6 +19080,34 @@ this flag added. In the host image, a mode range written over MSP starts the tas
 side by the simulator, and its motors steer back each time, under a POSHOLD switch without GPS too. A heading error to
 the right gives the same yaw as a stick to the left.
 
+## D1030. Requests at arming, disarming and launch (2026-12-24)
+
+Core `Arming` asks other units for work through its step record. `Apply` in the flight unit acts on that record. These
+requests set the start of a flight or follow a stick command:
+
+- **GPS course:** arming takes back trust that the heading matches the GPS course, until straight and fast flight
+  earns it again. Without a compass, position hold and GPS rescue need that trust.
+- **RPM limiter:** arming sets its throttle scale back to an estimate from battery voltage and motor KV, and clears its
+  integral term. That scale would otherwise start from where the last flight left it.
+- **I terms:** a launch control trigger clears them, as D36 asks. A correction built up on the launch stand would
+  otherwise act in flight.
+- **Modelled airspeed:** arming a wing build starts it from rest (D284), so TPA does not begin with gains for fast
+  flight.
+- **Statistics page:** a disarm on the launch stand or in crash flip leaves it out (D278).
+- **VTX band and channel:** four stick commands step them up and down until the first arming after power-up. A switch
+  condition that is on has the last word, since the modes pass applies conditions after stick commands.
+
+`PID_Controller.Reset_Iterm` has a proof that it leaves every I term at zero. The other resets are procedures of core
+units.
+
+A stick step bounds only the field that it steps. With a band past the table's count, a step of the channel leaves
+that band as it is.
+
+Two requests have no reader. No board here has the VTX button, and switch conditions are read in every modes pass.
+
+Host smoke checks an effect of each request on a multirotor image, and of airspeed on a wing image. VTX control vectors include
+sequences without a table and with a small one.
+
 ## D1031. Host clock through paired simulator packets (2026-12-23)
 
 Host image time follows a linked simulator's rate, which is one packet's timestamp step over real time since its
