@@ -1817,9 +1817,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
       Put (Into, CRLF);
    end Put_Servo;
 
-   --  Each servo's line, then a reverse line for each input source it
-   --  reverses. A changed servo's default line, and a reverse line the
-   --  defaults have and the servo no longer has, come first for
+   --  Each servo's line. A changed servo's default line comes first for
    --  Show_Defaults; only a changed servo prints the heading.
    procedure Put_Servos
      (Into : in out Output; Params : Servo_Param_Record_List_8;
@@ -1845,6 +1843,18 @@ package body Adaflight.Command_Line with SPARK_Mode is
             end if;
          end;
       end loop;
+   end Put_Servos;
+
+   --  A reverse line for each input source each servo reverses. One that the
+   --  defaults have and the servo no longer has comes first for
+   --  Show_Defaults. A dump prints them behind its smix reset line, which
+   --  clears them.
+   procedure Put_Servo_Reversals
+     (Into : in out Output; Params : Servo_Param_Record_List_8;
+      Default : Servo_Param_Record_List_8 := Defaults.Servo_Params; Mode : Dump_Mode := Listing)
+     with Global => null
+   is
+   begin
       for I in Params'Range loop
          pragma Loop_Invariant (I in Params'Range);
          for Input in 0 .. Input_Source_Count - 1 loop
@@ -1866,7 +1876,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
             end;
          end loop;
       end loop;
-   end Put_Servos;
+   end Put_Servo_Reversals;
 
    --  servo: every servo's parameters, or one servo's minimum, maximum,
    --  middle, rate and forwarded channel from six numbers, each wrapped to
@@ -1881,6 +1891,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
    begin
       if Arguments'Length = 0 then
          Put_Servos (Into, Params);
+         Put_Servo_Reversals (Into, Params);
          return;
       end if;
       while P <= Arguments'Last loop
@@ -4328,13 +4339,13 @@ package body Adaflight.Command_Line with SPARK_Mode is
 
    --  The dump's sections from the mixer on, each under its heading: the
    --  mixer with its custom motor mix, the servos, the servo rules, the
-   --  beepers, the beacons, the channel map, the LEDs, the colors, the mode
-   --  colors, the mode conditions, the adjustment ranges, the channel ranges,
-   --  the VTX table, the VTX conditions, the channel failsafe and the flight
-   --  plan. Each compares with the reset configuration. The motor mix's and
-   --  the servo rules' reset lines follow the configuration's first motor and
-   --  first rule, and without the servo rules' reset line the rules print
-   --  their heading.
+   --  servo reversals, the beepers, the beacons, the channel map, the LEDs,
+   --  the colors, the mode colors, the mode conditions, the adjustment ranges,
+   --  the channel ranges, the VTX table, the VTX conditions, the channel
+   --  failsafe and the flight plan. Each compares with the reset
+   --  configuration. The motor mix's and the servo rules' reset lines follow
+   --  the configuration's first motor and first rule, and without the servo
+   --  rules' reset line the rules print their heading.
    procedure Put_Sections (Into : in out Output; C, Fresh : Configuration; Mode : Dump_Mode)
      with Global => null
    is
@@ -4370,6 +4381,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
               (Into, C.Custom_Servo_Mixers, Default => Fresh.Custom_Servo_Mixers, Mode => Mode,
                Heading => "servo mixer");
          end if;
+         Put_Servo_Reversals (Into, C.Servo_Params, Default => Fresh.Servo_Params, Mode => Mode);
       end if;
       Put_Beeper_Dump
         (Into, "beeper", C.Beeper_Config.Beeper_Off_Flags, Fresh.Beeper_Config.Beeper_Off_Flags, Beeper_Allowed,
