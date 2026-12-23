@@ -28,7 +28,6 @@ package body Adaflight.OSD_Task with SPARK_Mode is
       for K in 1 .. W.Count loop
          declare
             P : constant Adaflight.OSD_Page.Write := W.List (K);
-            T : Adaflight.OSD_Format.Text;
          begin
             case P.Kind is
                when Clear =>
@@ -37,9 +36,9 @@ package body Adaflight.OSD_Task with SPARK_Mode is
                   if P.Text.Length > 0 then
                      Add (O, (Kind => Write, X => P.X, Y => P.Y, Attr => Unsigned_8 (P.Font_Sel), Line => P.Text));
                   end if;
-               when Char_Write =>
-                  Adaflight.OSD_Format.Append (T, P.Char);
-                  Add (O, (Kind => Write_Char, X => P.X, Y => P.Y, Attr => Unsigned_8 (P.Font_Sel), Line => T));
+               when Logo_Characters =>
+                  Add (O, (Kind => Write_Logo_Characters, X => P.X, Y => P.Y, Attr => Unsigned_8 (P.Font_Sel),
+                           others => <>));
                when Logo_Write =>
                   Add (O, (Kind => Write_Logo, others => <>));
             end case;

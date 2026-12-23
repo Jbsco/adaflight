@@ -45,9 +45,9 @@ package Adaflight.OSD_Task with SPARK_Mode is
 
    --  A display operation; Attr holds the write's attribute or font, the
    --  clear's wait, the system element, the layer or the transaction's
-   --  option.
+   --  option. The logo's characters start at X and Y.
    type Op_Kind is
-     (Clear, Write, Write_Char, Write_Logo, Write_Sys, Select_Layer, Layer_Copy, Redraw_Background, Redraw,
+     (Clear, Write, Write_Logo_Characters, Write_Logo, Write_Sys, Select_Layer, Layer_Copy, Redraw_Background, Redraw,
       Begin_Transaction, Commit_Transaction, Heartbeat, Draw_Screen);
    type Op is record
       Kind : Op_Kind := Write;
@@ -57,8 +57,9 @@ package Adaflight.OSD_Task with SPARK_Mode is
    end record;
 
    --  A call's display operations in order in 1 .. Count, and the warnings
-   --  line's reports from its draws.
-   Max_Ops : constant := 128;
+   --  line's reports from its draws. A call makes a page's writes, a draw's
+   --  operations and at most three of its own.
+   Max_Ops : constant := Adaflight.OSD_Page.Max_Writes + Adaflight.OSD_Draw.Max_Ops + 3;
    type Op_Array is array (1 .. Max_Ops) of Op;
    type Ops is record
       List     : Op_Array;

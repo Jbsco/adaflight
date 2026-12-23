@@ -2232,8 +2232,8 @@ run out. The arming screen clears the display, draws the logo when the setting s
 until the first arming, and writes the armed word in the middle and the crash flip warning below it
 when that mode is on. The pause after it lasts the logo's duration or half a second. The boot screen
 clears the display and draws the logo, the version in capitals, the menu help and the clock when
-there is one, with a pause of four seconds. The logo goes to the display as a whole when the display
-draws it itself, else as the font's logo characters row by row.
+there is one, with a pause of four seconds. The logo is one display operation: a display that draws it
+itself takes it whole, and for any other its driver writes the font's logo characters row by row.
 
 The first step of a cycle sees the arming transitions. Arming resets the statistics and starts the
 pause with the arming screen. Disarming enables the page when a statistic is enabled, the page is

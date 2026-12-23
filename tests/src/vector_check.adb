@@ -15125,34 +15125,52 @@ procedure Vector_Check is
    end OP_Record_State;
 
    --  The writes expected: their count at F, then each as kind, wait,
-   --  column, row, font and text.
+   --  column, row, font and text, with one for each character of the logo.
    procedure OP_Record_Writes (Name : String; F : Positive; W : Adaflight.OSD_Page.Writes) is
       use Adaflight.OSD_Page;
+      use type Interfaces.Unsigned_8;
+      Shown : Natural := 0;
+
+      procedure Check_Write (Item : Write; Text : Byte_Array) is
+         B : constant Positive := F + 1 + 6 * Shown;
+      begin
+         Record_Int (Name & ".kind", Int (B), Write_Kind'Pos (Item.Kind));
+         Record_Int (Name & ".wait", Int (B + 1), Boolean'Pos (Item.Wait));
+         Record_Int (Name & ".x", Int (B + 2), Integer_64 (Item.X));
+         Record_Int (Name & ".y", Int (B + 3), Integer_64 (Item.Y));
+         Record_Int (Name & ".font", Int (B + 4), Integer_64 (Item.Font_Sel));
+         if Item.Kind in Logo_Characters | Text_Write then
+            Record_Bytes (Name & ".text", Hex_Bytes (B + 5), Text);
+         end if;
+         Shown := Shown + 1;
+      end Check_Write;
    begin
-      Record_Int (Name & ".writes", Int (F), Integer_64 (W.Count));
-      if Integer_64 (W.Count) /= Int (F) then
+      for I in 1 .. W.Count loop
+         Shown := Shown + (if W.List (I).Kind = Logo_Characters then Logo_Rows * Logo_Cols else 1);
+      end loop;
+      Record_Int (Name & ".writes", Int (F), Integer_64 (Shown));
+      if Integer_64 (Shown) /= Int (F) then
          return;
       end if;
+      Shown := 0;
       for I in 1 .. W.Count loop
          declare
-            B      : constant Positive := F + 1 + 6 * (I - 1);
-            Item   : constant Write := W.List (I);
-            Actual : Byte_Array (0 .. (if Item.Kind = Char_Write then 0 else Item.Text.Length - 1));
+            Item   : Write := W.List (I);
+            Actual : Byte_Array (0 .. Item.Text.Length - 1);
          begin
-            Record_Int (Name & ".kind", Int (B), Write_Kind'Pos (Item.Kind));
-            Record_Int (Name & ".wait", Int (B + 1), Boolean'Pos (Item.Wait));
-            Record_Int (Name & ".x", Int (B + 2), Integer_64 (Item.X));
-            Record_Int (Name & ".y", Int (B + 3), Integer_64 (Item.Y));
-            Record_Int (Name & ".font", Int (B + 4), Integer_64 (Item.Font_Sel));
-            if Item.Kind = Char_Write then
-               Actual (0) := Byte (Character'Pos (Item.Char));
+            if Item.Kind = Logo_Characters then
+               for Row in Logo_Row loop
+                  for Column in Logo_Column loop
+                     Item.X := W.List (I).X + Interfaces.Unsigned_8 (Column);
+                     Item.Y := W.List (I).Y + Interfaces.Unsigned_8 (Row);
+                     Check_Write (Item, (0 => Byte (Character'Pos (Logo_Character (Row, Column)))));
+                  end loop;
+               end loop;
             else
                for K in Actual'Range loop
                   Actual (K) := Byte (Character'Pos (Item.Text.Data (K + 1)));
                end loop;
-            end if;
-            if Item.Kind in Char_Write | Text_Write then
-               Record_Bytes (Name & ".text", Hex_Bytes (B + 5), Actual);
+               Check_Write (Item, Actual);
             end if;
          end;
       end loop;
@@ -16249,27 +16267,47 @@ procedure Vector_Check is
    OT_Context : Adaflight.OSD_Task.Context;
    OT_Sched   : Adaflight.Scheduler.State;
 
+   --  The operations expected, with one for each character of the logo.
    procedure OT_Record_Ops (Name : String; F : Positive; O : Adaflight.OSD_Task.Ops) is
       use Adaflight.OSD_Task;
+      use type Interfaces.Unsigned_8;
       Count : constant Natural := Natural (Int (F));
+      Shown : Natural := 0;
+
+      procedure Check_Op (P : Op; X, Y : Interfaces.Unsigned_8; Text : Byte_Array) is
+         G : constant Positive := F + 1 + Shown * 5;
+      begin
+         if Shown < Count then
+            Record_Int (Name & ".opkind", Int (G), Op_Kind'Pos (P.Kind));
+            Record_Int (Name & ".opx", Int (G + 1), Integer_64 (X));
+            Record_Int (Name & ".opy", Int (G + 2), Integer_64 (Y));
+            Record_Int (Name & ".opattr", Int (G + 3), Integer_64 (P.Attr));
+            Record_Bytes (Name & ".optext", Hex_Bytes (G + 4), Text);
+         end if;
+         Shown := Shown + 1;
+      end Check_Op;
    begin
-      Record_Int (Name & ".ops", Int (F), Integer_64 (O.Count));
-      for K in 1 .. Natural'Min (Count, O.Count) loop
+      for K in 1 .. O.Count loop
          declare
             P      : constant Op := O.List (K);
-            G      : constant Positive := F + 1 + (K - 1) * 5;
-            Actual : Byte_Array (0 .. (if P.Kind in Write | Write_Char then P.Line.Length else 0) - 1);
+            Actual : Byte_Array (0 .. (if P.Kind = Write then P.Line.Length else 0) - 1);
          begin
-            Record_Int (Name & ".opkind", Int (G), Op_Kind'Pos (P.Kind));
-            Record_Int (Name & ".opx", Int (G + 1), Integer_64 (P.X));
-            Record_Int (Name & ".opy", Int (G + 2), Integer_64 (P.Y));
-            Record_Int (Name & ".opattr", Int (G + 3), Integer_64 (P.Attr));
-            for J in Actual'Range loop
-               Actual (J) := Byte (Character'Pos (P.Line.Data (J + 1)));
-            end loop;
-            Record_Bytes (Name & ".optext", Hex_Bytes (G + 4), Actual);
+            if P.Kind = Write_Logo_Characters then
+               for Row in Adaflight.OSD_Page.Logo_Row loop
+                  for Column in Adaflight.OSD_Page.Logo_Column loop
+                     Check_Op (P, P.X + Interfaces.Unsigned_8 (Column), P.Y + Interfaces.Unsigned_8 (Row),
+                               (0 => Byte (Character'Pos (Adaflight.OSD_Page.Logo_Character (Row, Column)))));
+                  end loop;
+               end loop;
+            else
+               for J in Actual'Range loop
+                  Actual (J) := Byte (Character'Pos (P.Line.Data (J + 1)));
+               end loop;
+               Check_Op (P, P.X, P.Y, Actual);
+            end if;
          end;
       end loop;
+      Record_Int (Name & ".ops", Int (F), Integer_64 (Shown));
    end OT_Record_Ops;
 
    procedure Check_OSD_Task_Line is
