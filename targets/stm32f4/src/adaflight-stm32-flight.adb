@@ -3893,7 +3893,7 @@ package body Adaflight.STM32.Flight is
             Adaflight.STM32.Pilot.Update_Pass
               (Sense (Channels), Channels,
                (Box_3D => Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Three_D),
-                LVC_Enabled => Bat.LVC_Enabled, LVC_Percentage => Bat.LVC_Percentage,
+                LVC_Enabled => Bat.LVC_Percentage < 100, LVC_Percentage => Bat.LVC_Percentage,
                 Failsafe_Active => Adaflight.STM32.Radio.Failsafe_Active),
                Att_State, Before, Asked);
             --  The first LED with the arming status: on while armed, and
