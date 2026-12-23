@@ -18437,3 +18437,28 @@ SPI3's one device there, and with no flash chip select SPI3 has none.
 
 Under Renode, OMNIBUSF4's gyro, filter and PID tasks read 1,345, 2,452 and 4,717 instructions per run against 1,345,
 2,452 and 4,715. Code past sector 0 grows by 580 bytes, from 765,380 to 765,960.
+
+## D1008. ADC converter and analog meter board defaults (2026-12-22)
+
+Board configurations name an ADC converter for their analog inputs, and Betaflight's `adc_device` starts from it.
+adaflight's `adc_device` started at 1 on every board. OMNIBUSF4 names ADC2 and gives a DMA option to that converter
+alone, so its scan on ADC1 had no stream (D537). Battery voltage and current read zero there until a user set
+`adc_device`. STM32F4, STM32F7 and STM32H7 boards that give a DMA option only to an ADC2 or ADC3 that they name read
+zero the same way.
+
+The board generator now writes a board's converter, and one per input where a board names it, as board constants. It
+also writes a current meter offset and a voltage meter divider and multiplier. Board defaults set `adc_device`,
+`ibata_offset`, `vbat_divider` and `vbat_multiplier` from them. OMNIBUSF4FW now starts with `ibata_offset = -18500`,
+and TUNERCF411 with `vbat_divider = 22`. A value the generator cannot read stops the build.
+
+One converter still scans every input. On STM32H7, Betaflight starts each input on its own converter and searches the
+others for an input whose pin that converter does not reach. adaflight has no such search yet, so FOXEERH743 with ADC1
+as its converter and battery voltage on PC3 still reads zero. On AT32F435, ADC1 now scans every input whatever converter
+`adc_device` names. SKYSTARSF435 is an AT32F435 board that names ADC2.
+
+A configuration saved before keeps its stored converter until `defaults`, as a stored parameter group does in
+Betaflight.
+
+On a Mini Magnum 2 (OMNIBUSF4), `defaults` set `adc_device` to 1 before and sets it to 2 now. Every other setting named
+in D1008 and D1009 keeps its value there. With 2 stored, `dma show` lists ADC 2 on DMA2 stream 3 and SPI1's transmit
+side on DMA2 stream 5. With 1 stored, SPI1's transmit side has DMA2 stream 3 and no stream serves the converter.
