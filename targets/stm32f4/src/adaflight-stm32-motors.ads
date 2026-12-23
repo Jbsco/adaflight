@@ -78,6 +78,9 @@ package Adaflight.STM32.Motors is
    --  Each motor's capture after its last frame for the telemetry read, and
    --  the time the first motor switched to input, zero before.
    procedure Captures (C : out Adaflight.DShot.Captures; Stamp_Us : out Interfaces.Unsigned_32);
+   --  The cycle counter at the last frame's end, and once that motor's channel
+   --  had changed to input: both zero for the bit-banged driver.
+   procedure Direction_Change (Began, Ended : out Interfaces.Unsigned_32);
    --  The first Processed motors leave input, in order, and with Done the
    --  channels go back to output and the switch time clears.
    procedure Leave_Input (Processed : Natural; Done : Boolean);

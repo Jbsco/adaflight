@@ -157,6 +157,7 @@ package body Adaflight.STM32.Motors is
    protected Capture with Interrupt_Priority => System.Interrupt_Priority'First is
       function Input (Slot : Motor_Slot) return Boolean;
       function Stamp return Unsigned_32;
+      procedure Change_Times (Began, Ended : out Unsigned_32);
       procedure Leave (Slot : Motor_Slot);
       procedure Clear_Stamp;
       --  Whether a group still samples its replies.
@@ -192,6 +193,8 @@ package body Adaflight.STM32.Motors is
       procedure Slot_14 with Attach_Handler => DMA.Slot_Vector (14);
       Inputs       : Motor_Flags_Array := (others => False);
       Switch_Stamp : Unsigned_32 := 0;
+      Change_Began : Unsigned_32 := 0;
+      Change_Ended : Unsigned_32 := 0;
       BB_Fill      : Sample_Set := 0;
       BB_Reload    : Group_Flags := (others => False);
       BB_Input     : Group_Flags := (others => False);
@@ -200,6 +203,12 @@ package body Adaflight.STM32.Motors is
    protected body Capture is
       function Input (Slot : Motor_Slot) return Boolean is (Inputs (Slot));
       function Stamp return Unsigned_32 is (Switch_Stamp);
+
+      procedure Change_Times (Began, Ended : out Unsigned_32) is
+      begin
+         Began := Change_Began;
+         Ended := Change_Ended;
+      end Change_Times;
 
       procedure Leave (Slot : Motor_Slot) is
       begin
@@ -333,6 +342,9 @@ package body Adaflight.STM32.Motors is
          if Slot < 0 or else not DMA.Transfer_Complete (S) then
             return;
          end if;
+         if Bidir then
+            Change_Began := Adaflight.STM32.Time.Cycle_Count;
+         end if;
          declare
             O    : Output renames Outputs (Slot);
             Regs : Timer_Registers with Import, Address => Timer_Base (O.Timer);
@@ -351,6 +363,7 @@ package body Adaflight.STM32.Motors is
                DMA.Set_Count (O.Stream, Input_Length);
                DMA.Start (O.Stream);
                Regs.DIER := Regs.DIER or O.Source;
+               Change_Ended := Adaflight.STM32.Time.Cycle_Count;
             end if;
          end;
       end Complete;
@@ -1011,6 +1024,11 @@ package body Adaflight.STM32.Motors is
      (C.Motor_Config.Dev.Use_Dshot_Telemetry /= 0 and then C.Motor_Config.Dev.Motor_Protocol in 5 .. 7);
 
    function Telemetry_On return Boolean is (Bidir);
+
+   procedure Direction_Change (Began, Ended : out Unsigned_32) is
+   begin
+      Capture.Change_Times (Began, Ended);
+   end Direction_Change;
 
    --  Each motor's capture: whether its channel is in input, the deadtime,
    --  the edges its stream took from the count left, and their times.
