@@ -5,6 +5,7 @@ with Adaflight.Config_Fix;
 with Adaflight.Config_Runtime;
 with Adaflight.DShot;
 with Adaflight.DShot_Debug;
+with Adaflight.Gyro_Filters;
 with Adaflight.Main_Loop;
 with Adaflight.Mixer_Debug;
 with Adaflight.Mixer_Init;
@@ -246,12 +247,17 @@ package body Adaflight.STM32.Control is
       end if;
    end Run_Controller;
 
-   --  The runaway check writes the step only through a disarm, which it calls
-   --  while armed.
+   --  The runaway check reads the sums and rates, and writes the step
+   --  through a disarm, only while armed.
    procedure Runaway_Check is
       Was_Armed : constant Boolean := Adaflight.STM32.Pilot.Armed;
    begin
-      Sensed.PID_Sums := PID_Sums;
+      if Was_Armed then
+         Sensed.PID_Sums := PID_Sums;
+         for A in Adaflight.Axes.Axis loop
+            Sensed.Gyro_Abs_Dps (A) := Adaflight.Gyro_Filters.Abs_Rate_Dps (Current.Gyro (A));
+         end loop;
+      end if;
       Adaflight.STM32.Pilot.Runaway_Check (Sensed, Channels, Current.Now_Us, Step);
       Current.Armed := Adaflight.STM32.Pilot.Armed;
       if Was_Armed and then not Current.Armed then
@@ -410,10 +416,8 @@ package body Adaflight.STM32.Control is
       Blackbox_Update => Run_Blackbox);
 
    procedure Pass
-     (Gyro_Abs : Adaflight.Arming.Axis_Rates_Dps; Channels : Adaflight.RC_Command.Channel_Values;
-      Resets_Yaw, Log_Device, CLI_Open, PID_Audio : Boolean) is
+     (Channels : Adaflight.RC_Command.Channel_Values; Resets_Yaw, Log_Device, CLI_Open, PID_Audio : Boolean) is
    begin
-      Sensed.Gyro_Abs_Dps := Gyro_Abs;
       Control.Channels := Channels;
       if Step_Written then
          Step := (others => <>);
