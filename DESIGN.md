@@ -9195,7 +9195,7 @@ start of text. Each byte of a poll is taken in the reference's order. Interactiv
 - delete takes the last character back with a backspace, a space and a backspace
 - any other byte goes to the common path, where a line end on a non-empty line echoes a line end,
   runs the line through `Process_Line` with the interactive flag set, clears the line and prompts
-  again unless the command left the command line, and a printable character past the leading spaces
+  again unless the command ends the session, and a printable character past the leading spaces
   joins the line and echoes
 
 A line runs while the configuration's profile indices are valid, the line processor's precondition.
@@ -9222,7 +9222,7 @@ control-D on empty and typed lines, deletes, every line end, leading spaces, byt
 printable range, lines past the buffer, and configurator batches with and without an end of text,
 timed inside and past the two seconds. Every reply of the 1658 that print and every session state
 replays exactly, with at most one line end per batch so the line's effects read as the command
-lines' do.
+lines' do. D1021 has batches of several lines.
 
 ## D379. STM32F4 USART1 and the command line (2026-10-26)
 
@@ -18784,6 +18784,44 @@ Betaflight has both faults (F377, F378). Its command line builds here with both 
 
 D1013's replay check now has `dump all` after `defaults`, servo reversals with and without a servo rule, a board with a
 full timer map, and a wing build with two gyros.
+
+## D1020. Last text before a restart (2026-12-24)
+
+`exit`, `save` and a reboot over MSP restarted a board before its USB port had sent their last text. That port sends
+queued bytes once in 16 frames of 1 ms, and with DShot motors a restart came about 2 ms after the text. With PWM,
+OneShot and Multishot motors it waits 500 ms longer. A client could not tell such a restart from a lost link.
+
+A restart asked for on a port now waits until that port has sent every byte put into it, for up to 300 ms. On USB,
+`USB_VCP.All_Taken` says whether the host took them. A UART's full ring takes 267 ms at 9600 baud. Motors keep their
+output while a restart waits.
+
+A Mini Magnum 2 (STM32F405, DSHOT600) sent `exit`'s whole answer in 3 of 30 restarts and `save`'s in 2 of 20 before. It
+now sends both in 10 of 10.
+
+Betaflight waits at the same points. Its USB port always reports an empty transmit buffer, so that wait ends at once
+there (F379, read from its source and not measured).
+
+## D1021. One command line per step (2026-12-24)
+
+The terminal ran every line of a read before the board applied any effect, and each line's effects replaced those of
+the line before it. A board reads up to 64 bytes from its port every 10 ms, and a configurator sends up to three lines
+of a pasted file every 5 ms. With `motor 0 1100` ahead of another line in one read, that motor kept its old value.
+`save noreboot` wrote nothing there.
+
+A step now ends with a line or with its session. The board applies that line's effects, a configuration write or a
+restart included, before it runs the next line.
+
+A line that restarts the board ends its session, so no prompt follows `Rebooting` and no later line runs. Bytes behind
+`exit noreboot` or a configurator's end of text stay for that port's MSP. Before, bytes behind an end of text were
+dropped. Lines behind `exit noreboot` still ran within two seconds of entering the command line.
+
+Betaflight runs such lines too in those two seconds, and a command's text stays in front of the next line. There
+`save noreboot` and `motor 1 1200` behind `exit noreboot` write twice and restart the board (F380).
+
+The command line oracle's restarts no longer return while a terminal runs, as on a board. Its port gives no byte once
+that terminal closed, and it reports the bytes left.
+A new family draws batches of up to six lines. They set disarmed motors, start sounds and binds, write or reset the
+configuration, restart the board and leave the command line, among unknown words, comments and empty lines.
 
 ## D1024. Timer channel off before its direction changes (2026-12-24)
 
