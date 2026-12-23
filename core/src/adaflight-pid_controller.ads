@@ -264,6 +264,10 @@ package Adaflight.PID_Controller with SPARK_Mode, Pure is
    --  The airspeed back to rest, as the wing launch arms.
    procedure Reset_TPA_Speed (S : in out State);
 
+   --  Every I term back to zero, as a launch control trigger asks.
+   procedure Reset_Iterm (S : in out State)
+     with Post => (for all A in Axis => S.Data (A).I = 0.0);
+
    procedure Set_Stabilisation (S : in out State; Enabled : Boolean);
 
    --  The acro trainer's limits cleared, as arming and the trainer's start
