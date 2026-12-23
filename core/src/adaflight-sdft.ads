@@ -20,9 +20,10 @@ package Adaflight.SDFT with SPARK_Mode, Pure is
    Spectrum_Bound : constant := 2.0 ** 48;
    subtype Spectrum_Value is Float range -Spectrum_Bound .. Spectrum_Bound;
 
+   --  Aliased, so that a loop over bins can keep a component's address.
    type Complex is record
-      Re : Spectrum_Value := 0.0;
-      Im : Spectrum_Value := 0.0;
+      Re : aliased Spectrum_Value := 0.0;
+      Im : aliased Spectrum_Value := 0.0;
    end record;
 
    type Spectrum is array (Bin) of Complex;
@@ -89,8 +90,8 @@ package Adaflight.SDFT with SPARK_Mode, Pure is
    subtype Twiddle_Value is Float range -1.0 .. 1.0;
 
    type Twiddle_Factor is record
-      Re : Twiddle_Value;
-      Im : Twiddle_Value;
+      Re : aliased Twiddle_Value;
+      Im : aliased Twiddle_Value;
    end record;
 
    type Twiddle_Table is array (Bin) of Twiddle_Factor;
