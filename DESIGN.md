@@ -18642,6 +18642,29 @@ query name that board's default.
 
 Code past sector 0 goes from 765,860 to 760,956 bytes on OMNIBUSF4.
 
+## D1014. Alignment and mixer board defaults (2026-12-24)
+
+Board configurations name a board's mounting angles, its mixer and whether its yaw motors are reversed. Betaflight's
+`align_board_roll`, `align_board_pitch`, `align_board_yaw`, `mixer` and `yaw_motors_reversed` start from them. adaflight
+started every board with zero angles, a quad X mixer and normal yaw. SKYSTARSF7HD names a roll of 180 degrees and a yaw
+of 90, so its gyro and accelerometer read on wrong axes until a user set both angles. TRANSTECF411HD names a roll of 180
+degrees and reversed yaw motors.
+
+The board generator now writes these values as board constants, and board defaults set all five from them. A mixer name
+that the generator does not know stops the build. KAKUTEF4WING now starts as a flying wing and HGLRCF722AIO_X6 as a Y6.
+Servo pins of board configurations are still unread, so servos on KAKUTEF4WING stay off until a user sets `resource
+SERVO`.
+
+Some boards can have an ICM42688 or a BMI270 in one place. Their configurations name one gyro alignment for both chips
+and ask for BMI270 axes turned clockwise by 90 degrees to match. adaflight ignored that request, so a DAKEFPVF405 with a
+BMI270 read roll rate as pitch. Its driver now turns each gyro and accelerometer sample on such a board. A count of
+-32768 on the negated axis reads as 32767.
+
+A configuration saved before keeps its stored angles, mixer and yaw direction until `defaults`. The axis turn comes with
+the image, so a user who corrected a BMI270 on such a board with an alignment of their own must set it back.
+
+OMNIBUSF4 names none of these values. Its code past sector 0 goes from 760,956 to 760,988 bytes.
+
 ## D1015. Bidirectional DShot limit by processor family (2026-12-23)
 
 With `dshot_bidir` on, the configuration check changes DSHOT600 to DSHOT300. With a gyro above 4 kHz it also raises
