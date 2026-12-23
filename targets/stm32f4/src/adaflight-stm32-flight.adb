@@ -3267,6 +3267,11 @@ package body Adaflight.STM32.Flight is
       if Adaflight.Build_Features.Wing and then Step.TPA_Speed_Resets > 0 then
          Adaflight.STM32.Control.Reset_TPA_Speed;
       end if;
+      case Step.OSD_Stats is
+         when Adaflight.Arming.Unchanged => null;
+         when Adaflight.Arming.Allow_Stats => Adaflight.STM32.OSD.Suppress_Stats (False);
+         when Adaflight.Arming.Suppress_Stats => Adaflight.STM32.OSD.Suppress_Stats (True);
+      end case;
       for I in 1 .. Step.Stats_Arms loop
          Adaflight.Flight_Stats.On_Arm
            (Stats_Tracker, Adaflight.STM32.Time.Millis, Adaflight.STM32.GPS.Current.Distance_Flown_Cm);

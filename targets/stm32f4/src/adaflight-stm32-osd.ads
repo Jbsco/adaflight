@@ -236,6 +236,9 @@ package Adaflight.STM32.OSD is
    --  next rendering, once.
    procedure Set_Visual_Beeper;
 
+   --  Whether the statistics page stays off after the next disarming.
+   procedure Suppress_Stats (Value : Boolean);
+
    --  The flight plan the map and the waypoint elements show.
    procedure Set_Plan (Plan : Adaflight.Flight_Plan.Plan);
 
