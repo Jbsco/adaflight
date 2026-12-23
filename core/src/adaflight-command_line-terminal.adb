@@ -49,12 +49,14 @@ package body Adaflight.Command_Line.Terminal with SPARK_Mode is
       Close (T, Changes);
    end Leave;
 
-   --  A typed character: a line end runs the line and prompts, a printable
-   --  character past the leading spaces joins the line and echoes.
+   --  A typed character: a line end runs the line and prompts unless that
+   --  line ends the session, a printable character past the leading spaces
+   --  joins the line and echoes.
    procedure Character_In
      (T       : in out Session;
       Into    : in out Output;
       Ch      : Character;
+      Ran     : out Boolean;
       C       : in out Configuration;
       Ports   : Port_List;
       Env     : Environment;
@@ -64,23 +66,16 @@ package body Adaflight.Command_Line.Terminal with SPARK_Mode is
      with Pre => Ports'Length <= Serial_Feature_Map.Max_Ports
    is
    begin
-      if T.Length > 0 and then (Ch = ASCII.LF or else Ch = ASCII.CR) then
+      Ran := T.Length > 0 and then (Ch = ASCII.LF or else Ch = ASCII.CR);
+      if Ran then
          if T.Interactive then
             Emit (Into, Line_End);
          end if;
          if Valid (Current (C)) then
-            declare
-               Line_Changes : Effects;
-            begin
-               Process_Line
-                 (Into, C, T.Text (1 .. T.Length), Ports, Env, T.Interactive, Board, Sched, Line_Changes);
-               Changes := Line_Changes;
-            end;
+            Process_Line (Into, C, T.Text (1 .. T.Length), Ports, Env, T.Interactive, Board, Sched, Changes);
          end if;
-         if Changes.Leave then
-            Clear (T);
-            T.Open := False;
-            T.Interactive := False;
+         if Changes.Leave or else Changes.Reboot or else Changes.Restart /= No_Restart then
+            Close (T, Changes);
             return;
          end if;
          Clear (T);
@@ -192,22 +187,28 @@ package body Adaflight.Command_Line.Terminal with SPARK_Mode is
    end Complete;
 
    procedure Process
-     (T      : in out Session;
-      Into   : in out Output;
-      Input  : Byte_Array;
-      Now_Ms : Interfaces.Unsigned_32;
-      C      : in out Configuration;
-      Ports  : Port_List;
-      Env    : Environment;
-      Board  : in out Board_State;
-      Sched  : in out Scheduler.State;
-      Changes : in out Effects)
+     (T        : in out Session;
+      Into     : in out Output;
+      Input    : Byte_Array;
+      Consumed : out Natural;
+      Now_Ms   : Interfaces.Unsigned_32;
+      C        : in out Configuration;
+      Ports    : Port_List;
+      Env      : Environment;
+      Board    : in out Board_State;
+      Sched    : in out Scheduler.State;
+      Changes  : out Effects)
    is
+      Ran : Boolean := False;
    begin
+      Changes := (others => <>);
+      Consumed := 0;
       if not T.Open then
          return;
       end if;
       for I in Input'Range loop
+         pragma Loop_Invariant (Consumed = I - Input'First);
+         Consumed := Consumed + 1;
          declare
             Ch : constant Character := Character'Val (Input (I));
          begin
@@ -228,18 +229,18 @@ package body Adaflight.Command_Line.Terminal with SPARK_Mode is
                      Emit (Into, ASCII.BS & " " & ASCII.BS);
                   end if;
                else
-                  Character_In (T, Into, Ch, C, Ports, Env, Board, Sched, Changes);
+                  Character_In (T, Into, Ch, Ran, C, Ports, Env, Board, Sched, Changes);
                end if;
             elsif Ch = ASCII.ETX
               or else (Now_Ms - T.Entry_Ms < 2 ** 31 and then Now_Ms - T.Entry_Ms > Entry_Timeout_Ms)
             then
                Emit (Into, (1 => ASCII.ETX));
                Close (T, Changes);
-               return;
             else
-               Character_In (T, Into, Ch, C, Ports, Env, Board, Sched, Changes);
+               Character_In (T, Into, Ch, Ran, C, Ports, Env, Board, Sched, Changes);
             end if;
          end;
+         exit when Ran or else not T.Open;
       end loop;
    end Process;
 

@@ -9283,6 +9283,12 @@ class Checks:
                     msp(sock, 214, struct.pack("<8H", 1100, 1000, 1000, 1000, 1000, 1000, 1000, 1000))
                     ok, pulses = until(lambda: pwm_lines(store), lambda p: ["pulse", "0", "7700"] in p, wait=5.0)
                     check("a motor test value sets the OneShot125 pulse", ok, repr(pulses[-6:]))
+                    sock.sendall(b"#")
+                    read_all(sock, 0.8)
+                    sock.sendall(b"motor 1 1200\r\nmotor 2 1300\r\n")
+                    ok, pulses = until(lambda: pwm_lines(store),
+                                       lambda p: ["pulse", "1", "8400"] in p and ["pulse", "2", "6825"] in p, wait=5.0)
+                    check("two motor commands in one write set both motors", ok, repr(pulses[-6:]))
                 else:
                     check("PWM motors start at 480 Hz without an idle pulse",
                           setups[-4:] == [["setup", str(m), "28000000", "58333", "0"] for m in range(4)], repr(setups))
