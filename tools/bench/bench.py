@@ -17,6 +17,7 @@ import argparse
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,7 @@ STAGES = ("gyro update", "PID controller", "motor update", "PID subprocesses")
 WARMUP_S = 3.0
 WINDOW_S = 0.5
 SAMPLES = 50
+TIMEOUT_S = 900
 # The gyro registers' values in the MPU6000 model.
 RAW_GYRO = (12, -7, 3)
 
@@ -116,6 +118,28 @@ def script(work, elf, state, raw_mode, mode, entry, returns):
     return path
 
 
+def emulate(renode, resc):
+    """A Renode run's console text without its colors. A run past its time is stopped with every process it started, and
+    the end of its output is printed."""
+    # Renode fills its memory from a console input at end of file, so it gets a pipe that stays open.
+    quiet, held = os.pipe()
+    run = subprocess.Popen([renode, "--disable-xwt", "--console", "-e", "include @" + resc], stdin=quiet,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    try:
+        out, err = run.communicate(timeout=TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        os.killpg(run.pid, signal.SIGKILL)
+        print("".join(run.communicate())[-2000:])
+        sys.exit("bench: the Renode run took more than %d s" % TIMEOUT_S)
+    finally:
+        if run.poll() is None:
+            os.killpg(run.pid, signal.SIGKILL)
+            run.wait()
+        os.close(quiet)
+        os.close(held)
+    return re.sub(r"\x1b\[[0-9;]*m", "", out + err)
+
+
 def signed(x):
     x &= 0xFFFF
     return x - 0x10000 if x & 0x8000 else x
@@ -132,15 +156,9 @@ def main():
     raw_mode = debug_mode_number("Gyro_Raw")
     mode = debug_mode_number("PID_Loop")
     run_task = "adaflight__stm32__flight__run_task"
-    # Renode fills its memory from a console input at end of file, so it gets a pipe that stays open.
-    quiet, held = os.pipe()
     with tempfile.TemporaryDirectory() as work:
         resc = script(work, elf, state, raw_mode, mode, symbol(elf, run_task), call_returns(elf, run_task))
-        run = subprocess.run([args.renode, "--disable-xwt", "--console", "-e", "include @" + resc],
-                             stdin=quiet, capture_output=True, text=True, timeout=900)
-    os.close(quiet)
-    os.close(held)
-    out = re.sub(r"\x1b\[[0-9;]*m", "", run.stdout + run.stderr)
+        out = emulate(args.renode, resc)
     raw = re.search(r"^RAW\s*\n(0x[0-9A-Fa-f]+)\s*\n(0x[0-9A-Fa-f]+)", out, re.M)
     counts = re.findall(r"^COUNT\s*\n(0x[0-9A-Fa-f]+)\s*\n(0x[0-9A-Fa-f]+)", out, re.M)
     stages = re.findall(r"^STAGE\s*\n(0x[0-9A-Fa-f]+)\s*\n(0x[0-9A-Fa-f]+)", out, re.M)
