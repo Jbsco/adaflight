@@ -3,18 +3,21 @@
 
 usage: runtimegen.py <configs dir> <board name> <output dir>
 
-An STM32F4 board's runtime is the toolchain's light-tasking-stm32f4 and an STM32F7 board's its
-light-tasking-stm32f746disco, copied to the output directory with the board parameters set to the board's crystal
-(SYSTEM_HSE_MHZ in its config.h, 8 when unset), the MCU's system clock, the flash latency that speed needs and the
-PLL divisors that give the USB its 48 MHz, then built with the runtime's own build script. An STM32H743 or STM32H730
-board's runtime starts from the same F7 copy. targets/stm32h7/runtime-src replaces its clock setup and MCU
-parameters, the MCU's interrupt names and vector table are written from H7_MCUS, and the start-up leaves the caches to
-the image, since the F7 copy finds the MCU by a register the H7 has elsewhere. A copy whose stamp names the same
-source, parameters and replacements is kept, so a build regenerates nothing. The toolchain is found through
-arm-eabi-gcc on the path.
+A board's runtime is a copy of a toolchain runtime in the output directory, built with that runtime's own build
+script. An STM32F4 board's copy is of light-tasking-stm32f4, and an STM32F7 board's of light-tasking-stm32f746disco.
+Its board parameters get four values: the board's crystal (SYSTEM_HSE_MHZ in its config.h, 8 when unset), the MCU's
+system clock, the flash latency that speed needs and the PLL divisors that give the USB its 48 MHz.
+
+An STM32H743 or STM32H730 board's runtime starts from the same F7 copy. targets/stm32h7/runtime-src replaces its
+clock setup and MCU parameters, and H7_MCUS gives its interrupt names and vector table. Its start-up leaves the
+caches to the image, since the F7 copy finds the MCU by a register that an H7 has elsewhere.
+
+In each vector table the external interrupt lines' vectors name the image's own entry, adaflight_exti_trap.
+
+A copy whose stamp names the same source, parameters, replacements and generator is kept, so a build regenerates
+nothing. The toolchain is found through arm-eabi-gcc on the path.
 """
 import hashlib
-import re
 import re
 import shutil
 import subprocess
@@ -108,6 +111,10 @@ H7_MCUS = {"STM32H743": (INTERRUPTS_H743, H7_INTERRUPT_COUNT, 5, 1, 2),
 VECTORS = {mcu: values[:2] for mcu, values in H7_MCUS.items()} | {
     "AT32F435G": (INTERRUPTS_AT32, 115), "AT32F435M": (INTERRUPTS_AT32, 115)}
 
+# Each external interrupt vector's lines, by its exception number, and the entry its word names.
+LINE_VECTORS = {22: "0", 23: "1", 24: "2", 25: "3", 26: "4", 39: "9_5", 56: "15_10"}
+LINE_ENTRY = "adaflight_exti_trap"
+
 
 def toolchain_runtime(source_runtime: str) -> Path:
     gcc = shutil.which("arm-eabi-gcc")
@@ -143,6 +150,17 @@ def h7_vectors(f7_handler: str, mcu: str) -> str:
             "\t.cpu cortex-m4", "\t.thumb", "", "\t.text", "\t.globl __vectors", "\t.p2align 10", "__vectors:"]
     return "\n".join(head + lines[start:start + 17] + ["\t/* MCU interrupts */"] + table + [""]
                      + lines[lines.index("\t.text", last):]) + "\n"
+
+
+def line_entry(handler: Path) -> None:
+    """Names the image's own entry in each external interrupt vector's word."""
+    text = handler.read_text()
+    for number, lines in LINE_VECTORS.items():
+        word = rf"^(\s*\.word )__gnat_irq_trap(\s+/\* {number} EX(?:TI|INT){lines}(?:_IRQ)? \*/)$"
+        text, n = re.subn(word, rf"\g<1>{LINE_ENTRY}\g<2>", text, flags=re.M)
+        if n != 1:
+            raise SystemExit(f"runtimegen: no vector {number} for external interrupt line {lines} in {handler}")
+    handler.write_text(text)
 
 
 def h7_names(mcu: str, aliases: str = "") -> str:
@@ -212,9 +230,9 @@ end System.BB.Board_Parameters;
 
 
 def at32_runtime(out: Path, mcu: str, hse_hz: int, clock_hz: int, pll_ms: int, pll_fr: int) -> None:
-    """Turns the F4 copy in out into the AT32F435's runtime: its PLL from the crystal at clock_hz, its clock setup
-    and interrupt count from targets/at32f4/runtime-src, and its vector table and interrupt names, with the F4
-    names of each number both name, so F4 units attach the same vectors."""
+    """Turns the F4 copy in out into the AT32F435's runtime. Its PLL runs from its crystal at clock_hz. Clock setup
+    and interrupt count come from targets/at32f4/runtime-src. Vector table and interrupt names are its own, with F4
+    names for each number that both name, so F4 units attach the same vectors."""
     divider = 2 ** pll_fr
     if (clock_hz * pll_ms * divider) % hse_hz:
         raise SystemExit(f"runtimegen: no PLL multiplier gives {clock_hz} Hz from a {hse_hz} Hz crystal")
@@ -263,11 +281,10 @@ def main() -> None:
     stamp = out / "adaflight-runtime.stamp"
     wanted = f"{source}\n{mcu}\n{hse_mhz}\n{clock_hz}\n{flash_latency}\n{pllp}\n{pllq}\n"
     sources = H7_SOURCES if mcu.startswith("STM32H7") else AT32_SOURCES if mcu.startswith("AT32") else None
-    if sources:
-        digest = hashlib.sha256(Path(__file__).read_bytes())
-        for source_file in sorted(sources.rglob("*.ad?")):
-            digest.update(source_file.read_bytes())
-        wanted += digest.hexdigest() + "\n"
+    digest = hashlib.sha256(Path(__file__).read_bytes())
+    for source_file in sorted(sources.rglob("*.ad?")) if sources else []:
+        digest.update(source_file.read_bytes())
+    wanted += digest.hexdigest() + "\n"
     if stamp.exists() and stamp.read_text() == wanted and (out / "adalib" / "libgnat.a").exists():
         return
     if out.exists():
@@ -289,6 +306,7 @@ def main() -> None:
             if n != 1:
                 raise SystemExit(f"runtimegen: {name} not found once in {params}")
         params.write_text(p)
+    line_entry(out / "gnarl" / "handler.S")
     subprocess.run([sys.executable, "build.py"], cwd=out, check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     if not (out / "adalib" / "libgnat.a").exists():
