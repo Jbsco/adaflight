@@ -3255,6 +3255,9 @@ package body Adaflight.STM32.Flight is
       for I in 1 .. Step.GPS_Home_Resets loop
          Adaflight.STM32.GPS.Reset_Home;
       end loop;
+      if Step.GPS_Heading_Blocked then
+         Att_State.GPS_Heading := False;
+      end if;
       for I in 1 .. Step.Stats_Arms loop
          Adaflight.Flight_Stats.On_Arm
            (Stats_Tracker, Adaflight.STM32.Time.Millis, Adaflight.STM32.GPS.Current.Distance_Flown_Cm);
