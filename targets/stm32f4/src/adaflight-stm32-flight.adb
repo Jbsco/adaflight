@@ -546,6 +546,7 @@ package body Adaflight.STM32.Flight is
    procedure Sync_Reasons;
    procedure Report_Battery;
    procedure Reload_Loop_Settings (Changed : Adaflight.STM32.Control.Loop_Parts) with No_Inline;
+   procedure Change_Battery_Profile;
    function Flight_Channels return Adaflight.RC_Command.Channel_Values;
    function Pos_Hold_Failure return Boolean;
    function Pos_Hold_Ready return Boolean;
@@ -1759,6 +1760,9 @@ package body Adaflight.STM32.Flight is
       if Effects.Tuning.Gyro_Filters then
          Reload_Gyro_Filters;
       end if;
+      if Effects.Profile.Battery_Profile then
+         Change_Battery_Profile;
+      end if;
       if Effects.Control.Erase_Flash then
          Adaflight.STM32.Blackbox.Erase_All (Config, Loop_Time_Us);
       end if;
@@ -2260,6 +2264,9 @@ package body Adaflight.STM32.Flight is
       if Changes.PID_Profile or else Changes.Rate_Profile then
          Reload_Loop_Settings ((RC_Commands => True, others => Changes.PID_Profile));
       end if;
+      if Changes.Battery_Profile then
+         Change_Battery_Profile;
+      end if;
       if Changes.Motor then
          if Changes.Every_Motor then
             Adaflight.STM32.Control.Set_Disarmed_All (Changes.Motor_Value);
@@ -2570,6 +2577,15 @@ package body Adaflight.STM32.Flight is
          Config.Voltage_Sensor_Adc_Config (0), Config.Current_Sensor_Adc_Config,
          Config.Current_Sensor_Virtual_Config, Config.Esc_Sensor_Config,
          Adaflight.Config_Runtime.Sag_Compensation_Of (Config.Pid_Profiles, Config.Mixer_Config)));
+
+   --  A selected battery profile takes effect on a connected battery and on
+   --  the sag compensation.
+   procedure Change_Battery_Profile is
+   begin
+      Bat_Settings := Battery_Settings;
+      Adaflight.Battery.Change_Profile (Bat, Bat_Settings);
+      Reload_Loop_Settings ((others => False));
+   end Change_Battery_Profile;
 
    --  The pin of a tag as the configuration stores it: the port from one in
    --  the high nibble and the pin number in the low one.
@@ -3775,7 +3791,7 @@ package body Adaflight.STM32.Flight is
              Chirp_Series => Result.PID_Reinit, others => False));
       end if;
       if Result.Battery_Reinit then
-         Bat_Settings := Battery_Settings;
+         Change_Battery_Profile;
       end if;
       if Result.Beep_Requests > 0 then
          Confirmation_Beeps (Result.Beeps);
