@@ -2266,6 +2266,7 @@ package body Adaflight.STM32.Flight is
    begin
       Env.Now_Us := Adaflight.STM32.Time.Micros;
       Env.Debug_Mode := Unsigned_8 (Adaflight.STM32.Debug_Values.State.Selected);
+      Env.Three_D := (Runtime_Features and Adaflight.Config_Fix.Feature_3D) /= 0;
       Report_Smoothing;
    end Report_Environment;
 
