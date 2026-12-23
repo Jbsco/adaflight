@@ -12,6 +12,7 @@ with GNAT.CRC32;
 with Interfaces;
 with Adaflight.Axes;
 with Adaflight.Maths;
+with Adaflight.Maths.Saturation;
 with Adaflight.Filters;
 with Adaflight.Menu;
 with Adaflight.Menu_Content;
@@ -5868,6 +5869,35 @@ procedure Vector_Check is
          end;
       end loop;
    end Check_Twiddles;
+
+   --  Values saturated together take what each takes alone, at a bound, one step past it and far past it.
+   procedure Check_Saturation is
+      use Adaflight.Maths.Saturation;
+      Bound : constant Float := 2.0 ** 32;
+      Cases : constant array (1 .. 10) of Float :=
+        (0.0, Float'Copy_Sign (0.0, -1.0), 1.0, Bound / 3.0, -Bound / 2.0, Bound, -Bound, Float'Succ (Bound),
+         -Float'Succ (Bound), 2.0 ** 99);
+      A, B, C : Wide;
+   begin
+      for X of Cases loop
+         for Y of Cases loop
+            A := X;
+            B := Y;
+            Saturate_Each (A, B, Bound);
+            Record_Result ("saturate.two", To_Bits (Clamped (X, Bound)), To_Bits (A));
+            Record_Result ("saturate.two", To_Bits (Clamped (Y, Bound)), To_Bits (B));
+            for Z of Cases loop
+               A := X;
+               B := Y;
+               C := Z;
+               Saturate_Each (A, B, C, Bound);
+               Record_Result ("saturate.three", To_Bits (Clamped (X, Bound)), To_Bits (A));
+               Record_Result ("saturate.three", To_Bits (Clamped (Y, Bound)), To_Bits (B));
+               Record_Result ("saturate.three", To_Bits (Clamped (Z, Bound)), To_Bits (C));
+            end loop;
+         end loop;
+      end loop;
+   end Check_Saturation;
 
    CRSF_State    : Adaflight.CRSF.State;
    CRSF_Rx       : Adaflight.Receiver.State;
@@ -46282,6 +46312,7 @@ begin
    Run (Dir & "/imusim.csv", "imusim");
    Run (Dir & "/dshotread.csv", "dshotread");
    Check_Twiddles;
+   Check_Saturation;
    Check_Board_Reset (Wing => False, Gyros => 1);
    Check_Board_Reset (Wing => True, Gyros => 2);
    New_Line;
