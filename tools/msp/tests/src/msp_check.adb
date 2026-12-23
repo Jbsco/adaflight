@@ -258,8 +258,9 @@ begin
    Say ("set a = 1" & LF);
    Say ("save" & LF);
    Check
-     ("save ends without a prompt and keeps the lines",
-      Console_Result = MSP.Console.No_Prompt and then Heard = "save" & CR_LF & "Saving" & CR_LF & "Rebooting"
+     ("save ends with the restart's line and keeps the lines",
+      Restarting and then Heard = "save" & CR_LF & "Saving" & CR_LF & "Rebooting"
+      and then MSP.Backups.Shows_Restart (MSP.Backups.Reply_Lines (Heard)) and then Model_Board.Empty_Reads = 6
       and then Model_Board.Saves = 1 and then Model_Board.Exits = 0);
    Say ("#");
    Say ("set c = 3" & LF);
@@ -285,6 +286,20 @@ begin
    Check
      ("quiet of one read ends the text at a comment line",
       Prompted and then Heard = "diff all" & CR_LF & CR_LF & "# ");
+
+   Model_Board.Configure ((Chunk => 1, Stall => 1, others => <>));
+   Say ("#", Quiet => 2, Patience => 6);
+   Say ("save" & LF, Quiet => 2, Patience => 6);
+   Check
+     ("restart's line that arrives one byte at a time ends the text",
+      Restarting and then Heard = "save" & CR_LF & "Saving" & CR_LF & "Rebooting");
+   Check
+     ("restart shows with a prompt behind it and not in an error reply",
+      MSP.Backups.Shows_Restart
+        (MSP.Backups.Reply_Lines ("save" & CR_LF & "# saving" & CR_LF & CR_LF & "Rebooting" & CR_LF & "# "))
+      and then not MSP.Backups.Shows_Restart
+                     (MSP.Backups.Reply_Lines ("save" & CR_LF & "###ERROR IN save: Rebooting###" & CR_LF & "# "))
+      and then not MSP.Backups.Shows_Restart (MSP.Backups.Reply_Lines ("")));
 
    Model_Board.Configure ((No_Prompt => True, others => <>));
    Say ("#", Quiet => 2, Patience => 7);
