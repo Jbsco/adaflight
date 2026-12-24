@@ -19374,3 +19374,30 @@ flight, and half of those ends beep. Scheduler vectors reset a running task's st
 Host smoke calibrates by sticks. Its gyro task's run time total falls at that calibration's end, and a beep follows
 before a first arming calibration. After one, no beep comes while an MSP link keeps arming off, and a beep comes again
 once that link allows arming.
+
+## D1045. Board inputs of display elements (2026-12-24)
+
+Several OSD elements read inputs that no board filled. Each input kept its start value, so its element showed the same
+whatever its craft did. Boards fill them now. A host image with an analog display showed these without and with them:
+
+| Element | Input | Without | With |
+| --- | --- | --- | --- |
+| Motor bars, DShot600 | motors' output range | level -6 at low and 0 to 1 at middle throttle | level 0 at low and 3 at middle throttle |
+| Altitude without a GPS | barometer found | `-` | barometer's altitude |
+| Stick overlay | receiver channels | cursor in its middle | cursor follows both sticks |
+| Channel values | receiver channels | `0` | value of each channel |
+| Satellite count below the rescue minimum | rescue configured | steady | blinks |
+| Launch warning | pitch trim, trigger throttle | blinks at any throttle, pitch without trim | blinks from ten percent below that throttle, pitch with trim |
+| RPM limit before arming | bidirectional DShot | `RPM LIMIT OFF` | `RPM LIMIT ON` |
+| Anti gravity | I term accelerator | never shown | `AG` during throttle steps |
+
+`PID_Controller.Anti_Gravity_Active` compares the accelerator of roll and pitch with the level that the anti gravity
+gain sets. Yaw clears that accelerator in every loop. Betaflight's OSD reads it after that, so its element shows
+nothing outside launch control (F397). `Anti_Gravity_Active` reads the value from before the axes.
+
+`OSD_Render` now takes channel values from 750 to 2250, which are the receiver's own bounds, in place of 800 to 2200. A
+board copies channels only while an active element shows them.
+
+A host image writes the code of each character on its analog display to a second file, since bar and cursor symbols
+have no letter. Host smoke flies two configurations and reads each element above from that file. Controller vectors
+compare the anti gravity rule just below, at and just above its level, and after each controller step.
