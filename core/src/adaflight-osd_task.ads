@@ -143,7 +143,7 @@ package Adaflight.OSD_Task with SPARK_Mode is
      (O : in out OSD; C : in out Context; Now_Us, Clock_Us, Draw_End_Us : Unsigned_32; Answers : Display_Answers;
       Sched : in out Adaflight.Scheduler.State; Draw_List : in out Adaflight.OSD_Draw.Ops; Result : in out Ops)
      with Pre  => Context_Valid (C) and then Adaflight.OSD_Spec.Valid (O.Spec)
-                  and then O.Render.ESC_Motor < Unsigned_8 (C.Draw.Inputs.Motors),
+                  and then O.Render.ESC_Motor < Unsigned_8 (C.Draw.Inputs.Motors.Count),
           Post => Context_Valid (C);
 
 end Adaflight.OSD_Task;
