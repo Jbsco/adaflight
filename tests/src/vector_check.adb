@@ -3265,6 +3265,7 @@ procedure Vector_Check is
          Adj_PID.Simplified_D_Max_Gain := Next;
          Adj_PID.Simplified_Feedforward_Gain := Next;
          Adj_PID.Simplified_Pitch_PI_Gain := Next;
+         Adj_State.Selected.OSD_Profile := Next;
          Check_Fields ("adjinit");
       elsif Name = "adjranges" then
          K := 4;
@@ -3320,6 +3321,8 @@ procedure Vector_Check is
             Expect_Int ("rc_reinit", Boolean'Pos (Res.RC_Reinit));
             Expect_Int ("config_dirty", Boolean'Pos (Adj_State.Config_Dirty));
             Expect_Int ("battery_reinit", Boolean'Pos (Res.Battery_Reinit));
+            Expect_Int ("osd_profile", Integer_64 (Adj_State.Selected.OSD_Profile));
+            Expect_Int ("osd_profile_change", Boolean'Pos (Res.OSD_Profile_Change));
             Check_Fields ("adjstep");
          end;
       else
