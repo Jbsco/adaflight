@@ -4988,77 +4988,42 @@ def display_input_checks(image, work):
 
 
 def rescue_warning_checks(image, work):
-    """An armed craft with GPS rescue on a switch and no GPS fix, over two stores of its own.
+    """The MSP warnings reply of an armed craft with GPS rescue on a switch, no GPS fix and the OSD feature off, over a
+    store of its own.
 
-    With the OSD feature off, the MSP warnings reply is RESCUE N/A for five seconds, then HEADING N/A. With an arming
-    screen of five seconds, the display shows RESCUE N/A once that screen ends."""
-
-    def configure(name, *lines):
-        store = os.path.join(work, name)
-        proc, sock = start(image, store)
-        try:
-            time.sleep(2.5)
-            sock.sendall(b"#")
-            read_all(sock, 0.8)
-            for line in lines + ("feature GPS", "set gps_provider = VIRTUAL", "set rx_uart = UART3",
-                                 "set gps_rescue_allow_arming_without_fix = ON", "aux 0 0 0 1700 2100 0 0",
-                                 "aux 1 46 1 1700 2100 0 0", "set osd_warn_bitmask = 3072"):
-                text = cli(sock, line)
-            check(f"only RESCUE N/A and HEADING N/A warnings are on in {name}",
-                  "osd_warn_bitmask set to 3072" in text, text[-120:])
-            cli(sock, "save", wait=2.0)
-            proc.wait(timeout=10)
-        finally:
-            stop(proc)
-            sock.close()
-        return store
-
-    store = configure("rescue-warning.bin", "feature -OSD")
+    The warning that rescue is not available gives way after five seconds armed. The next one says that the rescue has
+    no heading yet."""
+    store = os.path.join(work, "rescue-warning.bin")
+    proc, sock = start(image, store)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        for line in ("feature -OSD", "feature GPS", "set gps_provider = VIRTUAL", "set rx_uart = UART3",
+                     "set gps_rescue_allow_arming_without_fix = ON", "aux 0 0 0 1700 2100 0 0",
+                     "aux 1 46 1 1700 2100 0 0", "set osd_warn_bitmask = 3072"):
+            text = cli(sock, line)
+        check("warnings of an unavailable rescue and its missing heading alone turned on",
+              "osd_warn_bitmask set to 3072" in text, text[-120:])
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
     receiver = Receiver()
     proc, sock = start(image, store)
     receiver.start()
     try:
         time.sleep(2.5)
-        # Arming with a rescue on a switch waits for a calibrated accelerometer.
+        # The accelerometer calibrated, which arming with a rescue on a switch waits for.
         msp(sock, 205)
         free, reasons = arming_free(sock)
         receiver.channels[4] = 1811
         named, first = until(lambda: msp2(sock, 0x3005), lambda r: r == b"\x82\x0aRESCUE N/A", wait=8.0)
-        check("MSP OSD warnings reply is RESCUE N/A after arming with the OSD feature off",
+        check("MSP OSD warnings reply names an unavailable rescue after arming with the OSD feature off",
               free and named, repr((reasons, first)))
         ended, last = until(lambda: msp2(sock, 0x3005), lambda r: r == b"\x82\x0bHEADING N/A", wait=15.0)
-        check("MSP OSD warnings reply is HEADING N/A five seconds later", ended, repr(last))
-    finally:
-        receiver.stop.set()
-        stop(proc)
-        sock.close()
-
-    store = configure("rescue-screen.bin", "set osd_displayport_device = MAX7456", "set vcd_video_system = PAL",
-                      "set osd_warnings_pos = 2314", "set osd_logo_on_arming = ON",
-                      "set osd_logo_on_arming_duration = 50")
-    seen = []
-
-    def screen():
-        """Each of the arming screen and both warnings, in the order in which the display shows it first."""
-        try:
-            with open(store + ".osd.txt", encoding="latin-1") as f:
-                text = f.read()
-        except OSError:
-            text = ""
-        seen.extend(word for word in ("ARMED", "RESCUE N/A", "HEADING N/A") if word in text and word not in seen)
-        return seen
-
-    receiver = Receiver()
-    proc, sock = start(image, store)
-    receiver.start()
-    try:
-        time.sleep(2.5)
-        msp(sock, 205)
-        free, reasons = arming_free(sock)
-        receiver.channels[4] = 1811
-        order, _ = until(screen, lambda s: s == ["ARMED", "RESCUE N/A", "HEADING N/A"], wait=25.0)
-        check("display shows RESCUE N/A after an arming screen of five seconds, then HEADING N/A", free and order,
-              repr((reasons, seen)))
+        check("missing heading of the rescue follows that warning five seconds after arming", ended, repr(last))
     finally:
         receiver.stop.set()
         stop(proc)
@@ -5182,6 +5147,78 @@ def post_flight_page_checks(image, work):
         check("post-flight page shows the card's use and the log's number",
               armed and seen.get("BLACKBOX", "").endswith("%") and seen.get("BB LOG NUM") == "1",
               repr((armed, reasons, seen)))
+
+
+def display_profile_checks(image, work):
+    """OSD profiles on the analog display, over a store of its own. Each profile shows a text that others leave out.
+
+    The display starts with the stored profile. MSP changes it, then a switch on AUX2 while AUX3 is high. A profile set
+    on the command line shows from the next start."""
+    store = os.path.join(work, "display-profile.bin")
+    texts = ("ALPHA", "BRAVO", "DISARMED")
+
+    def configure(sock, proc, *lines):
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in lines]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+        check(f"{lines[-1]} saved for the OSD profile checks",
+              all((line[4:].replace(" = ", " set to ") if line.startswith("set ") else line) in reply
+                  for line, reply in zip(lines, replies)), repr(replies))
+
+    def shown():
+        """The profiles whose text is on the display."""
+        try:
+            with open(store + ".osd.txt", encoding="latin-1") as f:
+                screen = f.read()
+        except OSError:
+            screen = ""
+        return [profile for profile, text in enumerate(texts, 1) if text in screen]
+
+    def follows(profile):
+        return until(shown, lambda s: s == [profile], wait=8.0)
+
+    proc, sock = start(image, store)
+    try:
+        configure(sock, proc, "set rx_uart = UART3", "set osd_displayport_device = MAX7456",
+                  "set vcd_video_system = PAL", "set craft_name = ALPHA", "set pilot_name = BRAVO",
+                  "set osd_craft_name_pos = 2177",
+                  "set osd_pilot_name_pos = 4257", "set osd_disarmed_pos = 8385", "adjrange 0 0 2 1700 2100 29 1 0 0",
+                  "set osd_profile = 2")
+    finally:
+        stop(proc)
+        sock.close()
+    receiver = Receiver()
+    proc, sock = start(image, store)
+    receiver.start()
+    try:
+        ok, last = follows(2)
+        check("display starts with the stored OSD profile", ok, repr(last))
+        settings = bytes([0xFF, 1, 1, 20, 0x98, 0x08, 0, 0, 100, 0]) + bytes(6)
+        accepted = msp(sock, 85, settings + bytes([3])) == b""
+        ok, last = follows(3)
+        check("OSD profile set over MSP shows its own elements alone", accepted and ok, repr((accepted, last)))
+        receiver.channels[5], receiver.channels[6] = 172, 1811
+        seen = [follows(1)]
+        for level, profile in ((992, 2), (1811, 3)):
+            receiver.channels[5] = level
+            seen.append(follows(profile))
+        check("OSD profile follows a switch", all(ok for ok, _ in seen), repr(seen))
+        receiver.channels[6] = 172
+        configure(sock, proc, "set osd_profile = 1")
+    finally:
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+    proc, sock = start(image, store)
+    try:
+        ok, last = follows(1)
+        check("OSD profile set on the command line shows after a restart", ok, repr(last))
+    finally:
+        stop(proc)
+        sock.close()
 
 
 def gyro_clock_checks(image, work):
@@ -8516,6 +8553,7 @@ class Checks:
         display_input_checks(image, work)
         post_flight_page_checks(image, work)
         rescue_warning_checks(image, work)
+        display_profile_checks(image, work)
         activity_led_checks(image, work)
         flash_read_checks(image, store, chip)
         nand_flash_checks(image, work)

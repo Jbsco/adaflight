@@ -1817,6 +1817,9 @@ package body Adaflight.STM32.Flight is
       if Effects.Font.Write then
          Adaflight.STM32.OSD.Write_Font (Effects.Font.Address, Effects.Font.Data);
       end if;
+      if Effects.OSD.Profile_Change then
+         Adaflight.STM32.OSD.Change_Profile (Effects.OSD.Profile);
+      end if;
       if Effects.OSD.OSD_Elements or else Effects.Text.OSD_Elements or else Effects.OSD.Profile_Change then
          Adaflight.STM32.OSD.Configure (Config, Version_Text);
          Adaflight.STM32.OSD.Analyze_Again;
@@ -3893,6 +3896,7 @@ package body Adaflight.STM32.Flight is
       end if;
       Sel.Rate_Profile := Natural'Min (3, Natural (Config.System_Config.Active_Rate_Profile));
       Sel.Battery_Profile := Natural'Min (2, Natural (Config.System_Config.Active_Battery_Profile));
+      Sel.OSD_Profile := Natural (Config.Osd_Config.Osd_Profile_Index);
       Sel.LED_Profile := Natural'Min (2, Natural (Config.Led_Strip_Config.Ledstrip_Profile));
       Sel.LED_Brightness := Natural (Config.Led_Strip_Config.Ledstrip_Brightness);
       Rate_Was := Sel.Rate_Profile;
@@ -3936,6 +3940,12 @@ package body Adaflight.STM32.Flight is
       end if;
       if Result.Battery_Reinit then
          Change_Battery_Profile;
+      end if;
+      if Result.OSD_Profile_Change then
+         Config.Osd_Config.Osd_Profile_Index := Unsigned_8 (Sel.OSD_Profile);
+         Adaflight.STM32.OSD.Change_Profile (Config.Osd_Config.Osd_Profile_Index);
+         Adaflight.STM32.OSD.Configure (Config, Version_Text);
+         Adaflight.STM32.OSD.Analyze_Again;
       end if;
       if Result.Beep_Requests > 0 then
          Confirmation_Beeps (Result.Beeps);
@@ -4749,9 +4759,7 @@ package body Adaflight.STM32.Flight is
             Rescue_Available        => Rescue_State.Is_Available,
             Rescue_Heading_OK       => Rescue_State.Sense.Heading_OK,
             Armed_Time_Us           =>
-              Adaflight.OSD_Warnings.Armed_Time
-                (Adaflight.STM32.Time.Millis - Stats_Tracker.Arm_Ms, Adaflight.STM32.OSD.Counts_Flight_Time,
-                 Adaflight.STM32.OSD.Flight_Time_Us),
+              Adaflight.OSD_Warnings.Armed_Time (Adaflight.STM32.Time.Millis, Stats_Tracker.Arm_Ms),
             Pos_Hold_Failure        => Pos_Hold_Failure,
             Headfree_Mode           => Modes (Adaflight.Arming.Headfree_Mode),
             Core_Temperature        => Internal.Core_Temperature,
@@ -4837,6 +4845,7 @@ package body Adaflight.STM32.Flight is
       end if;
       if R.OSD_Profile then
          Config.Osd_Config.Osd_Profile_Index := Unsigned_8'Max (1, Unsigned_8'Min (3, R.OSD_Profile_Idx));
+         Adaflight.STM32.OSD.Change_Profile (Config.Osd_Config.Osd_Profile_Index);
       end if;
       if R.MAh_Restore then
          Adaflight.Battery.Set_mAh_Drawn (Bat, R.MAh_Restored);

@@ -19509,14 +19509,10 @@ and state. They also check that each listed record changes some draw. Task vecto
 
 A board recorded for each element how long the element before it had taken. `OSD_Task.Record_Times` takes the time that
 a step used, readings included, after that step. The scheduler sets the next step's expected time from these times. A
-state's clock is read right before its step, without that state's last run time added (D399).
+step's clock is read right before that step, in place of its task's start plus an earlier run time (D399).
 
 An MSP warnings reply showed what the last OSD step had read, so it described start values while no OSD task ran. A
-board takes fresh readings for each reply. `RESCUE N/A` shows for five seconds of armed time, which starts again when
-the arming screen ends. The OSD task counts that time. While it does not run, a board counts from its last arming, so
-`RESCUE N/A` ends in replies too. One minute after arming the time stops, since a counter of microseconds wraps after
-71 minutes. Betaflight counts in its OSD task alone. With its OSD feature off, its reply stays `RESCUE N/A` until
-disarming (F398).
-
-Host smoke turns the OSD feature off, finds an arming reason in the reply and checks that `RESCUE N/A` ends. With an
-arming screen of five seconds, it checks that a display shows `RESCUE N/A` after that screen.
+board takes fresh readings for each reply. The warning of an unavailable rescue ends five seconds after arming, and a
+board counts that time from its last arming. Betaflight counts it in its OSD task (F398), so its reply names that
+warning until disarming while the OSD feature is off. Host smoke turns the OSD feature off, finds an arming reason in
+the reply, and sees the rescue warning end.

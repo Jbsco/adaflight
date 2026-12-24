@@ -83,6 +83,9 @@ package Adaflight.STM32.OSD is
    --  The element positions analyzed again at the next frame.
    procedure Analyze_Again;
 
+   --  A profile change from MSP, the menu or a switch, before Configure.
+   procedure Change_Profile (Index : Interfaces.Unsigned_8);
+
    --  An active element or an enabled statistic reads the accelerometer.
    function Needs_Accelerometer return Boolean;
 
@@ -110,11 +113,6 @@ package Adaflight.STM32.OSD is
    --  was not shown yet, and the waypoint capture.
    function Visual_Beeper return Boolean;
    function Waypoint_Capture return Adaflight.Flight_Plan_Capture.Capture;
-
-   --  The flight time of the task's statistics, and whether the task counts
-   --  it, which it does from its boot screen on.
-   function Flight_Time_Us return Interfaces.Unsigned_32;
-   function Counts_Flight_Time return Boolean;
 
    --  The OSD task's check: due once a frame is.
    function Task_Due (Now_Us : Interfaces.Unsigned_32) return Boolean;
