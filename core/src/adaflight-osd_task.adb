@@ -168,11 +168,10 @@ package body Adaflight.OSD_Task with SPARK_Mode is
      (if not C.Page_Inputs.Armed and then C.Show_Spec then Refresh_Prearm else Commit);
 
    procedure Update
-     (O : in out OSD; C : in out Context; Now_Us, Clock_Us, Draw_End_Us : Unsigned_32; Answers : Display_Answers;
-      Sched : in out Adaflight.Scheduler.State; Draw_List : in out Adaflight.OSD_Draw.Ops; Result : in out Ops)
+     (O : in out OSD; C : in out Context; Now_Us, Clock_Us : Unsigned_32; Answers : Display_Answers;
+      Sched : in out Adaflight.Scheduler.State; Draw_List : in out Adaflight.OSD_Draw.Ops; Result : in out Ops;
+      Timed : out Boolean)
    is
-      Current : constant Task_State := O.State;
-
       --  These states run in frames of their own.
       procedure Run_Stats_1;
       pragma No_Inline (Run_Stats_1);
@@ -221,19 +220,12 @@ package body Adaflight.OSD_Task with SPARK_Mode is
       end Run_Refresh_Stats;
 
       procedure Run_Draw_Element is
-         Element : constant Natural := O.Cycle.Active_Number;
-         Exec    : constant Unsigned_32 := Draw_End_Us - Clock_Us;
       begin
          Set_Clocks (O, C, Clock_Us);
          Adaflight.OSD_Draw.Draw_Next
            (O.Cycle, O.Active, C.Positions, O.Blink, C.Device_Blink, O.Render, O.Warnings, C.Draw, O.Craft,
             O.More_Elements, Draw_List);
          Add_Draw_Ops (Result, Draw_List);
-         if Exec > Interfaces.Shift_Right (O.Element_Time (Element), Exec_Time_Shift) then
-            O.Element_Time (Element) := Interfaces.Shift_Left (Exec, Exec_Time_Shift);
-         elsif O.Element_Time (Element) > 0 then
-            O.Element_Time (Element) := O.Element_Time (Element) - 1;
-         end if;
          if Adaflight.OSD_Draw.Render_Pending (O.Cycle) then
             O.State := Display_Element;
          elsif not O.More_Elements then
@@ -252,6 +244,7 @@ package body Adaflight.OSD_Task with SPARK_Mode is
       end Run_Display_Element;
 
    begin
+      Timed := True;
       Result.Count := 0;
       Result.Reported := (others => <>);
       if O.State /= Update_Canvas then
@@ -265,6 +258,7 @@ package body Adaflight.OSD_Task with SPARK_Mode is
                else
                   Adaflight.Scheduler.Ignore_Task_Exec_Time (Sched);
                end if;
+               Timed := False;
                return;
             end if;
             Complete_Initialization (O, C, Clock_Us, Sched, Draw_List, Result);
@@ -277,6 +271,7 @@ package body Adaflight.OSD_Task with SPARK_Mode is
          when Update_Heartbeat =>
             Add (Result, (Kind => Heartbeat, others => <>));
             if Answers.Heartbeat_Taken then
+               Timed := False;
                return;
             end if;
             O.State := Process_Stats_1;
@@ -359,16 +354,26 @@ package body Adaflight.OSD_Task with SPARK_Mode is
          when Idle =>
             null;
       end case;
+   end Update;
+
+   procedure Record_Times
+     (O : in out OSD; From : Task_State; Element : Natural; Draw_Us, Step_Us : Unsigned_32;
+      Sched : in out Adaflight.Scheduler.State)
+   is
+   begin
+      if From = Draw_Element then
+         if Draw_Us > Interfaces.Shift_Right (O.Element_Time (Element), Exec_Time_Shift) then
+            O.Element_Time (Element) := Interfaces.Shift_Left (Draw_Us, Exec_Time_Shift);
+         elsif O.Element_Time (Element) > 0 then
+            O.Element_Time (Element) := O.Element_Time (Element) - 1;
+         end if;
+      end if;
       if not Adaflight.Scheduler.Ignoring_Task_Exec_Time (Sched) then
-         declare
-            Exec : constant Unsigned_32 := (if Current = Draw_Element then Draw_End_Us else Clock_Us) - Now_Us;
-         begin
-            if Exec > Unsigned_32 (Interfaces.Shift_Right (O.State_Time (Current), Exec_Time_Shift)) then
-               O.State_Time (Current) := Unsigned_16 (Interfaces.Shift_Left (Exec, Exec_Time_Shift) and 16#FFFF#);
-            elsif O.State_Time (Current) > 0 then
-               O.State_Time (Current) := O.State_Time (Current) - 1;
-            end if;
-         end;
+         if Step_Us > Unsigned_32 (Interfaces.Shift_Right (O.State_Time (From), Exec_Time_Shift)) then
+            O.State_Time (From) := Unsigned_16 (Interfaces.Shift_Left (Step_Us, Exec_Time_Shift) and 16#FFFF#);
+         elsif O.State_Time (From) > 0 then
+            O.State_Time (From) := O.State_Time (From) - 1;
+         end if;
       end if;
       Adaflight.Scheduler.Set_Next_State_Time
         (Sched,
@@ -379,6 +384,6 @@ package body Adaflight.OSD_Task with SPARK_Mode is
               + Element_Margin,
             when others =>
               Interfaces.Integer_32 (Interfaces.Shift_Right (O.State_Time (O.State), Exec_Time_Shift)) + Task_Margin));
-   end Update;
+   end Record_Times;
 
 end Adaflight.OSD_Task;
