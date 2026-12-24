@@ -1,41 +1,58 @@
 name: Vector Checks
+run-name: OMNIBUSF4 images for a bench run
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      specs:
+        description: Images as name:commit or name:commit:switch
+        required: true
+
+permissions:
+  contents: read
 
 jobs:
-  test:
+  images:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Cache Alire
-        uses: actions/cache@v4
+        with:
+          submodules: true
+      - name: Restore Alire
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.config/alire
             ~/.cache/alire
             ~/.local/share/alire
-          key: alire-test-${{ runner.os }}-${{ hashFiles('core/alire.toml', 'tests/alire.toml') }}
-          restore-keys: alire-test-${{ runner.os }}-
-
+          key: alire-target-${{ runner.os }}-${{ hashFiles('targets/stm32f4/alire.toml', 'targets/host/alire.toml', 'core/alire.toml') }}
+          restore-keys: alire-target-${{ runner.os }}-
       - name: Install Alire
         uses: alire-project/setup-alire@v3
         with:
           version: 2.1.1
-
-      - name: Select GNAT toolchain
+      - name: Restore Renode
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/renode
+          key: renode-1.17.0-linux-portable
+      - name: Fetch Renode
         run: |
-          cd tests
-          alr -n toolchain --select gnat_native
-
-      - name: Run vector checks
+          if [ ! -x ~/renode/renode ]; then
+            mkdir -p ~/renode
+            curl -sSL https://github.com/renode/renode/releases/download/v1.17.0/renode-1.17.0.linux-portable.tar.gz \
+              | tar xz --strip-components=1 -C ~/renode
+          fi
+      - name: Build each image
         run: |
-          set -o pipefail
-          bash test.do 2>&1 | tee test-output.log
-          grep -q "all cases within tolerance" test-output.log
+          cp probe/images.sh "$RUNNER_TEMP/images.sh"
+          bash "$RUNNER_TEMP/images.sh" "$RUNNER_TEMP/out" ${{ inputs.specs }}
+      - name: Keep the images
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: images
+          path: ${{ runner.temp }}/out/
+          retention-days: 7

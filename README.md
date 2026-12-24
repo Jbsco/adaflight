@@ -25,7 +25,7 @@ Flight software is ported and runs on host, where each ported function replays i
 - **Flight control**: Betaflight, Raceflight, KISS, Actual and Quick rates, RC smoothing and feedforward, PID controller with anti-gravity, I-term relax, TPA and dynamic idle, launch control, crash flip, EZ landing, in-flight adjustments, simplified tuning, failsafe
 - **Filters**: gyro and D-term lowpass and notch filters, dynamic notch over a sliding DFT, RPM filter
 - **Motors and servos**: multirotor and wing mixers with custom mixes, servos, 3D mode, DShot on timers or bit-banged on GPIO ports with bidirectional telemetry and commands, PWM, OneShot, MultiShot and brushed outputs
-- **Attitude and navigation**: attitude estimator with compass heading, accelerometer calibration, position estimate from barometer, rangefinder, optical flow, accelerometer and GPS, altitude hold, position hold, GPS rescue, flight plans with waypoints, NMEA and UBX GPS with u-blox configuration
+- **Attitude and navigation**: attitude estimator with compass heading, accelerometer calibration, position estimate from barometer, rangefinder, optical flow, accelerometer and GPS, altitude hold, heading hold, position hold, GPS rescue, flight plans with waypoints, NMEA and UBX GPS with u-blox configuration
 - **Gyros and accelerometers**: MPU6000, MPU6500, MPU9250, ICM20689 family, ICM426xx, ICM456xx, ICM40609, ICM56686, LSM6DSO, LSM6DSV16X, BMI160, BMI270, BMI423. STM32F405 and STM32F446 boards read a gyro by DMA where it is alone on its SPI bus
 - **Barometers**: BMP085, BMP280, BMP388, BMP5xx, DPS310, MS5611, LPS, LPS22DF, QMP6988, 2SMPB-02B
 - **Compasses**: HMC5883L, QMC5883, IST8310, LIS3MDL, LIS2MDL, AK8963, AK8975, AK9916, MMC560X, BMM350
@@ -79,7 +79,7 @@ Host image simulator link (flight dynamics in, sticks in, motors out, clock rate
 | `tests/` | Host crate `adaflight_tests`: replays `tests/vectors` through the core |
 | `targets/stm32f4/` | Alire crate `adaflight_stm32f4`: the core on STM32F4 boards with the platform drivers |
 | `targets/host/` | Alire crate `adaflight_host`: the STM32F4 flight software on the host, with its UARTs on TCP |
-| `tools/` | Repository tooling: changed units for CI, GNATprove runner with its prover group library, markdown rendering check, board package generator, flight loop benchmark under Renode (`tools/bench`) |
+| `tools/` | Repository tooling: changed units for CI, markdown rendering check, board package generator, flight loop benchmark under Renode (`tools/bench`) |
 | `tools/dfu/` | Alire crate `adaflight_dfu`: flashes images through the STM32 bootloader over USB, its descriptor parsing, erase plan and requests in SPARK |
 | `tools/msp/` | Alire crate `adaflight_msp`: sends MSP requests to a flight controller on a serial port or a TCP port, dumps every read command, and backs up, restores and compares a configuration through its command line, with frame encoding, reply decoding, request exchange and command line reads in SPARK |
 | `third_party/` | Third-party material with its license and source, and the board configuration repository as a pinned submodule |

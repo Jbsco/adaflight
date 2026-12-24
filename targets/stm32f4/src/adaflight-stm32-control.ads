@@ -49,10 +49,21 @@ package Adaflight.STM32.Control is
       --  What the wing launch reads in a wing build.
       Launch              : Adaflight.Wing_Launch.Inputs;
    end record;
+   --  Parts of the loop that start over with changed settings: the RC
+   --  commands with the throttle curve and feedforward, the chirp series,
+   --  the controller's filters, and the RPM limiter.
+   type Loop_Parts is record
+      RC_Commands  : Boolean := False;
+      Chirp_Series : Boolean := False;
+      Filters      : Boolean := False;
+      RPM_Limiter  : Boolean := False;
+   end record;
+   Every_Part : constant Loop_Parts := (others => True);
    --  The settings from the configuration over the pilot's selected
-   --  profiles; the states start over.
-   procedure Init (Config : Adaflight.Config_Groups.Configuration; Runtime_Features : Interfaces.Unsigned_32;
-                   Battery_Voltage : Interfaces.Unsigned_16 := 0);
+   --  profiles. The controller and the mixer keep their states, except for
+   --  the parts named.
+   procedure Reload (Config : Adaflight.Config_Groups.Configuration; Runtime_Features : Interfaces.Unsigned_32;
+                     Again : Loop_Parts; Battery_Voltage : Interfaces.Unsigned_16);
    --  The servo mixer's setup over the configuration and the build's
    --  features with the receiver's channel count at the PID loop's period in
    --  microseconds, then the servo outputs when the mixer drives servos.
@@ -84,8 +95,12 @@ package Adaflight.STM32.Control is
    --  then a 50 ms wait for the timers and ESCs, which a reboot from the
    --  menus does first.
    procedure Stop_Motors;
-   --  The RPM limiter's reset when a battery connects.
+   --  The RPM limiter's reset when a battery connects and at arming.
    procedure Reset_RPM_Limiter (Battery_Voltage : Interfaces.Unsigned_16);
+   --  The I terms' reset at a launch control trigger, and the modelled
+   --  airspeed's when a wing arms.
+   procedure Reset_Iterm;
+   procedure Reset_TPA_Speed;
    --  The mixer's throttle, which the virtual current meter reads.
    function Throttle return Float;
    --  What the arming's receiver pass asked of the controller: the
