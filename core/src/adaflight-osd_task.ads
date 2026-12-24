@@ -103,6 +103,29 @@ package Adaflight.OSD_Task with SPARK_Mode is
      (Adaflight.OSD_Draw.Context_Valid (C.Draw) and then C.Spec_Settings.Min_Cell /= C.Spec_Settings.Max_Cell
       and then C.Date.Month in 1 .. 12);
 
+   --  The records of the context that the flight fills for a step, with None
+   --  to fill a list: Date is the date with its zone, and Pilot the drawing
+   --  group that a background shows.
+   type Input_Record is
+     (None, Page_Inputs, Readings, Page, Alarm_Inputs, Element_Inputs, Spec_Inputs, Date, Pilot);
+   subtype Flight_Record is Input_Record range Page_Inputs .. Pilot;
+   type Record_List is array (1 .. 3) of Input_Record;
+
+   --  The records that a state's step reads. Every step reads whether the
+   --  craft is armed, in Page_Inputs. A draw reads its element's groups
+   --  too, and the warnings element its own inputs.
+   function Records_Of (S : Task_State) return Record_List is
+     (case S is
+         when Init => (Element_Inputs, Date, Pilot),
+         when Process_Stats_1 => (Page_Inputs, Readings, None),
+         when Refresh_Stats => (Page, Date, None),
+         when Process_Stats_2 | Process_Stats_3 => (Page_Inputs, None, None),
+         when Update_Alarms => (Alarm_Inputs, None, None),
+         when Update_Canvas => (Page_Inputs, Element_Inputs, Pilot),
+         when Refresh_Prearm => (Spec_Inputs, None, None),
+         when Idle | Check | Draw_Element | Display_Element | Update_Heartbeat | Commit | Transfer =>
+           (None, None, None));
+
    type State_Times is array (Task_State) of Unsigned_16;
    type Element_Times is array (0 .. Adaflight.OSD_Elements.Max_Active) of Unsigned_32;
 

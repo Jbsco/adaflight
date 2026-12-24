@@ -148,12 +148,12 @@ package body Adaflight.OSD_Draw with SPARK_Mode is
       Rendered : Boolean;
    begin
       Empty (O);
-      if Cy.Active_Number >= A.Count then
+      if not Has_Next (Cy, A) then
          Cy.Active_Number := 0;
          More := False;
          return;
       end if;
-      I := A.Items (Cy.Active_Number + 1);
+      I := Next_Item (Cy, A);
       if not Cy.Background_Layer and then Adaflight.OSD_Render.Background_Supported (I)
         and then not Cy.Background_Rendered
       then

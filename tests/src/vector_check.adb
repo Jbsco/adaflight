@@ -10836,6 +10836,107 @@ procedure Vector_Check is
       end if;
    end Check_SRXL_Telemetry_Line;
 
+   --  Inputs of an item's groups, with every other group at its defaults.
+   --  Skipped is the place of one more group to leave out, or zero. The motor
+   --  count always stays, since it bounds the motor on turn.
+   function Groups_Only
+     (I : Adaflight.OSD_Elements.Item; Inp : Adaflight.OSD_Render.Inputs; Skipped : Natural)
+      return Adaflight.OSD_Render.Inputs
+   is
+      use Adaflight.OSD_Render;
+      List : constant Group_List := Groups_Of (I);
+      R    : Inputs;
+   begin
+      R.Clocks := Inp.Clocks;
+      R.Aux_Value := Inp.Aux_Value;
+      R.Min_Cell := Inp.Min_Cell;
+      R.Max_Cell := Inp.Max_Cell;
+      R.Rescue_Min_Sats := Inp.Rescue_Min_Sats;
+      R.Screen_Rows := Inp.Screen_Rows;
+      R.Screen_Cols := Inp.Screen_Cols;
+      R.Motors.Count := Inp.Motors.Count;
+      for K in List'Range loop
+         if K /= Skipped then
+            case List (K) is
+               when None => null;
+               when Attitude => R.Attitude := Inp.Attitude;
+               when Sensors => R.Sensors := Inp.Sensors;
+               when Power => R.Power := Inp.Power;
+               when Adaflight.OSD_Render.Signal => R.Signal := Inp.Signal;
+               when GPS => R.GPS := Inp.GPS;
+               when Laps => R.Laps := Inp.Laps;
+               when Plan => R.Plan := Inp.Plan;
+               when Modes => R.Modes := Inp.Modes;
+               when Chirp => R.Chirp := Inp.Chirp;
+               when Motors => R.Motors := Inp.Motors;
+               when Adaflight.OSD_Render.Profiles => R.Profiles := Inp.Profiles;
+               when Pilot => R.Pilot := Inp.Pilot;
+               when Messages => R.Messages := Inp.Messages;
+               when Custom => R.Custom := Inp.Custom;
+               when Adjustment => R.Adjustment := Inp.Adjustment;
+               when Time => R.Time := Inp.Time;
+               when VTX => R.VTX := Inp.VTX;
+               when Log => R.Log := Inp.Log;
+               when Earth_Up => R.Earth_Up := Inp.Earth_Up;
+               when Channels => R.Channels := Inp.Channels;
+               when Debug => R.Debug := Inp.Debug;
+            end case;
+         end if;
+      end loop;
+      return R;
+   end Groups_Only;
+
+   --  The groups of each item's list that some render has needed.
+   Group_Needed : array (Adaflight.OSD_Elements.Item, Adaflight.OSD_Render.Group_List'Range) of Boolean :=
+     (others => (others => False));
+
+   --  Rendering from an item's groups alone must match rendering from all
+   --  inputs. A group is needed if leaving it out changes the result.
+   procedure Check_Groups
+     (I : Adaflight.OSD_Elements.Item; Inp : Adaflight.OSD_Render.Inputs; S : Adaflight.OSD_Render.State;
+      Draw : not null access procedure
+        (Inp : Adaflight.OSD_Render.Inputs; S : in out Adaflight.OSD_Render.State;
+         O : out Adaflight.OSD_Render.Output))
+   is
+      use Adaflight.OSD_Render;
+      List         : constant Group_List := Groups_Of (I);
+      Full_S       : State := S;
+      Part_S       : State := S;
+      Full_O, Part : Output;
+   begin
+      Draw (Inp, Full_S, Full_O);
+      Draw (Groups_Only (I, Inp, Skipped => 0), Part_S, Part);
+      if Part /= Full_O or else Part_S /= Full_S then
+         Put_Line ("an input outside the groups of " & Adaflight.OSD_Elements.Item'Image (I));
+      end if;
+      Record_Int ("osdgroups.output", 1, Boolean'Pos (Part = Full_O));
+      Record_Int ("osdgroups.state", 1, Boolean'Pos (Part_S = Full_S));
+      for K in List'Range loop
+         if List (K) /= None and then not Group_Needed (I, K) then
+            Part_S := S;
+            Draw (Groups_Only (I, Inp, Skipped => K), Part_S, Part);
+            Group_Needed (I, K) := Part /= Full_O or else Part_S /= Full_S;
+         end if;
+      end loop;
+   end Check_Groups;
+
+   --  Every group of every item's list was needed by some render.
+   procedure Check_Group_Lists is
+      use Adaflight.OSD_Render;
+   begin
+      for I in Adaflight.OSD_Elements.Item loop
+         for K in Group_List'Range loop
+            if Groups_Of (I) (K) /= None then
+               if not Group_Needed (I, K) then
+                  Put_Line ("no render of " & Adaflight.OSD_Elements.Item'Image (I) & " needed "
+                            & Input_Group'Image (Groups_Of (I) (K)));
+               end if;
+               Record_Int ("osdgroups.needed", 1, Boolean'Pos (Group_Needed (I, K)));
+            end if;
+         end loop;
+      end loop;
+   end Check_Group_Lists;
+
    NM_State    : Adaflight.OSD_Nav_Map.State;
    NM_Settings : Adaflight.OSD_Nav_Map.Settings;
    NM_Inputs   : Adaflight.OSD_Nav_Map.Inputs;
@@ -10881,7 +10982,24 @@ procedure Vector_Check is
       elsif Name = "navrow" then
          declare
             O : Output;
+            C : Adaflight.OSD_Render.Settings;
+            D : Adaflight.OSD_Render.Inputs;
+            S : Adaflight.OSD_Render.State;
+
+            procedure Draw
+              (Inp : Adaflight.OSD_Render.Inputs; S : in out Adaflight.OSD_Render.State;
+               O : out Adaflight.OSD_Render.Output) is
+            begin
+               Adaflight.OSD_Render.Render_Nav_Map (S, C, Inp, NM_Pos_X, NM_Pos_Y, O);
+            end Draw;
          begin
+            C.Nav_Map := NM_Settings;
+            C.Units := NM_Settings.Units;
+            D.Plan.Nav := NM_Inputs;
+            D.Screen_Rows := NM_Rows;
+            D.Screen_Cols := NM_Cols;
+            S.Nav_Map := NM_State;
+            Check_Groups (Adaflight.OSD_Elements.Nav_Map, D, S, Draw'Access);
             Render (NM_State, NM_Settings, NM_Inputs, NM_Pos_X, NM_Pos_Y, NM_Rows, NM_Cols, O);
             declare
                Line : Byte_Array (0 .. O.Length - 1);
@@ -15783,6 +15901,14 @@ procedure Vector_Check is
                             Millis  => Interfaces.Unsigned_16 (Int (94)));
             end if;
             Inp.Time.Zone := (Zone => Interfaces.Integer_16 (Int (95)));
+            declare
+               procedure Draw (Inp : Inputs; S : in out State; O : out Output) is
+               begin
+                  Render (Item'Val (Int (3)), Adaflight.OSD_Format.Element_Type'Val (Int (4)), S, C, Inp, O);
+               end Draw;
+            begin
+               Check_Groups (Item'Val (Int (3)), Inp, OR_State, Draw'Access);
+            end;
             Render (Item'Val (Int (3)), Adaflight.OSD_Format.Element_Type'Val (Int (4)), OR_State, C, Inp, O);
             Record_Int (Name & ".len", Integer_64 (Expected'Length), Integer_64 (O.Line.Length));
             for K in 1 .. Natural'Min (Expected'Length, O.Line.Length) loop
@@ -15833,6 +15959,14 @@ procedure Vector_Check is
                Inp.Plan.Nav.Waypoints (W) :=
                  (Kind => 0, Latitude => I32 (15 + 3 * W), Longitude => I32 (16 + 3 * W), Altitude => I32 (17 + 3 * W));
             end loop;
+            declare
+               procedure Draw (Inp : Inputs; S : in out State; O : out Output) is
+               begin
+                  Render (Item'Val (Int (3)), Adaflight.OSD_Format.Element_Type'Val (Int (4)), S, C, Inp, O);
+               end Draw;
+            begin
+               Check_Groups (Item'Val (Int (3)), Inp, OWP_State, Draw'Access);
+            end;
             Render (Item'Val (Int (3)), Adaflight.OSD_Format.Element_Type'Val (Int (4)), OWP_State, C, Inp, O);
             Record_Int (Name & ".len", Integer_64 (Expected'Length), Integer_64 (O.Line.Length));
             for K in 1 .. Natural'Min (Expected'Length, O.Line.Length) loop
@@ -15969,6 +16103,20 @@ procedure Vector_Check is
             Inp.Adjustment.Label := OR2_Name (113);
             Inp.Adjustment.Value := Interfaces.Integer_32 (Int (114));
             Inp.Sensors.Rangefinder_Cm := Interfaces.Integer_32 (Int (115));
+            declare
+               procedure Draw (Inp : Inputs; S : in out State; O : out Output) is
+               begin
+                  if Name = "o2bg" then
+                     Render_Background
+                       (I, S, C, Inp, OR2_Craft (98), False, Interfaces.Unsigned_8 (Int (5)),
+                        Interfaces.Unsigned_8 (Int (6)), O);
+                  else
+                     Render (I, Adaflight.OSD_Format.Element_Type'Val (Int (4)), S, C, Inp, O);
+                  end if;
+               end Draw;
+            begin
+               Check_Groups (I, Inp, OR2_State, Draw'Access);
+            end;
             if Name = "o2bg" then
                Render_Background
                  (I, OR2_State, C, Inp, OR2_Craft (98), False, Interfaces.Unsigned_8 (Int (5)),
@@ -16085,6 +16233,20 @@ procedure Vector_Check is
             Inp.VTX.Power_OK := Int (40) = 1;
             Inp.VTX.Power_Index := Interfaces.Unsigned_8 (Int (41));
             Inp.VTX.Control_Disable_Box := Int (42) = 1;
+            declare
+               procedure Draw (Inp : Inputs; S : in out State; O : out Output) is
+               begin
+                  if Name = "o3bg" then
+                     Render_Background
+                       (I, S, C, Inp, (others => Character'Val (0)), Int (7) = 1, Interfaces.Unsigned_8 (Int (5)),
+                        Interfaces.Unsigned_8 (Int (6)), O);
+                  else
+                     Render (I, Adaflight.OSD_Format.Element_Type'Val (Int (4)), S, C, Inp, O);
+                  end if;
+               end Draw;
+            begin
+               Check_Groups (I, Inp, OR3_State, Draw'Access);
+            end;
             if Name = "o3bg" then
                Render_Background
                  (I, OR3_State, C, Inp, (others => Character'Val (0)), Int (7) = 1, Interfaces.Unsigned_8 (Int (5)),
@@ -16165,6 +16327,19 @@ procedure Vector_Check is
                for K in Craft'Range loop
                   Craft (K) := Character'Val (Before (Before'First + K - 1));
                end loop;
+            end;
+            declare
+               procedure Draw (Inp : Inputs; S : in out State; O : out Output) is
+                  pragma Unreferenced (S);
+                  Lines       : Adaflight.OSD_Warnings.State := WE_State;
+                  Shown       : Craft_Name_Buffer := Craft;
+                  Unused_Report : Adaflight.OSD_Warnings.Reports;
+               begin
+                  Render_Warnings
+                    (Lines, WE_Config, WI, Int (B + 34) = 1, Int (B + 38) = 1, Inp, Shown, O, Unused_Report);
+               end Draw;
+            begin
+               Check_Groups (Adaflight.OSD_Elements.Warnings, Inp, (others => <>), Draw'Access);
             end;
             Render_Warnings (WE_State, WE_Config, WI, Int (B + 34) = 1, Int (B + 38) = 1, Inp, Craft, O, Reported);
             declare
@@ -16565,6 +16740,56 @@ procedure Vector_Check is
       Record_Int (Name & ".ops", Int (F), Integer_64 (Shown));
    end OT_Record_Ops;
 
+   --  The context that a step of the task's state reads: its records, and in
+   --  a draw also the element's groups and the inputs of the warnings line.
+   --  Everything else that the flight fills is at its defaults. Skipped is
+   --  the place of one record to leave out, or zero.
+   function Records_Only
+     (O : Adaflight.OSD_Task.OSD; C : Adaflight.OSD_Task.Context; Skipped : Natural) return Adaflight.OSD_Task.Context
+   is
+      use Adaflight.OSD_Task;
+      use type Adaflight.OSD_Elements.Item;
+      List    : constant Record_List := Records_Of (O.State);
+      Drawing : constant Boolean := O.State = Draw_Element and then Adaflight.OSD_Draw.Has_Next (O.Cycle, O.Active);
+      Inp     : Adaflight.OSD_Render.Inputs renames C.Draw.Inputs;
+      R       : Context := C;
+   begin
+      R.Page_Inputs := (Armed => C.Page_Inputs.Armed, others => <>);
+      R.Readings := (others => <>);
+      R.Page := (others => <>);
+      R.Alarm_Inputs := (others => <>);
+      R.Element_Inputs := (others => <>);
+      R.Spec_Inputs := (others => <>);
+      R.Has_Time := False;
+      R.Date := (others => <>);
+      R.Zone := (others => <>);
+      R.Draw.Inputs :=
+        Groups_Only ((if Drawing then Adaflight.OSD_Draw.Next_Item (O.Cycle, O.Active)
+                      else Adaflight.OSD_Elements.Crosshairs), Inp, Skipped => 0);
+      if not Drawing or else Adaflight.OSD_Draw.Next_Item (O.Cycle, O.Active) /= Adaflight.OSD_Elements.Warnings then
+         R.Draw.Warn_Inputs := (others => <>);
+      end if;
+      for K in List'Range loop
+         if K /= Skipped then
+            case List (K) is
+               when None => null;
+               when Page_Inputs => R.Page_Inputs := C.Page_Inputs;
+               when Readings => R.Readings := C.Readings;
+               when Page => R.Page := C.Page;
+               when Alarm_Inputs => R.Alarm_Inputs := C.Alarm_Inputs;
+               when Element_Inputs => R.Element_Inputs := C.Element_Inputs;
+               when Spec_Inputs => R.Spec_Inputs := C.Spec_Inputs;
+               when Date =>
+                  R.Has_Time := C.Has_Time;
+                  R.Date := C.Date;
+                  R.Zone := C.Zone;
+               when Pilot => R.Draw.Inputs.Pilot := Inp.Pilot;
+            end case;
+         end if;
+      end loop;
+      return R;
+   end Records_Only;
+
    --  A step with its times, from the clock's readings during the call and
    --  after an element draw.
    procedure OT_Step
@@ -16586,6 +16811,27 @@ procedure Vector_Check is
             Step_Us => (if Drawing then Draw_End_Us else Clock_Us) - Now_Us, Sched => Sched);
       end if;
    end OT_Step;
+
+   --  The records of each state's list that some step has needed.
+   Record_Needed : array (Adaflight.OSD_Task.Task_State, Adaflight.OSD_Task.Record_List'Range) of Boolean :=
+     (others => (others => False));
+
+   --  Every record of every state's list was needed by some step.
+   procedure Check_Record_Lists is
+      use Adaflight.OSD_Task;
+   begin
+      for S in Task_State loop
+         for K in Record_List'Range loop
+            if Records_Of (S) (K) /= None then
+               if not Record_Needed (S, K) then
+                  Put_Line ("no step of " & Task_State'Image (S) & " needed "
+                            & Input_Record'Image (Records_Of (S) (K)));
+               end if;
+               Record_Int ("osdrecords.needed", 1, Boolean'Pos (Record_Needed (S, K)));
+            end if;
+         end loop;
+      end loop;
+   end Check_Record_Lists;
 
    procedure Check_OSD_Task_Line is
       use Adaflight.OSD_Task;
@@ -16732,6 +16978,28 @@ procedure Vector_Check is
             begin
                OT_Step (Twin, C, Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)),
                         Interfaces.Unsigned_32 (Int (5)), Answers, Twin_Sched, Fresh_Draw, Fresh);
+               for Skipped in 0 .. Record_List'Last loop
+                  declare
+                     use type Adaflight.OSD_Warnings.Reports;
+                     use type Adaflight.Scheduler.State;
+                     Lean       : OSD := OT_OSD;
+                     Lean_Sched : Adaflight.Scheduler.State := OT_Sched;
+                     Lean_C     : Context := Records_Only (OT_OSD, C, Skipped);
+                     Lean_Ops   : Ops;
+                     Same       : Boolean;
+                  begin
+                     OT_Step (Lean, Lean_C, Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)),
+                              Interfaces.Unsigned_32 (Int (5)), Answers, Lean_Sched, Fresh_Draw, Lean_Ops);
+                     Same := Lean = Twin and then Lean_Sched = Twin_Sched and then Lean_Ops.Count = Fresh.Count
+                       and then Lean_Ops.List (1 .. Fresh.Count) = Fresh.List (1 .. Fresh.Count)
+                       and then Lean_Ops.Reported = Fresh.Reported;
+                     if Skipped = 0 then
+                        Record_Int (Name & ".records", 1, Boolean'Pos (Same));
+                     elsif not Same then
+                        Record_Needed (OT_OSD.State, Skipped) := True;
+                     end if;
+                  end;
+               end loop;
             end;
             OT_Step (OT_OSD, C, Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)),
                      Interfaces.Unsigned_32 (Int (5)), Answers, OT_Sched, D, O);
@@ -45928,9 +46196,11 @@ begin
    Run (Dir & "/osdrender3.csv", "osdrender3");
    Run (Dir & "/osdwp.csv", "osdwp");
    Run (Dir & "/osdwarnel.csv", "osdwarnel");
+   Check_Group_Lists;
    Run (Dir & "/osddraw.csv", "osddraw");
    Run (Dir & "/osdspec.csv", "osdspec");
    Run (Dir & "/osdtask.csv", "osdtask");
+   Check_Record_Lists;
    Run (Dir & "/mavtlm.csv", "mavtlm");
    Run (Dir & "/mavcmd.csv", "mavcmd");
    Run (Dir & "/jetitlm.csv", "jetitlm");

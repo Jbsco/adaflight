@@ -69,6 +69,13 @@ package Adaflight.OSD_Draw with SPARK_Mode is
 
    function Render_Pending (Cy : Cycle) return Boolean is (Cy.Pending_Foreground or else Cy.Pending_Background);
 
+   --  Whether a next draw has an element, and which.
+   function Has_Next (Cy : Cycle; A : Adaflight.OSD_Elements.Active_List) return Boolean is
+     (Cy.Active_Number < A.Count);
+   function Next_Item (Cy : Cycle; A : Adaflight.OSD_Elements.Active_List) return Item is
+     (A.Items (Cy.Active_Number + 1))
+     with Pre => Has_Next (Cy, A);
+
    --  What the renderers read: the settings, the readings, the warnings'
    --  settings and readings, and whether the craft name messages are on.
    type Context is record
