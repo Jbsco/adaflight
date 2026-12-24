@@ -70,6 +70,7 @@ package body Adaflight.STM32.Pilot is
          Arm_Settings.Launch_Wing := True;
          Arm_Settings.Altitude_Control := False;
          Arm_Settings.Position_Control := False;
+         Arm_Settings.Heading_Control := False;
          Arm_Settings.Rescue_Available := False;
       end if;
       declare
@@ -87,6 +88,7 @@ package body Adaflight.STM32.Pilot is
       RC_Config := Adaflight.Config_Runtime.RC_Config_Of
         (Config.Rx_Config, Config.Rc_Controls_Config, Config.Control_Rate_Profiles (R), Config.Pid_Config, Sample,
          Config.Flight3_D_Config, Runtime_Features);
+      Adaflight.RC_Command.Set_Stick_Scales (RC, RC_Config);
       PID := Adaflight.Config_Runtime.PID_Profile_Of (Config.Pid_Profiles (P));
       AP_Deadband := Natural'Min (500, Natural (Config.Autopilot_Config.Stick_Deadband));
       if Config.Mixer_Config.Mixer_Mode in
@@ -103,15 +105,17 @@ package body Adaflight.STM32.Pilot is
       Adaflight.STM32.DShot_Output.Set_Loop_Time (Adaflight.DShot_Command.Loop_Time_Us (Loop_Time));
    end Configure;
 
-   procedure Init (Config : Adaflight.Config_Groups.Configuration; Runtime_Features : Interfaces.Unsigned_32;
-                   F : Facts) is
+   procedure Init is
    begin
-      Configure (Config, Runtime_Features, F);
       Adaflight.Arming.Init (Arm, Arm_Settings, Conds);
       M := (others => <>);
       Adaflight.Modes.Analyze (M, Conds);
-      Adaflight.RC_Command.Init (RC, RC_Config, Runtime);
    end Init;
+
+   procedure Reload_RC_Commands is
+   begin
+      Adaflight.RC_Command.Reload (RC, RC_Config, Runtime);
+   end Reload_RC_Commands;
 
    procedure Reload_Modes (Config : Adaflight.Config_Groups.Configuration) is
    begin
@@ -301,6 +305,9 @@ package body Adaflight.STM32.Pilot is
    function Box_Active (B : Adaflight.Modes.Box) return Boolean is (Adaflight.Modes.Is_Active (M, B));
 
    function Box_Configured (B : Adaflight.Modes.Box) return Boolean is (Adaflight.Modes.Condition_Present (Conds, B));
+
+   function Heading_Hold_Configured return Boolean is
+     (Arm_Settings.Heading_Control and then Box_Configured (Adaflight.Modes.Mag));
 
    function Command (Ch : Adaflight.RC_Command.Channel) return Float is (RC.Command (Ch));
 

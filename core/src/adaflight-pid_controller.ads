@@ -244,6 +244,16 @@ package Adaflight.PID_Controller with SPARK_Mode, Pure is
    --  Prepares the controller from a profile and its runtime constants.
    procedure Init (S : out State; P : Profile; R : Runtime);
 
+   --  Filters and the chirp's sweep start over from changed settings while the
+   --  controller runs; its terms, its modes and a wing's airspeed stay.
+   procedure Restart_Filters (S : in out State; P : Profile; R : Runtime);
+
+   --  A changed cutoff on the running relax filter, which keeps its value.
+   procedure Set_Relax_Cutoff (S : in out State; R : Runtime);
+
+   --  The chirp series starts over at its first axis.
+   procedure Restart_Chirp_Series (S : in out State);
+
    --  The throttle-side terms the mixer refreshes every loop: the
    --  anti-gravity throttle derivative and the TPA factor, from the throttle
    --  or, for a fixed wing in a wing build, from the airspeed; a wing build
@@ -253,6 +263,10 @@ package Adaflight.PID_Controller with SPARK_Mode, Pure is
 
    --  The airspeed back to rest, as the wing launch arms.
    procedure Reset_TPA_Speed (S : in out State);
+
+   --  Every I term back to zero, as a launch control trigger asks.
+   procedure Reset_Iterm (S : in out State)
+     with Post => (for all A in Axis => S.Data (A).I = 0.0);
 
    procedure Set_Stabilisation (S : in out State; Enabled : Boolean);
 
@@ -269,6 +283,13 @@ package Adaflight.PID_Controller with SPARK_Mode, Pure is
                             then S.Acro_Trainer_Axis_State = (Roll .. Pitch => 0));
 
    function Crash_Recovery_Active (S : State) return Boolean is (S.In_Crash_Recovery);
+
+   --  Whether anti gravity raises the I terms of roll and pitch above the
+   --  level from which the OSD shows it. Outside launch control yaw clears
+   --  the accelerator in every loop, so this reads the value saved before
+   --  the axis loop.
+   function Anti_Gravity_Active (S : State; R : Runtime) return Boolean is
+     (S.Taps.Iterm_Accelerator > R.Anti_Gravity_Osd_Cutoff);
 
    --  Motor output shaped so that thrust grows with the command, and the
    --  inverse applied to the base throttle so hover is preserved.

@@ -33,7 +33,9 @@ with Adaflight.Board;
 with Adaflight.Host_OLED;
 package body Adaflight.STM32.I2C is
    use type Interfaces.Unsigned_8;
+   use type Interfaces.Unsigned_16;
    Running : array (Bus) of Boolean := (others => False);
+   Failed  : Interfaces.Unsigned_16 := 0;
    Chip_Address : constant Byte := 16#76#;
    --  An MS4525 pitot at its default address: a fresh frame at 10 to 90 percent of its pressure range plus a
    --  quarter, and a temperature count of 1023. When ADAFLIGHT_PITOT_STEP names a count, the frames after that
@@ -128,6 +130,8 @@ package body Adaflight.STM32.I2C is
 
    function Started (B : Bus) return Boolean is (Running (B));
 
+   function Errors return Interfaces.Unsigned_16 is (Failed);
+
    function Answers (B : Bus; Address : Byte) return Boolean is
      (B = I2C1 and then Running (B)
       and then ((Address = Chip_Address and then not LPS_Model and then not QMP_Model
@@ -141,10 +145,19 @@ package body Adaflight.STM32.I2C is
                 or else Address = Pitot_Address
                 or else (Address = Adaflight.Host_OLED.Address and then Adaflight.Host_OLED.On)));
 
+   --  A device addressed on a started bus: one that is not there fails the transfer.
+   procedure Call (B : Bus; Address : Byte; OK : out Boolean) is
+   begin
+      OK := Answers (B, Address);
+      if Running (B) and then not OK then
+         Failed := Failed + 1;
+      end if;
+   end Call;
+
    procedure Read (B : Bus; Address : Byte; Register : Byte; Data : out Byte_Array; OK : out Boolean) is
    begin
       Data := (others => 0);
-      OK := Answers (B, Address);
+      Call (B, Address, OK);
       if not OK then
          return;
       end if;
@@ -265,7 +278,7 @@ package body Adaflight.STM32.I2C is
 
    procedure Write (B : Bus; Address : Byte; Register : Byte; Value : Byte; OK : out Boolean) is
    begin
-      OK := Answers (B, Address);
+      Call (B, Address, OK);
       if OK and then Address = Adaflight.Host_OLED.Address then
          Adaflight.Host_OLED.Write (Register, Value);
       elsif OK and then Address = MS_Address and then B085_Model then
