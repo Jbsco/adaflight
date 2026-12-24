@@ -3900,6 +3900,7 @@ package body Adaflight.STM32.Flight is
       end if;
       Sel.Rate_Profile := Natural'Min (3, Natural (Config.System_Config.Active_Rate_Profile));
       Sel.Battery_Profile := Natural'Min (2, Natural (Config.System_Config.Active_Battery_Profile));
+      Sel.OSD_Profile := Natural (Config.Osd_Config.Osd_Profile_Index);
       Sel.LED_Profile := Natural'Min (2, Natural (Config.Led_Strip_Config.Ledstrip_Profile));
       Sel.LED_Brightness := Natural (Config.Led_Strip_Config.Ledstrip_Brightness);
       Rate_Was := Sel.Rate_Profile;
@@ -3943,6 +3944,10 @@ package body Adaflight.STM32.Flight is
       end if;
       if Result.Battery_Reinit then
          Change_Battery_Profile;
+      end if;
+      if Result.OSD_Profile_Change then
+         Config.Osd_Config.Osd_Profile_Index := Unsigned_8 (Sel.OSD_Profile);
+         Adaflight.STM32.OSD.Change_Profile (Config.Osd_Config.Osd_Profile_Index);
       end if;
       if Result.Beep_Requests > 0 then
          Confirmation_Beeps (Result.Beeps);
