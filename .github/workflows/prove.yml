@@ -14,9 +14,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # A pull request proves the units whose sources it changed and the units that
-  # depend on a specification it changed, in as many shards as their source
-  # needs for a shard to stay within one of the nightly run's.
+  # A pull request proves units whose sources it changed and units that depend
+  # on a specification it changed. Their source sets how many shards prove them,
+  # six at most: one for each sixth of a nightly shard's share of core source.
   select:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
