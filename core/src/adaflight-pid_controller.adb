@@ -54,9 +54,31 @@ package body Adaflight.PID_Controller with SPARK_Mode is
    procedure Init (S : out State; P : Profile; R : Runtime) is
    begin
       S := (others => <>);
-      PID_Filters.Init (S.Filters, P, R);
-      Init_Chirp (S, R);
+      Restart_Filters (S, P, R);
    end Init;
+
+   procedure Restart_Filters (S : in out State; P : Profile; R : Runtime) is
+   begin
+      PID_Filters.Init (S.Filters, P, R);
+      S.Angle_Yaw_Setpoint := 0.0;
+      S.SPA := (others => 1.0);
+      Init_Chirp (S, R);
+   end Restart_Filters;
+
+   procedure Set_Relax_Cutoff (S : in out State; R : Runtime) is
+      K : constant Unit_Interval := Filters.PT1_Gain (Float (R.Iterm_Relax_Cutoff), R.Dt);
+   begin
+      for A in Axis loop
+         Filters.PT1_Update_Cutoff (S.Filters.Windup (A), K);
+      end loop;
+   end Set_Relax_Cutoff;
+
+   procedure Restart_Chirp_Series (S : in out State) is
+   begin
+      S.Chirp.Repeats_Remaining := 0;
+      S.Chirp.Active_Axis := Roll;
+      S.Chirp.Series_Finished := False;
+   end Restart_Chirp_Series;
 
    procedure Set_Stabilisation (S : in out State; Enabled : Boolean) is
    begin
@@ -227,6 +249,18 @@ package body Adaflight.PID_Controller with SPARK_Mode is
    begin
       S.Wing_Speed := 0.0;
    end Reset_TPA_Speed;
+
+   -----------------
+   -- Reset_Iterm --
+   -----------------
+
+   procedure Reset_Iterm (S : in out State) is
+   begin
+      for A in Axis loop
+         S.Data (A).I := 0.0;
+         pragma Loop_Invariant (for all B in Axis'First .. A => S.Data (B).I = 0.0);
+      end loop;
+   end Reset_Iterm;
 
    --  A wing's setpoint outside the level modes, scaled by the S term's
    --  factor over the TPA factor. The S factor never exceeds the TPA

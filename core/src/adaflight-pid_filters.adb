@@ -130,12 +130,8 @@ package body Adaflight.PID_Filters with SPARK_Mode is
          PT1_Init (S.Yaw_P_Lowpass, PT1_Gain (Float (P.Yaw_Lowpass_Hz), R.Dt));
       end if;
       PT1_Init (S.Throttle_Boost, PT1_Gain (Float (P.Throttle_Boost_Cutoff), R.Dt));
-      if R.Iterm_Relax /= Off then
-         for A in Axis loop
-            PT1_Init (S.Windup (A), PT1_Gain (Float (R.Iterm_Relax_Cutoff), R.Dt));
-         end loop;
-      end if;
       for A in Axis loop
+         PT1_Init (S.Windup (A), PT1_Gain (Float (R.Iterm_Relax_Cutoff), R.Dt));
          PT2_Init (S.D_Max_Range (A), PT2_Gain (D_Max_Range_Hz, R.Dt));
          PT2_Init (S.D_Max_Lowpass (A), PT2_Gain (D_Max_Lowpass_Hz, R.Dt));
       end loop;
@@ -210,22 +206,21 @@ package body Adaflight.PID_Filters with SPARK_Mode is
          Cutoff := Float'Max (Dynamic_Throttle (Throttle) * Float (R.Dyn_LPF_Max), Float (R.Dyn_LPF_Min));
       end if;
       Cutoff := Constrain_F (Cutoff, 0.0, 2300.0);
-      case R.Dyn_LPF_Filter is
-         when None => null;
-         when PID_Config.PT1 =>
+      case S.Lowpass1 (Axis'First).Kind is
+         when PID_Profile.PT1 =>
             for A in Axis loop
                PT1_Update_Cutoff (S.Lowpass1 (A).P1, PT1_Gain (Cutoff, R.Dt));
             end loop;
-         when PID_Config.SVF =>
+         when PID_Profile.SVF =>
             Cutoff := Float'Min (Cutoff, 0.475 / R.Dt);
             for A in Axis loop
                SVF_Lowpass_Update (S.Lowpass1 (A).S, Cutoff, R.Dt);
             end loop;
-         when PID_Config.PT2 =>
+         when PID_Profile.PT2 =>
             for A in Axis loop
                PT2_Update_Cutoff (S.Lowpass1 (A).P2, PT2_Gain (Cutoff, R.Dt));
             end loop;
-         when PID_Config.PT3 =>
+         when PID_Profile.PT3 =>
             for A in Axis loop
                PT3_Update_Cutoff (S.Lowpass1 (A).P3, PT3_Gain (Cutoff, R.Dt));
             end loop;

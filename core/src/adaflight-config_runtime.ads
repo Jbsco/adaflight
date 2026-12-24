@@ -645,6 +645,7 @@ private
       Rescue_Min_Sats            => Natural (Rescue.Min_Sats),
       Altitude_Control           => True,
       Position_Control           => True,
+      Heading_Control            => True,
       Plane_Mixer                => Mixer.Mixer_Mode in 8 | 14,
       Telemetry_Feature          => (Features and Config_Fix.Feature_Telemetry) /= 0,
       Launch_Wing                => False,

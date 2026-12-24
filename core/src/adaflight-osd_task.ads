@@ -103,6 +103,29 @@ package Adaflight.OSD_Task with SPARK_Mode is
      (Adaflight.OSD_Draw.Context_Valid (C.Draw) and then C.Spec_Settings.Min_Cell /= C.Spec_Settings.Max_Cell
       and then C.Date.Month in 1 .. 12);
 
+   --  The records of the context that the flight fills for a step, with None
+   --  to fill a list: Date is the date with its zone, and Pilot the drawing
+   --  group that a background shows.
+   type Input_Record is
+     (None, Page_Inputs, Readings, Page, Alarm_Inputs, Element_Inputs, Spec_Inputs, Date, Pilot);
+   subtype Flight_Record is Input_Record range Page_Inputs .. Pilot;
+   type Record_List is array (1 .. 3) of Input_Record;
+
+   --  The records that a state's step reads. Every step reads whether the
+   --  craft is armed, in Page_Inputs. A draw reads its element's groups
+   --  too, and the warnings element its own inputs.
+   function Records_Of (S : Task_State) return Record_List is
+     (case S is
+         when Init => (Element_Inputs, Date, Pilot),
+         when Process_Stats_1 => (Page_Inputs, Readings, None),
+         when Refresh_Stats => (Page, Date, None),
+         when Process_Stats_2 | Process_Stats_3 => (Page_Inputs, None, None),
+         when Update_Alarms => (Alarm_Inputs, None, None),
+         when Update_Canvas => (Page_Inputs, Element_Inputs, Pilot),
+         when Refresh_Prearm => (Spec_Inputs, None, None),
+         when Idle | Check | Draw_Element | Display_Element | Update_Heartbeat | Commit | Transfer =>
+           (None, None, None));
+
    type State_Times is array (Task_State) of Unsigned_16;
    type Element_Times is array (0 .. Adaflight.OSD_Elements.Max_Active) of Unsigned_32;
 
@@ -136,14 +159,23 @@ package Adaflight.OSD_Task with SPARK_Mode is
    procedure Update_Check
      (O : in out OSD; C : Context; Now_Us : Unsigned_32; Transfer_In_Progress : Boolean; Due : out Boolean);
 
-   --  One state of the update. The clock reads Clock_Us during the call and
-   --  Draw_End_Us after an element draw. A draw sets its own clocks in C.
-   --  Draw_List is work space for a draw.
+   --  One state of the update, with the clock's reading for what it shows. A
+   --  draw sets its own clocks in C. Draw_List is work space for a draw.
+   --  Timed is True when Record_Times is due for this step.
    procedure Update
-     (O : in out OSD; C : in out Context; Now_Us, Clock_Us, Draw_End_Us : Unsigned_32; Answers : Display_Answers;
-      Sched : in out Adaflight.Scheduler.State; Draw_List : in out Adaflight.OSD_Draw.Ops; Result : in out Ops)
+     (O : in out OSD; C : in out Context; Now_Us, Clock_Us : Unsigned_32; Answers : Display_Answers;
+      Sched : in out Adaflight.Scheduler.State; Draw_List : in out Adaflight.OSD_Draw.Ops; Result : in out Ops;
+      Timed : out Boolean)
      with Pre  => Context_Valid (C) and then Adaflight.OSD_Spec.Valid (O.Spec)
-                  and then O.Render.ESC_Motor < Unsigned_8 (C.Draw.Inputs.Motors),
+                  and then O.Render.ESC_Motor < Unsigned_8 (C.Draw.Inputs.Motors.Count),
           Post => Context_Valid (C);
+
+   --  The times of a step that began in state From, with element Element on
+   --  turn: Draw_Us for a draw with the readings it took, and Step_Us for
+   --  the whole step. The scheduler gets the next step's expected time.
+   procedure Record_Times
+     (O : in out OSD; From : Task_State; Element : Natural; Draw_Us, Step_Us : Unsigned_32;
+      Sched : in out Adaflight.Scheduler.State)
+     with Pre => Element <= Adaflight.OSD_Elements.Max_Active;
 
 end Adaflight.OSD_Task;
