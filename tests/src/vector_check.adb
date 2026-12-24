@@ -33278,6 +33278,10 @@ procedure Vector_Check is
       Failures := Failures + 1;
    end Check_Config_Codec_Line;
 
+   --  The reference build of these vectors limits bidirectional DShot below the second overclock level.
+   function Below_Overclock (C : Adaflight.Config_Groups.Configuration) return Boolean is
+     (Interfaces."<" (C.System_Config.Cpu_Overclock, 2));
+
    --  The reference's configuration fix over a perturbed configuration: the
    --  input as its bytes that differ from the reset configuration's, the
    --  scripted gyro rate, motor count and timers, then the bytes the fix
@@ -33347,6 +33351,8 @@ procedure Vector_Check is
          H.Default_RX_Feature := Fix.Feature_RX_SPI;
       end if;
       H.Servos := Str (1) /= "fixns";
+      --  "fixad" limits bidirectional DShot at every overclock level, "fixnd" never.
+      H.Limits_DShot_Telemetry := Str (1) = "fixad" or else (Str (1) /= "fixnd" and then Below_Overclock (C));
       for T in H.Timers'Range loop
          H.Timers (T) := Fix.Timer_Kind'Val (Natural (T) mod 3);
       end loop;
@@ -34440,6 +34446,7 @@ procedure Vector_Check is
                   B.From_Telemetry := Integer (MSP_Board.Source) = MSP_Telemetry;
                   Ctx := (Control             => B,
                           Gyro_Sample_Rate_Hz => MSP_Gyro_Rate,
+                          Limits_DShot_Telemetry => Below_Overclock (CLI_Config),
                           Log                 => MSP_Log,
                           Loop_Time           => MSP_Loop_Time,
                           Motors              => MSP_Motors,
@@ -34883,6 +34890,7 @@ procedure Vector_Check is
                B.From_Telemetry := Integer (MSP_Board.Source) = MSP_Telemetry;
                Ctx := (Control             => B,
                        Gyro_Sample_Rate_Hz => MSP_Gyro_Rate,
+                       Limits_DShot_Telemetry => Below_Overclock (CLI_Config),
                        Log                 => MSP_Log,
                        Loop_Time           => MSP_Loop_Time,
                        Motors              => MSP_Motors,
@@ -42549,6 +42557,7 @@ procedure Vector_Check is
    BBR_Counts : Adaflight.DShot.Read_Counts;
    BBR_Q      : Adaflight.DShot.Qualities;
    BBR_D      : Adaflight.DShot.Edge_Decoder;
+   BBR_Inputs : Adaflight.DShot_Bitbang.Port_Samples := (others => (others => 0));
    BBR_Ports  : Adaflight.DShot_Bitbang.Port_Inputs;
    BBR_Dbg    : Adaflight.Debug.State;
 
@@ -42587,7 +42596,7 @@ procedure Vector_Check is
          BBR_Ports (P).Count := D.Sample_Count (Values (0));
          BBR_Ports (P).Aborted := Values (1) /= 0;
          for J in B.Input_Buffer'Range loop
-            BBR_Ports (P).Buffer (J) := Interfaces.Unsigned_16 (Values (2 + J));
+            BBR_Inputs (P) (J) := Interfaces.Unsigned_16 (Values (2 + J));
          end loop;
       end loop;
       for M in D.Motor_Index loop
@@ -42598,7 +42607,7 @@ procedure Vector_Check is
       if Int (7) /= 0 and then (for some P in 0 .. B.Port_Total (Int (6)) - 1 => BBR_Ports (P).Aborted) then
          Adaflight.DShot_Debug.Record_Timeout (BBR_Dbg);
       end if;
-      B.Read_Replies (BBR_T, BBR_Counts, BBR_Q, BBR_D, BBR_Ports, B.Port_Total (Int (6)), Motors,
+      B.Read_Replies (BBR_T, BBR_Counts, BBR_Q, BBR_D, BBR_Inputs, BBR_Ports, B.Port_Total (Int (6)), Motors,
                       D.Motor_Total (Int (5)), Int (7) /= 0, Commands, Interfaces.Unsigned_32 (Int (8)),
                       Interfaces.Unsigned_32 (Int (9)));
       Adaflight.DShot_Debug.Record_Read (BBR_Dbg, BBR_Counts);

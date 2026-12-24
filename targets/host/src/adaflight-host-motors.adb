@@ -311,14 +311,9 @@ package body Adaflight.STM32.Motors is
    procedure Update_Init is null;
    procedure Telemetry_Wait (Ports : in out Adaflight.DShot_Bitbang.Port_Inputs) is null;
 
-   procedure Port_Samples
-     (Ports : in out Adaflight.DShot_Bitbang.Port_Inputs; Used : out Adaflight.DShot_Bitbang.Port_Total;
-      Pins : out Adaflight.DShot_Bitbang.Motor_Pins; Configured : out Adaflight.DShot.Motor_Total)
-   is
-      pragma Unreferenced (Ports);
-   begin
-      Used := 0;
-      Pins := (others => <>);
-      Configured := 0;
-   end Port_Samples;
+   procedure Read_Replies
+     (T : in out Adaflight.DShot.Telemetry; Counts : in out Adaflight.DShot.Read_Counts;
+      Q : in out Adaflight.DShot.Qualities; D : in out Adaflight.DShot.Edge_Decoder;
+      Ports : in out Adaflight.DShot_Bitbang.Port_Inputs; Commands : Adaflight.DShot.Command_List;
+      Now_Us : Adaflight.DShot.Time_Us; Now_Ms : Adaflight.DShot.Time_Ms) is null;
 end Adaflight.STM32.Motors;

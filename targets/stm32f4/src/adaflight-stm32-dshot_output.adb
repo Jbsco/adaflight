@@ -20,8 +20,8 @@ package body Adaflight.STM32.DShot_Output is
    Last      : array (Motor_Index) of Interfaces.Unsigned_16 := (others => 0);
    Requests  : array (Motor_Index) of Boolean := (others => False);
    --  The motors' telemetry, its read counts and their reply quality, and
-   --  for the bit-banged driver the ports' samples with their aborted waits
-   --  and the sample decoder's memory.
+   --  for the bit-banged driver the ports' aborted waits and the sample
+   --  decoder's memory.
    Telemetry_State : Adaflight.DShot.Telemetry;
    Read_Counts     : Adaflight.DShot.Read_Counts;
    Quality         : Adaflight.DShot.Qualities;
@@ -119,19 +119,14 @@ package body Adaflight.STM32.DShot_Output is
    --  The bit-banged read of the replies the ports sampled after the last
    --  frames.
    procedure Read_Ports is
-      Commands   : Adaflight.DShot.Command_List;
-      Used       : Adaflight.DShot_Bitbang.Port_Total;
-      Pins       : Adaflight.DShot_Bitbang.Motor_Pins;
-      Configured : Adaflight.DShot.Motor_Total;
-      Now_Ms     : constant Interfaces.Unsigned_32 := Adaflight.STM32.Time.Millis;
+      Commands : Adaflight.DShot.Command_List;
+      Now_Ms   : constant Interfaces.Unsigned_32 := Adaflight.STM32.Time.Millis;
    begin
-      Adaflight.STM32.Motors.Port_Samples (Port_Inputs, Used, Pins, Configured);
       for M in Motor_Index loop
          Commands (M) := Get_Current (Queue, M);
       end loop;
-      Adaflight.DShot_Bitbang.Read_Replies
-        (Telemetry_State, Read_Counts, Quality, Decoder, Port_Inputs, Used, Pins, Configured,
-         Adaflight.STM32.Motors.Telemetry_On, Commands, Adaflight.STM32.Time.Micros, Now_Ms);
+      Adaflight.STM32.Motors.Read_Replies
+        (Telemetry_State, Read_Counts, Quality, Decoder, Port_Inputs, Commands, Adaflight.STM32.Time.Micros, Now_Ms);
       Adaflight.DShot_Debug.Record_Decode (Adaflight.STM32.Debug_Values.State, Decoder);
       Adaflight.DShot_Debug.Record_Read (Adaflight.STM32.Debug_Values.State, Read_Counts);
    end Read_Ports;

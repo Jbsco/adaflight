@@ -43,12 +43,14 @@ package Adaflight.DShot_Bitbang with SPARK_Mode is
    subtype Port_Total is Natural range 0 .. Max_Ports;
    subtype Input_Buffer is Adaflight.DShot.Samples (0 .. Adaflight.DShot.Max_Samples - 1);
 
-   --  A port's samples of its pins, the samples its stream took, and whether
-   --  the wait for them gave up.
+   --  Each port's samples of its pins.
+   type Port_Samples is array (Port_Index) of Input_Buffer;
+
+   --  The samples a port's stream took, and whether the wait for them gave
+   --  up.
    type Port_Input is record
       Count   : Adaflight.DShot.Sample_Count := Adaflight.DShot.Max_Samples;
       Aborted : Boolean := False;
-      Buffer  : Input_Buffer := (others => 0);
    end record;
    type Port_Inputs is array (Port_Index) of Port_Input;
 
@@ -67,9 +69,10 @@ package Adaflight.DShot_Bitbang with SPARK_Mode is
    --  for processing and the used ports' marks clear.
    procedure Read_Replies
      (T : in out Adaflight.DShot.Telemetry; Counts : in out Adaflight.DShot.Read_Counts;
-      Q : in out Adaflight.DShot.Qualities; D : in out Adaflight.DShot.Edge_Decoder; Ports : in out Port_Inputs;
-      Used_Ports : Port_Total; Motors : Motor_Pins; Count : Adaflight.DShot.Motor_Total; Use_Telemetry : Boolean;
-      Commands : Adaflight.DShot.Command_List; Now_Us : Adaflight.DShot.Time_Us; Now_Ms : Adaflight.DShot.Time_Ms)
+      Q : in out Adaflight.DShot.Qualities; D : in out Adaflight.DShot.Edge_Decoder; Samples : Port_Samples;
+      Ports : in out Port_Inputs; Used_Ports : Port_Total; Motors : Motor_Pins; Count : Adaflight.DShot.Motor_Total;
+      Use_Telemetry : Boolean; Commands : Adaflight.DShot.Command_List; Now_Us : Adaflight.DShot.Time_Us;
+      Now_Ms : Adaflight.DShot.Time_Ms)
      with Global => null,
           Post   => (if Use_Telemetry
                      then T.State = Adaflight.DShot.Not_Processed

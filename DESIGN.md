@@ -18617,6 +18617,45 @@ temperature and gyro registers in one transfer: 4,000 over 4,000 gyro task runs.
 within 1 ms. With receive requests cut while reads ran, and with data ready stopped, that gyro went on by polled reads
 with fresh values.
 
+## D1015. Bidirectional DShot limit by processor family (2026-12-23)
+
+With `dshot_bidir` on, the configuration check changes DSHOT600 to DSHOT300. With a gyro above 4 kHz it also raises
+`pid_process_denom` to at least 2, since STM32F4 and STM32F7 have little time to read each ESC reply before a next frame
+at 8 kHz. adaflight applied that limit on every processor. STM32H7 and AT32F435 boards ran bidirectional DShot at
+DSHOT300 and half their gyro's rate, whatever a user set. Betaflight does not limit either of them.
+
+`Limits_DShot_Telemetry` now says whether a board's processor has this limit. The memory generator writes it with the
+board's clocks: true for STM32F4 and STM32F7, false for STM32H7 and AT32F435. The configuration check reads it at start.
+MSP messages that store the advanced and filter configuration run the same check, and read it from their board context.
+
+On an STM32F405, Betaflight lifts the limit at 216 MHz and above, which a user selects with `cpu_overclock`. That
+setting changes no clock in adaflight: an STM32F405 runs at 168 MHz at each level, so it keeps the limit. An STM32F446
+also runs at 168 MHz (D919) and keeps it, where Betaflight has no limit.
+
+Vectors of the configuration check now include a processor that has the limit at every overclock level and one that
+never has it. Those of the filter configuration message draw an overclock level before each message. No STM32H7 or
+AT32F435 board was measured with bidirectional DShot at 8 kHz.
+
+## D1016. DShot reply samples without end interrupt (2026-12-23)
+
+With bidirectional DShot, the bit-banged driver raised two interrupts for each port group and motor update: one at a
+frame's end and one at the end of its reply samples. That second interrupt ended a wait, turned the group's DMA request
+off and cleared its stream's flags. Each update then copied 140 samples of every port before it decoded them.
+
+The end of a group's samples now raises no interrupt. A wait before each update reads the stream's transfer complete
+flag, and the update that sends the next frames turns the request off, stops that stream and clears its flags. Streams
+write two sample sets in turn, and `DShot_Bitbang.Read_Replies` decodes replies from the set filled last, where a stream
+wrote it. While a group still sends a frame or takes samples, the set before that one is read.
+
+A Mini Magnum 2 (STM32F405) ran bidirectional DSHOT300 at an 8 kHz gyro rate and a 4 kHz PID loop with no ESC connected,
+twice with each image. CPU load went from 79 and 80 % to 74 % in both runs, and mean PID task time from 94 and 95 us to
+89 and 87 us.
+
+In a test image each motor pin answered frames with the levels of an ESC reply. Before and after this change, that board
+read the four speeds that were sent: 120,000, 150,000, 200,000 and 240,000 eRPM. It read about thirty replies for each
+motor after a start and none later. Over twelve starts, 58 of 1,494 replies failed their checksum before and 50 of 1,473
+after.
+
 ## D1017. Large temporary records off main stack (2026-12-23)
 
 An STM32F405 image keeps 36 KB of its 128 KB main RAM for one stack. Few procedures need that much: those with a copy

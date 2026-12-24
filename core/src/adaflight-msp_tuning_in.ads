@@ -63,10 +63,11 @@ package Adaflight.MSP_Tuning_In with SPARK_Mode is
    Max_Request : constant := MSP_Write_Plans.Max_Request;
 
    --  One in message on the configuration; the gyro's checks read the gyro's
-   --  sample rate.
+   --  sample rate and whether the processor limits bidirectional DShot.
    procedure Process
      (C : in out Configuration; Command : Interfaces.Unsigned_16; Request : Byte_Array;
-      Gyro_Sample_Rate_Hz : Config_Fix.Gyro_Rate; R : out Result; E : out Effects)
+      Gyro_Sample_Rate_Hz : Config_Fix.Gyro_Rate; Limits_DShot_Telemetry : Boolean; R : out Result;
+      E : out Effects)
      with Pre  => Handles (Command) and then Profiles_Valid (C) and then Request'Length <= Max_Request,
           Post => (if R = Error then C = C'Old and then E = No_Effects);
 

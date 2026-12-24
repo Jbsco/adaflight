@@ -7,4 +7,6 @@ package Adaflight.STM32.Clocks is
    --  The smallest default of the PID loop's divider of the gyro rate. The
    --  host has room for the loop at the gyro rate.
    PID_Denom_Floor : constant := 1;
+   --  Whether bidirectional DShot runs at DShot300 at most and at half an 8 kHz gyro rate.
+   Limits_DShot_Telemetry : constant Boolean := True;
 end Adaflight.STM32.Clocks;

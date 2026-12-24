@@ -136,6 +136,8 @@ package Adaflight.MSP_Processor with SPARK_Mode is
       --  board's gyro count, which some settings need above one.
       Wing                : Boolean := False;
       Gyros               : Positive := 1;
+      --  Whether the processor limits bidirectional DShot, which the gyro's checks read.
+      Limits_DShot_Telemetry : Boolean := True;
       Motor_Outputs       : MSP_Motor_In.Motor_Count := 0;
       Passthrough_Open    : Boolean := False;
    end record;

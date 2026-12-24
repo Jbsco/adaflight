@@ -46,16 +46,17 @@ package Adaflight.Config_Fix with SPARK_Mode is
    subtype Gyro_Rate is Unsigned_32 range 0 .. 32_000;
 
    --  The hardware the fix reads: the gyro's sample rate, zero before the
-   --  gyro starts, the motors in use, the timer behind each pin, the
-   --  receiver feature the fix sets when none is, and whether the build has
-   --  servos.
+   --  gyro starts, whether the processor limits bidirectional DShot, the
+   --  motors in use, the timer behind each pin, the receiver feature the fix
+   --  sets when none is, and whether the build has servos.
    type Hardware is record
-      Gyro_Sample_Rate_Hz : Gyro_Rate := 0;
-      Motors              : Motor_Count := 0;
-      Timers              : Pin_Timers := (others => No_Timer);
-      UDP_Receiver        : Boolean := False;
-      Default_RX_Feature  : Unsigned_32 := Feature_RX_Serial;
-      Servos              : Boolean := Adaflight.Servo_Build.Enabled;
+      Gyro_Sample_Rate_Hz    : Gyro_Rate := 0;
+      Limits_DShot_Telemetry : Boolean := True;
+      Motors                 : Motor_Count := 0;
+      Timers                 : Pin_Timers := (others => No_Timer);
+      UDP_Receiver           : Boolean := False;
+      Default_RX_Feature     : Unsigned_32 := Feature_RX_Serial;
+      Servos                 : Boolean := Adaflight.Servo_Build.Enabled;
    end record;
 
    --  A port setting outside the serial map's identifiers stands for this
@@ -104,7 +105,8 @@ package Adaflight.Config_Fix with SPARK_Mode is
    --  The gyro's checks: filter cutoffs past their limits, the PID loop or
    --  the motor update rate held to what the motor protocol runs, and the
    --  profile selections and waypoint count past their counts.
-   procedure Fix_Gyro (C : in out Configuration; Gyro_Sample_Rate_Hz : Gyro_Rate);
+   procedure Fix_Gyro
+     (C : in out Configuration; Gyro_Sample_Rate_Hz : Gyro_Rate; Limits_DShot_Telemetry : Boolean);
 
    --  Every check in order. The runtime feature mask starts as the
    --  configuration's on a load and follows every feature change.
