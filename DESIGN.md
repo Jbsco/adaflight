@@ -18855,6 +18855,30 @@ no bytes at once, and a serial device that is gone refuses a write of no bytes.
 The host smoke stopped its image as soon as a restore returned, with its store written or not. It now waits until that
 image ends by itself. Its new cases are a store that cannot be written and a restore for each row of this table.
 
+## D1023. Shorter filter loops (2026-12-24)
+
+State variable filters clamp two new states and an output to signal bounds at each step. Each value had its own
+comparison. `Saturation.Saturate_Each` now compares the sum of their magnitudes with that bound once. Where that sum
+is past it, or where a value is no number, each value is clamped as before. Bins of the sliding transform clamp both
+parts of a spectrum value this way.
+
+Three further changes make those loops shorter:
+
+- Dynamic notches run up to their count, where each of seven possible notches was asked for.
+- Harmonic notches have a step written out for each axis.
+- Components of notches, bins and twiddle factors are `aliased`. GNAT otherwise tells GCC that nothing takes a
+  component's address, and a loop over such records then computes each address anew.
+
+`Saturate_Each`'s contract states its result by `Clamped`, the clamp of one value, and a check compares the two for
+values at a bound, one step past it and far past it. A host comparison ran old and new filters and transform over
+inputs in range and over words of any pattern, not-a-numbers included, with the same bits from both. Recorded vectors
+pass unchanged.
+
+On a Mini Magnum 2 (OMNIBUSF4) at 8 kHz without telemetry, filter task mean time goes from 22.6 to 20.4 µs and PID
+task mean time from 50.6 to 50.4 µs. With bidirectional DShot at 4 kHz, where harmonic notches follow each motor,
+filter task mean time goes from 53.4 to 45.4 µs. Under Renode (D1037), each gyro sample costs 4,042 instructions
+against 4,209. Code past sector 0 goes from 760,936 to 761,072 bytes.
+
 ## D1024. Timer channel off before its direction changes (2026-12-24)
 
 Bidirectional DShot on timers sent one frame after power-up and none after it. To read a reply, each motor's timer
