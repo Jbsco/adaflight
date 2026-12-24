@@ -11,6 +11,7 @@ package body Adaflight.Battery with SPARK_Mode is
    Stable_Max_Delta         : constant := 10;
    Stable_Bits_Total        : constant := 11;
    Stable_Bits_Threshold    : constant := 10;
+   Stable_Window            : constant := 2 ** (Stable_Bits_Total + 1) - 1;
    Max_Auto_Detect_Cells    : constant := 8;
    LVC_Affect_Time_Us       : constant := 10_000_000;
    ESC_Age_Max              : constant := 10;
@@ -72,7 +73,7 @@ package body Adaflight.Battery with SPARK_Mode is
    end Count_To_Centiamps;
 
    function Voltage_Is_Stable (S : State) return Boolean is
-      Window : constant Unsigned_16 := S.Voltage.Stable_Bits and (2 ** (Stable_Bits_Total + 1) - 1);
+      Window : constant Unsigned_16 := S.Voltage.Stable_Bits and Stable_Window;
       Count  : Natural := 0;
    begin
       for Bit in 0 .. Stable_Bits_Total loop
@@ -88,6 +89,15 @@ package body Adaflight.Battery with SPARK_Mode is
      ((S.Voltage.Display_Filtered >= C.Not_Present_Cell_Voltage
        and then S.Voltage.Display_Filtered <= C.Max_Cell_Voltage)
       or else S.Voltage.Display_Filtered > C.Not_Present_Cell_Voltage * 2);
+
+   --  Which batteries read the filtered voltage: none, one of a single cell,
+   --  or one of several.
+   type Battery_Range is (No_Battery, One_Cell, Several_Cells);
+
+   function Range_Of (S : State; C : Settings) return Battery_Range is
+     (if not Voltage_From_Battery (S, C) then No_Battery
+      elsif S.Voltage.Display_Filtered <= C.Max_Cell_Voltage then One_Cell
+      else Several_Cells);
 
    ----------
    -- Init --
@@ -120,6 +130,8 @@ package body Adaflight.Battery with SPARK_Mode is
    procedure Update_Voltage (S : in out State; C : Settings; Raw : ADC_Count; Now_Ms : Time_Ms;
                              Meters : Meter_Inputs := No_Meters)
    is
+      Before       : constant Centivolts := S.Voltage.Display_Filtered;
+      Range_Before : constant Battery_Range := Range_Of (S, C);
    begin
       case C.Voltage_Meter is
          when Analog =>
@@ -151,9 +163,13 @@ package body Adaflight.Battery with SPARK_Mode is
          when None =>
             S.Voltage := (others => <>);
       end case;
-      --  The stability record: a jump beyond the delta clears the current
-      --  period's bit and resets the reference, and each period shifts in a
-      --  stable bit.
+      --  The stability record: a voltage that rises into the range of one
+      --  cell or of several starts it again, a jump beyond the delta clears
+      --  the current period's bit and resets the reference, and each period
+      --  shifts in a stable bit.
+      if S.Voltage.Display_Filtered > Before and then Range_Of (S, C) not in No_Battery | Range_Before then
+         S.Voltage.Stable_Bits := 0;
+      end if;
       if abs (Integer (S.Voltage.Stable_Prev_Filtered) - Integer (S.Voltage.Display_Filtered)) > Stable_Max_Delta then
          S.Voltage.Stable_Prev_Filtered := S.Voltage.Display_Filtered;
          S.Voltage.Stable_Bits := S.Voltage.Stable_Bits and not 1;
@@ -274,36 +290,56 @@ package body Adaflight.Battery with SPARK_Mode is
       S.MSP_mAh := mAh;
    end Set_MSP_Current;
 
+   --  The forced cell count, or the one that the voltage at the pack's
+   --  connection suggests.
+   function Counted (S : State; C : Settings) return Cell_Count is
+     (if C.Force_Cell_Count /= 0 then C.Force_Cell_Count
+      else Natural'Min (S.Connect_Voltage / C.Max_Cell_Voltage + 1, Max_Auto_Detect_Cells));
+
+   --  The warning and critical voltages of the cell count, and each less the
+   --  hysteresis.
+   procedure Set_Thresholds (S : in out State; C : Settings)
+     with Global => null
+   is
+      Warning_V  : constant Unsigned_16 := Unsigned_16 (S.Cells) * Unsigned_16 (C.Warning_Cell_Voltage);
+      Critical_V : constant Unsigned_16 := Unsigned_16 (S.Cells) * Unsigned_16 (C.Min_Cell_Voltage);
+      Hysteresis : constant Unsigned_16 := Unsigned_16 (C.Hysteresis);
+   begin
+      S.Warning_Voltage := Centivolts (Warning_V);
+      S.Critical_Voltage := Centivolts (Critical_V);
+      S.Warning_Hysteresis := (if Warning_V > Hysteresis then Centivolts (Warning_V - Hysteresis) else 0);
+      S.Critical_Hysteresis := (if Critical_V > Hysteresis then Centivolts (Critical_V - Hysteresis) else 0);
+   end Set_Thresholds;
+
    ---------------------
    -- Update_Presence --
    ---------------------
 
    procedure Update_Presence (S : in out State; C : Settings; Events : out Presence_Events) is
-      Stable : constant Boolean := Voltage_Is_Stable (S);
+      Stable   : constant Boolean := Voltage_Is_Stable (S);
+      --  One counted cell at a voltage of several: a USB supply was counted
+      --  before the battery came. Several at one cell's voltage through a
+      --  whole window: a USB supply took a battery's place.
+      Outdated : constant Boolean :=
+        C.Force_Cell_Count = 0
+        and then ((S.Cells = 1 and then Range_Of (S, C) = Several_Cells)
+                  or else (S.Cells > 1 and then Range_Of (S, C) = One_Cell
+                           and then (S.Voltage.Stable_Bits and Stable_Window) = Stable_Window));
    begin
       Events := (others => <>);
-      if (S.Voltage_State = Not_Present or else S.Voltage_State = Init)
+      if (S.Voltage_State = Not_Present or else S.Voltage_State = Init or else Outdated)
         and then Voltage_From_Battery (S, C) and then Stable
       then
          S.Voltage_State := OK;
          S.Consumption_State := OK;
-         if C.Force_Cell_Count /= 0 then
-            S.Cells := C.Force_Cell_Count;
-         else
-            S.Cells := Natural'Min (S.Voltage.Display_Filtered / C.Max_Cell_Voltage + 1, Max_Auto_Detect_Cells);
+         S.Connect_Voltage := S.Voltage.Display_Filtered;
+         S.Cells := Counted (S, C);
+         if C.Force_Cell_Count = 0 then
             Events.Detected_Cells := S.Cells;
          end if;
          Events.Connected := True;
-         declare
-            Warning_V  : constant Unsigned_16 := Unsigned_16 (S.Cells) * Unsigned_16 (C.Warning_Cell_Voltage);
-            Critical_V : constant Unsigned_16 := Unsigned_16 (S.Cells) * Unsigned_16 (C.Min_Cell_Voltage);
-            Hysteresis : constant Unsigned_16 := Unsigned_16 (C.Hysteresis);
-         begin
-            S.Warning_Voltage := Centivolts (Warning_V);
-            S.Critical_Voltage := Centivolts (Critical_V);
-            S.Warning_Hysteresis := (if Warning_V > Hysteresis then Centivolts (Warning_V - Hysteresis) else 0);
-            S.Critical_Hysteresis := (if Critical_V > Hysteresis then Centivolts (Critical_V - Hysteresis) else 0);
-         end;
+         Set_Thresholds (S, C);
+         S.LVC_Enabled := False;
          S.LVC_Percentage := 100;
          S.LVC_Start_Us := 0;
       elsif S.Voltage_State /= Not_Present and then Stable and then not Voltage_From_Battery (S, C) then
@@ -317,6 +353,22 @@ package body Adaflight.Battery with SPARK_Mode is
          S.Watt_Hours := 0.0;
       end if;
    end Update_Presence;
+
+   --------------------
+   -- Change_Profile --
+   --------------------
+
+   procedure Change_Profile (S : in out State; C : Settings) is
+   begin
+      if S.Voltage_State = Not_Present or else S.Voltage_State = Init then
+         return;
+      end if;
+      S.Cells := Counted (S, C);
+      Set_Thresholds (S, C);
+      if S.Voltage.Display_Filtered > S.Warning_Voltage then
+         S.LVC_Enabled := False;
+      end if;
+   end Change_Profile;
 
    --------------------------
    -- Percentage_Remaining --
@@ -402,29 +454,34 @@ package body Adaflight.Battery with SPARK_Mode is
                S.Consumption_State := OK;
             end if;
          end;
+      elsif S.Cells > 0 then
+         S.Consumption_State := OK;
       end if;
       --  The low voltage cutoff ramps the throttle limit over ten seconds.
       if C.LVC_Percentage < 100 then
          if S.Voltage_State = Critical and then not S.LVC_Enabled then
             S.LVC_Enabled := True;
             S.LVC_Start_Us := Now_Us;
-            S.LVC_Percentage := 100;
          end if;
          if S.LVC_Enabled then
             declare
                Since : constant Integer_32 := Clock.Elapsed (Now_Us, S.LVC_Start_Us);
             begin
                if Since < LVC_Affect_Time_Us then
-                  --  Held to the percent range, which the reference's byte leaves
-                  --  only when the clock wraps during the ramp.
+                  --  Never more than the share left, from which a cutoff on
+                  --  its way back up goes on.
                   S.LVC_Percentage :=
-                    Percent (Interfaces.Integer_64'Max (0, Interfaces.Integer_64'Min (100,
+                    Percent (Interfaces.Integer_64'Max (0, Interfaces.Integer_64'Min
+                     (Interfaces.Integer_64 (S.LVC_Percentage),
                       100 - Interfaces.Integer_64 (Since) * Interfaces.Integer_64 (100 - C.LVC_Percentage)
                             / LVC_Affect_Time_Us)));
                else
                   S.LVC_Percentage := C.LVC_Percentage;
                end if;
             end;
+         elsif S.LVC_Percentage < 100 then
+            --  One percent a call, so that thrust does not jump.
+            S.LVC_Percentage := S.LVC_Percentage + 1;
          end if;
       end if;
       S.Overall := Battery_State'Max (S.Voltage_State, S.Consumption_State);

@@ -667,13 +667,25 @@ package body Adaflight.STM32.OSD is
       return N;
    end Name_Of;
 
-   procedure Configure (C : Adaflight.Config_Groups.Configuration; Version : String) is
-      O        : Adaflight.Config_Groups.Osd_Config_Record renames C.Osd_Config;
+   procedure Take_Profiles (C : Adaflight.Config_Groups.Configuration) is
       Rate     : constant Natural := Natural'Min (3, Natural (C.System_Config.Active_Rate_Profile));
       PID      : constant Natural := Natural'Min (3, Natural (C.System_Config.Pid_Profile_Index));
       Bat      : constant Natural := Natural'Min (2, Natural (C.System_Config.Active_Battery_Profile));
       Min_Cell : constant Unsigned_16 := C.Battery_Profiles (Bat).Vbatmincellvoltage;
       Max_Cell : constant Unsigned_16 := C.Battery_Profiles (Bat).Vbatmaxcellvoltage;
+   begin
+      Context.Draw.Inputs.Min_Cell := Min_Cell;
+      Context.Draw.Inputs.Max_Cell := (if Max_Cell = Min_Cell then Min_Cell + 1 else Max_Cell);
+      Context.Spec_Settings := Adaflight.Config_Runtime.OSD_Spec_Settings_Of
+        (C.Mixer_Config, C.Motor_Config, C.Control_Rate_Profiles (Rate), C.Pid_Profiles (PID),
+         C.Battery_Profiles (Bat));
+      if Context.Spec_Settings.Min_Cell = Context.Spec_Settings.Max_Cell then
+         Context.Spec_Settings.Max_Cell := Context.Spec_Settings.Min_Cell + 1;
+      end if;
+   end Take_Profiles;
+
+   procedure Configure (C : Adaflight.Config_Groups.Configuration; Version : String) is
+      O : Adaflight.Config_Groups.Osd_Config_Record renames C.Osd_Config;
    begin
       Keep_Settings (C);
       Context.Device := Kind;
@@ -692,15 +704,8 @@ package body Adaflight.STM32.OSD is
         Adaflight.Config_Runtime.OSD_Render_Settings_Of (O, C.Vtx_Settings_Config, C.Osd_Nav_Map_Config);
       Context.Draw.Warn_Settings := Adaflight.Config_Runtime.OSD_Warnings_Settings_Of (O);
       Context.Draw.Craft_Name_Messages := O.Osd_Craftname_Msgs /= 0;
-      Context.Draw.Inputs.Min_Cell := Min_Cell;
-      Context.Draw.Inputs.Max_Cell := (if Max_Cell = Min_Cell then Min_Cell + 1 else Max_Cell);
       Context.Draw.Inputs.Rescue_Min_Sats := C.Gps_Rescue_Config.Min_Sats;
-      Context.Spec_Settings := Adaflight.Config_Runtime.OSD_Spec_Settings_Of
-        (C.Mixer_Config, C.Motor_Config, C.Control_Rate_Profiles (Rate), C.Pid_Profiles (PID),
-         C.Battery_Profiles (Bat));
-      if Context.Spec_Settings.Min_Cell = Context.Spec_Settings.Max_Cell then
-         Context.Spec_Settings.Max_Cell := Context.Spec_Settings.Min_Cell + 1;
-      end if;
+      Take_Profiles (C);
       Context.Page.Units :=
         (if O.Units <= Adaflight.OSD_Format.Unit_System'Pos (Adaflight.OSD_Format.Unit_System'Last)
          then Adaflight.OSD_Format.Unit_System'Val (O.Units) else Adaflight.OSD_Format.Metric);
@@ -723,6 +728,11 @@ package body Adaflight.STM32.OSD is
    begin
       Visual_Beeper_On := True;
    end Set_Visual_Beeper;
+
+   procedure Suppress_Stats (Value : Boolean) is
+   begin
+      Task_Data.Page.Suppress_Stats := Value;
+   end Suppress_Stats;
 
    procedure Set_Plan (Plan : Adaflight.Flight_Plan.Plan) is
       Nav : Adaflight.OSD_Nav_Map.Inputs renames Context.Draw.Inputs.Nav;

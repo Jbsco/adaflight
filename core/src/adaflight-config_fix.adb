@@ -2,6 +2,7 @@ with Adaflight.Maths;
 with Adaflight.Mixer_Init;
 with Adaflight.OSD_Task;
 with Adaflight.Sensor_Alignment;
+with Adaflight.Timer_Tables;
 
 package body Adaflight.Config_Fix with SPARK_Mode is
 
@@ -675,6 +676,19 @@ package body Adaflight.Config_Fix with SPARK_Mode is
             and Supported);
       end if;
    end Fix_Features;
+
+   function Timers_Of (Entries : Timer_Io_Config_Record_List_21) return Pin_Timers is
+      Timers  : Pin_Timers := (others => No_Timer);
+      Channel : Natural;
+   begin
+      --  The last entry first, so that a pin's first one stays.
+      for E of reverse Entries loop
+         Channel := Timer_Tables.By_Tag_And_Index (E.Io_Tag, Natural (E.Index));
+         Timers (E.Io_Tag) :=
+           (if Channel = 0 then No_Timer elsif Timer_Tables.Channel (Channel).N then N_Channel else Normal_Channel);
+      end loop;
+      return Timers;
+   end Timers_Of;
 
    --  A beeper frequency without a timer, beeper and beacon flags past the
    --  allowed modes and a beacon tone past the five beacons are reset.
