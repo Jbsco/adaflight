@@ -12,8 +12,9 @@
 --  names a setting up to a zero byte, with a 16-bit offset after it, and the
 --  reply is the length of the setting's description, then the description
 --  from the offset: its parameter group, its type with its range, values or
---  lengths, and its default.
+--  lengths, and its value after a reset on the board.
 with Interfaces;
+with Adaflight.Board_Info;
 with Adaflight.Bytes; use Adaflight.Bytes;
 with Adaflight.CLI_Text;
 with Adaflight.Config_Groups; use Adaflight.Config_Groups;
@@ -70,8 +71,8 @@ package Adaflight.MSP_CLI_Setting with SPARK_Mode is
    --  An empty request or one of more than 128 bytes is an error without a
    --  reply, and one naming no setting an error whose reply is a zero length.
    procedure Setting_Info
-     (C : Configuration; Request : Byte_Array; Ports : Port_List; Wing : Boolean; Gyros : Positive;
-      R : out Result; Reply : out Info_Reply)
+     (C : Configuration; Board : Board_Info.State; Request : Byte_Array; Ports : Port_List; Wing : Boolean;
+      Gyros : Positive; R : out Result; Reply : out Info_Reply)
      with Pre  => Request'Length <= Max_Request and then Ports'Length <= Serial_Feature_Map.Max_Ports
                   and then Valid_Profiles (C),
           Post => (if R = Error then Reply.Length <= 2);

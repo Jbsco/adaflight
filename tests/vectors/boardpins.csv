@@ -951,6 +951,7 @@ boardtimer,18,1,1,MOTOR1_PIN,1,1
 boardtimer,18,2,2,MOTOR2_PIN,1,2
 boardtimer,18,3,3,MOTOR3_PIN,2,3
 boardtimer,18,4,4,MOTOR4_PIN,2,4
+boardaxis,18,DEFAULT_ALIGN_BOARD_YAW,-45
 boardpin,19,ADC_CURR_PIN,PA3
 boardpin,19,ADC_VBAT_PIN,PC4
 boardpin,19,BEEPER_PIN,PB10
@@ -2994,6 +2995,7 @@ boardtimer,60,2,2,MOTOR2_PIN,1,2
 boardtimer,60,3,3,MOTOR3_PIN,2,3
 boardtimer,60,4,4,MOTOR4_PIN,2,4
 boardtimer,60,5,5,GYRO_1_CLKIN_PIN,1,-1
+boardaxis,60,DEFAULT_ALIGN_BOARD_YAW,-45
 boardpin,61,ADC_CURR_PIN,PC1
 boardpin,61,ADC_VBAT_PIN,PC0
 boardpin,61,BEEPER_PIN,PC9
@@ -3039,6 +3041,7 @@ boardtimer,61,2,2,MOTOR2_PIN,1,2
 boardtimer,61,3,3,MOTOR3_PIN,2,3
 boardtimer,61,4,4,MOTOR4_PIN,2,4
 boardtimer,61,5,5,GYRO_1_CLKIN_PIN,2,-1
+boardaxis,61,DEFAULT_ALIGN_BOARD_YAW,45
 boardpin,62,ADC_CURR_PIN,PC2
 boardpin,62,ADC_EXTERNAL1_PIN,PC1
 boardpin,62,ADC_RSSI_PIN,PC5
@@ -3697,6 +3700,7 @@ boardtimer,74,5,5,PB1,2,0
 boardtimer,74,6,6,PA10,1,0
 boardtimer,74,7,7,PB4,1,0
 boardtimer,74,8,8,PB3,1,0
+boardaxis,75,YAW_MOTORS_REVERSED,1
 boardpin,78,ADC_CURR_PIN,PC3
 boardpin,78,ADC_VBAT_PIN,PC1
 boardpin,78,BEEPER_PIN,PC13
@@ -3838,6 +3842,7 @@ boardtimer,80,1,1,PC9,2,0
 boardtimer,80,2,2,PB0,2,0
 boardtimer,80,3,3,PB1,2,0
 boardtimer,80,4,4,PB6,1,0
+boardaxis,80,DEFAULT_ALIGN_BOARD_YAW,-45
 boardpin,81,ADC_CURR_PIN,PA1
 boardpin,81,ADC_VBAT_PIN,PA0
 boardpin,81,BEEPER_PIN,PC15
@@ -3875,6 +3880,7 @@ boardtimer,81,1,1,PB6,1,0
 boardtimer,81,2,2,PB7,1,1
 boardtimer,81,3,3,PA3,1,2
 boardtimer,81,4,4,PB1,2,3
+boardaxis,81,DEFAULT_ALIGN_BOARD_YAW,-45
 boardpin,82,ADC_CURR_PIN,PC3
 boardpin,82,ADC_VBAT_PIN,PC1
 boardpin,82,BEEPER_PIN,PC13
@@ -3973,6 +3979,7 @@ boardtimer,83,4,4,RX_PPM_PIN,1,-1
 boardtimer,83,5,5,LED_STRIP_PIN,1,4
 boardtimer,83,6,6,GYRO_1_CLKIN_PIN,1,-1
 boardtimer,83,7,7,BEEPER_PIN,1,-1
+boardaxis,83,DEFAULT_ALIGN_BOARD_YAW,90
 boardpin,84,ADC_CURR_PIN,PB1
 boardpin,84,ADC_VBAT_PIN,PB0
 boardpin,84,BEEPER_PIN,PB2
@@ -4974,6 +4981,7 @@ boardtimer,104,8,8,PB7,1,0
 boardtimer,104,9,9,PC8,2,0
 boardtimer,104,10,10,PC9,2,0
 boardtimer,104,11,11,PA8,1,-1
+boardaxis,104,ENABLE_BMI270_ALIGN_AS_ICM,1
 boardpin,105,ADC_CURR_PIN,PA4
 boardpin,105,ADC_VBAT_PIN,PA0
 boardpin,105,BARO_CS_PIN,PA13
@@ -5014,6 +5022,7 @@ boardtimer,105,4,4,PB1,2,0
 boardtimer,105,5,5,PB6,1,0
 boardtimer,105,6,6,PB7,1,0
 boardtimer,105,7,7,PB10,1,0
+boardaxis,105,ENABLE_BMI270_ALIGN_AS_ICM,1
 boardpin,106,ADC_CURR_PIN,PC0
 boardpin,106,ADC_RSSI_PIN,PC2
 boardpin,106,ADC_VBAT_PIN,PC1
@@ -5069,6 +5078,7 @@ boardtimer,106,8,8,PC8,1,8
 boardtimer,106,9,9,PH3,1,-1
 boardtimer,106,10,10,PH2,1,-1
 boardtimer,106,11,11,PC5,1,-1
+boardaxis,106,ENABLE_BMI270_ALIGN_AS_ICM,1
 boardpin,107,ADC_CURR_PIN,PC0
 boardpin,107,ADC_RSSI_PIN,PC2
 boardpin,107,ADC_VBAT_PIN,PC1
@@ -5124,6 +5134,7 @@ boardtimer,107,8,8,PC8,1,8
 boardtimer,107,9,9,PH3,1,-1
 boardtimer,107,10,10,PH2,1,-1
 boardtimer,107,11,11,PC5,1,-1
+boardaxis,107,ENABLE_BMI270_ALIGN_AS_ICM,1
 boardpin,108,ADC_CURR_PIN,PC0
 boardpin,108,ADC_RSSI_PIN,PC2
 boardpin,108,ADC_VBAT_PIN,PC1
@@ -5180,6 +5191,7 @@ boardtimer,108,8,8,PB6,1,0
 boardtimer,108,9,9,PB7,1,0
 boardtimer,108,10,10,PC8,2,1
 boardtimer,108,11,11,PC9,2,0
+boardaxis,108,ENABLE_BMI270_ALIGN_AS_ICM,1
 boardpin,109,ADC_CURR_PIN,PC0
 boardpin,109,ADC_RSSI_PIN,PC2
 boardpin,109,ADC_VBAT_PIN,PC1
@@ -5231,6 +5243,7 @@ boardtimer,109,6,6,PC8,2,1
 boardtimer,109,7,7,PC9,2,0
 boardtimer,109,8,8,PA0,2,0
 boardtimer,109,9,9,PB0,2,-1
+boardaxis,109,ENABLE_BMI270_ALIGN_AS_ICM,1
 boardpin,110,ADC_CURR_PIN,PC0
 boardpin,110,ADC_RSSI_PIN,PC5
 boardpin,110,ADC_VBAT_PIN,PC1
@@ -5307,6 +5320,7 @@ boardtimer,110,11,11,PC9,1,-1
 boardtimer,110,12,12,PB8,1,-1
 boardtimer,110,13,13,PB9,1,-1
 boardtimer,110,14,14,PE9,1,8
+boardaxis,110,ENABLE_BMI270_ALIGN_AS_ICM,1
 boardpin,111,ADC_CURR_PIN,PC0
 boardpin,111,ADC_RSSI_PIN,PC5
 boardpin,111,ADC_VBAT_PIN,PC1
@@ -5383,6 +5397,7 @@ boardtimer,111,11,11,PD15,1,-1
 boardtimer,111,12,12,PE5,1,-1
 boardtimer,111,13,13,PE6,1,-1
 boardtimer,111,14,14,PB0,2,8
+boardaxis,111,ENABLE_BMI270_ALIGN_AS_ICM,1
 boardpin,112,ADC_AIRS_PIN,PC4
 boardpin,112,ADC_CURR_PIN,PC0
 boardpin,112,ADC_EXTERNAL1_PIN,ADC_AIRS_PIN
@@ -5469,6 +5484,7 @@ boardtimer,112,11,11,PD15,1,-1
 boardtimer,112,12,12,PC8,2,-1
 boardtimer,112,13,13,PB7,1,-1
 boardtimer,112,14,14,PB0,2,8
+boardaxis,112,ENABLE_BMI270_ALIGN_AS_ICM,1
 boardpin,113,ADC_CURR_PIN,PC1
 boardpin,113,ADC_RSSI_PIN,PA0
 boardpin,113,ADC_VBAT_PIN,PC2
@@ -6963,6 +6979,7 @@ boardtimer,142,5,5,PC9,2,0
 boardtimer,142,6,6,PC8,2,0
 boardtimer,142,7,7,PA8,1,0
 boardtimer,142,8,8,PB8,1,0
+boardaxis,142,DEFAULT_ALIGN_BOARD_YAW,-45
 boardpin,143,ADC_CURR_PIN,PC1
 boardpin,143,ADC_RSSI_PIN,PC0
 boardpin,143,ADC_VBAT_PIN,PC2
@@ -7079,6 +7096,7 @@ boardtimer,144,7,7,PB5,1,7
 boardtimer,144,8,8,PA8,1,8
 boardtimer,144,9,9,PD12,1,-1
 boardtimer,144,10,10,PD13,1,-1
+boardaxis,144,DEFAULT_ALIGN_BOARD_YAW,-45
 boardpin,145,ADC_CURR_PIN,PC1
 boardpin,145,ADC_VBAT_PIN,PC0
 boardpin,145,BEEPER_PIN,PD14
@@ -9791,6 +9809,7 @@ boardtimer,200,6,6,MOTOR6_PIN,2,0
 boardtimer,200,7,7,MOTOR7_PIN,1,0
 boardtimer,200,8,8,MOTOR8_PIN,1,0
 boardtimer,200,9,9,LED_STRIP_PIN,1,0
+boardaxis,200,DEFAULT_ALIGN_BOARD_YAW,45
 boardpin,201,ADC_CURR_PIN,PC2
 boardpin,201,ADC_RSSI_PIN,PC5
 boardpin,201,ADC_VBAT_PIN,PC3
@@ -12026,6 +12045,7 @@ boardtimer,244,7,7,PB7,1,0
 boardtimer,244,8,8,PB1,2,0
 boardtimer,244,9,9,PB0,2,0
 boardtimer,244,10,10,PA1,1,0
+boardaxis,244,DEFAULT_ALIGN_BOARD_YAW,45
 boardpin,245,ADC_CURR_PIN,PC2
 boardpin,245,ADC_VBAT_PIN,PC3
 boardpin,245,BEEPER_PIN,PD7
@@ -12076,6 +12096,7 @@ boardtimer,245,3,3,PC9,2,0
 boardtimer,245,4,4,PA3,3,-1
 boardtimer,245,5,5,PD14,1,0
 boardtimer,245,6,6,PB1,2,-1
+boardaxis,245,DEFAULT_ALIGN_BOARD_YAW,45
 boardpin,246,ADC_CURR_PIN,PB0
 boardpin,246,ADC_VBAT_PIN,PB1
 boardpin,246,BEEPER_PIN,PA15
@@ -12388,6 +12409,7 @@ boardtimer,251,2,2,PB5,1,0
 boardtimer,251,3,3,PB6,1,0
 boardtimer,251,4,4,PB7,1,0
 boardtimer,251,5,5,PA8,1,0
+boardaxis,251,DEFAULT_ALIGN_BOARD_YAW,45
 boardpin,252,ADC_CURR_PIN,PC2
 boardpin,252,ADC_RSSI_PIN,PC0
 boardpin,252,ADC_VBAT_PIN,PC3
@@ -12481,6 +12503,7 @@ boardtimer,253,1,1,PA0,1,1
 boardtimer,253,2,2,PA1,1,2
 boardtimer,253,3,3,PA2,2,3
 boardtimer,253,4,4,PA3,2,4
+boardaxis,253,DEFAULT_ALIGN_BOARD_YAW,45
 boardpin,254,ADC_CURR_PIN,PC5
 boardpin,254,ADC_VBAT_PIN,PC4
 boardpin,254,BEEPER_PIN,PA15
@@ -13881,6 +13904,7 @@ boardtimer,282,3,3,SERVO2_PIN,2,-1
 boardtimer,282,4,4,SERVO3_PIN,2,-1
 boardtimer,282,5,5,SERVO4_PIN,2,-1
 boardtimer,282,6,6,LED_STRIP_PIN,1,0
+boardaxis,282,DEFAULT_MIXER,MIXER_FLYING_WING
 boardpin,283,ADC_CURR_PIN,PC2
 boardpin,283,ADC_RSSI_PIN,PC5
 boardpin,283,ADC_VBAT_PIN,PC3
@@ -14161,6 +14185,7 @@ boardtimer,288,2,2,MOTOR2_PIN,1,2
 boardtimer,288,3,3,MOTOR3_PIN,2,3
 boardtimer,288,4,4,MOTOR1_PIN,2,4
 boardtimer,288,5,5,CAMERA_CONTROL_PIN,1,-1
+boardaxis,288,DEFAULT_ALIGN_BOARD_YAW,-45
 boardpin,289,ADC_CURR_PIN,PC1
 boardpin,289,ADC_RSSI_PIN,PC5
 boardpin,289,ADC_VBAT_PIN,PC0
@@ -14430,6 +14455,8 @@ boardtimer,293,3,3,MOTOR4_PIN,2,3
 boardtimer,293,4,4,LED_STRIP_PIN,1,4
 boardtimer,293,5,5,BEEPER_PIN,2,-1
 boardtimer,293,6,6,GYRO_1_CLKIN_PIN,1,-1
+boardaxis,293,DEFAULT_ALIGN_BOARD_YAW,135
+boardaxis,293,ENABLE_BMI270_ALIGN_AS_ICM,1
 boardpin,294,ADC_CURR_PIN,PB0
 boardpin,294,ADC_VBAT_PIN,PB1
 boardpin,294,BEEPER_PIN,PA9
@@ -14462,6 +14489,7 @@ boardtimer,294,3,3,MOTOR4_PIN,2,3
 boardtimer,294,4,4,LED_STRIP_PIN,1,4
 boardtimer,294,5,5,BEEPER_PIN,2,-1
 boardtimer,294,6,6,GYRO_1_CLKIN_PIN,1,-1
+boardaxis,294,DEFAULT_ALIGN_BOARD_YAW,-45
 boardpin,295,ADC_CURR_PIN,PC2
 boardpin,295,ADC_RSSI_PIN,PC1
 boardpin,295,ADC_VBAT_PIN,PC0
@@ -15131,6 +15159,7 @@ boardtimer,308,2,2,MOTOR3_PIN,2,3
 boardtimer,308,3,3,MOTOR4_PIN,2,4
 boardtimer,308,4,4,LED_STRIP_PIN,1,0
 boardtimer,308,5,5,GYRO_1_CLKIN_PIN,2,-1
+boardaxis,308,DEFAULT_ALIGN_BOARD_YAW,45
 boardpin,309,ADC_CURR_PIN,PC1
 boardpin,309,ADC_RSSI_PIN,PC0
 boardpin,309,ADC_VBAT_PIN,PC2
@@ -15308,6 +15337,7 @@ boardtimer,311,9,9,PA3,3,-1
 boardtimer,311,10,10,PA2,3,-1
 boardtimer,311,11,9,PA1,2,-1
 boardtimer,311,12,10,PA0,2,-1
+boardaxis,311,DEFAULT_ALIGN_BOARD_YAW,-45
 boardpin,312,ADC_CURR_PIN,PC1
 boardpin,312,ADC_RSSI_PIN,PC0
 boardpin,312,ADC_VBAT_PIN,PC2
@@ -15362,6 +15392,7 @@ boardtimer,312,9,9,UART2_RX_PIN,3,-1
 boardtimer,312,10,10,UART2_TX_PIN,3,-1
 boardtimer,312,11,11,UART4_RX_PIN,2,0
 boardtimer,312,12,12,UART4_TX_PIN,2,0
+boardaxis,312,DEFAULT_MIXER,MIXER_Y6
 boardpin,313,ADC_CURR_PIN,PC1
 boardpin,313,ADC_RSSI_PIN,PC0
 boardpin,313,ADC_VBAT_PIN,PC2
@@ -15662,6 +15693,7 @@ boardtimer,318,2,2,MOTOR3_PIN,1,0
 boardtimer,318,3,3,MOTOR4_PIN,1,0
 boardtimer,318,4,4,LED_STRIP_PIN,1,0
 boardtimer,318,5,5,GYRO_1_CLKIN_PIN,1,-1
+boardaxis,318,DEFAULT_ALIGN_BOARD_YAW,45
 boardpin,319,ADC_CURR_PIN,PC1
 boardpin,319,ADC_VBAT_PIN,PC0
 boardpin,319,BEEPER_PIN,PE5
@@ -16598,6 +16630,7 @@ boardtimer,335,8,8,PE14,1,0
 boardtimer,335,9,9,PB6,1,0
 boardtimer,335,10,10,PB7,1,0
 boardtimer,335,11,11,PC9,2,0
+boardaxis,335,DEFAULT_ALIGN_BOARD_YAW,135
 boardpin,336,ADC_CURR_PIN,PC2
 boardpin,336,ADC_VBAT_PIN,PC1
 boardpin,336,BEEPER_PIN,PC15
@@ -17851,6 +17884,7 @@ boardtimer,360,1,1,PB6,1,0
 boardtimer,360,2,2,PB7,1,1
 boardtimer,360,3,3,PA3,1,2
 boardtimer,360,4,4,PA2,1,4
+boardaxis,360,DEFAULT_ALIGN_BOARD_YAW,-45
 boardpin,361,ADC_CURR_PIN,PB1
 boardpin,361,ADC_VBAT_PIN,PB0
 boardpin,361,BEEPER_PIN,PC15
@@ -18259,6 +18293,7 @@ boardtimer,368,7,7,PB5,1,7
 boardtimer,368,8,8,PA8,1,8
 boardtimer,368,9,9,PD12,1,-1
 boardtimer,368,10,10,PD13,1,-1
+boardaxis,368,DEFAULT_ALIGN_BOARD_YAW,-45
 boardpin,369,ADC_CURR_PIN,PC2
 boardpin,369,ADC_EXTERNAL1_PIN,PC1
 boardpin,369,ADC_RSSI_PIN,PC5
@@ -18389,6 +18424,7 @@ boardtimer,370,5,5,PB1,2,5
 boardtimer,370,6,6,PC8,2,6
 boardtimer,370,7,7,PC9,2,7
 boardtimer,370,8,8,PA8,1,14
+boardaxis,370,DEFAULT_ALIGN_BOARD_YAW,45
 boardpin,371,ADC_CURR_PIN,PC3
 boardpin,371,ADC_EXTERNAL1_PIN,PC0
 boardpin,371,ADC_VBAT_PIN,PC1
@@ -19203,6 +19239,7 @@ boardtimer,387,1,1,MOTOR1_PIN,1,1
 boardtimer,387,2,2,MOTOR2_PIN,1,2
 boardtimer,387,3,3,MOTOR3_PIN,2,3
 boardtimer,387,4,4,MOTOR4_PIN,2,4
+boardaxis,387,DEFAULT_ALIGN_BOARD_YAW,-45
 boardpin,388,ADC_CURR_PIN,PB1
 boardpin,388,ADC_VBAT_PIN,PB2
 boardpin,388,BEEPER_PIN,PB7
@@ -19240,6 +19277,7 @@ boardtimer,388,1,1,MOTOR1_PIN,1,1
 boardtimer,388,2,2,MOTOR2_PIN,1,2
 boardtimer,388,3,3,MOTOR3_PIN,2,3
 boardtimer,388,4,4,MOTOR4_PIN,2,4
+boardaxis,388,DEFAULT_ALIGN_BOARD_YAW,-45
 boardpin,389,ADC_CURR_PIN,PC1
 boardpin,389,ADC_RSSI_PIN,PC2
 boardpin,389,ADC_VBAT_PIN,PC0
@@ -19399,6 +19437,7 @@ boardtimer,392,2,2,PB1,2,0
 boardtimer,392,3,3,PB6,1,0
 boardtimer,392,4,4,PB7,1,0
 boardtimer,392,5,5,PA10,1,0
+boardaxis,392,DEFAULT_ALIGN_BOARD_YAW,45
 boardpin,393,ADC_CURR_PIN,PC1
 boardpin,393,ADC_RSSI_PIN,PC3
 boardpin,393,ADC_VBAT_PIN,PC2
@@ -21135,6 +21174,7 @@ boardtimer,426,3,3,PC9,2,0
 boardtimer,426,4,4,PA8,1,1
 boardtimer,426,5,5,PB8,1,0
 boardtimer,426,6,6,PB6,1,0
+boardaxis,426,YAW_MOTORS_REVERSED,1
 boardpin,427,BEEPER_PIN,PB1
 boardpin,427,FLASH_CS_PIN,PA15
 boardpin,427,GYRO_1_CS_PIN,PA4
@@ -21440,6 +21480,7 @@ boardtimer,434,1,1,PB6,1,0
 boardtimer,434,2,2,PB7,1,1
 boardtimer,434,3,3,PA3,1,2
 boardtimer,434,4,4,PB1,2,3
+boardaxis,434,DEFAULT_ALIGN_BOARD_YAW,-45
 boardpin,435,ADC_CURR_PIN,PC1
 boardpin,435,ADC_VBAT_PIN,PC2
 boardpin,435,BEEPER_PIN,PC15
@@ -21994,6 +22035,7 @@ boardtimer,444,2,2,PA3,1,1
 boardtimer,444,3,3,PA2,1,0
 boardtimer,444,4,4,PC8,2,0
 boardtimer,444,5,5,PB9,1,-1
+boardaxis,444,ENABLE_BMI270_ALIGN_AS_ICM,1
 boardpin,445,ADC_CURR_PIN,PC2
 boardpin,445,ADC_RSSI_PIN,PC1
 boardpin,445,ADC_VBAT_PIN,PC3
@@ -22947,6 +22989,7 @@ boardpin,466,UART0_RX_PIN,BOARD_U0RX
 boardpin,466,UART0_TX_PIN,BOARD_U0TX
 boardpin,466,UART1_RX_PIN,BOARD_U2RX
 boardpin,466,UART1_TX_PIN,BOARD_U2TX
+boardaxis,466,DEFAULT_ALIGN_BOARD_YAW,180
 boardpin,467,ADC_CURR_PIN,PC1
 boardpin,467,ADC_VBAT_PIN,PC0
 boardpin,467,BEEPER_PIN,PB2
@@ -23429,6 +23472,7 @@ boardtimer,475,6,6,PB1,2,0
 boardtimer,475,7,7,PA10,1,0
 boardtimer,475,8,8,PB4,1,0
 boardtimer,475,9,9,PB3,1,0
+boardaxis,475,DEFAULT_ALIGN_BOARD_YAW,-45
 boardpin,476,ADC_CURR_PIN,PC1
 boardpin,476,ADC_VBAT_PIN,PC0
 boardpin,476,BEEPER_PIN,PB2
@@ -23575,6 +23619,7 @@ boardtimer,478,6,6,PB1,2,0
 boardtimer,478,7,7,PA10,1,0
 boardtimer,478,8,8,PB4,1,0
 boardtimer,478,9,9,PB3,1,0
+boardaxis,478,DEFAULT_ALIGN_BOARD_YAW,-45
 boardpin,479,ADC_CURR_PIN,PB1
 boardpin,479,ADC_VBAT_PIN,PB0
 boardpin,479,BEEPER_PIN,PB9
@@ -24393,6 +24438,8 @@ boardtimer,494,2,2,PC7,2,1
 boardtimer,494,3,3,PC8,2,1
 boardtimer,494,4,4,PC9,2,0
 boardtimer,494,5,5,PB1,2,0
+boardaxis,494,DEFAULT_ALIGN_BOARD_PITCH,180
+boardaxis,494,DEFAULT_ALIGN_BOARD_YAW,90
 boardpin,495,ADC_CURR_PIN,PB1
 boardpin,495,ADC_VBAT_PIN,PB0
 boardpin,495,BEEPER_PIN,PB2
@@ -24493,6 +24540,7 @@ boardtimer,496,10,10,PA2,3,-1
 boardtimer,496,11,11,PA1,2,0
 boardtimer,496,12,12,PA0,2,0
 boardtimer,496,13,13,PB10,1,0
+boardaxis,496,DEFAULT_ALIGN_BOARD_YAW,135
 boardpin,497,ADC_CURR_PIN,PC1
 boardpin,497,ADC_RSSI_PIN,PC3
 boardpin,497,ADC_VBAT_PIN,PC2
@@ -24764,6 +24812,7 @@ boardtimer,501,5,5,PB7,1,0
 boardtimer,501,6,6,PC8,2,0
 boardtimer,501,7,7,PC9,2,-1
 boardtimer,501,8,8,PA8,1,-1
+boardaxis,501,DEFAULT_ALIGN_BOARD_YAW,45
 boardpin,502,ADC_CURR_PIN,PC1
 boardpin,502,ADC_RSSI_PIN,PC2
 boardpin,502,ADC_VBAT_PIN,PC0
@@ -25006,6 +25055,8 @@ boardtimer,506,3,3,PA8,1,0
 boardtimer,506,4,4,PA9,1,0
 boardtimer,506,5,5,PA10,1,0
 boardtimer,506,6,6,PB3,1,0
+boardaxis,506,DEFAULT_ALIGN_BOARD_ROLL,180
+boardaxis,506,DEFAULT_ALIGN_BOARD_YAW,90
 boardpin,507,ADC_CURR_PIN,PC3
 boardpin,507,ADC_RSSI_PIN,PC2
 boardpin,507,ADC_VBAT_PIN,PC1
@@ -25565,6 +25616,7 @@ boardtimer,517,3,3,MOTOR4_PIN,2,0
 boardtimer,517,4,4,LED_STRIP_PIN,1,1
 boardtimer,517,5,5,CAMERA_CONTROL_PIN,1,-1
 boardtimer,517,6,6,RX_PPM_PIN,2,-1
+boardaxis,517,DEFAULT_ALIGN_BOARD_YAW,45
 boardpin,518,ADC_CURR_PIN,PC2
 boardpin,518,ADC_VBAT_PIN,PC0
 boardpin,518,BEEPER_PIN,PD11
@@ -26429,6 +26481,7 @@ boardtimer,534,7,7,PC9,2,0
 boardtimer,534,8,8,PB3,1,0
 boardtimer,534,9,9,PA3,2,1
 boardtimer,534,10,10,PA8,1,1
+boardaxis,534,ENABLE_BMI270_ALIGN_AS_ICM,1
 boardpin,535,ADC_CURR_PIN,PC1
 boardpin,535,ADC_VBAT_PIN,PC2
 boardpin,535,BEEPER_PIN,PC15
@@ -26483,6 +26536,7 @@ boardtimer,535,7,7,PC9,2,0
 boardtimer,535,8,8,PB3,1,0
 boardtimer,535,9,9,PA3,2,1
 boardtimer,535,10,10,PA8,1,1
+boardaxis,535,ENABLE_BMI270_ALIGN_AS_ICM,1
 boardpin,536,ADC_CURR_PIN,PA0
 boardpin,536,ADC_VBAT_PIN,PA1
 boardpin,536,BEEPER_PIN,PA8
@@ -26523,6 +26577,7 @@ boardtimer,536,2,2,PB9,2,3
 boardtimer,536,3,3,PB6,2,4
 boardtimer,536,4,4,PB2,1,5
 boardtimer,536,5,5,PA8,1,-1
+boardaxis,536,DEFAULT_ALIGN_BOARD_YAW,315
 boardpin,537,ADC_CURR_PIN,PC2
 boardpin,537,ADC_VBAT_PIN,PC1
 boardpin,537,BEEPER_PIN,PD14
@@ -28190,6 +28245,7 @@ boardtimer,566,2,2,PB5,1,0
 boardtimer,566,3,3,PB6,1,0
 boardtimer,566,4,4,PB7,1,0
 boardtimer,566,5,5,PA8,1,0
+boardaxis,566,DEFAULT_ALIGN_BOARD_YAW,45
 boardpin,567,ADC_CURR_PIN,PC3
 boardpin,567,ADC_VBAT_PIN,PC1
 boardpin,567,BEEPER_PIN,PC13
@@ -28656,6 +28712,7 @@ boardtimer,576,1,1,PA8,1,0
 boardtimer,576,2,2,PA9,1,1
 boardtimer,576,3,3,PA10,1,2
 boardtimer,576,4,4,PA3,1,3
+boardaxis,576,DEFAULT_ALIGN_BOARD_YAW,315
 boardpin,577,ADC_CURR_PIN,PC1
 boardpin,577,ADC_VBAT_PIN,PC0
 boardpin,577,BEEPER_PIN,PC13
@@ -28714,6 +28771,8 @@ boardtimer,577,8,8,PA8,1,8
 boardtimer,577,9,9,PB7,1,-1
 boardtimer,577,10,10,PB8,2,-1
 boardtimer,577,11,11,PC5,1,-1
+boardaxis,577,DEFAULT_ALIGN_BOARD_ROLL,180
+boardaxis,577,DEFAULT_ALIGN_BOARD_YAW,90
 boardpin,578,ADC_CURR_PIN,PC1
 boardpin,578,ADC_EXTERNAL1_PIN,PC4
 boardpin,578,ADC_EXTERNAL2_PIN,PA4
@@ -29005,6 +29064,8 @@ boardtimer,581,8,8,PA8,1,8
 boardtimer,581,9,9,PB7,1,-1
 boardtimer,581,10,10,PB8,2,-1
 boardtimer,581,11,11,PC5,1,-1
+boardaxis,581,DEFAULT_ALIGN_BOARD_ROLL,180
+boardaxis,581,DEFAULT_ALIGN_BOARD_YAW,90
 boardpin,582,ADC_CURR_PIN,PC1
 boardpin,582,ADC_VBAT_PIN,PC0
 boardpin,582,BEEPER_PIN,PC13
@@ -29063,6 +29124,8 @@ boardtimer,582,8,8,PA8,1,8
 boardtimer,582,9,9,PB7,1,-1
 boardtimer,582,10,10,PB8,2,-1
 boardtimer,582,11,11,PC5,1,-1
+boardaxis,582,DEFAULT_ALIGN_BOARD_ROLL,180
+boardaxis,582,DEFAULT_ALIGN_BOARD_YAW,180
 boardpin,583,ADC_CURR_PIN,PA47
 boardpin,583,ADC_RSSI_PIN,PA40
 boardpin,583,ADC_VBAT_PIN,PA46
@@ -29337,6 +29400,7 @@ boardtimer,588,2,2,PB1,2,0
 boardtimer,588,3,3,PB6,1,0
 boardtimer,588,4,4,PB7,1,0
 boardtimer,588,5,5,PA10,1,0
+boardaxis,588,DEFAULT_ALIGN_BOARD_YAW,45
 boardpin,589,ADC_CURR_PIN,PC2
 boardpin,589,ADC_RSSI_PIN,PC3
 boardpin,589,ADC_VBAT_PIN,PC1
@@ -29563,6 +29627,7 @@ boardtimer,592,7,7,PB9,2,-1
 boardtimer,592,8,8,PA8,1,0
 boardtimer,592,9,9,PB7,1,0
 boardtimer,592,10,10,PC9,2,0
+boardaxis,592,DEFAULT_ALIGN_BOARD_YAW,-45
 boardpin,593,ADC_CURR_PIN,PC3
 boardpin,593,ADC_EXTERNAL1_PIN,PC0
 boardpin,593,ADC_RSSI_PIN,PC5
@@ -29946,6 +30011,7 @@ boardtimer,600,1,1,PC7,1,0
 boardtimer,600,2,2,PC8,2,0
 boardtimer,600,3,3,PC9,2,0
 boardtimer,600,4,4,PB6,1,0
+boardaxis,600,YAW_MOTORS_REVERSED,1
 boardpin,601,ADC_CURR_PIN,PB4
 boardpin,601,ADC_VBAT_PIN,PA0
 boardpin,601,BEEPER_PIN,PB6
@@ -30011,6 +30077,7 @@ boardtimer,602,6,6,PB10,1,0
 boardtimer,602,7,7,PA0,2,0
 boardtimer,602,8,8,PA2,2,0
 boardtimer,602,9,9,PA8,1,0
+boardaxis,602,YAW_MOTORS_REVERSED,1
 boardpin,603,ADC_CURR_PIN,PB4
 boardpin,603,ADC_VBAT_PIN,PA0
 boardpin,603,BEEPER_PIN,PB6
@@ -30036,6 +30103,8 @@ boardtimer,603,1,1,PB1,2,0
 boardtimer,603,2,2,PB10,1,0
 boardtimer,603,3,3,PB9,1,-1
 boardtimer,603,4,4,PA8,1,0
+boardaxis,603,DEFAULT_ALIGN_BOARD_ROLL,180
+boardaxis,603,YAW_MOTORS_REVERSED,1
 boardpin,604,ADC_CURR_PIN,PC1
 boardpin,604,ADC_RSSI_PIN,PB5
 boardpin,604,ADC_VBAT_PIN,PC0

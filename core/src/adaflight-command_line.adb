@@ -268,8 +268,9 @@ package body Adaflight.Command_Line with SPARK_Mode is
       end case;
    end Put_Range;
 
-   --  Whether a setting holds its default; a text compares its first byte.
-   function Equals_Default (C : Configuration; S : Setting; Profile : Natural) return Boolean
+   --  Whether a setting has its value of the reset configuration; a text
+   --  compares its first byte.
+   function Equals_Default (C, Fresh : Configuration; S : Setting; Profile : Natural) return Boolean
      with Pre => Profile < Profile_Count (S)
    is
       I : constant Info := Describe (S);
@@ -277,7 +278,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
       case I.How is
          when List =>
             for K in 0 .. Element_Count (S) - 1 loop
-               if Get (C, S, Profile, K) /= Get (Defaults, S, Profile, K) then
+               if Get (C, S, Profile, K) /= Get (Fresh, S, Profile, K) then
                   return False;
                end if;
             end loop;
@@ -285,12 +286,12 @@ package body Adaflight.Command_Line with SPARK_Mode is
          when Text =>
             declare
                T : constant String := Get_Text (C, S, Profile);
-               D : constant String := Get_Text (Defaults, S, Profile);
+               D : constant String := Get_Text (Fresh, S, Profile);
             begin
                return (if T'Length = 0 then D'Length = 0 else D'Length > 0 and then T (T'First) = D (D'First));
             end;
          when Direct | Lookup | Bitset | Identifier =>
-            return Get (C, S, Profile) = Get (Defaults, S, Profile);
+            return Get (C, S, Profile) = Get (Fresh, S, Profile);
       end case;
    end Equals_Default;
 
@@ -299,12 +300,14 @@ package body Adaflight.Command_Line with SPARK_Mode is
    ---------
 
    procedure Get
-     (Into : in out Output; C : Configuration; Command : String; Fragment : String; Ports : Port_List; Wing : Boolean;
-      Gyros : Positive)
+     (Into : in out Output; C : Configuration; Board : Board_Info.State; Command : String; Fragment : String;
+      Ports : Port_List; Wing : Boolean; Gyros : Positive)
    is
       P       : constant Profiles := Current (C);
       Matched : Boolean := False;
+      Fresh   : Configuration;
    begin
+      Config_Reset.Reset (Board, Wing, Gyros, Fresh);
       for S in Setting loop
          if In_Build (S, Wing, Gyros) and then CLI_Text.Contains_Ignoring_Case (Name (S), Fragment) then
             if Matched then
@@ -331,9 +334,9 @@ package body Adaflight.Command_Line with SPARK_Mode is
                   null;
             end case;
             Put_Range (Into, S, Wing);
-            if not Equals_Default (C, S, Profile_Of (S, P)) then
+            if not Equals_Default (C, Fresh, S, Profile_Of (S, P)) then
                Put (Into, "Default value: ");
-               Put_Value (Into, Defaults, S, Profile_Of (S, P), Command, False, Ports, Wing);
+               Put_Value (Into, Fresh, S, Profile_Of (S, P), Command, False, Ports, Wing);
                Put (Into, CRLF);
             end if;
             Matched := True;
@@ -447,8 +450,8 @@ package body Adaflight.Command_Line with SPARK_Mode is
    ---------
 
    procedure Set
-     (Into : in out Output; C : in out Configuration; Arguments : String; Ports : Port_List; Wing : Boolean;
-      Gyros : Positive)
+     (Into : in out Output; C : in out Configuration; Board : Board_Info.State; Arguments : String; Ports : Port_List;
+      Wing : Boolean; Gyros : Positive)
    is
       P      : constant Profiles := Current (C);
       Equals : Natural := 0;
@@ -472,7 +475,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
          end if;
       end loop;
       if Equals = 0 then
-         Get (Into, C, "set", Arguments, Ports, Wing, Gyros);
+         Get (Into, C, Board, "set", Arguments, Ports, Wing, Gyros);
          return;
       end if;
       declare
@@ -661,11 +664,11 @@ package body Adaflight.Command_Line with SPARK_Mode is
 
    --  A scope's settings in the given profiles as set lines under a heading,
    --  the hardware settings with the master settings; for a diff only those
-   --  off their default, under a heading printed with the first of them, each
-   --  after its default for Show_Defaults.
+   --  off their value of the reset configuration, under a heading printed with
+   --  the first of them, each after that value for Show_Defaults.
    procedure Dump_Values
-     (Into : in out Output; C : Configuration; Where : Value_Scope; P : Profiles; Heading : String; Command : String;
-      Mode : Dump_Mode; Ports : Port_List; Wing : Boolean; Gyros : Positive)
+     (Into : in out Output; C, Fresh : Configuration; Where : Value_Scope; P : Profiles; Heading : String;
+      Command : String; Mode : Dump_Mode; Ports : Port_List; Wing : Boolean; Gyros : Positive)
      with Pre => Valid (P) and then Ports'Length <= Serial_Feature_Map.Max_Ports
    is
       Pending : Boolean := True;
@@ -677,7 +680,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
          then
             declare
                Profile : constant Natural := Profile_Of (S, P);
-               Equal   : constant Boolean := Equals_Default (C, S, Profile);
+               Equal   : constant Boolean := Equals_Default (C, Fresh, S, Profile);
             begin
                Put_Heading (Into, Mode, not Equal, Heading, Pending);
                if Shows_Line (Mode, Equal) then
@@ -685,7 +688,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
                      Put (Into, "#set ");
                      Put (Into, Name (S));
                      Put (Into, " = ");
-                     Put_Value (Into, Defaults, S, Profile, Command, False, Ports, Wing);
+                     Put_Value (Into, Fresh, S, Profile, Command, False, Ports, Wing);
                      Put (Into, CRLF);
                   end if;
                   Put (Into, "set ");
@@ -701,8 +704,8 @@ package body Adaflight.Command_Line with SPARK_Mode is
 
    --  A profile's line, then its settings under its heading.
    procedure Dump_Profile
-     (Into : in out Output; C : Configuration; Kind : Profile_Kind; Index : Natural; Command : String; Mode : Dump_Mode;
-      Ports : Port_List; Wing : Boolean; Gyros : Positive)
+     (Into : in out Output; C, Fresh : Configuration; Kind : Profile_Kind; Index : Natural; Command : String;
+      Mode : Dump_Mode; Ports : Port_List; Wing : Boolean; Gyros : Positive)
      with Pre => Ports'Length <= Serial_Feature_Map.Max_Ports
    is
    begin
@@ -715,7 +718,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
       Put_Decimal (Into, Integer_64 (Index));
       Put (Into, CRLF);
       Dump_Values
-        (Into, C,
+        (Into, C, Fresh,
          (case Kind is
              when PID => PID_Profile,
              when Rate => Rate_Profile,
@@ -1396,15 +1399,17 @@ package body Adaflight.Command_Line with SPARK_Mode is
    --  baud rates, each within its class's range, moved onto the feature
    --  settings, then a deprecation line and the port's claims.
    procedure Serial_Command
-     (Into : in out Output; C : in out Configuration; Arguments : String; Ports : Port_List; Wing : Boolean;
-      Gyros : Positive)
+     (Into : in out Output; C : in out Configuration; Board : Board_State; Arguments : String; Ports : Port_List;
+      Wing : Boolean; Gyros : Positive)
      with Pre => Arguments'First >= 1 and then Arguments'Last < Positive'Last
                  and then Arguments'First <= Arguments'Last + 1
                  and then Ports'Length <= Serial_Feature_Map.Max_Ports
    is
       package Map renames Serial_Feature_Map;
+      Fresh : Configuration;
 
-      --  A setting's line where its value differs from its default.
+      --  A setting's line where its value differs from the reset
+      --  configuration's.
       procedure Put_If_Changed (Setting_Name : String)
         with Pre => Ports'Length <= Serial_Feature_Map.Max_Ports
       is
@@ -1413,7 +1418,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
       begin
          if Setting_Name'Length > 0 then
             Find_Setting (Setting_Name, Wing, Gyros, Found, S);
-            if Found and then not Equals_Default (C, S, 0) then
+            if Found and then not Equals_Default (C, Fresh, S, 0) then
                Put (Into, "set ");
                Put (Into, Name (S));
                Put (Into, " = ");
@@ -1478,6 +1483,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
       Found : Boolean;
       Id    : Integer_64;
    begin
+      Config_Reset.Reset (Board, Wing, Gyros, Fresh);
       if Arguments'Length = 0 then
          for Port of Ports loop
             Put_Claims (Port);
@@ -1566,6 +1572,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
          Put_Claims (Port);
       end;
    end Serial_Command;
+   pragma No_Inline (Serial_Command);
 
    --  The mixer names in one text, each at its start for its length. The text ends with room for a
    --  longest one, so every slice stays within it by its types.
@@ -4324,14 +4331,15 @@ package body Adaflight.Command_Line with SPARK_Mode is
    --  beepers, the beacons, the channel map, the LEDs, the colors, the mode
    --  colors, the mode conditions, the adjustment ranges, the channel ranges,
    --  the VTX table, the VTX conditions, the channel failsafe and the flight
-   --  plan. The motor mix's and the servo rules' reset lines follow the
-   --  default configuration's first motor and first rule, and without the
-   --  servo rules' reset line the rules print their heading.
-   procedure Put_Sections (Into : in out Output; C : Configuration; Mode : Dump_Mode)
+   --  plan. Each compares with the reset configuration. The motor mix's and
+   --  the servo rules' reset lines follow the configuration's first motor and
+   --  first rule, and without the servo rules' reset line the rules print
+   --  their heading.
+   procedure Put_Sections (Into : in out Output; C, Fresh : Configuration; Mode : Dump_Mode)
      with Global => null
    is
       Mixer   : constant Unsigned_8 := C.Mixer_Config.Mixer_Mode;
-      Default : constant Unsigned_8 := Defaults.Mixer_Config.Mixer_Mode;
+      Default : constant Unsigned_8 := Fresh.Mixer_Config.Mixer_Mode;
       Pending : Boolean := True;
    begin
       Put_Heading (Into, Mode, Mixer /= Default, "mixer", Pending);
@@ -4348,39 +4356,59 @@ package body Adaflight.Command_Line with SPARK_Mode is
       if Shows_Line (Mode, C.Custom_Motor_Mixer (0).Throttle = 0.0) then
          Put (Into, CRLF & "mmix reset" & CRLF & CRLF);
       end if;
-      Put_Motor_Mix (Into, C.Custom_Motor_Mixer, Mode => Mode, Heading => (if Pending then "mixer" else ""));
+      Put_Motor_Mix
+        (Into, C.Custom_Motor_Mixer, Default => Fresh.Custom_Motor_Mixer, Mode => Mode,
+         Heading => (if Pending then "mixer" else ""));
       if Adaflight.Servo_Build.Enabled then
-         Put_Servos (Into, C.Servo_Params, Mode => Mode, Heading => "servo");
+         Put_Servos (Into, C.Servo_Params, Default => Fresh.Servo_Params, Mode => Mode, Heading => "servo");
          if not Mode.Diff or else C.Custom_Servo_Mixers (0).Rate /= 0 then
             Put_Hash_Line (Into, "servo mixer");
             Put (Into, "smix reset" & CRLF & CRLF);
-            Put_Servo_Rules (Into, C.Custom_Servo_Mixers, Mode => Mode);
+            Put_Servo_Rules (Into, C.Custom_Servo_Mixers, Default => Fresh.Custom_Servo_Mixers, Mode => Mode);
          else
-            Put_Servo_Rules (Into, C.Custom_Servo_Mixers, Mode => Mode, Heading => "servo mixer");
+            Put_Servo_Rules
+              (Into, C.Custom_Servo_Mixers, Default => Fresh.Custom_Servo_Mixers, Mode => Mode,
+               Heading => "servo mixer");
          end if;
       end if;
       Put_Beeper_Dump
-        (Into, "beeper", C.Beeper_Config.Beeper_Off_Flags, Defaults.Beeper_Config.Beeper_Off_Flags, Beeper_Allowed,
+        (Into, "beeper", C.Beeper_Config.Beeper_Off_Flags, Fresh.Beeper_Config.Beeper_Off_Flags, Beeper_Allowed,
          Mode, "beeper");
       Put_Beeper_Dump
-        (Into, "beacon", C.Beeper_Config.Dshot_Beacon_Off_Flags, Defaults.Beeper_Config.Dshot_Beacon_Off_Flags,
+        (Into, "beacon", C.Beeper_Config.Dshot_Beacon_Off_Flags, Fresh.Beeper_Config.Dshot_Beacon_Off_Flags,
          Beacon_Allowed, Mode, "beacon");
-      Put_Map (Into, C.Rx_Config.Rcmap, Defaults.Rx_Config.Rcmap, Mode, "map");
+      Put_Map (Into, C.Rx_Config.Rcmap, Fresh.Rx_Config.Rcmap, Mode, "map");
       if Adaflight.LED_Build.Enabled then
-         Put_Leds (Into, C.Led_Strip_Status_Mode_Config.Led_Configs, Mode => Mode, Heading => "led");
-         Put_Colors (Into, C.Led_Strip_Status_Mode_Config.Colors, Mode => Mode, Heading => "color");
-         Put_Mode_Colors (Into, C.Led_Strip_Status_Mode_Config, Mode => Mode, Heading => "mode_color");
+         Put_Leds
+           (Into, C.Led_Strip_Status_Mode_Config.Led_Configs, Default => Fresh.Led_Strip_Status_Mode_Config.Led_Configs,
+            Mode => Mode, Heading => "led");
+         Put_Colors
+           (Into, C.Led_Strip_Status_Mode_Config.Colors, Default => Fresh.Led_Strip_Status_Mode_Config.Colors,
+            Mode => Mode, Heading => "color");
+         Put_Mode_Colors
+           (Into, C.Led_Strip_Status_Mode_Config, Default => Fresh.Led_Strip_Status_Mode_Config, Mode => Mode,
+            Heading => "mode_color");
       end if;
-      Put_Conditions (Into, C.Mode_Activation_Conditions, Mode => Mode, Heading => "aux");
-      Put_Adjustment_Ranges (Into, C.Adjustment_Ranges, Mode => Mode, Heading => "adjrange");
-      Put_Ranges (Into, C.Rx_Channel_Range_Configs, Mode => Mode, Heading => "rxrange");
-      Put_Vtx_Table (Into, C.Vtx_Table_Config, Mode => Mode, Heading => "vtxtable");
-      Put_Vtx_Conditions (Into, C.Vtx_Config.Vtx_Channel_Activation_Conditions, Mode => Mode, Heading => "vtx");
-      Put_Failsafes (Into, C.Rx_Failsafe_Channel_Configs, Mode => Mode, Heading => "rxfail");
+      Put_Conditions
+        (Into, C.Mode_Activation_Conditions, Default => Fresh.Mode_Activation_Conditions, Mode => Mode,
+         Heading => "aux");
+      Put_Adjustment_Ranges
+        (Into, C.Adjustment_Ranges, Default => Fresh.Adjustment_Ranges, Mode => Mode, Heading => "adjrange");
+      Put_Ranges
+        (Into, C.Rx_Channel_Range_Configs, Default => Fresh.Rx_Channel_Range_Configs, Mode => Mode,
+         Heading => "rxrange");
+      Put_Vtx_Table (Into, C.Vtx_Table_Config, Default => Fresh.Vtx_Table_Config, Mode => Mode, Heading => "vtxtable");
+      Put_Vtx_Conditions
+        (Into, C.Vtx_Config.Vtx_Channel_Activation_Conditions,
+         Default => Fresh.Vtx_Config.Vtx_Channel_Activation_Conditions, Mode => Mode, Heading => "vtx");
+      Put_Failsafes
+        (Into, C.Rx_Failsafe_Channel_Configs, Default => Fresh.Rx_Failsafe_Channel_Configs, Mode => Mode,
+         Heading => "rxfail");
       if Adaflight.Plan_Build.Enabled then
          Put_Waypoints
-           (Into, C.Flight_Plan_Config.Waypoint_Count, C.Flight_Plan_Config.Waypoints, Mode => Mode,
-            Heading => "waypoint");
+           (Into, C.Flight_Plan_Config.Waypoint_Count, C.Flight_Plan_Config.Waypoints,
+            Default_Count => Fresh.Flight_Plan_Config.Waypoint_Count, Default => Fresh.Flight_Plan_Config.Waypoints,
+            Mode => Mode, Heading => "waypoint");
       end if;
    end Put_Sections;
 
@@ -6915,13 +6943,13 @@ package body Adaflight.Command_Line with SPARK_Mode is
    --  every battery profile; unless bare, the selected profiles restored and
    --  a save without its line end.
    procedure Dump_Every_Profile
-     (Into : in out Output; C : Configuration; Command : String; Mode : Dump_Mode; Bare : Boolean; Ports : Port_List;
-      Wing : Boolean; Gyros : Positive)
+     (Into : in out Output; C, Fresh : Configuration; Command : String; Mode : Dump_Mode; Bare : Boolean;
+      Ports : Port_List; Wing : Boolean; Gyros : Positive)
      with Pre => Ports'Length <= Serial_Feature_Map.Max_Ports
    is
    begin
       for Index in 0 .. Pid_Profile_Record_List_4'Length - 1 loop
-         Dump_Profile (Into, C, PID, Index, Command, Mode, Ports, Wing, Gyros);
+         Dump_Profile (Into, C, Fresh, PID, Index, Command, Mode, Ports, Wing, Gyros);
       end loop;
       if not Bare then
          Put_Hash_Line (Into, "restore original profile selection");
@@ -6930,10 +6958,10 @@ package body Adaflight.Command_Line with SPARK_Mode is
          Put (Into, CRLF);
       end if;
       for Index in 0 .. Control_Rate_Config_Record_List_4'Length - 1 loop
-         Dump_Profile (Into, C, Rate, Index, Command, Mode, Ports, Wing, Gyros);
+         Dump_Profile (Into, C, Fresh, Rate, Index, Command, Mode, Ports, Wing, Gyros);
       end loop;
       for Index in 0 .. Battery_Profile_Record_List_3'Length - 1 loop
-         Dump_Profile (Into, C, Battery, Index, Command, Mode, Ports, Wing, Gyros);
+         Dump_Profile (Into, C, Fresh, Battery, Index, Command, Mode, Ports, Wing, Gyros);
       end loop;
       if not Bare then
          Put_Hash_Line (Into, "restore original rateprofile selection");
@@ -6988,12 +7016,13 @@ package body Adaflight.Command_Line with SPARK_Mode is
        Character'Val (Character'Pos ('0') + Natural (T mod 16 mod 10))))
      with Post => Pin_Text'Result'First = 1 and then Pin_Text'Result'Length = 3;
 
-   --  The resources, each pin a line: for a dump against the default
+   --  The resources, each pin a line: for a dump against the reset
    --  configuration under the section's heading, with a changed pin's default
    --  first after a number sign, and for the resource command only the pins
    --  set.
    procedure Put_Resources
-     (Into : in out Output; C : Configuration; Mode : Dump_Mode; Dump : Boolean; Gyros : Positive)
+     (Into : in out Output; C : Configuration; Mode : Dump_Mode; Dump : Boolean; Gyros : Positive;
+      Fresh : Configuration := Defaults)
      with Global => null
    is
       package R renames CLI_Resources;
@@ -7008,7 +7037,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
             pragma Loop_Invariant (True);
             declare
                Tag     : constant Unsigned_8 := R.Tag (C, O, I);
-               Default : constant Unsigned_8 := (if Dump then R.Tag (Defaults, O, I) else 0);
+               Default : constant Unsigned_8 := (if Dump then R.Tag (Fresh, O, I) else 0);
                Equal   : constant Boolean := Tag = Default;
                Start   : constant String := "resource " & R.Name (O) & " " & Decimal (Integer_64 (I + 1)) & " ";
             begin
@@ -7182,11 +7211,13 @@ package body Adaflight.Command_Line with SPARK_Mode is
    --  The timer section: each map entry with a pin against the default
    --  entry of the same pin, then the default entries whose pins the map
    --  no longer has, as changed, each with its default and NONE.
-   procedure Put_Timer_Dump (Into : in out Output; C : Configuration; Mode : Dump_Mode; Dump : Boolean)
+   procedure Put_Timer_Dump
+     (Into : in out Output; C : Configuration; Mode : Dump_Mode; Dump : Boolean;
+      Default : Timer_Io_Config_Record_List_21 := Defaults.Timer_Io_Config)
      with Global => null
    is
       Pending : Boolean := Dump;
-      In_Use  : array (Defaults.Timer_Io_Config'Range) of Boolean := (others => False);
+      In_Use  : array (Default'Range) of Boolean := (others => False);
    begin
       if Dump then
          Put_Heading (Into, Mode, False, "timer", Pending);
@@ -7200,10 +7231,10 @@ package body Adaflight.Command_Line with SPARK_Mode is
          begin
             if Tag /= 0 then
                if Dump then
-                  for J in Defaults.Timer_Io_Config'Range loop
+                  for J in Default'Range loop
                      pragma Loop_Invariant (True);
-                     if Defaults.Timer_Io_Config (J).Io_Tag = Tag then
-                        Default_Index := Natural (Defaults.Timer_Io_Config (J).Index);
+                     if Default (J).Io_Tag = Tag then
+                        Default_Index := Natural (Default (J).Index);
                         In_Use (J) := True;
                         exit;
                      end if;
@@ -7218,14 +7249,13 @@ package body Adaflight.Command_Line with SPARK_Mode is
          end;
       end loop;
       if Dump then
-         for J in Defaults.Timer_Io_Config'Range loop
+         for J in Default'Range loop
             pragma Loop_Invariant (True);
-            if not In_Use (J) and then Defaults.Timer_Io_Config (J).Io_Tag /= 0 then
+            if not In_Use (J) and then Default (J).Io_Tag /= 0 then
                Put_Heading (Into, Mode, True, "timer", Pending);
                Put_Timer_Line
-                 (Into, Defaults.Timer_Io_Config (J).Io_Tag, Natural (Defaults.Timer_Io_Config (J).Index), Mode, False,
-                  As_Default => True);
-               Put_Timer_Line (Into, Defaults.Timer_Io_Config (J).Io_Tag, 0, Mode, False, As_Default => False);
+                 (Into, Default (J).Io_Tag, Natural (Default (J).Index), Mode, False, As_Default => True);
+               Put_Timer_Line (Into, Default (J).Io_Tag, 0, Mode, False, As_Default => False);
             end if;
          end loop;
       end if;
@@ -7373,14 +7403,16 @@ package body Adaflight.Command_Line with SPARK_Mode is
    --  The dma section: every device's option against its default, then each
    --  timer map entry's against the default entry of the same pin, equal
    --  only with the same channel or no option, then the default entries
-   --  with an option whose map slot has no pin, as changed, each with its
-   --  default and NONE. The dma command's listing hides the unused options.
+   --  with an option whose pins the map no longer has, as changed, each with
+   --  its default and NONE. The dma command's listing hides the unused
+   --  options.
    procedure Put_DMA_Dump
-     (Into : in out Output; C : Configuration; Mode : Dump_Mode; Dump : Boolean; Hide_Unused : Boolean)
+     (Into : in out Output; C : Configuration; Mode : Dump_Mode; Dump : Boolean; Hide_Unused : Boolean;
+      Fresh : Configuration := Defaults)
      with Global => null
    is
       Pending : Boolean := Dump;
-      In_Use  : array (Defaults.Timer_Io_Config'Range) of Boolean := (others => False);
+      In_Use  : array (Fresh.Timer_Io_Config'Range) of Boolean := (others => False);
    begin
       if Dump then
          Put_Heading (Into, Mode, False, "dma", Pending);
@@ -7391,7 +7423,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
             pragma Loop_Invariant (True);
             declare
                Current : constant Integer_8 := Device_Option (C, D, I);
-               Default : constant Integer_8 := (if Dump then Device_Option (Defaults, D, I) else -1);
+               Default : constant Integer_8 := (if Dump then Device_Option (Fresh, D, I) else -1);
                Equal   : constant Boolean := Current = Default;
             begin
                if Dump then
@@ -7414,13 +7446,13 @@ package body Adaflight.Command_Line with SPARK_Mode is
          begin
             if Tag /= 0 then
                if Dump then
-                  for J in Defaults.Timer_Io_Config'Range loop
+                  for J in Fresh.Timer_Io_Config'Range loop
                      pragma Loop_Invariant (True);
-                     if Defaults.Timer_Io_Config (J).Io_Tag = Tag then
-                        Default := Defaults.Timer_Io_Config (J).Dmaopt;
+                     if Fresh.Timer_Io_Config (J).Io_Tag = Tag then
+                        Default := Fresh.Timer_Io_Config (J).Dmaopt;
                         Equal := Default = Option
-                          and then (Natural (Defaults.Timer_Io_Config (J).Index) = Index or else Option = -1);
-                        In_Use (I) := True;
+                          and then (Natural (Fresh.Timer_Io_Config (J).Index) = Index or else Option = -1);
+                        In_Use (J) := True;
                         exit;
                      end if;
                   end loop;
@@ -7433,17 +7465,17 @@ package body Adaflight.Command_Line with SPARK_Mode is
          end;
       end loop;
       if Dump then
-         for J in Defaults.Timer_Io_Config'Range loop
+         for J in Fresh.Timer_Io_Config'Range loop
             pragma Loop_Invariant (True);
             declare
-               Tag : constant Unsigned_8 := Defaults.Timer_Io_Config (J).Io_Tag;
+               Tag : constant Unsigned_8 := Fresh.Timer_Io_Config (J).Io_Tag;
                K   : constant Natural :=
-                 Timer_Tables.By_Tag_And_Index (Tag, Natural (Defaults.Timer_Io_Config (J).Index));
+                 Timer_Tables.By_Tag_And_Index (Tag, Natural (Fresh.Timer_Io_Config (J).Index));
             begin
-               if not In_Use (J) and then Tag /= 0 and then Defaults.Timer_Io_Config (J).Dmaopt /= -1 then
+               if not In_Use (J) and then Tag /= 0 and then Fresh.Timer_Io_Config (J).Dmaopt /= -1 then
                   Put_Heading (Into, Mode, True, "dma", Pending);
                   Put_Pin_Option_Line
-                    (Into, Tag, K, Defaults.Timer_Io_Config (J).Dmaopt, Mode, False, As_Default => True,
+                    (Into, Tag, K, Fresh.Timer_Io_Config (J).Dmaopt, Mode, False, As_Default => True,
                      Hide_Unused => Hide_Unused);
                   Put_Pin_Option_Line (Into, Tag, K, -1, Mode, False, As_Default => False, Hide_Unused => Hide_Unused);
                end if;
@@ -8053,16 +8085,16 @@ package body Adaflight.Command_Line with SPARK_Mode is
    --  the resources, the features and the hardware settings. The dump of every
    --  profile adds the MCU's id and the board's signature unless bare, and
    --  ends with every profile, for a diff after a reset to the defaults at the
-   --  batch's start.
+   --  batch's start. Fresh is the configuration of that reset.
    procedure Dump_Master
-     (Into : in out Output; C : Configuration; Env : Environment; Board : Board_State; Command : String;
+     (Into : in out Output; C, Fresh : Configuration; Env : Environment; Board : Board_State; Command : String;
       Mode : Dump_Mode; Bare : Boolean; Hardware_Only : Boolean; Every_Profile : Boolean; Ports : Port_List)
      with Pre => Valid (Current (C)) and then Ports'Length <= Serial_Feature_Map.Max_Ports
    is
       Craft : constant String := Stored_Text (C.Pilot_Config.Craft_Name);
    begin
       Put_Hash_Line (Into, "version");
-      Put_Version (Into, Env, Defaults.System_Config.Board_Identifier);
+      Put_Version (Into, Env, Fresh.System_Config.Board_Identifier);
       if not Bare then
          Put_Hash_Line (Into, "start the command batch");
          Put (Into, "batch start" & CRLF);
@@ -8091,27 +8123,31 @@ package body Adaflight.Command_Line with SPARK_Mode is
          Put (Into, (if Craft'Length = 0 then "-" else Craft));
          Put (Into, CRLF);
       end if;
-      Put_Resources (Into, C, Mode, Dump => True, Gyros => Env.Gyro_Positions);
-      Put_Timer_Dump (Into, C, Mode, Dump => True);
-      Put_DMA_Dump (Into, C, Mode, Dump => True, Hide_Unused => False);
-      Put_Feature_Dump (Into, C.Feature_Config.Enabled_Features, Mode => Mode, Heading => "feature");
+      Put_Resources (Into, C, Mode, Dump => True, Gyros => Env.Gyro_Positions, Fresh => Fresh);
+      Put_Timer_Dump (Into, C, Mode, Dump => True, Default => Fresh.Timer_Io_Config);
+      Put_DMA_Dump (Into, C, Mode, Dump => True, Hide_Unused => False, Fresh => Fresh);
+      Put_Feature_Dump
+        (Into, C.Feature_Config.Enabled_Features, Default => Fresh.Feature_Config.Enabled_Features, Mode => Mode,
+         Heading => "feature");
       if Hardware_Only then
-         Dump_Values (Into, C, Hardware, Current (C), "master", Command, Mode, Ports, Env.Wing, Env.Gyro_Positions);
+         Dump_Values
+           (Into, C, Fresh, Hardware, Current (C), "master", Command, Mode, Ports, Env.Wing, Env.Gyro_Positions);
       else
-         Put_Sections (Into, C, Mode);
-         Dump_Values (Into, C, Master, Current (C), "master", Command, Mode, Ports, Env.Wing, Env.Gyro_Positions);
+         Put_Sections (Into, C, Fresh, Mode);
+         Dump_Values
+           (Into, C, Fresh, Master, Current (C), "master", Command, Mode, Ports, Env.Wing, Env.Gyro_Positions);
          if Every_Profile then
-            Dump_Every_Profile (Into, C, Command, Mode, Bare, Ports, Env.Wing, Env.Gyro_Positions);
+            Dump_Every_Profile (Into, C, Fresh, Command, Mode, Bare, Ports, Env.Wing, Env.Gyro_Positions);
          else
             Dump_Profile
-              (Into, C, PID, Natural (C.System_Config.Pid_Profile_Index), Command, Mode, Ports, Env.Wing,
+              (Into, C, Fresh, PID, Natural (C.System_Config.Pid_Profile_Index), Command, Mode, Ports, Env.Wing,
                Env.Gyro_Positions);
             Dump_Profile
-              (Into, C, Rate, Natural (C.System_Config.Active_Rate_Profile), Command, Mode, Ports, Env.Wing,
+              (Into, C, Fresh, Rate, Natural (C.System_Config.Active_Rate_Profile), Command, Mode, Ports, Env.Wing,
                Env.Gyro_Positions);
             Dump_Profile
-              (Into, C, Battery, Natural (C.System_Config.Active_Battery_Profile), Command, Mode, Ports, Env.Wing,
-               Env.Gyro_Positions);
+              (Into, C, Fresh, Battery, Natural (C.System_Config.Active_Battery_Profile), Command, Mode, Ports,
+               Env.Wing, Env.Gyro_Positions);
          end if;
       end if;
       if not Bare and then not Every_Profile then
@@ -8123,7 +8159,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
    --  dump or diff: a profile's or a rate profile's settings, or the master
    --  dump, the hardware dump or the dump of every profile, each with defaults
    --  after the option defaults, and the last three without the command batch
-   --  after the option bare.
+   --  after the option bare. The defaults are those of a reset on the board.
    procedure Print_Config
      (Into : in out Output; C : Configuration; Env : Environment; Board : Board_State; Buffer : Line_Buffer;
       Arguments : Positive; Command : String; Diff : Boolean; Ports : Port_List)
@@ -8144,14 +8180,16 @@ package body Adaflight.Command_Line with SPARK_Mode is
       Show_Defaults : constant Boolean := Command_At (Buffer, Options, "defaults") > 0;
       Bare          : constant Boolean := not Show_Defaults and then Command_At (Buffer, Options, "bare") > 0;
       Mode          : constant Dump_Mode := (Diff => Diff, Show_Defaults => Show_Defaults);
+      Fresh         : Configuration;
    begin
+      Config_Reset.Reset (Board, Env.Wing, Env.Gyro_Positions, Fresh);
       if Profile_At > 0 or else Rates_At > 0 then
          Dump_Profile
-           (Into, C, (if Profile_At > 0 then PID else Rate),
+           (Into, C, Fresh, (if Profile_At > 0 then PID else Rate),
             Natural (if Profile_At > 0 then C.System_Config.Pid_Profile_Index else C.System_Config.Active_Rate_Profile),
             Command, Mode, Ports, Env.Wing, Env.Gyro_Positions);
       else
-         Dump_Master (Into, C, Env, Board, Command, Mode, Bare, Hardware_At > 0, All_At > 0, Ports);
+         Dump_Master (Into, C, Fresh, Env, Board, Command, Mode, Bare, Hardware_At > 0, All_At > 0, Ports);
       end if;
    end Print_Config;
 
@@ -8403,7 +8441,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
             when Feature_Command_Word =>
                Feature_Command (Into, C, Env.Supported_Features, Args);
             when Get_Command =>
-               Get (Into, C, "get", Args, Ports, Env.Wing, Env.Gyro_Positions);
+               Get (Into, C, Board, "get", Args, Ports, Env.Wing, Env.Gyro_Positions);
             when Help_Command_Word =>
                Help_Command (Into, Args);
             when Color_Command_Word =>
@@ -8507,9 +8545,9 @@ package body Adaflight.Command_Line with SPARK_Mode is
             when Save_Command_Word =>
                Save_Command (Into, C, Board, Args, Changes);
             when Serial_Command_Word =>
-               Serial_Command (Into, C, Args, Ports, Env.Wing, Env.Gyro_Positions);
+               Serial_Command (Into, C, Board, Args, Ports, Env.Wing, Env.Gyro_Positions);
             when Set_Command =>
-               Set (Into, C, Args, Ports, Env.Wing, Env.Gyro_Positions);
+               Set (Into, C, Board, Args, Ports, Env.Wing, Env.Gyro_Positions);
             when Simplified_Tuning_Command_Word =>
                Simplified_Tuning_Command (Into, C, Args);
             when Timer_Command_Word =>

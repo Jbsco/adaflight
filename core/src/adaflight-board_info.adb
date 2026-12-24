@@ -277,6 +277,14 @@ package body Adaflight.Board_Info with SPARK_Mode is
       end loop;
    end Reset_MSP_Ports;
 
+   procedure Reset_Mixer (G : in out Mixer_Config_Record; H : Hardware_Defaults)
+     with Global => null
+   is
+   begin
+      G.Mixer_Mode := H.Mixer;
+      G.Yaw_Motors_Reversed := H.Yaw_Motors_Reversed;
+   end Reset_Mixer;
+
    procedure Reset_Config (C : in out Configuration; Board : State; Gyros : Positive := 1) is
       H : Hardware_Defaults renames Board.Hardware;
    begin
@@ -322,6 +330,8 @@ package body Adaflight.Board_Info with SPARK_Mode is
       C.Esc_Sensor_Config.Esc_Sensor_Uart := Interfaces.Integer_8 (H.ESC_Sensor_UART);
       Reset_VTX (C.Vtx_Settings_Config, H);
       C.Feature_Config.Enabled_Features := H.Features;
+      C.Board_Alignment := (H.Align_Roll, H.Align_Pitch, H.Align_Yaw);
+      Reset_Mixer (C.Mixer_Config, H);
       C.Pid_Config.Pid_Process_Denom := H.PID_Denom;
    end Reset_Config;
 

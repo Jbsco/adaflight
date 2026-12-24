@@ -106,6 +106,7 @@ Each document describes a Betaflight bug that adaflight fixes: the Betaflight ve
 - [resource show without a second word compares a null pointer](cli-resource-show.md)
 - [DMA option number as a byte](cli-dma-option-byte.md)
 - [DMA pin outside the timer map](cli-dma-pin-timer.md)
+- [DMA option of a moved timer pin](cli-dma-moved-pin.md)
 - [DMA table's SDIO entry without the group](cli-dma-sdio-group.md)
 - [Passthrough port number as a byte](cli-passthrough-port-byte.md)
 - [OSD warnings reset by a default comparison](osd-reset-live-warnings.md)

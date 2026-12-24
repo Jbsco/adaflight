@@ -383,6 +383,11 @@ package body Adaflight.STM32.Flight is
       LED1_Tag              => Adaflight.Board.LED1_Tag,
       LED2_Tag              => Adaflight.Board.LED2_Tag,
       LED_Inversion         => Adaflight.Board.LED_Inversion,
+      Align_Roll            => Adaflight.Board.Default_Align_Roll,
+      Align_Pitch           => Adaflight.Board.Default_Align_Pitch,
+      Align_Yaw             => Adaflight.Board.Default_Align_Yaw,
+      Mixer                 => Adaflight.Board.Default_Mixer,
+      Yaw_Motors_Reversed   => Adaflight.Board.Yaw_Motors_Reversed,
       PID_Denom             =>
         Unsigned_8'Max (Adaflight.Board.Default_PID_Process_Denom, Adaflight.STM32.Clocks.PID_Denom_Floor));
 

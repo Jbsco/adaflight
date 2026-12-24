@@ -185,6 +185,13 @@ package Adaflight.Board_Info with SPARK_Mode is
       --  The features a fresh configuration enables.
       Features              : Interfaces.Unsigned_32 :=
         Adaflight.Config_Groups.Defaults.Feature_Config.Enabled_Features;
+      --  The board's mounting angles in degrees, its mixer by the number its
+      --  setting stores and whether its yaw motors are reversed.
+      Align_Roll            : Interfaces.Integer_32 := 0;
+      Align_Pitch           : Interfaces.Integer_32 := 0;
+      Align_Yaw             : Interfaces.Integer_32 := 0;
+      Mixer                 : Interfaces.Unsigned_8 := 3;
+      Yaw_Motors_Reversed   : Boolean := False;
       --  The PID loop's divider of the gyro rate.
       PID_Denom             : Interfaces.Unsigned_8 := 1;
    end record;
