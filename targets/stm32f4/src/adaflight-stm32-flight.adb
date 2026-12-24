@@ -157,6 +157,7 @@ with Adaflight.Debug;
 with Adaflight.Loop_Debug;
 with Adaflight.Power_Debug;
 with Adaflight.IMU_Debug;
+with Adaflight.Gyro_Calibration_End;
 with Adaflight.Gyro_Debug;
 with Adaflight.Position_Debug;
 with Adaflight.Sensor_Debug;
@@ -2996,6 +2997,16 @@ package body Adaflight.STM32.Flight is
       Telemetry_Process      => Run_Telemetry,
       Camera_Control_Process => Adaflight.STM32.Camera_Control.Process);
 
+   --  A gyro calibration's end: the gyro task's run time total and peaks
+   --  are reset, and the beep sounds by the arming rule.
+   procedure Finish_Gyro_Calibration with No_Inline is
+   begin
+      Scheduler.Reset_Task_Statistics (Sched, Scheduler.Gyro);
+      if Adaflight.Gyro_Calibration_End.Beeps (Gyro_State.First_Arm_Started, Adaflight.STM32.Pilot.Disabled) then
+         Request_Beep (Adaflight.Beeper.Gyro_Calibrated);
+      end if;
+   end Finish_Gyro_Calibration;
+
    --  The gyro task: one reading of each enabled gyro into the gyro
    --  filters' accumulation, and the core loop's cadence.
    procedure Run_Gyro is
@@ -3018,7 +3029,7 @@ package body Adaflight.STM32.Flight is
          Adaflight.Gyro_Debug.Record_Calibration (Adaflight.STM32.Debug_Values.State, Gyro_State);
       end if;
       if Finished then
-         Request_Beep (Adaflight.Beeper.Gyro_Calibrated);
+         Finish_Gyro_Calibration;
       end if;
       Adaflight.Core_Loop.Gyro_Sampled (Cadence, Loop_Ratio);
    end Run_Gyro;
