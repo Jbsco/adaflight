@@ -17,6 +17,7 @@ run () {
 run "style + sanitization" bash style.do
 run "vectors"              bash test.do
 run "STM32F4 image"        bash target.do
+run "release vectors"      env CORE=release bash test.do
 run "host image"           bash host.do
 run "wing host image"      bash hostwing.do
 run "SPARK proof"          bash prove.do

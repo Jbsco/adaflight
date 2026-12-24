@@ -15,6 +15,7 @@ adaflight_core = "*"
 [[pins]]
 adaflight_core = { path = "../core" }
 
-# The host checks run the core with its checks on; the release profile is the board image.
+# The checker links the core's validation profile, with its run-time checks and assertions, unless a build selects
+# the release profile of board images.
 [build-profiles]
 adaflight_core = "validation"

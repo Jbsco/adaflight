@@ -1,17 +1,48 @@
 with "config/adaflight_tests_config.gpr";
 with "adaflight_core.gpr";
+with "../core/config/adaflight_core_config.gpr";
 project Adaflight_Tests is
+
+   --  With ADAFLIGHT_POINTS_TO on, a release core links with points-to analysis, as packed STM32F7 images do.
+   type Switch is ("on", "off");
+   Points_To : Switch := external ("ADAFLIGHT_POINTS_TO", "off");
 
    for Source_Dirs use ("src/", "config/");
    for Object_Dir use "obj/" & Adaflight_Tests_Config.Build_Profile;
    for Create_Missing_Dirs use "True";
-   for Exec_Dir use "bin";
+   --  A release core links into the checker as it does into a board image.
+   case Adaflight_Core_Config.Build_Profile is
+      when "release" =>
+         case Points_To is
+            when "on" =>
+               for Exec_Dir use "bin/release-points-to";
+            when "off" =>
+               for Exec_Dir use "bin/release";
+         end case;
+      when others =>
+         for Exec_Dir use "bin";
+   end case;
    for Main use ("vector_check.adb");
 
    package Compiler is
       for Default_Switches ("Ada") use Adaflight_Tests_Config.Ada_Compiler_Switches &
         ("-gnatyM120");
    end Compiler;
+
+   package Linker is
+      case Adaflight_Core_Config.Build_Profile is
+         when "release" =>
+            for Default_Switches ("Ada") use ("-flto", "-flto-partition=one", "-Os");
+            case Points_To is
+               when "on" =>
+                  for Default_Switches ("Ada") use Linker'Default_Switches ("Ada") & ("-fipa-pta");
+               when "off" =>
+                  null;
+            end case;
+         when others =>
+            null;
+      end case;
+   end Linker;
 
    package Binder is
       for Switches ("Ada") use ("-Es");
