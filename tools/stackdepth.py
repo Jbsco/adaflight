@@ -4,23 +4,33 @@
 usage: stackdepth.py <elf> [--paths N]
 
 Runs in the crate directory with the ARM toolchain on the path. A function's frame is the sum of its pushes and of
-the constants it subtracts from the stack pointer. A call is a branch to another function, through a long branch
-veneer where the linker placed one, and the run-time library's start calls each entry of .init_array. Each path
-must leave MARGIN bytes for an interrupt's exception frame and frames sized at run time: the start's path through
-main within the whole stack, and in a packed image the unpacking's path within the stack above its model and the
-elaboration's path within the stack above the boot code. Calls through registers and frames sized at run time count
-as nothing and are listed with each path, and a path stops at a function it already passed through. With --paths N
-the start's check also lists up to N - 1 further paths, each one the deepest path that avoids the largest frame of
-every path listed before it.
+constants it subtracts from the stack pointer. A call is a branch to another function, through a long branch veneer
+where the linker placed one. The run-time library's start calls each entry of .init_array.
+
+Each path must leave MARGIN bytes for an interrupt's exception frame and frames sized at run time. Three paths are
+checked in a packed image and the first of them in any other:
+
+- start through main, within the whole stack
+- unpacking, within the stack above its model
+- elaboration, within the stack above the boot code
+
+Calls through registers and frames sized at run time count as nothing and are listed with each path. A path stops at
+a function it already passed through. With --paths N the start's check also lists up to N - 1 further paths, each one
+the deepest path that avoids the largest frame of every path listed before it.
 
 Interrupt handlers run on the run-time library's interrupt stack, one stack for every nested handler. The handlers
-are the procedures the board crates' sources attach in protected objects, at their objects' priorities. The worst
-case is a context switch interrupted by a handler of each priority in turn and then by the run-time library's
-alarm. Each level costs its entry code and its deepest path, and each level above the first an exception frame,
-extended where the level below uses floating point. That sum must leave INTERRUPT_MARGIN bytes. A handler's call
-through a register must be one the check can follow: a callback registered through a call REGISTRATIONS names.
-A callback with no function of its name in the image is never registered there, so it adds no callee.
-The alarm calls a timing event's handler through a register too, so sources that use timing events fail.
+are procedures that board crates' sources attach in protected objects, at their objects' priorities. The worst case
+is a context switch interrupted by a handler of each priority in turn and then by the library's alarm. Each level
+costs its entry code and its deepest path. Each level above the first also costs an exception frame, extended where
+the level below uses floating point. That sum must leave INTERRUPT_MARGIN bytes.
+
+A handler's call through a register must be one the check can follow: a callback registered through a call that
+REGISTRATIONS names. A callback with no function of its name in the image is never registered there, so it adds no
+callee. The alarm calls a timing event's handler through a register too, so sources that use timing events fail.
+
+External interrupt lines enter the image at LINE_ENTRY. It calls a direct line's callback itself and enters the
+library for any other line, so it is a handler of its own and part of those lines' entry code. The library does not
+know that a direct callback runs, so the check fails where one can reach library code.
 """
 import re
 import subprocess
@@ -41,8 +51,12 @@ SWITCH, ALARM = "__gnat_pend_sv_trap", "system__bb__time__alarm_handler"
 WRAPPER = "system__bb__interrupts__interrupt_wrapper"
 IRQ_ENTRY = ("__gnat_irq_trap", "system__bb__board_support__interrupt_handler", WRAPPER)
 TICK_ENTRY = ("__gnat_sys_tick_trap", "system__bb__board_support__timer_interrupt_handler", WRAPPER)
+# The external interrupt lines' entry, and the package whose handlers and callbacks it serves.
+LINE_ENTRY, LINE_PACKAGE = "adaflight_exti_trap", "adaflight__stm32__exti_dispatch__"
+LINE_REGISTRATION = "EXTI_Dispatch.Register"
+LAST_CHANCE = "__gnat_last_chance_handler"
 # A registration call in the sources, and the prefix of the functions that call what it registered.
-REGISTRATIONS = (("EXTI_Dispatch.Register", "adaflight__stm32__exti_dispatch__"),
+REGISTRATIONS = ((LINE_REGISTRATION, (LINE_PACKAGE, LINE_ENTRY)),
                  ("ELRS_Timer.Init", "adaflight__stm32__elrs_timer__"),
                  ("RX_SPI_Device.Set_Edge_Handler", "adaflight__stm32__rx_spi_device__"),
                  ("Timer_Dispatch.Register", "adaflight__stm32__timer_dispatch__"))
@@ -207,32 +221,37 @@ def attached(frame: dict) -> dict:
     return levels
 
 
-def registered(frame: dict, calls: dict, indirect: dict) -> set:
+def registered(frame: dict, calls: dict, indirect: dict) -> tuple:
     """Adds each registered callback as a callee of its dispatcher's functions that call through a register, and
-    returns those functions."""
-    dispatchers = set()
+    returns those functions and the external interrupt lines' direct callbacks."""
+    dispatchers, direct = set(), set()
     for call, dispatcher in REGISTRATIONS:
         callbacks = set()
         for prefix, text, name in sources():
-            for m in re.finditer(re.escape(call) + r"\s*\([^;]*?(\w+)'Access[^;]*\)\s*;", text, re.S):
-                base = prefix + m.group(1).lower()
+            for m in re.finditer(re.escape(call) + r"\s*\(([^;]*?)(\w+)'Access([^;]*)\)\s*;", text, re.S):
+                base = prefix + m.group(2).lower()
                 names = {f for f in frame
                          if f == base or f.startswith(base + ".") or re.fullmatch(re.escape(base) + r"__\d+", f)}
                 if not names and any(f.startswith(base) for f in frame):
-                    raise SystemExit(f"stackdepth: {name} registers {m.group(1)}, which the image lacks as {base}")
+                    raise SystemExit(f"stackdepth: {name} registers {m.group(2)}, which the image lacks as {base}")
                 callbacks |= names
+                rest = re.sub(r"\s+", "", m.group(1) + m.group(3))
+                named = re.search(r"\bDirect=>(\w+)", rest, re.I)
+                given = named.group(1) if named else "False" if "=>" in rest or "," not in m.group(3) else "True"
+                if call == LINE_REGISTRATION and given.lower() != "false":
+                    direct |= names
         for f in frame:
             if f.startswith(dispatcher) and indirect.get(f):
                 calls[f] = calls[f] | callbacks
                 dispatchers.add(f)
-    return dispatchers
+    return dispatchers, direct
 
 
-def reach(roots: list, calls: dict, frame: dict) -> set:
+def reach(roots: list, calls: dict, frame: dict, avoid: tuple = ()) -> set:
     seen, todo = set(roots), list(roots)
     while todo:
         for g in calls.get(todo.pop(), ()):
-            if g not in seen and g in frame:
+            if g not in seen and g in frame and g not in avoid:
                 seen.add(g)
                 todo.append(g)
     return seen
@@ -240,28 +259,34 @@ def reach(roots: list, calls: dict, frame: dict) -> set:
 
 def interrupts(frame: dict, calls: dict, indirect: dict, dynamic: dict, floating: dict, syms: dict) -> bool:
     """Prints the interrupt stack's worst case by level and returns whether it fails."""
-    needed = (SWITCH, ALARM, WRAPPER, IRQ_ENTRY[0], TICK_ENTRY[0], "__interrupt_stack_start", "__interrupt_stack_end")
+    needed = (SWITCH, ALARM, WRAPPER, IRQ_ENTRY[0], TICK_ENTRY[0], LINE_ENTRY, "__interrupt_stack_start",
+              "__interrupt_stack_end")
     for name in needed:
         if name not in frame and name not in syms:
             raise SystemExit(f"stackdepth: the image has no {name}")
     room = syms["__interrupt_stack_end"] - syms["__interrupt_stack_start"]
-    dispatchers = registered(frame, calls, indirect)
-    levels = [("context switch", (), [SWITCH])]
-    levels += [(f"handlers at priority rank {r}", IRQ_ENTRY, sorted(h)) for r, h in sorted(attached(frame).items())]
-    levels.append(("alarm", TICK_ENTRY, [ALARM]))
+    dispatchers, direct = registered(frame, calls, indirect)
+    levels = [("context switch", {SWITCH: ()})]
+    for r, handlers in sorted(attached(frame).items()):
+        entries = {h: (LINE_ENTRY,) + IRQ_ENTRY if h.startswith(LINE_PACKAGE) else IRQ_ENTRY for h in handlers}
+        if any(h.startswith(LINE_PACKAGE) for h in handlers):
+            entries[LINE_ENTRY] = ()
+        levels.append((f"handlers at priority rank {r}", entries))
+    levels.append(("alarm", {ALARM: TICK_ENTRY}))
     total, extended, lines, unknown = 0, False, [], set()
-    for k, (title, entry, roots) in enumerate(levels):
-        path = max((deepest(h, frame, calls) for h in roots), key=lambda p: sum(frame.get(f, 0) for f in p))
-        head = [f for f in entry if f in frame]
+    for k, (title, entries) in enumerate(levels):
+        roots = sorted(entries)
+        path = max(([f for f in entries[h] if f in frame] + deepest(h, frame, calls) for h in roots),
+                   key=lambda p: sum(frame.get(f, 0) for f in p))
         between = 0 if k == 0 else EXTENDED_FRAME if extended else BASIC_FRAME
-        cost = between + sum(frame.get(f, 0) for f in head + path)
+        cost = between + sum(frame.get(f, 0) for f in path)
         members = reach(roots, calls, frame)
-        extended = any(floating.get(f) for f in members | set(head))
+        extended = any(floating.get(f) for f in members.union(*entries.values()))
         unknown |= {f for f in members if indirect.get(f) and f not in dispatchers
                     and not f.startswith(("system__", "ada__", "__gnat"))}
         total += cost
         lines.append((f"stackdepth: interrupt level {k + 1}, {title}: {cost} bytes with an exception frame of "
-                      f"{between}, {len(roots)} at this level", head + path))
+                      f"{between}, {len(roots)} at this level", path))
     print(f"stackdepth: interrupts {total} of {room} bytes, {room - total - INTERRUPT_MARGIN} to spare after a margin "
           f"of {INTERRUPT_MARGIN}")
     for line, path in lines:
@@ -270,7 +295,11 @@ def interrupts(frame: dict, calls: dict, indirect: dict, dynamic: dict, floating
             show(f, frame, indirect, dynamic)
     for f in sorted(unknown):
         print(f"stackdepth: {f} calls through a register on a handler's path, and no registration names its callees")
-    return total + INTERRUPT_MARGIN > room or bool(unknown)
+    library = {f for f in reach(sorted(direct), calls, frame, (LAST_CHANCE,)) if f.startswith(("system__", "ada__"))}
+    print(f"stackdepth: direct line callbacks: {', '.join(sorted(direct)) or 'none'}")
+    for f in sorted(library):
+        print(f"stackdepth: a direct line callback reaches {f}, which needs the run-time library's interrupt entry")
+    return total + INTERRUPT_MARGIN > room or bool(unknown) or bool(library)
 
 
 def main() -> None:

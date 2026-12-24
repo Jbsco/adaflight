@@ -7,4 +7,6 @@ package body Adaflight.STM32.EXTI is
    begin
       Active := 0;
    end Take_Pending;
+   function Pending return Adaflight.EXTI_Lines.Line_Mask is (0);
+   procedure Clear (Lines : Adaflight.EXTI_Lines.Line_Mask) is null;
 end Adaflight.STM32.EXTI;

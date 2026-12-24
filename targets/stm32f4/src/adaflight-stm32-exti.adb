@@ -68,10 +68,21 @@ package body Adaflight.STM32.EXTI is
       Regs.IMR := Regs.IMR and not Shift_Left (1, Natural (P.Number));
    end Mask;
 
-   procedure Take_Pending (Mask : Adaflight.EXTI_Lines.Line_Mask; Active : out Adaflight.EXTI_Lines.Line_Mask) is
-      Lines : constant Unsigned_32 := Regs.IMR and Regs.PR and Unsigned_32 (Mask);
+   function Pending return Adaflight.EXTI_Lines.Line_Mask is
+      Enabled : constant Unsigned_32 := Regs.IMR;
+      Flags   : constant Unsigned_32 := Regs.PR;
    begin
-      Regs.PR := Lines;
-      Active := Adaflight.EXTI_Lines.Line_Mask (Lines);
+      return Adaflight.EXTI_Lines.Line_Mask (Enabled and Flags and 16#FFFF#);
+   end Pending;
+
+   procedure Clear (Lines : Adaflight.EXTI_Lines.Line_Mask) is
+   begin
+      Regs.PR := Unsigned_32 (Lines);
+   end Clear;
+
+   procedure Take_Pending (Mask : Adaflight.EXTI_Lines.Line_Mask; Active : out Adaflight.EXTI_Lines.Line_Mask) is
+   begin
+      Active := Pending and Mask;
+      Clear (Active);
    end Take_Pending;
 end Adaflight.STM32.EXTI;

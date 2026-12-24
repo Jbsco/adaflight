@@ -3,6 +3,7 @@
 with Ada.Real_Time; use Ada.Real_Time;
 with Adaflight.Board;
 with Adaflight.Bytes; use Adaflight.Bytes;
+with Adaflight.STM32.EXTI_Dispatch; pragma Unreferenced (Adaflight.STM32.EXTI_Dispatch);
 with Adaflight.STM32.GPIO;
 with Adaflight.STM32.USART; use Adaflight.STM32.USART;
 

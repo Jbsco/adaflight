@@ -311,9 +311,9 @@ package body Adaflight.STM32.Gyro_Chip is
       GPIO.Enable_Port (D.Line.Port);
       GPIO.Set_Input (D.Line);
       if D.Index = 0 then
-         EXTI_Dispatch.Register (D.Line.Number, Data_Ready'Access);
+         EXTI_Dispatch.Register (D.Line.Number, Data_Ready'Access, Direct => True);
       else
-         EXTI_Dispatch.Register (D.Line.Number, Data_Ready_Second'Access);
+         EXTI_Dispatch.Register (D.Line.Number, Data_Ready_Second'Access, Direct => True);
       end if;
       EXTI.Enable_Rising (D.Line);
    end Enable_Interrupt;
