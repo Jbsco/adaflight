@@ -319,9 +319,10 @@ package Adaflight.Config_Runtime with SPARK_Mode is
 
    --  The OSD page settings from the stored OSD and OSD element groups,
    --  with whether the display supports a logo; an element is visible when
-   --  its position shows it in the stored profile.
+   --  its position shows it in the shown profile.
    function OSD_Page_Settings_Of
-     (O : Osd_Config_Record; E : Osd_Element_Config_Record; Logo_Supported : Boolean) return OSD_Page.Settings;
+     (O : Osd_Config_Record; E : Osd_Element_Config_Record; Logo_Supported : Boolean;
+      Shown : OSD_Elements.Profile_Mask) return OSD_Page.Settings;
 
    --  The OSD render settings from the stored OSD and VTX settings groups;
    --  a profile name is the stored text up to its first NUL.
@@ -1108,12 +1109,13 @@ private
 
    function Timers_Of (T : Unsigned_16_List_2) return OSD_Elements.Timer_Settings is (0 => T (0), 1 => T (1));
 
-   function Item_Visible (E : Osd_Element_Config_Record; I : OSD_Elements.Item; Profile_Code : Unsigned_8)
+   function Item_Visible (E : Osd_Element_Config_Record; I : OSD_Elements.Item; Shown : OSD_Elements.Profile_Mask)
      return Boolean is
-     (OSD_Elements.Visible_In_Profile (E.Item_Pos (OSD_Elements.Item'Pos (I)), Held (Integer (Profile_Code), 1, 3)));
+     (OSD_Elements.Visible (E.Item_Pos (OSD_Elements.Item'Pos (I)), Shown));
 
    function OSD_Page_Settings_Of
-     (O : Osd_Config_Record; E : Osd_Element_Config_Record; Logo_Supported : Boolean) return OSD_Page.Settings is
+     (O : Osd_Config_Record; E : Osd_Element_Config_Record; Logo_Supported : Boolean;
+      Shown : OSD_Elements.Profile_Mask) return OSD_Page.Settings is
      (Rows                 => O.Canvas_Rows,
       Cols                 => O.Canvas_Cols,
       Enabled              => Stat_Set_Of (O.Enabled_Stats),
@@ -1122,9 +1124,9 @@ private
       Arming_Logo          => Held (Integer (O.Arming_Logo), 0, OSD_Page.Font'Last),
       Logo_Supported       => Logo_Supported,
       Aux_Scale            => O.Aux_Scale,
-      Aux_Visible          => Item_Visible (E, OSD_Elements.Aux_Value, O.Osd_Profile_Index),
-      G_Force_Visible      => Item_Visible (E, OSD_Elements.G_Force, O.Osd_Profile_Index),
-      Warnings_Visible     => Item_Visible (E, OSD_Elements.Warnings, O.Osd_Profile_Index));
+      Aux_Visible          => Item_Visible (E, OSD_Elements.Aux_Value, Shown),
+      G_Force_Visible      => Item_Visible (E, OSD_Elements.G_Force, Shown),
+      Warnings_Visible     => Item_Visible (E, OSD_Elements.Warnings, Shown));
 
    function OSD_Render_Settings_Of
      (O : Osd_Config_Record; V : Vtx_Settings_Config_Record; N : Osd_Nav_Map_Config_Record)
