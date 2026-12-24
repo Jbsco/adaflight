@@ -19154,3 +19154,24 @@ not change: `--all --shards` still prints 6.
 A unit that a pull request deletes counted in its selection with no source and no file to prove. With a second
 shard, such a unit could get that shard alone, and its job failed on an empty unit list. A selection now leaves
 deleted units out.
+
+## D1044. Host smoke in five parts (2026-12-24)
+
+D915 divided the host smoke into four parts, each on a runner of its own. In target run 51566935645 part 1 took
+26.3 minutes from its first check to its last, and parts 2 to 4 took 17.4, 8.7 and 14.7 minutes. Job `host (1)`
+took 29.3 minutes, the longest of that run's jobs.
+
+Check groups that start from stores of their own do not use part 1's first store. One set of them took 6.4
+minutes in that run and now runs in part 3, after its telemetry checks. Another set took 10.4 minutes and is part 5,
+on a fifth runner. `PARTS` in `tools/host-smoke.py` lists each moved group as a run beside the functions of class
+`Checks`, so a later move of one is an edit of that table.
+
+By that run's check times, parts 1 to 5 would take 9.5, 17.4, 15.1, 14.7 and 10.4 minutes: 26.3 - 6.4 - 10.4 is 9.5,
+and 8.7 + 6.4 is 15.1. Part 2 would then be the longest, and its job took 20.8 minutes in that run. That run's four
+parts took 67.1 minutes of checks together, a mean of 16.8 minutes over four parts and 13.4 over five, so a fifth part
+leaves room for more checks.
+
+Part 3's FPORT check sends its MSP request up to five times, until a reply chunk arrives. An FPORT reply more than
+2 ms late is dropped, and a loaded host can take longer than that before it runs an image again. Beside 16 busy
+processes on two processors, 3 of 12 runs got no reply to a single request. Beside 24 of them all 42 runs got a whole
+reply with repeats, 12 of these after two to four requests.

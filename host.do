@@ -1,7 +1,7 @@
 #!/bin/bash
 # Gate: the host image builds and answers on its UART1 TCP port: MSP, the command line, and the
 # configuration store across a restart. The host image keeps a flash chip, which the board it stands in
-# for lacks, for the checks of the flight log on one. HOST_SMOKE_PART runs one of the smoke's four parts.
+# for lacks, for the checks of the flight log on one. HOST_SMOKE_PART runs one of the smoke's five parts.
 set -e
 cd "$(dirname "$0")/targets/host"
 if [ ! -f ../../third_party/board-configs/configs/CLRA/CLRACINGF4/config.h ]; then

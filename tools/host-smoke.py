@@ -8,10 +8,10 @@ finds the channels in the RC reply, the fix in the raw GPS reply, the link and t
 finds the craft name on the OSD's screen, then opens the menu with the stick gesture and finds it on
 the screen with its arming hold.
 
-The checks run in four parts, each on stores of its own, so four hosts can run a part each.
+The checks run in five parts, each on stores of its own, so five hosts can run a part each.
 
 Usage: host-smoke.py <host image> [part]
-       part  1 to 4, every part in turn when left out
+       part  1 to 5, every part in turn when left out
 """
 import calendar
 import concurrent.futures
@@ -7185,14 +7185,6 @@ class Checks:
         check("flash image names the firmware", b"H Firmware type:Adaflight\n" in head, repr(head[:200]))
         if built("Mass_Storage"):
             mass_storage_checks(image, store, chip, work)
-        rtc6705_checks(image, work)
-        joystick_checks(image, work)
-        attitude_rate_checks(image, work)
-        status_led_checks(image, work)
-        boot_beep_checks(image, work)
-        board_problem_checks(image, work)
-        small_angle_save_checks(image, work)
-        pid_disarm_checks(image, work)
         acro_trainer_checks(image, work)
         chirp_checks(image, work)
         rangefinder_altitude_checks(image, work)
@@ -7202,18 +7194,6 @@ class Checks:
         status_request_checks(image, work)
         activity_led_checks(image, work)
         flash_read_checks(image, store, chip)
-        nand_flash_checks(image, work)
-        failure_mode_checks(image, work)
-        hott_checks(image, work)
-        hott_menu_checks(image, work)
-        menu_live_config_checks(image, work)
-        gyro_chip_checks(image, work)
-        board_gyro_checks(image, work)
-        acc_zero_restart_checks(image, work)
-        ppm_checks(image, work)
-        pwm_checks(image, work)
-        gyro_clock_checks(image, work)
-        baro_chip_checks(image, work)
         proc, sock = start(image, store, {"ADAFLIGHT_FLASH_IMAGE": chip})
         try:
             def flash_used():
@@ -8321,8 +8301,13 @@ class Checks:
         sender.start()
         try:
             time.sleep(2.0)
-            sender.outbox.append(fport_telemetry_request(0x30, bytes([0x30, 0x00, 0x01, 0x00, 0x00, 0x00])))
-            time.sleep(2.0)
+            for _ in range(5):
+                sender.outbox.append(fport_telemetry_request(0x30, bytes([0x30, 0x00, 0x01, 0x00, 0x00, 0x00])))
+                answered, _ = until(lambda: fport_replies(sender.received),
+                                    lambda found: any(r[0] == 0x32 for r in found), wait=2.0)
+                if answered:
+                    break
+            time.sleep(0.5)
             replies = fport_replies(sender.received)
             data = [r for r in replies if r[0] == 0x10]
             check("FPORT telemetry answers the requests with checked SmartPort replies", len(data) >= 10,
@@ -8332,9 +8317,9 @@ class Checks:
             chunks = [r[1].to_bytes(2, "little") + r[2].to_bytes(4, "little") for r in replies if r[0] == 0x32]
             check("FPORT answers an MSP request with server frames", len(chunks) >= 2, repr(chunks[:3]))
             check("FPORT MSP reply opens with its status, size, command and the API version",
-                  chunks[:1] == [bytes([0x30, 3, 1, 0, 1, 49])], repr(chunks[:1]))
-            check("FPORT MSP reply pads its last chunk with zeros", chunks[1:2] == [bytes([0x21, 0, 0, 0, 0, 0])],
-                  repr(chunks[1:2]))
+                  chunks[-2:-1] == [bytes([0x30, 3, 1, 0, 1, 49])], repr(chunks[-2:-1]))
+            check("FPORT MSP reply pads its last chunk with zeros", chunks[-1:] == [bytes([0x21, 0, 0, 0, 0, 0])],
+                  repr(chunks[-1:]))
         finally:
             sender.stop.set()
             stop(proc)
@@ -10415,9 +10400,16 @@ class Checks:
             print("SKIP the checks of the MSP client: tools/msp is not built")
 
 
-# The parts, of about equal length, and the runs of each in their order.
-PARTS = {"1": (Checks.first_store, Checks.first_store_storage), "2": (Checks.sensors_and_plans,),
-         "3": (Checks.telemetry,), "4": (Checks.displays,)}
+# The parts and the runs of each in their order. A check group listed here starts from stores of its own, so it can go
+# in any part.
+PARTS = {"1": (Checks.first_store, Checks.first_store_storage),
+         "2": (Checks.sensors_and_plans,),
+         "3": (Checks.telemetry, rtc6705_checks, joystick_checks, attitude_rate_checks, status_led_checks,
+               boot_beep_checks, board_problem_checks, small_angle_save_checks, pid_disarm_checks),
+         "4": (Checks.displays,),
+         "5": (nand_flash_checks, failure_mode_checks, hott_checks, hott_menu_checks, menu_live_config_checks,
+               gyro_chip_checks, board_gyro_checks, acc_zero_restart_checks, ppm_checks, pwm_checks,
+               gyro_clock_checks, baro_chip_checks)}
 
 
 def main():
