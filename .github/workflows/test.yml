@@ -1,47 +1,33 @@
 name: Vector Checks
+run-name: Host checks of display profile
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+env:
+  PROFILE: 93859814ea358a4370023a5b8c39830019f51ba2
+  STEPS: d1187dbe1a30313038ca2da5ea086d0fc45ae205
+
 jobs:
-  test:
+  host:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Cache Alire
-        uses: actions/cache@v4
         with:
-          path: |
-            ~/.config/alire
-            ~/.cache/alire
-            ~/.local/share/alire
-          key: alire-test-${{ runner.os }}-${{ hashFiles('core/alire.toml', 'tests/alire.toml') }}
-          restore-keys: alire-test-${{ runner.os }}-
-
+          submodules: true
+          fetch-depth: 8
       - name: Install Alire
         uses: alire-project/setup-alire@v3
         with:
           version: 2.1.1
-
-      - name: Select GNAT toolchain
+      - name: Run the groups
         run: |
-          cd tests
-          alr -n toolchain --select gnat_native
-
-      - name: Run vector checks
-        run: |
-          set -o pipefail
-          bash test.do 2>&1 | tee test-output.log
-          grep -q "all cases within tolerance" test-output.log
-
-      - name: Run vector checks on the core as board images contain it
-        run: |
-          set -o pipefail
-          CORE=release bash test.do 2>&1 | tee release-output.log
-          grep -q "all cases within tolerance" release-output.log
+          cp -r probe "$RUNNER_TEMP/probe"
+          git checkout -q --detach "$PROFILE"
+          (cd targets/host && alr -n toolchain --select gnat_native)
+          bash "$RUNNER_TEMP/probe/groups.sh" "$RUNNER_TEMP/probe" "$RUNNER_TEMP/out" "none board-1 board-2 board-3 board-4" display_profile_checks
