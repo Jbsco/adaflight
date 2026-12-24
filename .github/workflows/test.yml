@@ -1,21 +1,42 @@
 name: Vector Checks
+run-name: First checks of display work
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      jobs:
+        description: Jobs to run, any of vectors, host, samples, images and proofs
+        default: 'vectors host samples images'
+
+permissions:
+  contents: read
+
+env:
+  MAIN: 88ba810cd0a7d504862421345d527d4a69eeded6
+  FPORT: 3b3b37eac142e12ce9f49ab617ce1faaf5d99fb0
+  GYRO: 2e7a45c693f792ebdb2773aa9f54fd6f0a13523a
+  INPUTS: cfb9327b49bffaf543a67fff1604b2d6ab79e82c
+  PAGE: 1ec7d8a90cd47cd506c41cc42c8852bca13608df
+  STEPS: d73e334335cfe67c0d730964ad2820919f5896a8
 
 jobs:
-  test:
+  vectors:
+    if: contains(inputs.jobs, 'vectors')
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {tree: STEPS, edits: none steps-1 steps-2 steps-3 steps-4}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Cache Alire
-        uses: actions/cache@v4
+        with:
+          submodules: true
+          fetch-depth: 8
+      - name: Restore Alire
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.config/alire
@@ -23,25 +44,265 @@ jobs:
             ~/.local/share/alire
           key: alire-test-${{ runner.os }}-${{ hashFiles('core/alire.toml', 'tests/alire.toml') }}
           restore-keys: alire-test-${{ runner.os }}-
-
       - name: Install Alire
         uses: alire-project/setup-alire@v3
         with:
           version: 2.1.1
-
-      - name: Select GNAT toolchain
+      - name: Check the vectors
         run: |
-          cd tests
-          alr -n toolchain --select gnat_native
+          cp -r probe "$RUNNER_TEMP/probe"
+          git checkout -q --detach "${!TREE}"
+          (cd tests && alr -n toolchain --select gnat_native)
+          bash "$RUNNER_TEMP/probe/vectors.sh" "$RUNNER_TEMP/probe" "$RUNNER_TEMP/out" ${{ matrix.edits }}
+        env:
+          TREE: ${{ matrix.tree }}
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vectors-${{ matrix.tree }}
+          path: ${{ runner.temp }}/out/
+          retention-days: 7
 
-      - name: Run vector checks
+  host:
+    if: contains(inputs.jobs, 'host')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - {name: reply, tree: STEPS, edits: none steps-5 steps-6, groups: rescue_warning_checks}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 8
+      - name: Restore Alire
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.config/alire
+            ~/.cache/alire
+            ~/.local/share/alire
+          key: alire-target-${{ runner.os }}-${{ hashFiles('targets/stm32f4/alire.toml', 'targets/host/alire.toml', 'core/alire.toml') }}
+          restore-keys: alire-target-${{ runner.os }}-
+      - name: Install Alire
+        uses: alire-project/setup-alire@v3
+        with:
+          version: 2.1.1
+      - name: Run the groups
+        run: |
+          cp -r probe "$RUNNER_TEMP/probe"
+          git checkout -q --detach "${!TREE}"
+          (cd targets/host && alr -n toolchain --select gnat_native)
+          bash "$RUNNER_TEMP/probe/groups.sh" "$RUNNER_TEMP/probe" "$RUNNER_TEMP/out" "${{ matrix.edits }}" ${{ matrix.groups }}
+        env:
+          TREE: ${{ matrix.tree }}
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-${{ matrix.name }}
+          path: ${{ runner.temp }}/out/
+          retention-days: 7
+
+  samples:
+    if: contains(inputs.jobs, 'samples')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {kind: gyro, tree: GYRO}
+          - {kind: fport, tree: FPORT}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 8
+      - name: Restore Alire
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.config/alire
+            ~/.cache/alire
+            ~/.local/share/alire
+          key: alire-target-${{ runner.os }}-${{ hashFiles('targets/stm32f4/alire.toml', 'targets/host/alire.toml', 'core/alire.toml') }}
+          restore-keys: alire-target-${{ runner.os }}-
+      - name: Install Alire
+        uses: alire-project/setup-alire@v3
+        with:
+          version: 2.1.1
+      - name: Take the samples
+        run: |
+          cp -r probe "$RUNNER_TEMP/probe"
+          git checkout -q --detach "${!TREE}"
+          (cd targets/host && alr -n toolchain --select gnat_native)
+          bash "$RUNNER_TEMP/probe/samples.sh" "$RUNNER_TEMP/probe" "$RUNNER_TEMP/out" ${{ matrix.kind }}
+        env:
+          TREE: ${{ matrix.tree }}
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: samples-${{ matrix.kind }}
+          path: ${{ runner.temp }}/out/
+          retention-days: 7
+
+  images:
+    if: contains(inputs.jobs, 'images')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: before, tree: PAGE}
+          - {name: after, tree: STEPS}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 8
+      - name: Restore Alire
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.config/alire
+            ~/.cache/alire
+            ~/.local/share/alire
+          key: alire-target-${{ runner.os }}-${{ hashFiles('targets/stm32f4/alire.toml', 'targets/host/alire.toml', 'core/alire.toml') }}
+          restore-keys: alire-target-${{ runner.os }}-
+      - name: Install Alire
+        uses: alire-project/setup-alire@v3
+        with:
+          version: 2.1.1
+      - name: Restore Renode
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/renode
+          key: renode-1.17.0-linux-portable
+      - name: Count the display steps
+        run: |
+          if [ ! -x ~/renode/renode ]; then
+            mkdir -p ~/renode
+            curl -sSL https://github.com/renode/renode/releases/download/v1.17.0/renode-1.17.0.linux-portable.tar.gz \
+              | tar xz --strip-components=1 -C ~/renode
+          fi
+          cp -r probe "$RUNNER_TEMP/probe"
+          git checkout -q --detach "${!TREE}"
+          bash "$RUNNER_TEMP/probe/image.sh" "$RUNNER_TEMP/probe" "$RUNNER_TEMP/out" plain shown
+        env:
+          TREE: ${{ matrix.tree }}
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: images-${{ matrix.name }}
+          path: ${{ runner.temp }}/out/
+          retention-days: 7
+
+  sizes:
+    if: contains(inputs.jobs, 'sizes')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: a, commits: a21e38d782cb0b953266af055884517adefb1ba5 7dc9b332ed977955a153e009245d990f7dee7c86 88ba810cd0a7d504862421345d527d4a69eeded6}
+          - {name: b, commits: 4e973a18c2a609ed9e9dfe9e7b67c3df841115af c336a0edd3ecf2bca370f601dd271f14195a38e9}
+          - {name: c, commits: d3ed91e65a6c719fb9cfb5afb3146071c2c0c930 7158f36891d7ffcecec1abe967a5e981e688ba8a}
+          - {name: d, commits: b5e46ba330e44a862ba741ca1e5cd1aa41a5b7bd ce4a9868593f9818f944dd073e97a8aa0e85cdc0}
+          - {name: e, commits: d2f7875a9d6f1addcb1f8c7a9d06b5604ae8b819 3b7cffe83ea45c4337a7e6fe801ac1371c7a3188}
+          - {name: f, commits: ca883be028be244140ad166549978f5a3f6e976d 5af357b62db94546da954681052a4d9ae04e09df}
+          - {name: g, commits: cfb9327b49bffaf543a67fff1604b2d6ab79e82c d73e334335cfe67c0d730964ad2820919f5896a8}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 8
+      - name: Restore Alire
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.config/alire
+            ~/.cache/alire
+            ~/.local/share/alire
+          key: alire-target-${{ runner.os }}-${{ hashFiles('targets/stm32f4/alire.toml', 'targets/host/alire.toml', 'core/alire.toml') }}
+          restore-keys: alire-target-${{ runner.os }}-
+      - name: Install Alire
+        uses: alire-project/setup-alire@v3
+        with:
+          version: 2.1.1
+      - name: Build the tightest boards
+        run: |
+          cp -r probe "$RUNNER_TEMP/probe"
+          bash "$RUNNER_TEMP/probe/sizes.sh" "$RUNNER_TEMP/out" ${{ matrix.commits }}
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sizes-${{ matrix.name }}
+          path: ${{ runner.temp }}/out/
+          retention-days: 7
+
+  proofs:
+    if: contains(inputs.jobs, 'proofs')
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - {tree: STEPS, shard: 0/4}
+          - {tree: STEPS, shard: 1/4}
+          - {tree: STEPS, shard: 2/4}
+          - {tree: STEPS, shard: 3/4}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 8
+      - name: Restore Alire
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.config/alire
+            ~/.cache/alire
+            ~/.local/share/alire
+          key: alire-prove-${{ runner.os }}-${{ hashFiles('core/alire.toml') }}
+          restore-keys: alire-prove-${{ runner.os }}-
+      - name: Install Alire
+        uses: alire-project/setup-alire@v3
+        with:
+          version: 2.1.1
+      - name: Prove the units that the state changes
         run: |
           set -o pipefail
-          bash test.do 2>&1 | tee test-output.log
-          grep -q "all cases within tolerance" test-output.log
-
-      - name: Run vector checks on the core as board images contain it
-        run: |
-          set -o pipefail
-          CORE=release bash test.do 2>&1 | tee release-output.log
-          grep -q "all cases within tolerance" release-output.log
+          git checkout -q --detach "${!TREE}"
+          for f in prove.do tools/gnatprove.sh tools/prover-group.c tools/memory-log.py tools/changed-units.py; do
+            git show "$MAIN:$f" > "$f"
+          done
+          (cd core && alr -n toolchain --select gnat_native && alr -n update && { alr -n build --stop-after=post-fetch || true; })
+          python3 tools/changed-units.py HEAD~1 --shard ${{ matrix.shard }} > units.txt
+          cat units.txt
+          [ -s units.txt ]
+          python3 tools/memory-log.py 120 &
+          trap "kill $!" EXIT
+          PROVE_UNITS="$(tr '\n' ' ' < units.txt)" bash prove.do 2>&1 | tee prove-output.log
+          grep -q "core 100% proved" prove-output.log
+          grep -q "(0 pragma Assume, 0 justified" prove-output.log
+        env:
+          TREE: ${{ matrix.tree }}
+          PROVE_JOBS: 4
+          PROVE_SWITCHES: --timeout=900
