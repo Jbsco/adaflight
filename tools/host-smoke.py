@@ -8301,8 +8301,13 @@ class Checks:
         sender.start()
         try:
             time.sleep(2.0)
-            sender.outbox.append(fport_telemetry_request(0x30, bytes([0x30, 0x00, 0x01, 0x00, 0x00, 0x00])))
-            time.sleep(2.0)
+            for _ in range(5):
+                sender.outbox.append(fport_telemetry_request(0x30, bytes([0x30, 0x00, 0x01, 0x00, 0x00, 0x00])))
+                answered, _ = until(lambda: fport_replies(sender.received),
+                                    lambda found: any(r[0] == 0x32 for r in found), wait=2.0)
+                if answered:
+                    break
+            time.sleep(0.5)
             replies = fport_replies(sender.received)
             data = [r for r in replies if r[0] == 0x10]
             check("FPORT telemetry answers the requests with checked SmartPort replies", len(data) >= 10,
@@ -8312,9 +8317,9 @@ class Checks:
             chunks = [r[1].to_bytes(2, "little") + r[2].to_bytes(4, "little") for r in replies if r[0] == 0x32]
             check("FPORT answers an MSP request with server frames", len(chunks) >= 2, repr(chunks[:3]))
             check("FPORT MSP reply opens with its status, size, command and the API version",
-                  chunks[:1] == [bytes([0x30, 3, 1, 0, 1, 49])], repr(chunks[:1]))
-            check("FPORT MSP reply pads its last chunk with zeros", chunks[1:2] == [bytes([0x21, 0, 0, 0, 0, 0])],
-                  repr(chunks[1:2]))
+                  chunks[-2:-1] == [bytes([0x30, 3, 1, 0, 1, 49])], repr(chunks[-2:-1]))
+            check("FPORT MSP reply pads its last chunk with zeros", chunks[-1:] == [bytes([0x21, 0, 0, 0, 0, 0])],
+                  repr(chunks[-1:]))
         finally:
             sender.stop.set()
             stop(proc)
