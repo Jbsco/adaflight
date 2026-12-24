@@ -22,20 +22,22 @@ package Adaflight.MSP_OSD_In with SPARK_Mode is
 
    type Result is (Ack, Error);
 
-   --  The runtime work a write asks for: the OSD's active elements analyzed
+   --  The runtime work a write asks for: the OSD's settings taken again
+   --  after each accepted configuration write, its active elements analyzed
    --  again after an element's position or a profile selection, the OSD
    --  profile taken up after a profile selection, and the configuration
    --  written with a restart after the canvas switches the board to HD.
    type Effects is record
-      OSD_Elements   : Boolean := False;
-      Profile_Change : Boolean := False;
-      Profile        : Byte := 0;
-      Save           : Boolean := False;
-      Reboot         : Boolean := False;
+      Settings_Change : Boolean := False;
+      OSD_Elements    : Boolean := False;
+      Profile_Change  : Boolean := False;
+      Profile         : Byte := 0;
+      Save            : Boolean := False;
+      Reboot          : Boolean := False;
    end record;
 
    No_Effects : constant Effects :=
-     (OSD_Elements | Profile_Change | Save | Reboot => False, Profile => 0);
+     (Settings_Change | OSD_Elements | Profile_Change | Save | Reboot => False, Profile => 0);
 
    Max_Request : constant := MSP_Write_Plans.Max_Request;
 
@@ -43,6 +45,7 @@ package Adaflight.MSP_OSD_In with SPARK_Mode is
      (C : in out Configuration; Command : Interfaces.Unsigned_16; Request : Byte_Array;
       Elements : OSD_Element_List.List; R : out Result; E : out Effects)
      with Pre  => Handles (Command) and then Request'Length <= Max_Request,
-          Post => (if R = Error then C = C'Old and then E = No_Effects);
+          Post => (if R = Error then C = C'Old and then E = No_Effects
+                   else E.Settings_Change = (Command = Set_OSD_Config_Command));
 
 end Adaflight.MSP_OSD_In;

@@ -200,6 +200,7 @@ package body Adaflight.MSP_OSD_In with SPARK_Mode is
                when others =>
                   Set_Element (C, Request, Elements, R, E);
             end case;
+            E.Settings_Change := R = Ack;
          when Set_OSD_Canvas_Command =>
             Set_Canvas (C, Request, E);
             R := Ack;
