@@ -18695,7 +18695,7 @@ flag, and the update that sends the next frames turns the request off, stops tha
 write two sample sets in turn, and `DShot_Bitbang.Read_Replies` decodes replies from the set filled last, where a stream
 wrote it. While a group still sends a frame or takes samples, the set before that one is read.
 
-A Mini Magnum 2 (STM32F405) ran bidirectional DSHOT300 at an 8 kHz gyro rate and a 4 kHz PID loop with no ESC connected,
+A Mini Magnum 2 (STM32F405) on USB power alone ran bidirectional DSHOT300 at an 8 kHz gyro rate and a 4 kHz PID loop,
 twice with each image. CPU load went from 79 and 80 % to 74 % in both runs, and mean PID task time from 94 and 95 us to
 89 and 87 us.
 
