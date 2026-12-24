@@ -177,8 +177,13 @@ with Adaflight.STM32.USB;
 with Adaflight.STM32.VTX;
 with Adaflight.MSP_OSD_Out;
 with Adaflight.OSD_Element_List;
+with Adaflight.OSD_Elements;
+with Adaflight.OSD_Format;
+with Adaflight.OSD_Page;
+with Adaflight.OSD_Stats;
 with Adaflight.OSD_Task;
 with Adaflight.OSD_Render;
+with Adaflight.OSD_Warnings;
 with Adaflight.STM32.Menu;
 with Adaflight.STM32.OSD;
 with Adaflight.STM32.OSD_Custom_Text;
@@ -553,6 +558,17 @@ package body Adaflight.STM32.Flight is
    function Pos_Hold_Failure return Boolean;
    function Pos_Hold_Ready return Boolean;
    procedure Run_Rescue;
+   --  What the OSD shows, read for each step of its task: one group of the
+   --  renderers' inputs, one record of the task's context, and what the
+   --  warnings line reads.
+   procedure Read_OSD_Group (G : Adaflight.OSD_Render.Flight_Group; D : in out Adaflight.OSD_Render.Inputs)
+     with No_Inline;
+   procedure Read_OSD_Record
+     (R : Adaflight.OSD_Task.Flight_Record; Now_Us : Unsigned_32; C : in out Adaflight.OSD_Task.Context)
+     with No_Inline;
+   procedure Read_OSD_Warnings (W : out Adaflight.OSD_Warnings.Inputs)
+     with No_Inline;
+   package OSD_Frames is new Adaflight.STM32.OSD.Frames (Read_OSD_Group, Read_OSD_Record, Read_OSD_Warnings);
    --  The GPS rescue runs when its failsafe procedure or its mode box is
    --  configured.
    function Rescue_Configured return Boolean is
@@ -1747,7 +1763,7 @@ package body Adaflight.STM32.Flight is
          Adaflight.STM32.OSD.Check_Ready (Config, Adaflight.STM32.Pilot.Armed, Ctx.Out_Views.OSD.Device_Ready);
       end if;
       if Command = Adaflight.MSP_OSD_Out.OSD_Warnings_Command then
-         Adaflight.STM32.OSD.Warning
+         OSD_Frames.Warning
            (Ctx.Out_Views.OSD.Warning_Line, Ctx.Out_Views.OSD.Warning_Blinking, Ctx.Out_Views.OSD.Warning_Severity);
       end if;
       Ctx.Out_Views.Common.VTX_Port := From_Display_Port;
@@ -4103,185 +4119,662 @@ package body Adaflight.STM32.Flight is
       Adaflight.Receiver_Debug.Record_RC_Stats (Adaflight.STM32.Debug_Values.State, RC_Stats_State);
    end Run_RC_Stats;
 
-   --  The OSD task: the flight's readings for the frame, then one state of
-   --  the task on the display.
-   procedure Run_OSD (Before : Unsigned_32) is
-      F        : Adaflight.STM32.OSD.Facts;
-      Channels : constant Adaflight.RC_Command.Channel_Values := Flight_Channels;
-      Outputs  : constant Adaflight.Mixer.Motor_Outputs := Adaflight.STM32.Control.Motors;
-      Motors   : constant Natural := Natural'Max (1, Natural'Min (8, Adaflight.STM32.Control.Motor_Count));
-      Volts    : constant Natural := Natural'Min (20_000, Bat.Voltage.Display_Filtered);
-      Profile  : Adaflight.Config_Groups.Battery_Profile_Record renames
-        Config.Battery_Profiles (Natural'Min (2, Natural (Config.System_Config.Active_Battery_Profile)));
+   --  Figures that several OSD readers use: selected profiles, motor count,
+   --  pack and cell voltage in hundredths of a volt, charge drawn, altitude,
+   --  acceleration in g and link source. Shown_Erpm_Factor converts electrical
+   --  to shaft speed. Combined_ESC is one reading for all ESCs.
+   function Selected_PID_Profile return Natural is (Natural'Min (3, Natural (Config.System_Config.Pid_Profile_Index)));
+   function Selected_Battery_Profile return Natural is
+     (Natural'Min (2, Natural (Config.System_Config.Active_Battery_Profile)));
+   function Shown_Motors return Adaflight.OSD_Render.Motor_Count is
+     (Natural'Max (1, Natural'Min (8, Adaflight.STM32.Control.Motor_Count)));
+   function Shown_Voltage return Unsigned_16 is
+     (Unsigned_16 (Natural'Min (Adaflight.OSD_Render.Voltage_Bound, Bat.Voltage.Display_Filtered)));
+   function Shown_Cell_Voltage return Unsigned_16 is
+     (if Bat.Cells > 0 then Shown_Voltage / Unsigned_16 (Bat.Cells) else 0);
+   function Shown_Charge return Integer_32 is
+     (Integer_32'Max (0, Integer_32'Min (Adaflight.OSD_Render.MAh_Bound, Adaflight.Battery.mAh_Drawn (Bat))));
+   function Shown_Altitude return Integer_32 is
+     (Integer_32'Max (-40_000_000, Integer_32'Min (40_000_000, Estimated_Altitude_Cm)));
+   function Shown_G_Force return Float is (Adaflight.STM32.Limits.Within (Acc_State.Magnitude, 0.0, 100.0));
+   function Shown_Link_Source return Adaflight.OSD_Render.Link_Quality_Source is
+     (Adaflight.OSD_Render.Link_Quality_Source'Val
+        (Adaflight.Receiver.Link_Quality_Source'Pos (Adaflight.STM32.Radio.Link_Source)));
+   function DShot_Telemetry_Configured return Boolean is (Config.Motor_Config.Dev.Use_Dshot_Telemetry /= 0);
+   function Shown_Erpm_Factor return Float is
+     (if Adaflight.STM32.ESC_Sensor.Feature_On or else DShot_Telemetry_Configured
+      then Float'Min (1.0, Adaflight.STM32.ESC_Sensor.Erpm_Factor) else 0.0);
+   function Combined_ESC return Adaflight.ESC_Sensor.Reading is
+      R : Adaflight.ESC_Sensor.Reading;
    begin
-      F.Armed := Adaflight.STM32.Pilot.Armed;
-      F.Was_Ever_Armed := Adaflight.STM32.Pilot.Was_Ever_Armed;
-      F.Failsafe_Active := Adaflight.STM32.Radio.Failsafe_Active;
-      F.Trying_To_Arm := Adaflight.STM32.Pilot.Trying_To_Arm;
-      F.Last_Beacon_Us := Beep.Last_Beacon_Us;
-      F.Arm_Box := Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Arm);
-      F.OSD_Switch := Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.OSD);
-      F.Disabled := Adaflight.STM32.Pilot.Disabled;
-      F.Modes := Adaflight.STM32.Pilot.Flight_Modes;
-      F.Airmode := Adaflight.STM32.Pilot.Airmode_Enabled;
-      F.Anti_Gravity := Adaflight.STM32.Control.Anti_Gravity_Active;
-      F.Crash_Flip_Box := Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Crash_Flip);
-      F.Crash_Flip_Active := Adaflight.STM32.Pilot.Crash_Flip_Active;
-      F.Upright := Upright;
-      F.Small_Angle := Config.Imu_Config.Small_Angle;
-      F.Ready_Box := Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Ready);
-      F.Acro_Trainer_Box := Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Acro_Trainer);
-      F.Antenna := Adaflight.STM32.Radio.Active_Antenna;
-      Adaflight.STM32.VTX.OSD_Readings
-        (F.VTX_Present, F.VTX_Status_OK, F.VTX_Status, F.VTX_Power_OK, F.VTX_Power_Index);
-      F.VTX_Disable_Box := Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.VTX_Control_Disable);
-      F.VTX_Table := Adaflight.STM32.VTX.Table;
-      for C in Adaflight.Vectors.Coordinate loop
-         F.Earth_Up (Adaflight.Vectors.Coordinate'Pos (C)) :=
-           Float'Max (-1.0, Float'Min (1.0, Att_State.Rotation (Adaflight.Vectors.Z, C)));
+      if Adaflight.STM32.ESC_Sensor.Feature_On then
+         Adaflight.STM32.ESC_Sensor.Combined (Adaflight.STM32.Control.Motor_Count, R);
+      end if;
+      return R;
+   end Combined_ESC;
+
+   --  Each motor's temperature from its DShot telemetry.
+   function DShot_Temperatures return Adaflight.OSD_Elements.Motor_Telemetry_Array is
+      T : Adaflight.OSD_Elements.Motor_Telemetry_Array;
+   begin
+      for K in T'Range loop
+         declare
+            M : constant Adaflight.DShot.Motor_Telemetry := Adaflight.STM32.DShot_Output.Motor (K);
+         begin
+            T (K) := (Has_Temperature => (M.Received and 2) /= 0,
+                      Temperature     => M.Values (Adaflight.DShot.Temperature));
+         end;
       end loop;
-      F.Launch_Control := Adaflight.STM32.Pilot.Launch_Control_Active;
-      F.Wing_Launch :=
-        Adaflight.Build_Features.Wing and then Adaflight.Wing_Launch.Is_Active (Adaflight.STM32.Pilot.Launch);
-      F.Wing_Launch_State := Adaflight.STM32.Pilot.Launch.Current;
-      F.Acc_Present := Gyro_Report.Acc_Found;
-      F.Baro_Present := Adaflight.STM32.Baro.Detected;
-      F.Pitch_Trim := Config.Accelerometer_Config.Accelerometer_Trims (1);
-      F.G_Force := Float'Max (0.0, Float'Min (100.0, Acc_State.Magnitude));
-      F.Roll := Integer_16 (Att_State.Euler.Roll);
-      F.Pitch := Integer_16 (Att_State.Euler.Pitch);
-      F.Yaw :=
-        Adaflight.OSD_Render.Yaw_Decidegrees (Integer'Max (0, Integer'Min (3_599, Integer (Att_State.Euler.Yaw))));
-      F.Throttle_Percent := Adaflight.STM32.Pilot.Throttle_Percent (Channels);
-      F.Full_Throttle_Us := RC_Stats_State.Full_Throttle_Us;
-      F.Full_Throttles := RC_Stats_State.Full_Throttles;
-      F.Average_Throttle := Adaflight.RC_Stats.Average_Throttle (RC_Stats_State);
-      declare
-         Aux : constant Natural :=
+      return T;
+   end DShot_Temperatures;
+
+   procedure Read_OSD_Group (G : Adaflight.OSD_Render.Flight_Group; D : in out Adaflight.OSD_Render.Inputs) is
+      package Render renames Adaflight.OSD_Render;
+
+      function Name_Of (B : Adaflight.Config_Groups.Bytes) return Render.Name is
+         N : Render.Name;
+      begin
+         for I in B'Range loop
+            exit when B (I) = 0 or else N.Length = Render.Max_Name;
+            N.Length := N.Length + 1;
+            N.Data (N.Length) := Character'Val (B (I));
+         end loop;
+         return N;
+      end Name_Of;
+
+      procedure Read_GPS (P : out Render.GPS_Inputs)
+        with No_Inline;
+      procedure Read_GPS (P : out Render.GPS_Inputs) is
+         S : constant Adaflight.STM32.GPS.Readings := Adaflight.STM32.GPS.Current;
+      begin
+         P := (Altitude_Asl_Cm   =>
+                 Float (Integer_32'Max (-Render.Altitude_Bound, Integer_32'Min (Render.Altitude_Bound, S.Altitude_Cm))),
+               Present           => Adaflight.STM32.GPS.Enabled,
+               Fix               => S.Fix,
+               Fix_Home          => S.Fix_Home,
+               Fix_Ever          => S.Fix_Ever,
+               Latitude          => Integer_32'Max (Integer_32'First + 1, S.Latitude),
+               Longitude         => Integer_32'Max (Integer_32'First + 1, S.Longitude),
+               Satellites        => S.Satellites,
+               PDOP              => S.PDOP,
+               Speed_3D          => S.Speed_3D,
+               Ground_Speed      => S.Ground_Speed,
+               Home_Distance_M   => S.Distance_To_Home_M,
+               Home_Direction    => Render.Yaw_Decidegrees (Integer (S.Direction_To_Home) mod 3_600),
+               Flown_Cm          => S.Distance_Flown_Cm,
+               Use_3D_Speed      => S.Use_3D_Speed,
+               Healthy           => S.Healthy,
+               Rescue_Configured => Rescue_Configured);
+      end Read_GPS;
+
+      procedure Read_Laps (P : out Render.Laps_Inputs)
+        with No_Inline;
+      procedure Read_Laps (P : out Render.Laps_Inputs) is
+      begin
+         P := (Clock_Ms       => Lap_Clock_Ms (Adaflight.STM32.GPS.Current),
+               Running        => Lap.Timer_Running,
+               Last_Ms        => Lap.Time_Of_Last_Lap,
+               Previous_Ms    => Lap.Previous (0),
+               Best3_Ms       => Lap.Best_Three,
+               Direction_Cdeg => Lap.Direction_To_Gate mod 36_000,
+               Distance_Cm    => Unsigned_32'Min (100_000_000, Lap.Distance_To_Gate_Cm));
+      end Read_Laps;
+
+      --  Waypoints and trail are not read here. Set_Plan and Step_Trail fill
+      --  them.
+      procedure Read_Plan (P : in out Render.Plan_Inputs)
+        with No_Inline;
+      procedure Read_Plan (P : in out Render.Plan_Inputs) is
+         S      : constant Adaflight.STM32.GPS.Readings := Adaflight.STM32.GPS.Current;
+         Status : constant CLI.Navigation_Status := Plan_Status;
+      begin
+         P.Nav.Fix_Home := S.Fix_Home;
+         P.Nav.Fix := S.Fix;
+         P.Nav.Home := (Latitude => S.Home.Lat, Longitude => S.Home.Lon);
+         P.Nav.Craft := (Latitude => S.Latitude, Longitude => S.Longitude);
+         P.Nav.Cos_Lat := S.Cos_Lat;
+         P.Nav.Yaw_Deci := Integer_16 (Att_State.Euler.Yaw);
+         P.Nav.Nav_Active := Status.Active;
+         P.Nav.Nav_Index := Status.Current_Index;
+         P.Distance_M := Float'Max (-1.0, Float'Min (1.0e9, Status.Distance_M));
+         P.Bearing_Deci := Status.Bearing_Deci;
+         P.ETA_S := Status.ETA_S;
+      end Read_Plan;
+
+      procedure Read_Motors (P : out Render.Motors_Inputs)
+        with No_Inline;
+      procedure Read_Motors (P : out Render.Motors_Inputs) is
+         Low : constant Float := Adaflight.STM32.Control.Output_Low;
+
+         function DShot_Speeds return Render.Motor_RPMs is
+            Speeds : Render.Motor_RPMs;
+         begin
+            for K in Speeds'Range loop
+               Speeds (K) := Float'Min (Render.RPM_Bound, Adaflight.STM32.DShot_Output.Rpm (K));
+            end loop;
+            return Speeds;
+         end DShot_Speeds;
+
+         function ESC_Speeds return Render.Motor_ERPMs is
+            Speeds : Render.Motor_ERPMs := (others => 0);
+         begin
+            if Adaflight.STM32.ESC_Sensor.Feature_On then
+               for K in Speeds'Range loop
+                  Speeds (K) := Natural (Integer_16'Max (0, Adaflight.STM32.ESC_Sensor.Motor_Reading (K).Rpm));
+               end loop;
+            end if;
+            return Speeds;
+         end ESC_Speeds;
+
+         function Outputs return Render.Motor_Outputs is
+            Mixed : constant Adaflight.Mixer.Motor_Outputs := Adaflight.STM32.Control.Motors;
+            Shown : Render.Motor_Outputs := (others => 0.0);
+         begin
+            for K in 0 .. Shown_Motors - 1 loop
+               Shown (K) := Float'Min (Render.Output_Bound, Mixed (K));
+            end loop;
+            return Shown;
+         end Outputs;
+      begin
+         P := (ESC_Sensor_Feature => Adaflight.STM32.ESC_Sensor.Feature_On,
+               ESC_Temperature    => Combined_ESC.Temperature,
+               Count              => Shown_Motors,
+               DShot              => DShot_Temperatures,
+               DShot_Telemetry    => Adaflight.STM32.Motors.Telemetry_On,
+               DShot_RPM          => DShot_Speeds,
+               ESC_RPM            => ESC_Speeds,
+               ERPM_To_Hz         => Shown_Erpm_Factor,
+               Running            => Adaflight.STM32.Control.Motors_Running,
+               Output             => Outputs,
+               Output_Low         => Low,
+               Output_High        => (if Adaflight.STM32.Control.Output_High > Low + 1.0
+                                      then Adaflight.STM32.Control.Output_High else Low + 2.0));
+      end Read_Motors;
+
+      procedure Read_Profiles (P : out Render.Profiles_Inputs)
+        with No_Inline;
+      procedure Read_Profiles (P : out Render.Profiles_Inputs) is
+         Profile : Adaflight.Config_Groups.Pid_Profile_Record renames Config.Pid_Profiles (Selected_PID_Profile);
+
+         function Gains return Render.PID_Axes is
+            Axes : Render.PID_Axes;
+         begin
+            for A in Axes'Range loop
+               Axes (A) := (P => Profile.Pid (A).P, I => Profile.Pid (A).I, D => Profile.Pid (A).D,
+                            D_Max => Profile.D_Max (A), F => Profile.Pid (A).F);
+            end loop;
+            return Axes;
+         end Gains;
+      begin
+         P := (PID_Index     => Config.System_Config.Pid_Profile_Index,
+               Rate_Index    => Config.System_Config.Active_Rate_Profile,
+               PIDs          => Gains,
+               Rate_Name     => Name_Of
+                 (Config.Control_Rate_Profiles
+                    (Natural'Min (3, Natural (Config.System_Config.Active_Rate_Profile))).Profile_Name),
+               PID_Name      => Name_Of (Profile.Profile_Name),
+               Battery_Index => Unsigned_8 (Selected_Battery_Profile),
+               Battery_Name  => Name_Of (Config.Battery_Profiles (Selected_Battery_Profile).Profile_Name));
+      end Read_Profiles;
+
+      procedure Read_VTX (P : out Render.VTX_Inputs)
+        with No_Inline;
+      procedure Read_VTX (P : out Render.VTX_Inputs) is
+         Present, Status_OK, Power_OK : Boolean;
+         Status, Power                : Unsigned_8;
+      begin
+         Adaflight.STM32.VTX.OSD_Readings (Present, Status_OK, Status, Power_OK, Power);
+         P := (Table               => Adaflight.STM32.VTX.Table,
+               Present             => Present,
+               Status_OK           => Status_OK,
+               Status              => Status,
+               Power_OK            => Power_OK,
+               Power_Index         => Power,
+               Control_Disable_Box => Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.VTX_Control_Disable));
+      end Read_VTX;
+
+      function Flags return Render.Mode_Flags is
+         M : constant Adaflight.Arming.Mode_Set := Adaflight.STM32.Pilot.Flight_Modes;
+      begin
+         return (Failsafe    => M (Adaflight.Arming.Failsafe_Mode),
+                 GPS_Rescue  => M (Adaflight.Arming.GPS_Rescue_Mode),
+                 Headfree    => M (Adaflight.Arming.Headfree_Mode),
+                 Passthru    => M (Adaflight.Arming.Passthru_Mode),
+                 Pos_Hold    => M (Adaflight.Arming.Pos_Hold_Mode),
+                 Alt_Hold    => M (Adaflight.Arming.Alt_Hold_Mode),
+                 Chirp       => M (Adaflight.Arming.Chirp_Mode),
+                 Angle       => M (Adaflight.Arming.Angle_Mode),
+                 Horizon     => M (Adaflight.Arming.Horizon_Mode),
+                 Rescue_Plan => Plan_Built and then Adaflight.Flight_Plan_Nav.Is_Rescue_Plan_Active (Plan_Nav));
+      end Flags;
+
+      procedure Read_Adjustment (P : out Render.Adjustment_Inputs)
+        with No_Inline;
+      procedure Read_Adjustment (P : out Render.Adjustment_Inputs) is
+      begin
+         P := (Present => False, Label => (Data => (others => ' '), Length => 0), Value => 0);
+         if Adaflight.Adjustments."/=" (Adj_State.Shown.Kind, Adaflight.Adjustments.None) then
+            declare
+               Label : constant String := Adjustment_Label (Adj_State.Shown.Kind);
+               Shown : constant Natural := Natural'Min (Label'Length, Render.Max_Name);
+            begin
+               P.Present := True;
+               P.Label.Length := Shown;
+               P.Label.Data (1 .. Shown) := Label (Label'First .. Label'First + Shown - 1);
+               P.Value := Integer_32 (Adj_State.Shown.Value);
+            end;
+         end if;
+      end Read_Adjustment;
+   begin
+      case G is
+         when Render.Attitude =>
+            D.Attitude :=
+              (Roll  => Integer_16 (Att_State.Euler.Roll),
+               Pitch => Integer_16 (Att_State.Euler.Pitch),
+               Yaw   => Render.Yaw_Decidegrees (Integer'Max (0, Integer'Min (3_599, Integer (Att_State.Euler.Yaw)))));
+         when Render.Sensors =>
+            D.Sensors :=
+              (Altitude_Cm      => Shown_Altitude,
+               Baro_Present     => Adaflight.STM32.Baro.Detected,
+               Core_Temperature => Internal.Core_Temperature,
+               G_Force          => Shown_G_Force,
+               Vario_Cm_S       => Estimated_Vario,
+               Throttle_Percent => Integer_8 (Adaflight.STM32.Pilot.Throttle_Percent (Flight_Channels)),
+               Rangefinder_Cm   => Adaflight.STM32.Rangefinder.Altitude_Cm,
+               Pitot_Present    => Adaflight.STM32.Pitot.Detected,
+               Airspeed_Cm_S    =>
+                 Adaflight.STM32.Limits.Within (Adaflight.STM32.Pitot.Airspeed_Cm_S, -200_000.0, 200_000.0));
+         when Render.Power =>
+            D.Power :=
+              (Cell_Voltage     => Shown_Cell_Voltage,
+               Battery          => Bat.Overall,
+               Amperage         => Integer_32'Max (-Render.Amperage_Bound,
+                                                   Integer_32'Min (Render.Amperage_Bound,
+                                                                   Integer_32 (Bat.Current.Amperage))),
+               MAh_Drawn        => Shown_Charge,
+               Wh_Drawn         => Adaflight.STM32.Limits.Within (Bat.Watt_Hours, 0.0, Render.Wh_Bound),
+               Profile_Capacity => Config.Battery_Profiles (Selected_Battery_Profile).Battery_Capacity,
+               Battery_Percent  => Unsigned_8 (Adaflight.Battery.Percentage_Remaining (Bat, Bat_Settings)),
+               Pack_Voltage     => Shown_Voltage);
+         when Render.Signal =>
+            D.Signal :=
+              (RSSI_Percent         => Unsigned_8'Min (100, Adaflight.STM32.Radio.RSSI_Percent),
+               RSSI_Dbm             => Adaflight.STM32.Radio.RSSI_Dbm,
+               Antenna              => Adaflight.STM32.Radio.Active_Antenna,
+               RSNR                 => Adaflight.STM32.Radio.RSNR,
+               Link_Source          => Shown_Link_Source,
+               Link_Quality         => Unsigned_16'Min (1_023, Adaflight.STM32.Radio.Link_Quality),
+               RF_Mode              => Unsigned_8 (Natural'Min (255, Adaflight.STM32.Radio.RF_Mode)),
+               Link_Quality_Percent => Unsigned_16'Min (300, Adaflight.STM32.Radio.Link_Quality_Percent),
+               Uplink_Mw            => Adaflight.STM32.Radio.Uplink_Power_mW);
+         when Render.GPS =>
+            Read_GPS (D.GPS);
+         when Render.Laps =>
+            Read_Laps (D.Laps);
+         when Render.Plan =>
+            if Plan_Built then
+               Read_Plan (D.Plan);
+            end if;
+         when Render.Modes =>
+            D.Modes :=
+              (Anti_Gravity     => Adaflight.STM32.Control.Anti_Gravity_Active,
+               Ready_Box        => Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Ready),
+               Pos_Hold_Ready   => Pos_Hold_Ready,
+               Crash_Flip       => Adaflight.STM32.Pilot.Crash_Flip_Active,
+               Upright          => Upright,
+               Small_Angle      => Config.Imu_Config.Small_Angle,
+               Flags            => Flags,
+               Acro_Trainer_Box => Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Acro_Trainer),
+               Airmode          => Adaflight.STM32.Pilot.Airmode_Enabled);
+         when Render.Chirp =>
+            D.Chirp :=
+              (Total           => Unsigned_8 (Natural'Min (255, Adaflight.STM32.Control.Chirp_Repeat_Total)),
+               Current         => Unsigned_8 (Natural'Min (255, Adaflight.STM32.Control.Chirp_Repeat_Current)),
+               Finished        => Adaflight.STM32.Control.Chirp_Finished,
+               Series_Finished => Adaflight.STM32.Control.Chirp_Series_Finished,
+               Axis            => Natural'Min (2, Adaflight.STM32.Control.Chirp_Axis));
+         when Render.Motors =>
+            Read_Motors (D.Motors);
+         when Render.Profiles =>
+            Read_Profiles (D.Profiles);
+         when Render.Pilot =>
+            D.Pilot :=
+              (Label         => Name_Of (Config.Pilot_Config.Pilot_Name),
+               Total_Flights => Config.Stats_Config.Stats_Total_Flights);
+         when Render.Messages =>
+            for M in D.Messages'Range loop
+               D.Messages (M) := Name_Of (Config.Pilot_Config.Message (M));
+            end loop;
+         when Render.Custom =>
+            D.Custom := (Present => True, Text => Adaflight.STM32.OSD_Custom_Text.Text);
+         when Render.Adjustment =>
+            Read_Adjustment (D.Adjustment);
+         when Render.Time =>
+            Adaflight.STM32.RTC.Date_Now (D.Time.Has_Time, D.Time.Date);
+            D.Time.Zone := (Zone => Adaflight.STM32.RTC.Zone);
+         when Render.VTX =>
+            Read_VTX (D.VTX);
+         when Render.Log =>
+            D.Log := (Box     => Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Blackbox),
+                      Working => False,
+                      Full    => False,
+                      Number  => -1);
+            if D.Log.Box then
+               Adaflight.STM32.Blackbox.Device_State (D.Log.Working, D.Log.Full, D.Log.Number);
+            end if;
+         when Render.Earth_Up =>
+            for C in Adaflight.Vectors.Coordinate loop
+               D.Earth_Up (Adaflight.Vectors.Coordinate'Pos (C)) :=
+                 Adaflight.STM32.Limits.Within (Att_State.Rotation (Adaflight.Vectors.Z, C), -1.0, 1.0);
+            end loop;
+         when Render.Channels =>
+            for I in D.Channels'Range loop
+               D.Channels (I) :=
+                 Adaflight.STM32.Limits.Within (Adaflight.STM32.Radio.Channel (I), Render.RC_Low, Render.RC_High);
+            end loop;
+         when Render.Debug =>
+            D.Debug := Render.Debug_Values (Adaflight.STM32.Debug_Values.State.Data);
+      end case;
+   end Read_OSD_Group;
+
+   procedure Read_OSD_Record
+     (R : Adaflight.OSD_Task.Flight_Record; Now_Us : Unsigned_32; C : in out Adaflight.OSD_Task.Context)
+   is
+      procedure Read_Page_Inputs (P : out Adaflight.OSD_Page.Inputs)
+        with No_Inline;
+      procedure Read_Page_Inputs (P : out Adaflight.OSD_Page.Inputs) is
+         Channels : constant Adaflight.RC_Command.Channel_Values := Flight_Channels;
+         Disabled : constant Adaflight.Arming.Disable_Set := Adaflight.STM32.Pilot.Disabled;
+         Aux      : constant Natural :=
            Natural (Config.Osd_Config.Aux_Channel) + Adaflight.Receiver.Flight_Channel_Count - 1;
       begin
-         F.Aux_Rc :=
-           (if Aux <= Adaflight.Receiver.Channel'Last
-            then Float'Max (0.0, Float'Min (5_000.0, Adaflight.STM32.Radio.Channel (Aux)))
-            else 1_000.0);
-      end;
-      F.Throttle_High := Channels (Adaflight.RC_Command.Throttle_Channel) > 1_750.0;
-      F.Pitch_High := Channels (1) > 1_750.0;
-      F.RSSI_Percent := Unsigned_8'Min (100, Adaflight.STM32.Radio.RSSI_Percent);
-      F.RSSI_Dbm := Adaflight.STM32.Radio.RSSI_Dbm;
-      F.RSNR := Adaflight.STM32.Radio.RSNR;
-      F.Link_Quality := Unsigned_16'Min (1_023, Adaflight.STM32.Radio.Link_Quality);
-      F.Link_Percent := Unsigned_16'Min (300, Adaflight.STM32.Radio.Link_Quality_Percent);
-      F.Link_Source :=
-        Adaflight.OSD_Render.Link_Quality_Source'Val
-          (Adaflight.Receiver.Link_Quality_Source'Pos (Adaflight.STM32.Radio.Link_Source));
-      F.RF_Mode := Unsigned_8 (Natural'Min (255, Adaflight.STM32.Radio.RF_Mode));
-      F.Uplink_mW := Adaflight.STM32.Radio.Uplink_Power_mW;
-      F.GPS_Feature := Adaflight.STM32.GPS.Enabled;
-      F.GPS := Adaflight.STM32.GPS.Current;
-      F.Battery := Bat.Overall;
-      F.Pack_Voltage := Unsigned_16 (Volts);
-      F.Cell_Voltage := (if Bat.Cells > 0 then Unsigned_16 (Volts / Bat.Cells) else 0);
-      F.Full_Cell_Voltage := Unsigned_16 (Bat_Settings.Full_Cell_Voltage);
-      F.Used_MAh := Has_Used_MAh;
-      F.Amperage := Integer_32'Max (-100_000, Integer_32'Min (100_000, Integer_32 (Bat.Current.Amperage)));
-      F.MAh_Drawn := Integer_32'Max (0, Integer_32'Min (2 ** 24, Adaflight.Battery.mAh_Drawn (Bat)));
-      F.Wh_Drawn := Bat.Watt_Hours;
-      F.Blackbox_Box := Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Blackbox);
-      if F.Blackbox_Box then
-         Adaflight.STM32.Blackbox.Device_State (F.Blackbox_Working, F.Blackbox_Full, F.Log_Number);
-      end if;
-      F.Notch_Active := Gyro_State.Dyn.Active;
-      F.Peak_Hz := Gyro_State.Dyn.Max_Center;
-      F.Battery_Percent := Unsigned_8 (Adaflight.Battery.Percentage_Remaining (Bat, Bat_Settings));
-      F.Battery_Capacity := Profile.Battery_Capacity;
-      F.Motors := Motors;
-      F.Altitude_Cm := Integer_32'Max (-40_000_000, Integer_32'Min (40_000_000, Estimated_Altitude_Cm));
-      F.Pitot_Present := Adaflight.STM32.Pitot.Detected;
-      F.Debug := Adaflight.OSD_Render.Debug_Values (Adaflight.STM32.Debug_Values.State.Data);
-      F.Airspeed_Cm_S := Float'Max (-200_000.0, Float'Min (200_000.0, Adaflight.STM32.Pitot.Airspeed_Cm_S));
-      F.Rangefinder_Cm := Adaflight.STM32.Rangefinder.Altitude_Cm;
-      F.Custom_Text := Adaflight.STM32.OSD_Custom_Text.Text;
-      F.Lap := Lap;
-      F.Lap_Clock_Ms := Lap_Clock_Ms (F.GPS);
-      F.Vario := Estimated_Vario;
-      F.Pos_Hold_Ready := Pos_Hold_Ready;
-      F.Pos_Hold_Failure := Pos_Hold_Failure;
-      if Plan_Built then
-         F.Plan_State := Plan_Nav.Mode;
-         F.Plan_Abort := Plan_Nav.Reason;
-         F.Rescue_Descent := Adaflight.Flight_Plan_Nav.Is_Rescue_Descent_Active (Plan_Nav);
-         declare
-            Status : constant CLI.Navigation_Status := Plan_Status;
+         P := (Now_Us                   => Now_Us,
+               Armed                    => Adaflight.STM32.Pilot.Armed,
+               Was_Ever_Armed           => Adaflight.STM32.Pilot.Was_Ever_Armed,
+               Has_Link_Quality_Source  =>
+                 Adaflight.OSD_Render."/=" (Shown_Link_Source, Adaflight.OSD_Render.None),
+               Failsafe_Active          => Adaflight.STM32.Radio.Failsafe_Active,
+               Runaway_Or_Crash_Disable =>
+                 Disabled (Adaflight.Arming.Runaway_Disarm) or else Disabled (Adaflight.Arming.Crash_Disarm),
+               Display_Grabbed          => Adaflight.STM32.OSD.Grabbed,
+               OSD_Switch               => Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.OSD),
+               Launch_Control_Active    => Adaflight.STM32.Pilot.Launch_Control_Active,
+               Aux_Rc                   =>
+                 (if Aux <= Adaflight.Receiver.Channel'Last
+                  then Adaflight.STM32.Limits.Within (Adaflight.STM32.Radio.Channel (Aux), 0.0, 5_000.0)
+                  else 1_000.0),
+               Throttle_High            => Channels (Adaflight.RC_Command.Throttle_Channel) > 1_750.0,
+               Pitch_High               => Channels (1) > 1_750.0,
+               Crash_Flip_Box           => Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Crash_Flip),
+               Crash_Flip_Active        => Adaflight.STM32.Pilot.Crash_Flip_Active,
+               Acc_Present              => Gyro_Report.Acc_Found,
+               Acc_Magnitude            => Shown_G_Force);
+      end Read_Page_Inputs;
+
+      procedure Read_Readings (P : out Adaflight.OSD_Stats.Readings)
+        with No_Inline;
+      procedure Read_Readings (P : out Adaflight.OSD_Stats.Readings) is
+         S     : constant Adaflight.STM32.GPS.Readings := Adaflight.STM32.GPS.Current;
+         Total : constant Adaflight.ESC_Sensor.Reading := Combined_ESC;
+
+         function Highest_Temperatures return Adaflight.OSD_Stats.Temperatures is
+            T : Adaflight.OSD_Stats.Temperatures;
          begin
-            F.Plan_Active := Status.Active;
-            F.Plan_Index := Status.Current_Index;
-            F.Plan_Distance_M := Float'Max (-1.0, Float'Min (1.0e9, Status.Distance_M));
-            F.Plan_Bearing_Deci := Status.Bearing_Deci;
-            F.Plan_ETA_S := Status.ETA_S;
-            F.Rescue_Plan := Adaflight.Flight_Plan_Nav.Is_Rescue_Plan_Active (Plan_Nav);
-         end;
-      end if;
-      F.Rescue_Configured := Rescue_Configured;
-      F.Rescue_Available := Rescue_State.Is_Available;
-      F.Rescue_OK := Rescue_State.Is_OK;
-      F.Rescue_Heading_OK := Rescue_State.Sense.Heading_OK;
-      for I in 0 .. Motors - 1 loop
-         F.Motor_Output (I) := Float'Min (3_000.0, Outputs (I));
-         F.Motor_Active (I) := Outputs (I) > Adaflight.STM32.Control.Disarm_Output;
-      end loop;
-      F.Motors_Running := Adaflight.STM32.Control.Motors_Running;
-      F.Output_Low := Adaflight.STM32.Control.Output_Low;
-      F.Output_High := Adaflight.STM32.Control.Output_High;
-      F.ESC_Feature := Adaflight.STM32.ESC_Sensor.Feature_On;
-      F.DShot_Configured := Config.Motor_Config.Dev.Use_Dshot_Telemetry /= 0;
-      if F.ESC_Feature or else F.DShot_Configured then
-         F.ESC_Erpm_To_Hz := Float'Min (1.0, Adaflight.STM32.ESC_Sensor.Erpm_Factor);
-      end if;
-      if F.ESC_Feature then
-         Adaflight.STM32.ESC_Sensor.Combined (Adaflight.STM32.Control.Motor_Count, F.ESC_Combined);
-         for M in F.ESC_Motors'Range loop
-            F.ESC_Motors (M) := Adaflight.STM32.ESC_Sensor.Motor_Reading (M);
-         end loop;
-      end if;
-      if Adaflight.Adjustments."/=" (Adj_State.Shown.Kind, Adaflight.Adjustments.None) then
-         declare
-            Label : constant String := Adjustment_Label (Adj_State.Shown.Kind);
-            Shown : constant Natural := Natural'Min (Label'Length, Adaflight.OSD_Render.Max_Name);
-         begin
-            F.Adjustment_Present := True;
-            F.Adjustment_Name.Length := Shown;
-            F.Adjustment_Name.Data (1 .. Shown) := Label (Label'First .. Label'First + Shown - 1);
-            F.Adjustment_Value := Integer_32 (Adj_State.Shown.Value);
-         end;
-      end if;
-      F.Total_Flights := Config.Stats_Config.Stats_Total_Flights;
-      F.Core_Temperature := Internal.Core_Temperature;
-      F.Total_Time_S := Config.Stats_Config.Stats_Total_Time_S;
-      F.Total_Dist_M := Config.Stats_Config.Stats_Total_Dist_M;
-      F.PID_Index := Config.System_Config.Pid_Profile_Index;
-      F.Rate_Index := Config.System_Config.Active_Rate_Profile;
-      F.Battery_Index := Unsigned_8 (Natural'Min (2, Natural (Config.System_Config.Active_Battery_Profile)));
-      F.Battery_Profile_Name := Profile.Profile_Name;
-      declare
-         P : Adaflight.Config_Groups.Pid_Profile_Record renames
-           Config.Pid_Profiles (Natural'Min (3, Natural (Config.System_Config.Pid_Profile_Index)));
+            for K in T'Range loop
+               T (K) := Adaflight.STM32.DShot_Output.Motor (K).Max_Temperature;
+            end loop;
+            return T;
+         end Highest_Temperatures;
       begin
-         for A in Adaflight.OSD_Render.Axis_Index loop
-            F.PIDs (A) := (P => P.Pid (A).P, I => P.Pid (A).I, D => P.Pid (A).D, D_Max => P.D_Max (A),
-                           F => P.Pid (A).F);
+         P := (Speed_3D             => S.Speed_3D,
+               Ground_Speed         => S.Ground_Speed,
+               Use_3D_Speed         => S.Use_3D_Speed,
+               Pack_Voltage         => Shown_Voltage,
+               Cell_Voltage         => Shown_Cell_Voltage,
+               Show_Cell_Value      => Config.Osd_Config.Stat_Show_Cell_Value /= 0,
+               Amperage             => Integer_32'Max (-100_000, Integer_32'Min
+                                                         (100_000, Integer_32 (Bat.Current.Amperage))),
+               RSSI_Percent         => Unsigned_8'Min (100, Adaflight.STM32.Radio.RSSI_Percent),
+               Altitude_Cm          => Shown_Altitude,
+               Acceleration         => Shown_G_Force,
+               Link_Quality_Percent => Unsigned_16'Min (300, Adaflight.STM32.Radio.Link_Quality_Percent),
+               RSSI_Dbm             => Adaflight.STM32.Radio.RSSI_Dbm,
+               RSNR                 => Adaflight.STM32.Radio.RSNR,
+               GPS_Fix              => S.Fix,
+               GPS_Fix_Home         => S.Fix_Home,
+               Distance_To_Home     => S.Distance_To_Home_M,
+               ESC_Sensor_Feature   => Adaflight.STM32.ESC_Sensor.Feature_On,
+               ESC_Temperature      => Total.Temperature,
+               ESC_Erpm             => Natural (Integer_16'Max (0, Total.Rpm)),
+               Erpm_To_Hz           => Shown_Erpm_Factor,
+               DShot_Telemetry      => Adaflight.STM32.Motors.Telemetry_On,
+               Motors               => Shown_Motors,
+               DShot_Max_Temp       => Highest_Temperatures,
+               DShot_RPM_Average    => Float'Min (1.0e7, Adaflight.STM32.DShot_Output.Rpm_Average));
+      end Read_Readings;
+
+      --  The task gives the page its clocks and its date.
+      procedure Read_Page (P : out Adaflight.OSD_Stats.Page)
+        with No_Inline;
+      procedure Read_Page (P : out Adaflight.OSD_Stats.Page) is
+         package Stats renames Adaflight.OSD_Stats;
+         package Formats renames Adaflight.OSD_Format;
+         O             : Adaflight.Config_Groups.Osd_Config_Record renames Config.Osd_Config;
+         Device        : constant Natural :=
+           (if Config.Blackbox_Config.Device <= 3 then Natural (Config.Blackbox_Config.Device) else 0);
+         Card          : constant Adaflight.MSP_Hardware_Out.SD_Card_Values :=
+           (if Device = Stats.Device_SDCard then Adaflight.STM32.SD.Summary else (others => <>));
+         Chip          : constant Adaflight.MSP_Hardware_Out.Flash_Values :=
+           (if Device = Stats.Device_Flash then Adaflight.STM32.Flash_Chip.Summary else (others => <>));
+         Working, Full : Boolean;
+         Number        : Integer_32;
+      begin
+         Adaflight.STM32.Blackbox.Device_State (Working, Full, Number);
+         P := (Units                 =>
+                 (if O.Units <= Formats.Unit_System'Pos (Formats.Unit_System'Last)
+                  then Formats.Unit_System'Val (O.Units) else Formats.Metric),
+               Timer_1               => O.Timers (0),
+               Timer_2               => O.Timers (1),
+               Show_Cell_Value       => O.Stat_Show_Cell_Value /= 0,
+               GPS_Feature           => Adaflight.STM32.GPS.Enabled,
+               Current_Meter         => Config.Battery_Config.Current_Meter_Source /= 0,
+               Pack_Voltage          => Shown_Voltage,
+               Cell_Voltage          => Shown_Cell_Voltage,
+               Flight_Distance_Cm    => Adaflight.STM32.GPS.Current.Distance_Flown_Cm,
+               MAh_Drawn             => Shown_Charge,
+               Wh_Drawn              => Adaflight.STM32.Limits.Within (Bat.Watt_Hours, 0.0, Stats.Watt_Hours'Last),
+               Blackbox_Device       => Device,
+               Blackbox_Working      => Working,
+               SD_Blocks             => Card.Block_Count,
+               SD_Free_Bytes         => Card.Free_Bytes,
+               Flash_Sectors         => Unsigned_32 (Chip.End_Sector) - Unsigned_32 (Chip.Start_Sector) + 1,
+               Flash_Sector_Size     => Adaflight.STM32.Flash_Chip.Geometry.Sector_Size,
+               Flash_Offset          => Chip.Offset,
+               Log_Number            => Number,
+               Acc_Present           => Gyro_Report.Acc_Found,
+               Dyn_Notch_Active      => Gyro_State.Dyn.Active,
+               Max_FFT               => Integer_32 (Gyro_State.Dyn.Max_Center),
+               Total_Flights         => Config.Stats_Config.Stats_Total_Flights,
+               Total_Time_S          => Config.Stats_Config.Stats_Total_Time_S,
+               Total_Dist_M          => Config.Stats_Config.Stats_Total_Dist_M,
+               Best_3_Consec_Ms      => Lap.Best_Three,
+               Best_Lap_Ms           => Lap.Best_Lap_Time,
+               Full_Throttle_Time_Us => RC_Stats_State.Full_Throttle_Us,
+               Full_Throttle_Count   => RC_Stats_State.Full_Throttles,
+               Average_Throttle      => Adaflight.RC_Stats.Average_Throttle (RC_Stats_State),
+               Clocks | RTC_Variant | Has_Time | Date | Zone => <>);
+         --  A device that reports no storage is not working.
+         P.Blackbox_Working := Stats.Storage_Total (P) > 0;
+      end Read_Page;
+
+      procedure Read_Alarm_Inputs (P : out Adaflight.OSD_Elements.Alarm_Inputs)
+        with No_Inline;
+      procedure Read_Alarm_Inputs (P : out Adaflight.OSD_Elements.Alarm_Inputs) is
+         S : constant Adaflight.STM32.GPS.Readings := Adaflight.STM32.GPS.Current;
+      begin
+         P := (Altitude_Cm        => Shown_Altitude,
+               RSSI_Percent       => Unsigned_8'Min (100, Adaflight.STM32.Radio.RSSI_Percent),
+               RSSI_Dbm           => Adaflight.STM32.Radio.RSSI_Dbm,
+               Link_Quality       => Unsigned_16'Min (300, Adaflight.STM32.Radio.Link_Quality_Percent),
+               Battery            => Bat.Overall,
+               GPS_Present        => Adaflight.STM32.GPS.Enabled,
+               GPS_Fix            => S.Fix,
+               GPS_Fix_Home       => S.Fix_Home,
+               Satellites         => S.Satellites,
+               Rescue_Configured  => Rescue_Configured,
+               Clocks             => <>,
+               Profile_Capacity   => Config.Battery_Profiles (Selected_Battery_Profile).Battery_Capacity,
+               MAh_Drawn          => Shown_Charge,
+               Home_Distance_M    => S.Distance_To_Home_M,
+               ESC_Sensor_Feature => Adaflight.STM32.ESC_Sensor.Feature_On,
+               ESC_Temperature    => Combined_ESC.Temperature,
+               Motors             => Shown_Motors,
+               DShot              => DShot_Temperatures);
+      end Read_Alarm_Inputs;
+   begin
+      case R is
+         when Adaflight.OSD_Task.Page_Inputs =>
+            Read_Page_Inputs (C.Page_Inputs);
+         when Adaflight.OSD_Task.Readings =>
+            Read_Readings (C.Readings);
+         when Adaflight.OSD_Task.Page =>
+            Read_Page (C.Page);
+         when Adaflight.OSD_Task.Alarm_Inputs =>
+            Read_Alarm_Inputs (C.Alarm_Inputs);
+         when Adaflight.OSD_Task.Element_Inputs =>
+            C.Element_Inputs :=
+              (Acc_Present        => Gyro_Report.Acc_Found,
+               GPS_Present        => Adaflight.STM32.GPS.Enabled,
+               ESC_Sensor_Feature => Adaflight.STM32.ESC_Sensor.Feature_On,
+               DShot_Telemetry    => Adaflight.STM32.Motors.Telemetry_On);
+         when Adaflight.OSD_Task.Spec_Inputs =>
+            C.Spec_Inputs :=
+              (Bidir_DShot  => Adaflight.STM32.Motors.Telemetry_On,
+               Pack_Voltage => Shown_Voltage,
+               Cell_Voltage => Shown_Cell_Voltage,
+               Battery      => Bat.Overall);
+         when Adaflight.OSD_Task.Date =>
+            Adaflight.STM32.RTC.Date_Now (C.Has_Time, C.Date);
+            C.Zone := (Zone => Adaflight.STM32.RTC.Zone);
+         when Adaflight.OSD_Task.Pilot =>
+            Read_OSD_Group (Adaflight.OSD_Render.Pilot, C.Draw.Inputs);
+      end case;
+   end Read_OSD_Record;
+
+   procedure Read_OSD_Warnings (W : out Adaflight.OSD_Warnings.Inputs) is
+      Modes : constant Adaflight.Arming.Mode_Set := Adaflight.STM32.Pilot.Flight_Modes;
+
+      function ESC_Readings return Adaflight.OSD_Warnings.ESC_Array is
+         Shown : Adaflight.OSD_Warnings.ESC_Array;
+      begin
+         if Adaflight.STM32.ESC_Sensor.Feature_On then
+            for K in Shown'Range loop
+               declare
+                  E : constant Adaflight.ESC_Sensor.Reading := Adaflight.STM32.ESC_Sensor.Motor_Reading (K);
+               begin
+                  Shown (K) := (Present => K < Shown_Motors, RPM => E.Rpm, Current => E.Current,
+                                Temperature => E.Temperature);
+               end;
+            end loop;
+         end if;
+         return Shown;
+      end ESC_Readings;
+
+      function DShot_Readings return Adaflight.OSD_Warnings.ESC_Array is
+         Shown : Adaflight.OSD_Warnings.ESC_Array;
+      begin
+         for K in Shown'Range loop
+            declare
+               M        : constant Adaflight.DShot.Motor_Telemetry := Adaflight.STM32.DShot_Output.Motor (K);
+               Extended : constant Boolean := (M.Received and 16#FE#) /= 0;
+            begin
+               Shown (K) :=
+                 (Present     => (M.Received and 1) /= 0,
+                  RPM         => Integer_16 (Unsigned_16'Min (32_767, M.Values (Adaflight.DShot.Erpm))),
+                  Current     => (if Extended and then (M.Received and 8) /= 0
+                                  then Integer_32 (M.Values (Adaflight.DShot.Current)) else 0),
+                  Temperature => (if Extended and then (M.Received and 2) /= 0
+                                  then Unsigned_8 (Unsigned_16'Min (255, M.Values (Adaflight.DShot.Temperature)))
+                                  else 0));
+            end;
          end loop;
-         F.PID_Profile_Name := P.Profile_Name;
-      end;
-      F.Rate_Profile_Name :=
-        Config.Control_Rate_Profiles (Natural'Min (3, Natural (Config.System_Config.Active_Rate_Profile))).Profile_Name;
-      F.Craft_Name := Config.Pilot_Config.Craft_Name;
-      F.Pilot_Name := Config.Pilot_Config.Pilot_Name;
-      F.Messages := Config.Pilot_Config.Message;
-      Adaflight.STM32.OSD.Run (F, Before, Sched);
-      if Config.Osd_Config.Osd_Craftname_Msgs /= 0 then
-         Config.Pilot_Config.Craft_Name := Adaflight.STM32.OSD.Craft_Name;
-      end if;
+         return Shown;
+      end DShot_Readings;
+
+      function Active_Motors return Adaflight.OSD_Warnings.Motor_Flags is
+         Outputs : constant Adaflight.Mixer.Motor_Outputs := Adaflight.STM32.Control.Motors;
+         Active  : Adaflight.OSD_Warnings.Motor_Flags := (others => False);
+      begin
+         for K in 0 .. Shown_Motors - 1 loop
+            Active (K) := Outputs (K) > Adaflight.STM32.Control.Disarm_Output;
+         end loop;
+         return Active;
+      end Active_Motors;
+   begin
+      W := (Now_Us                  => Adaflight.STM32.Time.Micros,
+            Battery                 => Bat.Overall,
+            Armed                   => Adaflight.STM32.Pilot.Armed,
+            Was_Ever_Armed          => Adaflight.STM32.Pilot.Was_Ever_Armed,
+            GPS_Rescue_Mode         => Modes (Adaflight.Arming.GPS_Rescue_Mode),
+            GPS_Rescue_OK           => Rescue_State.Is_OK,
+            Arm_Box                 => Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Arm),
+            Disable_Flags           => Adaflight.STM32.Pilot.Disabled,
+            Trying_To_Arm           => Adaflight.STM32.Pilot.Trying_To_Arm,
+            Last_Beacon_Time_Us     => Beep.Last_Beacon_Us,
+            Failsafe_Active         => Adaflight.STM32.Radio.Failsafe_Active,
+            ESC_Sensor_Feature      => Adaflight.STM32.ESC_Sensor.Feature_On,
+            DShot_Telemetry         => DShot_Telemetry_Configured,
+            Motors                  => Shown_Motors,
+            Erpm_To_Hz              => Shown_Erpm_Factor,
+            ESC_Sensor              => ESC_Readings,
+            DShot_Sensor            => DShot_Readings,
+            Motor_Active            => Active_Motors,
+            Crash_Flip_Box          => Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Crash_Flip),
+            Crash_Flip_Active       => Adaflight.STM32.Pilot.Crash_Flip_Active,
+            Launch_Control_Active   => Adaflight.STM32.Pilot.Launch_Control_Active,
+            Acc_Present             => Gyro_Report.Acc_Found,
+            Pitch_Decidegrees       => Integer_16 (Att_State.Euler.Pitch),
+            Pitch_Trim              => Config.Accelerometer_Config.Accelerometer_Trims (1),
+            Throttle_Percent        => Adaflight.STM32.Pilot.Throttle_Percent (Flight_Channels),
+            Launch_Throttle_Percent =>
+              Natural'Min (100, Natural (Config.Pid_Profiles (Selected_PID_Profile).Launch_Control_Throttle_Percent)),
+            Wing_Launch_Active      =>
+              Adaflight.Build_Features.Wing and then Adaflight.Wing_Launch.Is_Active (Adaflight.STM32.Pilot.Launch),
+            Wing_Launch_State       => Adaflight.STM32.Pilot.Launch.Current,
+            RSSI_Percent            => Natural'Min (100, Natural (Adaflight.STM32.Radio.RSSI_Percent)),
+            RSSI_Dbm                => Adaflight.STM32.Radio.RSSI_Dbm,
+            RSNR                    => Adaflight.STM32.Radio.RSNR,
+            Link_Quality_Percent    => Natural'Min (300, Natural (Adaflight.STM32.Radio.Link_Quality_Percent)),
+            Rescue_Configured       => Rescue_Configured,
+            Rescue_Available        => Rescue_State.Is_Available,
+            Rescue_Heading_OK       => Rescue_State.Sense.Heading_OK,
+            Armed_Time_Us           => Adaflight.STM32.OSD.Armed_Time_Us,
+            Pos_Hold_Failure        => Pos_Hold_Failure,
+            Headfree_Mode           => Modes (Adaflight.Arming.Headfree_Mode),
+            Core_Temperature        => Internal.Core_Temperature,
+            Battery_Capacity        => Natural (Config.Battery_Profiles (Selected_Battery_Profile).Battery_Capacity),
+            MAh_Drawn               => Natural (Shown_Charge),
+            Has_Used_MAh            => Has_Used_MAh,
+            Average_Cell_Voltage    => Natural (Shown_Cell_Voltage),
+            Full_Cell_Voltage       => Bat_Settings.Full_Cell_Voltage,
+            Visual_Beeper           => Adaflight.STM32.OSD.Visual_Beeper,
+            Chirp_Repeat_Total      => Natural'Min (255, Adaflight.STM32.Control.Chirp_Repeat_Total),
+            Chirp_Repeat_Current    => Natural'Min (255, Adaflight.STM32.Control.Chirp_Repeat_Current),
+            Chirp_Finished          => Adaflight.STM32.Control.Chirp_Finished,
+            Chirp_Series_Finished   => Adaflight.STM32.Control.Chirp_Series_Finished,
+            Chirp_Axis              => Natural'Min (2, Adaflight.STM32.Control.Chirp_Axis),
+            Rescue_Descent_Active   =>
+              Plan_Built and then Adaflight.Flight_Plan_Nav.Is_Rescue_Descent_Active (Plan_Nav),
+            Autopilot_Mode          => Modes (Adaflight.Arming.Autopilot_Mode),
+            Abort_Reason            => (if Plan_Built then Plan_Nav.Reason else Adaflight.Flight_Plan_Nav.None),
+            Nav_State               => (if Plan_Built then Plan_Nav.Mode else Adaflight.Flight_Plan_Nav.Idle),
+            Capture                 => Adaflight.STM32.OSD.Waypoint_Capture);
+   end Read_OSD_Warnings;
+
+   --  The OSD task: one state of it on the display.
+   procedure Run_OSD (Before : Unsigned_32) is
+   begin
+      OSD_Frames.Run (Before, Adaflight.STM32.Pilot.Armed, Config.Pilot_Config.Craft_Name, Sched);
    end Run_OSD;
 
    --  The menu task: the flight's readings for the pass, one pass of the
