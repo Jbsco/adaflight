@@ -84,6 +84,15 @@ package body Adaflight.Dyn_Notch with SPARK_Mode is
       end;
    end Init;
 
+   ----------------------
+   -- Reset_Max_Center --
+   ----------------------
+
+   procedure Reset_Max_Center (S : in out State) is
+   begin
+      S.Max_Center := 0;
+   end Reset_Max_Center;
+
    ----------
    -- Push --
    ----------
@@ -339,11 +348,9 @@ package body Adaflight.Dyn_Notch with SPARK_Mode is
    procedure Filter (S : in out State; A : Axis; Value : in out Signal) is
       Output : Signal;
    begin
-      for P in Notch_Index loop
-         if P < S.Count then
-            SVF_Notch_Apply (S.Notch (A, P), Value, Output);
-            Value := Output;
-         end if;
+      for P in 0 .. S.Count - 1 loop
+         SVF_Notch_Apply (S.Notch (A, P), Value, Output);
+         Value := Output;
       end loop;
    end Filter;
 

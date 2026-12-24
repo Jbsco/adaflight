@@ -69,6 +69,7 @@ package Adaflight.Arming with SPARK_Mode is
       Dashboard_Cycling_Off, Dashboard_Cycling_On, VTX_Band_Up, VTX_Band_Down, VTX_Channel_Up, VTX_Channel_Down,
       Camera_Enter, Camera_Left, Camera_Up, Camera_Right, Camera_Down, Camera_Up_Hold);
    type Command_Set is array (Stick_Command) of Boolean;
+   subtype VTX_Command is Stick_Command range VTX_Band_Up .. VTX_Channel_Down;
 
    subtype Trim_Delta is Integer range -1 .. 1;
 
@@ -197,8 +198,8 @@ package Adaflight.Arming with SPARK_Mode is
       Crashflip_Auto_Rearm       : Boolean := False;
       --  The GPS and OSD features, whether the build has GPS rescue, the GPS
       --  rescue failsafe procedure, the rescue's arming without a fix and its
-      --  least satellites, the platform's altitude and position control
-      --  laws, and a flying wing or airplane mixer.
+      --  least satellites, the platform's altitude, position and heading
+      --  control laws, and a flying wing or airplane mixer.
       GPS_Feature                : Boolean := False;
       GPS_Rescue_Built           : Boolean := True;
       --  Whether the build's GPS rescue can be configured at all; a wing
@@ -214,6 +215,7 @@ package Adaflight.Arming with SPARK_Mode is
       Rescue_Min_Sats            : Natural range 0 .. 255 := 8;
       Altitude_Control           : Boolean := True;
       Position_Control           : Boolean := True;
+      Heading_Control            : Boolean := True;
       Plane_Mixer                : Boolean := False;
       Telemetry_Feature          : Boolean := False;
       --  A wing build with the launch assist.
