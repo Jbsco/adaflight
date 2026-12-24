@@ -524,10 +524,9 @@ the rate profile that was active when the pass began.
 
 The unit owns the selections that profiles and peripherals read, the display that names the
 on-screen element for two seconds after a change, and the sticky configuration-dirty flag. It
-reports the confirmation beeps and the PID, RC, and battery reinitializations a pass asks for, since
-other units own those. The master multiplier runs the simplified tuning of the PID gains, which has
-its own unit. The simplified filter sliders are in D152, and the OSD profiles come with the
-configuration phase.
+reports the confirmation beeps, an OSD profile change (D1050) and the PID, RC, and battery
+reinitializations a pass asks for, since other units own those. The master multiplier runs the
+simplified tuning of the PID gains, which has its own unit. The simplified filter sliders are in D152.
 
 Two guards cover undefined behavior in the reference. A range whose function is None is skipped,
 where the reference reads outside its function table (finding F27). A dial value is held within two
@@ -2450,7 +2449,8 @@ while the display transfers. Each update runs one state, in this order:
   between the first and second when due, and the second opening a transaction each time
 - the alarms, skipped while the menu holds the display
 - the canvas, which waits out the pause, clears for the OSD switch, clears or copies the background
-  layer, re-analyzes the elements when the GPS sensor appears or goes, and syncs the blink
+  layer, analyzes the elements again after a change of their profile or positions (D1050) and when the
+  GPS sensor appears or goes, and syncs the blink
 - the draw cycle's element draws and displays
 - the spec prearm screen after the elements while disarmed when the setting asks for it
 - the commit
@@ -4330,9 +4330,8 @@ settings from the stored optical flow and pitot groups. `Gimbal_Settings_Of` bui
 port has the gimbal function, and `RTC_Settings_Of` builds `RTC.Settings` from the stored time
 group.
 
-`OSD_Page_Settings_Of` builds `OSD_Page.Settings` from the stored OSD and OSD element groups, with
-whether the display supports a logo. An element is visible when its stored position shows it in the
-stored profile. `OSD_Render_Settings_Of` builds `OSD_Render.Settings` from the stored OSD and VTX
+`OSD_Page_Settings_Of` builds `OSD_Page.Settings` from the stored OSD group, with whether the display
+supports a logo. Three of its flags follow the shown profile (D1050). `OSD_Render_Settings_Of` builds `OSD_Render.Settings` from the stored OSD and VTX
 settings groups, a profile name being the stored text up to its first NUL. `OSD_Spec_Settings_Of`
 builds `OSD_Spec.Settings` from the stored mixer and motor groups and the current rate, PID and
 battery profiles. `OSD_Warnings_Settings_Of` builds `OSD_Warnings.Settings` from the stored OSD
@@ -9711,9 +9710,9 @@ The OSD task runs on the STM32F4 image at the stored frame rate over the MAX7456
 failsafe, the arm, OSD and crash flip boxes, the flight modes, the attitude in decidegrees, the
 acceleration in g, the throttle and the sticks, the RSSI, the battery in centivolts, centiamps and
 milliamp hours with its state, the motors with their outputs, and the profile indexes. The task's
-settings come from the stored configuration at start and again after an OSD message changes the
-elements or the profile, which also analyzes the elements again. The craft name goes into the task's
-own buffer, which the draw reads.
+settings come from the stored configuration at start and after a change over MSP or in the menu, and
+the next frame analyzes the elements again. A switch changes the OSD profile alone (D1050). The craft
+name goes into the task's own buffer, which the draw reads.
 
 The display's answers for a state come from the display port before the state runs: the readiness in
 the init state, the heartbeat before the heartbeat state, and a draw before the transfer state. The
@@ -10333,7 +10332,7 @@ smoke check asks for one over MSP and over the command line.
 The board runs the core's in-flight adjustments in the receiver task's modes step whenever the arming
 logic's modes pass asks for them, which it does outside the command line and outside the paralyze box
 while disarmed. Each pass rebuilds the step and dial lists when the stored adjustment ranges changed, takes
-the active rate profile, battery profile, LED profile and LED brightness from the configuration, runs over
+the active rate profile, battery profile, OSD profile, LED profile and LED brightness from the configuration, runs over
 the four stored rate profiles and the current PID profile, and writes back each rate, expo, gain, D max,
 horizon strength, feedforward transition and master multiplier the pass changed, so a stored value the pass
 did not touch keeps its own even where the runtime profile holds it to a range. The selections go back to
@@ -19536,3 +19535,41 @@ alone. With its OSD feature off, its reply stays `RESCUE N/A` until disarming (F
 
 Host smoke turns the OSD feature off, finds an arming reason in the reply and checks that `RESCUE N/A` ends. With a
 five-second arming screen, it checks that a display shows `RESCUE N/A` after that screen.
+
+## D1050. OSD profiles on boards (2026-12-24)
+
+An OSD element belongs to any of three profiles, and a display shows elements of one profile. A board's OSD task showed
+profile 1's elements whatever profile was stored. A profile set over MSP or in the menu was stored and shown by name
+only. A switch assigned to OSD profile selection did nothing.
+
+Vectors missed this, since both of their generators were built without `USE_OSD_PROFILES`, which board builds define.
+That build has one profile and ignores the switch. With that define, both have three profiles, and they start with
+stored profiles between 0 and 255.
+
+`OSD_Task` contains the shown profile, and `Change_Profile` sets it. This also sets the name to show and three flags of
+`OSD_Page`: whether to read an aux value, whether to read G force, and whether warnings replace the statistics page
+after a runaway takeoff or a crash. The next frame analyzes the profile's elements.
+
+Index 0 shows profile 1. An index past three changes nothing, so a display starts with profile 1 where such a value is
+stored. An MSP write of 0 is an error (D216). Betaflight stores 0, and its profile name element then reads memory
+before its names (F399).
+
+A board takes every OSD setting from its configuration at start and after a change over MSP or in the menu, then calls
+`Change_Profile` with the stored profile. After a switch it stores the profile and calls `Change_Profile` alone, since
+taking every setting costs 3,527 instructions on OMNIBUSF4 and a switch runs in the receiver task. The scheduler leaves
+a change over MSP or in the menu out of its time estimates. A profile set on the command line shows after `save`, which
+restarts the board.
+
+The adjustment element showed each switch of the OSD profile. It leaves them out like switches of the rate profile,
+since both kinds of profile have name elements.
+
+A board asked for a new analysis of its elements by storing the opposite of its GPS sensor's state, which differed from
+the sensor in the next frame. `Analysis_Due` in the task's state replaces that.
+
+Betaflight analyzes elements during the change itself. Display vectors change profiles between frames, and the checker
+expects that analysis in the first step of the next frame. On a display with a background layer, that frame still has
+the old profile's backgrounds. No board has such a display.
+
+Host smoke gives each profile a text of its own. It reads that text and the profile's name from an analog display after
+a start, an MSP write, a menu change, three switch positions and a command line change. An aux value element belongs to
+the profile that MSP selects, and it has to show its channel.

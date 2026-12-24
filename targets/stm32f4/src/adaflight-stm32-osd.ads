@@ -73,6 +73,7 @@ package Adaflight.STM32.OSD is
 
    --  The OSD's settings from the stored configuration and the firmware's
    --  version for its boot screen, again after the configuration changes.
+   --  The next frame analyzes the elements of the stored profile.
    procedure Configure (C : Adaflight.Config_Groups.Configuration; Version : String)
      with Pre => Version'Length in 1 .. Adaflight.OSD_Task.Max_Version;
 
@@ -80,8 +81,8 @@ package Adaflight.STM32.OSD is
    --  the selected battery, rate and PID profiles, a part of Configure.
    procedure Take_Profiles (C : Adaflight.Config_Groups.Configuration);
 
-   --  The element positions analyzed again at the next frame.
-   procedure Analyze_Again;
+   --  An OSD profile change with no other settings changed.
+   procedure Change_Profile (Index : Interfaces.Unsigned_8);
 
    --  An active element or an enabled statistic reads the accelerometer.
    function Needs_Accelerometer return Boolean;
