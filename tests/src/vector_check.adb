@@ -15859,6 +15859,15 @@ procedure Vector_Check is
       return N;
    end OR2_Name;
 
+   --  A craft name as the configuration stores it.
+   function OR2_Craft (I : Positive) return Adaflight.OSD_Render.Craft_Name_Buffer is
+      N : constant Adaflight.OSD_Render.Name := OR2_Name (I);
+      C : Adaflight.OSD_Render.Craft_Name_Buffer := (others => Character'Val (0));
+   begin
+      C (1 .. N.Length) := N.Data (1 .. N.Length);
+      return C;
+   end OR2_Craft;
+
    procedure Check_OSD_Render_2_Line is
       use Adaflight.OSD_Render;
       Name : constant String := Str (1);
@@ -15937,7 +15946,6 @@ procedure Vector_Check is
             Inp.Motors_Running := Int (87) = 1;
             Inp.Output_Low := Flt (96);
             Inp.Output_High := Flt (97);
-            Inp.Craft_Name := OR2_Name (98);
             Inp.Pilot_Name := OR2_Name (99);
             Inp.Rate_Profile_Name := OR2_Name (100);
             Inp.PID_Profile_Name := OR2_Name (101);
@@ -15963,7 +15971,8 @@ procedure Vector_Check is
             Inp.Rangefinder_Cm := Interfaces.Integer_32 (Int (115));
             if Name = "o2bg" then
                Render_Background
-                 (I, OR2_State, C, Inp, Interfaces.Unsigned_8 (Int (5)), Interfaces.Unsigned_8 (Int (6)), O);
+                 (I, OR2_State, C, Inp, OR2_Craft (98), False, Interfaces.Unsigned_8 (Int (5)),
+                  Interfaces.Unsigned_8 (Int (6)), O);
             else
                Render (I, Adaflight.OSD_Format.Element_Type'Val (Int (4)), OR2_State, C, Inp, O);
             end if;
@@ -16046,7 +16055,6 @@ procedure Vector_Check is
             Expected : constant Byte_Array := Hex_Bytes (43);
             Writes   : constant Natural := Natural (Int (49));
          begin
-            Inp.Item_Blinks := Int (7) = 1;
             C.AH_Max_Pitch := Interfaces.Unsigned_8 (Int (8));
             C.AH_Max_Roll := Interfaces.Unsigned_8 (Int (9));
             C.AH_Invert := Int (10) = 1;
@@ -16079,7 +16087,8 @@ procedure Vector_Check is
             Inp.VTX_Control_Disable_Box := Int (42) = 1;
             if Name = "o3bg" then
                Render_Background
-                 (I, OR3_State, C, Inp, Interfaces.Unsigned_8 (Int (5)), Interfaces.Unsigned_8 (Int (6)), O);
+                 (I, OR3_State, C, Inp, (others => Character'Val (0)), Int (7) = 1, Interfaces.Unsigned_8 (Int (5)),
+                  Interfaces.Unsigned_8 (Int (6)), O);
             else
                Render (I, Adaflight.OSD_Format.Element_Type'Val (Int (4)), OR3_State, C, Inp, O);
             end if;

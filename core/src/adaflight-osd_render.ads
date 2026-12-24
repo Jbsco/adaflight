@@ -269,7 +269,6 @@ package Adaflight.OSD_Render with SPARK_Mode is
       Motor_Output          : Motor_Outputs := (others => 0.0);
       Output_Low            : Float range 0.0 .. Output_Bound := 1000.0;
       Output_High           : Float range 0.0 .. Output_Bound := 2000.0;
-      Craft_Name            : Name;
       Pilot_Name            : Name;
       Rate_Profile_Name     : Name;
       PID_Profile_Name      : Name;
@@ -291,7 +290,6 @@ package Adaflight.OSD_Render with SPARK_Mode is
       VTX_Power_OK            : Boolean := False;
       VTX_Power_Index         : Unsigned_8 := 0;
       VTX_Control_Disable_Box : Boolean := False;
-      Item_Blinks             : Boolean := False;
       Screen_Rows             : Unsigned_8 := 0;
       Screen_Cols             : Unsigned_8 := 0;
       Nav                     : Adaflight.OSD_Nav_Map.Inputs;
@@ -341,6 +339,10 @@ package Adaflight.OSD_Render with SPARK_Mode is
          | Stick_Overlay_Left | Stick_Overlay_Right | RC_Channels | VTX_Channel | WP_Number | WP_Current_Lat
          | WP_Current_Lon | WP_Current_Alt | WP_Distance | WP_Direction | WP_Next_Number | WP_ETA | Airspeed);
 
+   --  The craft name as the configuration stores it: sixteen characters and
+   --  the terminator.
+   subtype Craft_Name_Buffer is String (1 .. Max_Name + 1);
+
    --  The items whose background this unit renders.
    function Background_Supported (I : Item) return Boolean is
      (I in Craft_Name | Pilot_Name | Horizon_Sidebars | Camera_Frame | Stick_Overlay_Left | Stick_Overlay_Right);
@@ -352,16 +354,14 @@ package Adaflight.OSD_Render with SPARK_Mode is
                           > Integer_32 (Float'Truncation (Inp.Output_Low))
                  and then (if I in ESC_RPM | ESC_RPM_Frequency then S.ESC_Motor < Unsigned_8 (Inp.Motors));
 
-   procedure Render_Background (I : Item; S : in out State; C : Settings; Inp : Inputs; Pos_X, Pos_Y : Unsigned_8;
-                                O : out Output)
+   --  Blinks is the item's blink bit, for the characters a background writes itself.
+   procedure Render_Background
+     (I : Item; S : in out State; C : Settings; Inp : Inputs; Craft : Craft_Name_Buffer; Blinks : Boolean;
+      Pos_X, Pos_Y : Unsigned_8; O : out Output)
      with Pre => Background_Supported (I);
 
    --  The navigation map's row at the element's position.
    procedure Render_Nav_Map (S : in out State; C : Settings; Inp : Inputs; Pos_X, Pos_Y : Unsigned_8; O : out Output);
-
-   --  The craft name as the configuration stores it: sixteen characters and
-   --  the terminator.
-   subtype Craft_Name_Buffer is String (1 .. Max_Name + 1);
 
    --  The warnings element: the warnings line with its blink and severity.
    --  With the craft name messages on, the link quality replaces the line
