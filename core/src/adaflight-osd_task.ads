@@ -130,16 +130,19 @@ package Adaflight.OSD_Task with SPARK_Mode is
    type Element_Times is array (0 .. Adaflight.OSD_Elements.Max_Active) of Unsigned_32;
 
    --  The task's state: the state on turn, the next frame's due time, the
-   --  draw cycle's progress, the GPS sensor last seen, the states' and
-   --  elements' running peak times, and the page, statistics, blink, active
-   --  list, draw cycle, renderer, warnings and spec screen states with the
-   --  craft name.
+   --  draw cycle's progress, the GPS sensor last seen, and the states' and
+   --  elements' running peak times. With Analysis_Due the next canvas update
+   --  analyzes the elements of Profile, the shown one. Page, statistics,
+   --  blink, active list, draw cycle, renderer, warnings and spec screen
+   --  states follow, with the craft name.
    type OSD is record
       State            : Task_State := Init;
       Due_Us           : Unsigned_32 := 0;
       More_Elements    : Boolean := False;
       Last_GPS         : Boolean := False;
+      Analysis_Due     : Boolean := False;
       Background_Layer : Boolean := False;
+      Profile          : Adaflight.OSD_Elements.Profile_Mask := 1;
       State_Time       : State_Times := (others => 0);
       Element_Time     : Element_Times := (others => 0);
       Page             : Adaflight.OSD_Page.State;
@@ -158,6 +161,13 @@ package Adaflight.OSD_Task with SPARK_Mode is
    --  waits while the display transfers.
    procedure Update_Check
      (O : in out OSD; C : Context; Now_Us : Unsigned_32; Transfer_In_Progress : Boolean; Due : out Boolean);
+
+   --  The stored profile at a start, or a profile change. An index up to the
+   --  profile count becomes the shown profile, with zero as the first, and
+   --  the next canvas update analyzes its elements. This also sets the name
+   --  to show and the page's flags for three elements.
+   procedure Change_Profile (O : in out OSD; C : in out Context; Index : Unsigned_8)
+     with Post => Context_Valid (C) = Context_Valid (C)'Old;
 
    --  One state of the update, with the clock's reading for what it shows. A
    --  draw sets its own clocks in C. Draw_List is work space for a draw.

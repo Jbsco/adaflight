@@ -170,7 +170,8 @@ package body Adaflight.MSP_OSD_In with SPARK_Mode is
    --  switches to both and asks for its configuration to be written and a
    --  restart.
    procedure Set_Canvas (C : in out Configuration; Request : Byte_Array; E : in out Effects)
-     with Pre => Request'Length <= Max_Request
+     with Pre  => Request'Length <= Max_Request,
+          Post => E.Settings_Change = E.Settings_Change'Old
    is
    begin
       C.Osd_Config.Canvas_Cols := Byte (U8 (Request, 0));
@@ -200,6 +201,7 @@ package body Adaflight.MSP_OSD_In with SPARK_Mode is
                when others =>
                   Set_Element (C, Request, Elements, R, E);
             end case;
+            E.Settings_Change := R = Ack;
          when Set_OSD_Canvas_Command =>
             Set_Canvas (C, Request, E);
             R := Ack;

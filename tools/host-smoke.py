@@ -5184,6 +5184,150 @@ def post_flight_page_checks(image, work):
               repr((armed, reasons, seen)))
 
 
+def display_profile_checks(image, work):
+    """OSD profiles on the analog display, over a store of its own. Each profile shows its name and a text of its own.
+
+    The display starts with the stored profile. MSP changes it, then the menu, then a switch on AUX2 while AUX3 is
+    high. A profile set on the command line shows from the next start. The menu also changes a timer."""
+    store = os.path.join(work, "display-profile.bin")
+    texts = ("ALPHA", "BRAVO", "DISARMED")
+
+    def configure(sock, proc, *lines):
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in lines]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+        check(f"{lines[-1]} saved for the OSD profile checks",
+              all((line[4:].replace(" = ", " set to ") if line.startswith("set ") else line) in reply
+                  for line, reply in zip(lines, replies)), repr(replies))
+
+    def screen():
+        try:
+            with open(store + ".osd.txt", encoding="latin-1") as f:
+                return f.read()
+        except OSError:
+            return ""
+
+    def shown():
+        """The profiles whose text is on the display, and those whose name is."""
+        now = screen()
+        return ([profile for profile, text in enumerate(texts, 1) if text in now],
+                [profile for profile in (1, 2, 3) if f"OSD_{profile}" in now])
+
+    def follows(profile):
+        return until(shown, lambda s: s == ([profile], [profile]), wait=8.0)
+
+    def aux_value():
+        found = re.search(r"A(\d+)", screen())
+        return int(found.group(1)) if found else None
+
+    def timer():
+        """The timer element's time, blank without one."""
+        found = re.search(r"\d\d:\d\d", (screen().splitlines() + [""] * 10)[9])
+        return found.group(0) if found else ""
+
+    def cursor():
+        """The menu line with the cursor, blank without a menu."""
+        rows = [row.strip(" .") for row in screen().splitlines()]
+        return next((row[1:].strip() for row in rows if row.startswith(">")), "")
+
+    def press(roll, pitch, yaw, done):
+        """Short stick deflections until the screen is as wanted. Each one waits for the screen to change, then half a
+        second more. The menu ignores keys for at most that time after a key."""
+        for _ in range(24):
+            if done():
+                break
+            before = screen()
+            receiver.set(roll, pitch, 172, yaw)
+            time.sleep(0.15)
+            receiver.set(992, 992, 172, 992)
+            until(screen, lambda now, old=before: now != old, wait=2.0)
+            time.sleep(0.5)
+        return done()
+
+    def change_in_menu():
+        """Select the last profile, then armed time for a timer, in the OSD menu by sticks. A craft without an
+        accelerometer calibration has a setup menu before it. Returns the last step with its verdict."""
+        down, right, back, leave = (992, 172, 992), (1811, 992, 992), (992, 992, 172), (992, 992, 1811)
+        steps = [("menu", stick_gesture(receiver, screen, lambda s: "-- QUICK --" in s, 3.0)[0])]
+        for name, sticks, done in (
+                ("to MAIN", down, lambda: cursor().startswith("MAIN")),
+                ("into SETUP", right, lambda: "-- SETUP MENU --" in screen()),
+                ("to its EXIT", down, lambda: cursor().startswith("EXIT")),
+                ("into MAIN", right, lambda: "-- MAIN --" in screen()),
+                ("to OSD", down, lambda: cursor().startswith("OSD")),
+                ("into OSD", right, lambda: "---OSD---" in screen()),
+                ("to OSD PROFILE", down, lambda: cursor().startswith("OSD PROFILE")),
+                ("last profile", right, lambda: re.fullmatch(r"OSD PROFILE +3", cursor()) is not None),
+                ("back to MAIN", back, lambda: "-- MAIN --" in screen()),
+                ("to OSD again", down, lambda: cursor().startswith("OSD")),
+                ("into OSD again", right, lambda: "---OSD---" in screen()),
+                ("to TIMERS", down, lambda: cursor().startswith("TIMERS")),
+                ("into TIMERS", right, lambda: "--- TIMERS ---" in screen()),
+                ("armed time", right, lambda: re.fullmatch(r"1 SRC +TOTAL ARM", cursor()) is not None),
+                ("back to OSD", back, lambda: "---OSD---" in screen()),
+                ("to SAVE/EXIT", leave, lambda: "SAVE&" in screen()),
+                ("to EXIT", down, lambda: cursor().startswith("EXIT")),
+                ("out", right, lambda: cursor() == "")):
+            if steps[-1][1]:
+                steps.append((name, press(*sticks, done)))
+        return steps[-1]
+
+    proc, sock = start(image, store)
+    try:
+        configure(sock, proc, "set rx_uart = UART3", "set osd_displayport_device = MAX7456",
+                  "set vcd_video_system = PAL", "set craft_name = ALPHA", "set pilot_name = BRAVO",
+                  "set osd_craft_name_pos = 2177", "set osd_pilot_name_pos = 4257", "set osd_disarmed_pos = 8385",
+                  "set osd_profile_name_pos = 14561", "set osd_aux_pos = 4353", "set osd_tim_1_pos = 14625",
+                  "adjrange 0 0 2 1700 2100 29 1 0 0",
+                  "set osd_profile = 3")
+    finally:
+        stop(proc)
+        sock.close()
+    receiver = Receiver()
+    proc, sock = start(image, store)
+    receiver.start()
+    try:
+        ok, last = follows(3)
+        check("display starts with the stored OSD profile", ok, repr(last))
+        settings = bytes([0xFF, 1, 1, 20, 0x98, 0x08, 0, 0, 100, 0]) + bytes(6)
+        accepted = msp(sock, 85, settings + bytes([2])) == b""
+        ok, last = follows(2)
+        check("OSD profile set over MSP shows its own elements alone", accepted and ok, repr((accepted, last)))
+        ok, last = until(aux_value, lambda v: v == 100, wait=4.0)
+        check("aux value element reads its channel in a profile set over MSP", ok, repr(last))
+        if built("Menus"):
+            counts, before = until(timer, lambda t: t > "00:00", wait=4.0)
+            step = change_in_menu()
+            ok, last = follows(3)
+            check("OSD profile set in the menu shows its own elements alone", step[1] and ok,
+                  repr((step, last, cursor())))
+            ok, last = until(timer, lambda t: t == "00:00", wait=4.0)
+            check("OSD timer element shows armed time after a menu change", step[1] and counts and ok,
+                  repr((step, before, last)))
+        receiver.channels[5], receiver.channels[6] = 172, 1811
+        seen = [follows(1)]
+        for level, profile in ((992, 2), (1811, 3)):
+            receiver.channels[5] = level
+            seen.append(follows(profile))
+        check("OSD profile follows a switch", all(ok for ok, _ in seen), repr(seen))
+        receiver.channels[6] = 172
+        configure(sock, proc, "set osd_profile = 1")
+    finally:
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+    proc, sock = start(image, store)
+    try:
+        ok, last = follows(1)
+        check("OSD profile set on the command line shows after a restart", ok, repr(last))
+    finally:
+        stop(proc)
+        sock.close()
+
+
 def gyro_clock_checks(image, work):
     """The gyro clock input over the host's ICM426xx models, with the clock's start and each register write of a
     model in one log. Without a clock pin no clock starts and an ICM-42688-P keeps its own oscillator. With the
@@ -8516,6 +8660,7 @@ class Checks:
         display_input_checks(image, work)
         post_flight_page_checks(image, work)
         rescue_warning_checks(image, work)
+        display_profile_checks(image, work)
         activity_led_checks(image, work)
         flash_read_checks(image, store, chip)
         nand_flash_checks(image, work)
@@ -10177,7 +10322,8 @@ class Checks:
             sock.sendall(b"#")
             read_all(sock, 0.8)
             for line in ("vtx_uart = UART6", "vtx_type = SMARTAUDIO", "vtx_band = 1", "vtx_channel = 1", "vtx_power = 1",
-                         "osd_displayport_device = MAX7456", "vcd_video_system = PAL", "osd_vtx_channel_pos = 2177"):
+                         "osd_displayport_device = MAX7456", "vcd_video_system = PAL", "osd_vtx_channel_pos = 2177",
+                         "osd_tim_1_pos = 2209"):
                 text = cli(sock, "set " + line)
                 check(f"transmitter element {line}", line.replace(" = ", " set to ") in text, text[-120:])
             for line in ("vtxtable bands 1", "vtxtable channels 8",
@@ -10197,6 +10343,14 @@ class Checks:
         try:
             check("OSD transmitter element shows the SmartAudio device's band, channel and power label",
                   screen_wait(store, "A:1:25 "), repr(screen_row(store, 4)))
+            check("transmitter channel 3 written over MSP", msp(sock, 89, bytes([2, 0, 1, 0])) == b"")
+            check("OSD transmitter element shows a channel written over MSP", screen_wait(store, "A:3:25 "),
+                  repr(screen_row(store, 4)))
+            counts, row = until(lambda: screen_row(store, 5), lambda r: ":" in r and "00:00" not in r, wait=5.0)
+            check("OSD timer element shows time since the start", counts, repr(row))
+            check("armed time selected for a timer over MSP", msp(sock, 85, bytes([254, 0, 1, 10])) == b"")
+            zero, row = until(lambda: screen_row(store, 5), lambda r: "00:00" in r, wait=5.0)
+            check("OSD timer element shows armed time after an MSP write", zero, repr(row))
         finally:
             vtx.stop.set()
             stop(proc)
