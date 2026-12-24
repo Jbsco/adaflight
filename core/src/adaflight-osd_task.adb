@@ -83,7 +83,8 @@ package body Adaflight.OSD_Task with SPARK_Mode is
 
    procedure Set_Clocks (O : OSD; C : in out Context; Clock_Us : Unsigned_32)
      with Global => null,
-          Post   => Context_Valid (C) = Context_Valid (C)'Old and then C.Draw.Inputs.Motors = C.Draw.Inputs.Motors'Old
+          Post   => Context_Valid (C) = Context_Valid (C)'Old
+                    and then C.Draw.Inputs.Motors.Count = C.Draw.Inputs.Motors.Count'Old
    is
    begin
       C.Draw.Inputs.Clocks := Clocks (O, C, Clock_Us);

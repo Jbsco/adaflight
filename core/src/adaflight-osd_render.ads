@@ -171,133 +171,217 @@ package Adaflight.OSD_Render with SPARK_Mode is
 
    subtype Yaw_Decidegrees is Integer_16 range 0 .. 3599;
 
-   --  What the renderers read: the altitude and the sensors behind it, the
-   --  attitude, the battery, the temperature and current, the debug values,
-   --  the charge, the profiles and gains, the timer clocks, the signal, the
-   --  switches, the flight modes, the chirp and the clock.
+   --  Attitude in decidegrees.
+   type Attitude_Inputs is record
+      Roll  : Integer_16 := 0;
+      Pitch : Integer_16 := 0;
+      Yaw   : Yaw_Decidegrees := 0;
+   end record;
+
+   --  Altitude and its rate, acceleration, throttle, core temperature,
+   --  rangefinder and pitot tube.
+   type Sensors_Inputs is record
+      Altitude_Cm      : Integer_32 range -Altitude_Bound .. Altitude_Bound := 0;
+      Baro_Present     : Boolean := False;
+      Core_Temperature : Integer_16 := 0;
+      G_Force          : Float range -G_Force_Bound .. G_Force_Bound := 0.0;
+      Vario_Cm_S       : Integer_16 := 0;
+      Throttle_Percent : Integer_8 := 0;
+      Rangefinder_Cm   : Integer_32 := 0;
+      Pitot_Present    : Boolean := False;
+      Airspeed_Cm_S    : Float range -200_000.0 .. 200_000.0 := 0.0;
+   end record;
+
+   --  Battery voltages, state, current and charge.
+   type Power_Inputs is record
+      Cell_Voltage     : Unsigned_16 := 0;
+      Battery          : Adaflight.Battery.Battery_State := Adaflight.Battery.OK;
+      Amperage         : Integer_32 range -Amperage_Bound .. Amperage_Bound := 0;
+      MAh_Drawn        : Integer_32 range -MAh_Bound .. MAh_Bound := 0;
+      Wh_Drawn         : Float range 0.0 .. Wh_Bound := 0.0;
+      Profile_Capacity : Unsigned_16 := 0;
+      Battery_Percent  : Unsigned_8 := 0;
+      Pack_Voltage     : Unsigned_16 range 0 .. Voltage_Bound := 0;
+   end record;
+
+   --  Receiver link.
+   type Signal_Inputs is record
+      RSSI_Percent         : Unsigned_8 := 0;
+      RSSI_Dbm             : Integer_16 := 0;
+      Antenna              : Integer_8 := 0;
+      RSNR                 : Integer_16 := 0;
+      Link_Source          : Link_Quality_Source := None;
+      Link_Quality         : Unsigned_16 range 0 .. 1023 := 0;
+      RF_Mode              : Unsigned_8 := 0;
+      Link_Quality_Percent : Unsigned_16 := 0;
+      Uplink_Mw            : Unsigned_16 := 0;
+   end record;
+
+   --  Position, home and satellites.
+   type GPS_Inputs is record
+      Altitude_Asl_Cm   : Float range -Float (Altitude_Bound) .. Float (Altitude_Bound) := 0.0;
+      Present           : Boolean := False;
+      Fix               : Boolean := False;
+      Fix_Home          : Boolean := False;
+      Fix_Ever          : Boolean := False;
+      Latitude          : Coordinate_Range := 0;
+      Longitude         : Coordinate_Range := 0;
+      Satellites        : Unsigned_8 := 0;
+      PDOP              : Unsigned_16 := 0;
+      Speed_3D          : Unsigned_16 := 0;
+      Ground_Speed      : Unsigned_16 := 0;
+      Home_Distance_M   : Unsigned_16 := 0;
+      Home_Direction    : Yaw_Decidegrees := 0;
+      Flown_Cm          : Unsigned_32 := 0;
+      Use_3D_Speed      : Boolean := False;
+      Healthy           : Boolean := False;
+      Rescue_Configured : Boolean := False;
+   end record;
+
+   --  Lap timer.
+   type Laps_Inputs is record
+      Clock_Ms       : Unsigned_32 := 0;
+      Running        : Boolean := False;
+      Last_Ms        : Unsigned_32 := 0;
+      Previous_Ms    : Unsigned_32 := 0;
+      Best3_Ms       : Unsigned_32 := 0;
+      Direction_Cdeg : Integer_32 range 0 .. 35_999 := 0;
+      Distance_Cm    : Unsigned_32 range 0 .. 100_000_000 := 0;
+   end record;
+
+   --  Flight plan: map inputs and next waypoint.
+   type Plan_Inputs is record
+      Nav          : Adaflight.OSD_Nav_Map.Inputs;
+      Distance_M   : Float range -1.0e9 .. 1.0e9 := -1.0;
+      Bearing_Deci : Integer_32 range -1 .. 3599 := -1;
+      ETA_S        : Unsigned_16 := 0;
+   end record;
+
+   --  Flight modes, with switches and states shown beside them.
+   type Modes_Inputs is record
+      Anti_Gravity     : Boolean := False;
+      Ready_Box        : Boolean := False;
+      Pos_Hold_Ready   : Boolean := False;
+      Crash_Flip       : Boolean := False;
+      Upright          : Boolean := True;
+      Small_Angle      : Unsigned_8 := 25;
+      Flags            : Mode_Flags;
+      Acro_Trainer_Box : Boolean := False;
+      Airmode          : Boolean := False;
+   end record;
+
+   --  Chirp series.
+   type Chirp_Inputs is record
+      Total           : Unsigned_8 := 0;
+      Current         : Unsigned_8 := 0;
+      Finished        : Boolean := False;
+      Series_Finished : Boolean := False;
+      Axis            : Axis_Index := 0;
+   end record;
+
+   --  Motors, their ESCs and DShot telemetry.
+   type Motors_Inputs is record
+      ESC_Sensor_Feature : Boolean := False;
+      ESC_Temperature    : Unsigned_8 := 0;
+      Count              : Motor_Count := 4;
+      DShot              : Adaflight.OSD_Elements.Motor_Telemetry_Array;
+      DShot_Telemetry    : Boolean := False;
+      DShot_RPM          : Motor_RPMs := (others => 0.0);
+      ESC_RPM            : Motor_ERPMs := (others => 0);
+      ERPM_To_Hz         : Float range 0.0 .. 1.0 := 0.0;
+      Running            : Boolean := False;
+      Output             : Motor_Outputs := (others => 0.0);
+      Output_Low         : Float range 0.0 .. Output_Bound := 1000.0;
+      Output_High        : Float range 0.0 .. Output_Bound := 2000.0;
+   end record;
+
+   --  Profiles in use, with names and gains.
+   type Profiles_Inputs is record
+      PID_Index     : Unsigned_8 := 0;
+      Rate_Index    : Unsigned_8 := 0;
+      PIDs          : PID_Axes;
+      Rate_Name     : Name;
+      PID_Name      : Name;
+      Battery_Index : Unsigned_8 := 0;
+      Battery_Name  : Name;
+   end record;
+
+   --  Pilot name and flight count.
+   type Pilot_Inputs is record
+      Label         : Name;
+      Total_Flights : Unsigned_32 := 0;
+   end record;
+
+   --  Custom text from a serial port.
+   type Custom_Inputs is record
+      Present : Boolean := False;
+      Text    : Custom_Text;
+   end record;
+
+   --  Adjustment shown.
+   type Adjustment_Inputs is record
+      Present : Boolean := False;
+      Label   : Name;
+      Value   : Integer_32 := 0;
+   end record;
+
+   --  Real time clock.
+   type Time_Inputs is record
+      Has_Time : Boolean := False;
+      Date     : Adaflight.RTC.Date_Time;
+      Zone     : Adaflight.RTC.Settings;
+   end record;
+
+   --  Video transmitter and its table.
+   type VTX_Inputs is record
+      Table               : Adaflight.VTX_Table.Table;
+      Present             : Boolean := False;
+      Status_OK           : Boolean := False;
+      Status              : Unsigned_8 := 0;
+      Power_OK            : Boolean := False;
+      Power_Index         : Unsigned_8 := 0;
+      Control_Disable_Box : Boolean := False;
+   end record;
+
+   --  Flight log and its device.
+   type Log_Inputs is record
+      Box     : Boolean := False;
+      Working : Boolean := False;
+      Full    : Boolean := False;
+      Number  : Integer_32 := 0;
+   end record;
+
+   --  Inputs of every renderer. The flight fills each group from Attitude to
+   --  Debug. Settings or the task fill each field after those.
    type Inputs is record
-      Altitude_Cm           : Integer_32 range -Altitude_Bound .. Altitude_Bound := 0;
-      Altitude_Asl_Cm       : Float range -Float (Altitude_Bound) .. Float (Altitude_Bound) := 0.0;
-      Baro_Present          : Boolean := False;
-      GPS_Present           : Boolean := False;
-      GPS_Fix               : Boolean := False;
-      Roll                  : Integer_16 := 0;
-      Pitch                 : Integer_16 := 0;
-      Yaw                   : Yaw_Decidegrees := 0;
-      Anti_Gravity          : Boolean := False;
-      Cell_Voltage          : Unsigned_16 := 0;
-      Battery               : Adaflight.Battery.Battery_State := Adaflight.Battery.OK;
-      Min_Cell              : Unsigned_16 := 330;
-      Max_Cell              : Unsigned_16 := 430;
-      Core_Temperature      : Integer_16 := 0;
-      Amperage              : Integer_32 range -Amperage_Bound .. Amperage_Bound := 0;
-      Debug                 : Debug_Values := (others => 0);
-      G_Force               : Float range -G_Force_Bound .. G_Force_Bound := 0.0;
-      MAh_Drawn             : Integer_32 range -MAh_Bound .. MAh_Bound := 0;
-      Wh_Drawn              : Float range 0.0 .. Wh_Bound := 0.0;
-      Profile_Capacity      : Unsigned_16 := 0;
-      Battery_Percent       : Unsigned_8 := 0;
-      Pack_Voltage          : Unsigned_16 range 0 .. Voltage_Bound := 0;
-      Vario_Cm_S            : Integer_16 := 0;
-      PID_Index             : Unsigned_8 := 0;
-      Rate_Index            : Unsigned_8 := 0;
-      PIDs                  : PID_Axes;
-      Clocks                : Adaflight.OSD_Format.Timer_Clocks;
-      RSSI_Percent          : Unsigned_8 := 0;
-      RSSI_Dbm              : Integer_16 := 0;
-      Antenna               : Integer_8 := 0;
-      RSNR                  : Integer_16 := 0;
-      Throttle_Percent      : Integer_8 := 0;
-      Aux_Value             : Unsigned_16 := 0;
-      Ready_Box             : Boolean := False;
-      Pos_Hold_Ready        : Boolean := False;
-      Total_Flights         : Unsigned_32 := 0;
-      Crash_Flip            : Boolean := False;
-      Upright               : Boolean := True;
-      Small_Angle           : Unsigned_8 := 25;
-      Modes                 : Mode_Flags;
-      Acro_Trainer_Box      : Boolean := False;
-      Airmode               : Boolean := False;
-      Chirp_Total           : Unsigned_8 := 0;
-      Chirp_Current         : Unsigned_8 := 0;
-      Chirp_Finished        : Boolean := False;
-      Chirp_Series_Finished : Boolean := False;
-      Chirp_Axis            : Axis_Index := 0;
-      Has_Time              : Boolean := False;
-      Date                  : Adaflight.RTC.Date_Time;
-      Zone                  : Adaflight.RTC.Settings;
-      GPS_Fix_Home          : Boolean := False;
-      GPS_Fix_Ever          : Boolean := False;
-      Latitude              : Coordinate_Range := 0;
-      Longitude             : Coordinate_Range := 0;
-      Satellites            : Unsigned_8 := 0;
-      PDOP                  : Unsigned_16 := 0;
-      Speed_3D              : Unsigned_16 := 0;
-      Ground_Speed          : Unsigned_16 := 0;
-      GPS_Time_Ms           : Unsigned_32 := 0;
-      Home_Distance_M       : Unsigned_16 := 0;
-      Home_Direction        : Yaw_Decidegrees := 0;
-      Flown_Cm              : Unsigned_32 := 0;
-      Use_3D_Speed          : Boolean := False;
-      GPS_Healthy           : Boolean := False;
-      Lap_Running           : Boolean := False;
-      Lap_Last_Ms           : Unsigned_32 := 0;
-      Lap_Previous_Ms       : Unsigned_32 := 0;
-      Lap_Best3_Ms          : Unsigned_32 := 0;
-      Lap_Direction_Cdeg    : Integer_32 range 0 .. 35_999 := 0;
-      Lap_Distance_Cm       : Unsigned_32 range 0 .. 100_000_000 := 0;
-      Rescue_Min_Sats       : Unsigned_8 := 8;
-      Rescue_Configured     : Boolean := False;
-      Link_Source           : Link_Quality_Source := None;
-      Link_Quality          : Unsigned_16 range 0 .. 1023 := 0;
-      RF_Mode               : Unsigned_8 := 0;
-      Link_Quality_Percent  : Unsigned_16 := 0;
-      Uplink_Mw             : Unsigned_16 := 0;
-      Blackbox_Box          : Boolean := False;
-      Blackbox_Working      : Boolean := False;
-      Blackbox_Full         : Boolean := False;
-      Log_Number            : Integer_32 := 0;
-      ESC_Sensor_Feature    : Boolean := False;
-      ESC_Temperature       : Unsigned_8 := 0;
-      Motors                : Motor_Count := 4;
-      DShot                 : Adaflight.OSD_Elements.Motor_Telemetry_Array;
-      DShot_Telemetry       : Boolean := False;
-      DShot_RPM             : Motor_RPMs := (others => 0.0);
-      ESC_RPM               : Motor_ERPMs := (others => 0);
-      ERPM_To_Hz            : Float range 0.0 .. 1.0 := 0.0;
-      Motors_Running        : Boolean := False;
-      Motor_Output          : Motor_Outputs := (others => 0.0);
-      Output_Low            : Float range 0.0 .. Output_Bound := 1000.0;
-      Output_High           : Float range 0.0 .. Output_Bound := 2000.0;
-      Pilot_Name            : Name;
-      Rate_Profile_Name     : Name;
-      PID_Profile_Name      : Name;
-      Battery_Index         : Unsigned_8 := 0;
-      Battery_Profile_Name  : Name;
-      Messages              : Message_Names;
-      Custom_Text_Present   : Boolean := False;
-      Custom                : Custom_Text;
-      Adjustment_Present    : Boolean := False;
-      Adjustment_Name       : Name;
-      Adjustment_Value      : Integer_32 := 0;
-      Rangefinder_Cm        : Integer_32 := 0;
-      Earth_Up                : Axis_Vector := (others => 0.0);
-      RC_Data                 : RC_Values := (others => 1500.0);
-      VTX                     : Adaflight.VTX_Table.Table;
-      VTX_Present             : Boolean := False;
-      VTX_Status_OK           : Boolean := False;
-      VTX_Status              : Unsigned_8 := 0;
-      VTX_Power_OK            : Boolean := False;
-      VTX_Power_Index         : Unsigned_8 := 0;
-      VTX_Control_Disable_Box : Boolean := False;
-      Screen_Rows             : Unsigned_8 := 0;
-      Screen_Cols             : Unsigned_8 := 0;
-      Nav                     : Adaflight.OSD_Nav_Map.Inputs;
-      WP_Distance_M           : Float range -1.0e9 .. 1.0e9 := -1.0;
-      WP_Bearing_Deci         : Integer_32 range -1 .. 3599 := -1;
-      WP_ETA_S                : Unsigned_16 := 0;
-      Pitot_Present           : Boolean := False;
-      Airspeed_Cm_S           : Float range -200_000.0 .. 200_000.0 := 0.0;
+      Attitude        : Attitude_Inputs;
+      Sensors         : Sensors_Inputs;
+      Power           : Power_Inputs;
+      Signal          : Signal_Inputs;
+      GPS             : GPS_Inputs;
+      Laps            : Laps_Inputs;
+      Plan            : Plan_Inputs;
+      Modes           : Modes_Inputs;
+      Chirp           : Chirp_Inputs;
+      Motors          : Motors_Inputs;
+      Profiles        : Profiles_Inputs;
+      Pilot           : Pilot_Inputs;
+      Messages        : Message_Names;
+      Custom          : Custom_Inputs;
+      Adjustment      : Adjustment_Inputs;
+      Time            : Time_Inputs;
+      VTX             : VTX_Inputs;
+      Log             : Log_Inputs;
+      Earth_Up        : Axis_Vector := (others => 0.0);
+      Channels        : RC_Values := (others => 1500.0);
+      Debug           : Debug_Values := (others => 0);
+      Clocks          : Adaflight.OSD_Format.Timer_Clocks;
+      Aux_Value       : Unsigned_16 := 0;
+      Min_Cell        : Unsigned_16 := 330;
+      Max_Cell        : Unsigned_16 := 430;
+      Rescue_Min_Sats : Unsigned_8 := 8;
+      Screen_Rows     : Unsigned_8 := 0;
+      Screen_Cols     : Unsigned_8 := 0;
    end record;
 
    --  What persists between renders: the diversity latch of the RSSI dBm
@@ -349,10 +433,10 @@ package Adaflight.OSD_Render with SPARK_Mode is
 
    procedure Render (I : Item; Variant : Adaflight.OSD_Format.Element_Type; S : in out State; C : Settings;
                      Inp : Inputs; O : out Output)
-     with Pre => Supported (I) and then Inp.Min_Cell /= Inp.Max_Cell and then Inp.Date.Month in 1 .. 12
-                 and then Integer_32 (Float'Truncation (Inp.Output_High))
-                          > Integer_32 (Float'Truncation (Inp.Output_Low))
-                 and then (if I in ESC_RPM | ESC_RPM_Frequency then S.ESC_Motor < Unsigned_8 (Inp.Motors));
+     with Pre => Supported (I) and then Inp.Min_Cell /= Inp.Max_Cell and then Inp.Time.Date.Month in 1 .. 12
+                 and then Integer_32 (Float'Truncation (Inp.Motors.Output_High))
+                          > Integer_32 (Float'Truncation (Inp.Motors.Output_Low))
+                 and then (if I in ESC_RPM | ESC_RPM_Frequency then S.ESC_Motor < Unsigned_8 (Inp.Motors.Count));
 
    --  Blinks is the item's blink bit, for the characters a background writes itself.
    procedure Render_Background

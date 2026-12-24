@@ -15703,35 +15703,35 @@ procedure Vector_Check is
             C.RSSI_Dbm_Alarm := Interfaces.Integer_16 (Int (11));
             C.Timers := (Interfaces.Unsigned_16 (Int (12)), Interfaces.Unsigned_16 (Int (13)));
             C.Aux_Symbol := Interfaces.Unsigned_8 (Int (14));
-            Inp.Altitude_Cm := Interfaces.Integer_32 (Int (15));
-            Inp.Altitude_Asl_Cm := Flt (16);
-            Inp.Baro_Present := Int (17) = 1;
-            Inp.GPS_Present := Int (18) = 1;
-            Inp.GPS_Fix := Int (19) = 1;
-            Inp.Roll := Interfaces.Integer_16 (Int (21));
-            Inp.Pitch := Interfaces.Integer_16 (Int (22));
-            Inp.Yaw := Interfaces.Integer_16 (Int (23));
-            Inp.Anti_Gravity := Int (24) = 1;
-            Inp.Cell_Voltage := Interfaces.Unsigned_16 (Int (25));
-            Inp.Battery := Adaflight.Battery.Battery_State'Val (Int (26));
+            Inp.Sensors.Altitude_Cm := Interfaces.Integer_32 (Int (15));
+            Inp.GPS.Altitude_Asl_Cm := Flt (16);
+            Inp.Sensors.Baro_Present := Int (17) = 1;
+            Inp.GPS.Present := Int (18) = 1;
+            Inp.GPS.Fix := Int (19) = 1;
+            Inp.Attitude.Roll := Interfaces.Integer_16 (Int (21));
+            Inp.Attitude.Pitch := Interfaces.Integer_16 (Int (22));
+            Inp.Attitude.Yaw := Interfaces.Integer_16 (Int (23));
+            Inp.Modes.Anti_Gravity := Int (24) = 1;
+            Inp.Power.Cell_Voltage := Interfaces.Unsigned_16 (Int (25));
+            Inp.Power.Battery := Adaflight.Battery.Battery_State'Val (Int (26));
             Inp.Min_Cell := Interfaces.Unsigned_16 (Int (27));
             Inp.Max_Cell := Interfaces.Unsigned_16 (Int (28));
-            Inp.Core_Temperature := Interfaces.Integer_16 (Int (29));
-            Inp.Amperage := Interfaces.Integer_32 (Int (30));
+            Inp.Sensors.Core_Temperature := Interfaces.Integer_16 (Int (29));
+            Inp.Power.Amperage := Interfaces.Integer_32 (Int (30));
             for K in Debug_Index loop
                Inp.Debug (K) := Interfaces.Integer_16 (Int (31 + K));
             end loop;
-            Inp.G_Force := Flt (39);
-            Inp.MAh_Drawn := Interfaces.Integer_32 (Int (40));
-            Inp.Wh_Drawn := Flt (41);
-            Inp.Profile_Capacity := Interfaces.Unsigned_16 (Int (42));
-            Inp.Battery_Percent := Interfaces.Unsigned_8 (Int (43));
-            Inp.Pack_Voltage := Interfaces.Unsigned_16 (Int (44));
-            Inp.Vario_Cm_S := Interfaces.Integer_16 (Int (45));
-            Inp.PID_Index := Interfaces.Unsigned_8 (Int (46));
-            Inp.Rate_Index := Interfaces.Unsigned_8 (Int (47));
+            Inp.Sensors.G_Force := Flt (39);
+            Inp.Power.MAh_Drawn := Interfaces.Integer_32 (Int (40));
+            Inp.Power.Wh_Drawn := Flt (41);
+            Inp.Power.Profile_Capacity := Interfaces.Unsigned_16 (Int (42));
+            Inp.Power.Battery_Percent := Interfaces.Unsigned_8 (Int (43));
+            Inp.Power.Pack_Voltage := Interfaces.Unsigned_16 (Int (44));
+            Inp.Sensors.Vario_Cm_S := Interfaces.Integer_16 (Int (45));
+            Inp.Profiles.PID_Index := Interfaces.Unsigned_8 (Int (46));
+            Inp.Profiles.Rate_Index := Interfaces.Unsigned_8 (Int (47));
             for A in Axis_Index loop
-               Inp.PIDs (A) := (P     => Interfaces.Unsigned_8 (Int (48 + 5 * A)),
+               Inp.Profiles.PIDs (A) := (P     => Interfaces.Unsigned_8 (Int (48 + 5 * A)),
                                 I     => Interfaces.Unsigned_8 (Int (49 + 5 * A)),
                                 D     => Interfaces.Unsigned_8 (Int (50 + 5 * A)),
                                 F     => Interfaces.Unsigned_16 (Int (51 + 5 * A)),
@@ -15742,19 +15742,19 @@ procedure Vector_Check is
                            Armed_Time_Us  => Interfaces.Unsigned_32 (Int (65)),
                            Launch_Time_Us => Interfaces.Unsigned_32 (Int (66)),
                            Armed          => Int (20) = 1);
-            Inp.RSSI_Percent := Interfaces.Unsigned_8 (Int (67));
-            Inp.RSSI_Dbm := Interfaces.Integer_16 (Int (68));
-            Inp.Antenna := Interfaces.Integer_8 (Int (69));
-            Inp.RSNR := Interfaces.Integer_16 (Int (70));
-            Inp.Throttle_Percent := Interfaces.Integer_8 (Int (71));
+            Inp.Signal.RSSI_Percent := Interfaces.Unsigned_8 (Int (67));
+            Inp.Signal.RSSI_Dbm := Interfaces.Integer_16 (Int (68));
+            Inp.Signal.Antenna := Interfaces.Integer_8 (Int (69));
+            Inp.Signal.RSNR := Interfaces.Integer_16 (Int (70));
+            Inp.Sensors.Throttle_Percent := Interfaces.Integer_8 (Int (71));
             Inp.Aux_Value := Interfaces.Unsigned_16 (Int (72));
-            Inp.Ready_Box := Int (73) = 1;
-            Inp.Pos_Hold_Ready := Int (74) = 1;
-            Inp.Total_Flights := Interfaces.Unsigned_32 (Int (75));
-            Inp.Crash_Flip := Int (76) = 1;
-            Inp.Upright := Int (77) = 1;
-            Inp.Small_Angle := Interfaces.Unsigned_8 (Int (78));
-            Inp.Modes := (Failsafe   => (Modes and 1024) /= 0,
+            Inp.Modes.Ready_Box := Int (73) = 1;
+            Inp.Modes.Pos_Hold_Ready := Int (74) = 1;
+            Inp.Pilot.Total_Flights := Interfaces.Unsigned_32 (Int (75));
+            Inp.Modes.Crash_Flip := Int (76) = 1;
+            Inp.Modes.Upright := Int (77) = 1;
+            Inp.Modes.Small_Angle := Interfaces.Unsigned_8 (Int (78));
+            Inp.Modes.Flags := (Failsafe   => (Modes and 1024) /= 0,
                           GPS_Rescue => (Modes and 2048) /= 0,
                           Headfree   => (Modes and 64) /= 0,
                           Passthru   => (Modes and 256) /= 0,
@@ -15765,16 +15765,16 @@ procedure Vector_Check is
                           Horizon    => (Modes and 2) /= 0,
                           Rescue_Plan => OR_Plan);
             OR_Plan := False;
-            Inp.Acro_Trainer_Box := Int (80) = 1;
-            Inp.Airmode := Int (81) = 1;
-            Inp.Chirp_Total := Interfaces.Unsigned_8 (Int (82));
-            Inp.Chirp_Current := Interfaces.Unsigned_8 (Int (83));
-            Inp.Chirp_Finished := Int (84) = 1;
-            Inp.Chirp_Series_Finished := Int (85) = 1;
-            Inp.Chirp_Axis := Natural (Int (86));
-            Inp.Has_Time := Int (87) = 1;
-            if Inp.Has_Time then
-               Inp.Date := (Year    => Interfaces.Unsigned_16 (Int (88)),
+            Inp.Modes.Acro_Trainer_Box := Int (80) = 1;
+            Inp.Modes.Airmode := Int (81) = 1;
+            Inp.Chirp.Total := Interfaces.Unsigned_8 (Int (82));
+            Inp.Chirp.Current := Interfaces.Unsigned_8 (Int (83));
+            Inp.Chirp.Finished := Int (84) = 1;
+            Inp.Chirp.Series_Finished := Int (85) = 1;
+            Inp.Chirp.Axis := Natural (Int (86));
+            Inp.Time.Has_Time := Int (87) = 1;
+            if Inp.Time.Has_Time then
+               Inp.Time.Date := (Year    => Interfaces.Unsigned_16 (Int (88)),
                             Month   => Interfaces.Unsigned_8 (Int (89)),
                             Day     => Interfaces.Unsigned_8 (Int (90)),
                             Hours   => Interfaces.Unsigned_8 (Int (91)),
@@ -15782,7 +15782,7 @@ procedure Vector_Check is
                             Seconds => Interfaces.Unsigned_8 (Int (93)),
                             Millis  => Interfaces.Unsigned_16 (Int (94)));
             end if;
-            Inp.Zone := (Zone => Interfaces.Integer_16 (Int (95)));
+            Inp.Time.Zone := (Zone => Interfaces.Integer_16 (Int (95)));
             Render (Item'Val (Int (3)), Adaflight.OSD_Format.Element_Type'Val (Int (4)), OR_State, C, Inp, O);
             Record_Int (Name & ".len", Integer_64 (Expected'Length), Integer_64 (O.Line.Length));
             for K in 1 .. Natural'Min (Expected'Length, O.Line.Length) loop
@@ -15819,18 +15819,18 @@ procedure Vector_Check is
             Expected : constant Byte_Array := Hex_Bytes (105);
          begin
             C.Units := Adaflight.OSD_Format.Unit_System'Val (Int (5));
-            Inp.Yaw := Interfaces.Integer_16 (Int (6));
-            Inp.Nav.Waypoint_Count := Byte (Int (7));
-            Inp.Nav.Nav_Index := Byte (Int (8));
-            Inp.WP_Distance_M := Flt (9);
-            Inp.WP_Bearing_Deci := I32 (10);
-            Inp.WP_ETA_S := Interfaces.Unsigned_16 (Int (11));
-            Inp.Altitude_Asl_Cm := Flt (12);
-            Inp.Pitot_Present := Int (13) = 1;
-            Inp.Airspeed_Cm_S := Flt (14);
-            Inp.Altitude_Cm := I32 (107);
+            Inp.Attitude.Yaw := Interfaces.Integer_16 (Int (6));
+            Inp.Plan.Nav.Waypoint_Count := Byte (Int (7));
+            Inp.Plan.Nav.Nav_Index := Byte (Int (8));
+            Inp.Plan.Distance_M := Flt (9);
+            Inp.Plan.Bearing_Deci := I32 (10);
+            Inp.Plan.ETA_S := Interfaces.Unsigned_16 (Int (11));
+            Inp.GPS.Altitude_Asl_Cm := Flt (12);
+            Inp.Sensors.Pitot_Present := Int (13) = 1;
+            Inp.Sensors.Airspeed_Cm_S := Flt (14);
+            Inp.Sensors.Altitude_Cm := I32 (107);
             for W in Adaflight.OSD_Nav_Map.Waypoint_Index loop
-               Inp.Nav.Waypoints (W) :=
+               Inp.Plan.Nav.Waypoints (W) :=
                  (Kind => 0, Latitude => I32 (15 + 3 * W), Longitude => I32 (16 + 3 * W), Altitude => I32 (17 + 3 * W));
             end loop;
             Render (Item'Val (Int (3)), Adaflight.OSD_Format.Element_Type'Val (Int (4)), OWP_State, C, Inp, O);
@@ -15895,80 +15895,80 @@ procedure Vector_Check is
             for P in Profile_Number loop
                C.OSD_Profile_Names (P) := OR2_Name (10 + P);
             end loop;
-            Inp.GPS_Fix := Int (14) = 1;
-            Inp.GPS_Fix_Home := Int (15) = 1;
-            Inp.GPS_Fix_Ever := Int (16) = 1;
-            Inp.Latitude := Interfaces.Integer_32 (Int (17));
-            Inp.Longitude := Interfaces.Integer_32 (Int (18));
-            Inp.Satellites := Interfaces.Unsigned_8 (Int (19));
-            Inp.PDOP := Interfaces.Unsigned_16 (Int (20));
-            Inp.Speed_3D := Interfaces.Unsigned_16 (Int (21));
-            Inp.Ground_Speed := Interfaces.Unsigned_16 (Int (22));
-            Inp.GPS_Time_Ms := Interfaces.Unsigned_32 (Int (23));
-            Inp.Home_Distance_M := Interfaces.Unsigned_16 (Int (24));
-            Inp.Home_Direction := Interfaces.Integer_16 (Int (25));
-            Inp.Flown_Cm := Interfaces.Unsigned_32 (Int (26));
-            Inp.Use_3D_Speed := Int (27) = 1;
-            Inp.GPS_Healthy := Int (28) = 1;
-            Inp.Lap_Running := Int (29) = 1;
-            Inp.Lap_Last_Ms := Interfaces.Unsigned_32 (Int (30));
-            Inp.Lap_Previous_Ms := Interfaces.Unsigned_32 (Int (31));
-            Inp.Lap_Best3_Ms := Interfaces.Unsigned_32 (Int (32));
-            Inp.Lap_Direction_Cdeg := Interfaces.Integer_32 (Int (33));
-            Inp.Lap_Distance_Cm := Interfaces.Unsigned_32 (Int (34));
-            Inp.Yaw := Interfaces.Integer_16 (Int (35));
+            Inp.GPS.Fix := Int (14) = 1;
+            Inp.GPS.Fix_Home := Int (15) = 1;
+            Inp.GPS.Fix_Ever := Int (16) = 1;
+            Inp.GPS.Latitude := Interfaces.Integer_32 (Int (17));
+            Inp.GPS.Longitude := Interfaces.Integer_32 (Int (18));
+            Inp.GPS.Satellites := Interfaces.Unsigned_8 (Int (19));
+            Inp.GPS.PDOP := Interfaces.Unsigned_16 (Int (20));
+            Inp.GPS.Speed_3D := Interfaces.Unsigned_16 (Int (21));
+            Inp.GPS.Ground_Speed := Interfaces.Unsigned_16 (Int (22));
+            Inp.Laps.Clock_Ms := Interfaces.Unsigned_32 (Int (23));
+            Inp.GPS.Home_Distance_M := Interfaces.Unsigned_16 (Int (24));
+            Inp.GPS.Home_Direction := Interfaces.Integer_16 (Int (25));
+            Inp.GPS.Flown_Cm := Interfaces.Unsigned_32 (Int (26));
+            Inp.GPS.Use_3D_Speed := Int (27) = 1;
+            Inp.GPS.Healthy := Int (28) = 1;
+            Inp.Laps.Running := Int (29) = 1;
+            Inp.Laps.Last_Ms := Interfaces.Unsigned_32 (Int (30));
+            Inp.Laps.Previous_Ms := Interfaces.Unsigned_32 (Int (31));
+            Inp.Laps.Best3_Ms := Interfaces.Unsigned_32 (Int (32));
+            Inp.Laps.Direction_Cdeg := Interfaces.Integer_32 (Int (33));
+            Inp.Laps.Distance_Cm := Interfaces.Unsigned_32 (Int (34));
+            Inp.Attitude.Yaw := Interfaces.Integer_16 (Int (35));
             Inp.Rescue_Min_Sats := Interfaces.Unsigned_8 (Int (36));
-            Inp.Rescue_Configured := Int (37) = 1;
-            Inp.GPS_Present := Int (38) = 1;
+            Inp.GPS.Rescue_Configured := Int (37) = 1;
+            Inp.GPS.Present := Int (38) = 1;
             Inp.Clocks.Armed := Int (39) = 1;
-            Inp.Amperage := Interfaces.Integer_32 (Int (40));
-            Inp.Link_Source := Link_Quality_Source'Val (Int (41));
-            Inp.Link_Quality := Interfaces.Unsigned_16 (Int (42));
-            Inp.RF_Mode := Interfaces.Unsigned_8 (Int (43));
-            Inp.Link_Quality_Percent := Interfaces.Unsigned_16 (Int (44));
-            Inp.Uplink_Mw := Interfaces.Unsigned_16 (Int (45));
-            Inp.Blackbox_Box := Int (46) = 1;
-            Inp.Blackbox_Working := Int (47) = 1;
-            Inp.Blackbox_Full := Int (48) = 1;
-            Inp.Log_Number := Interfaces.Integer_32 (Int (49));
-            Inp.ESC_Sensor_Feature := Int (50) = 1;
-            Inp.ESC_Temperature := Interfaces.Unsigned_8 (Int (51));
-            Inp.Motors := Positive (Int (52));
+            Inp.Power.Amperage := Interfaces.Integer_32 (Int (40));
+            Inp.Signal.Link_Source := Link_Quality_Source'Val (Int (41));
+            Inp.Signal.Link_Quality := Interfaces.Unsigned_16 (Int (42));
+            Inp.Signal.RF_Mode := Interfaces.Unsigned_8 (Int (43));
+            Inp.Signal.Link_Quality_Percent := Interfaces.Unsigned_16 (Int (44));
+            Inp.Signal.Uplink_Mw := Interfaces.Unsigned_16 (Int (45));
+            Inp.Log.Box := Int (46) = 1;
+            Inp.Log.Working := Int (47) = 1;
+            Inp.Log.Full := Int (48) = 1;
+            Inp.Log.Number := Interfaces.Integer_32 (Int (49));
+            Inp.Motors.ESC_Sensor_Feature := Int (50) = 1;
+            Inp.Motors.ESC_Temperature := Interfaces.Unsigned_8 (Int (51));
+            Inp.Motors.Count := Positive (Int (52));
             for K in Motor_Index loop
-               Inp.DShot (K) := (Has_Temperature => (Int (53 + 2 * K) / 2) mod 2 = 1,
+               Inp.Motors.DShot (K) := (Has_Temperature => (Int (53 + 2 * K) / 2) mod 2 = 1,
                                  Temperature     => Interfaces.Unsigned_16 (Int (54 + 2 * K)));
-               Inp.DShot_RPM (K) := Flt (70 + K);
-               Inp.ESC_RPM (K) := Natural (Int (78 + K));
-               Inp.Motor_Output (K) := Flt (88 + K);
+               Inp.Motors.DShot_RPM (K) := Flt (70 + K);
+               Inp.Motors.ESC_RPM (K) := Natural (Int (78 + K));
+               Inp.Motors.Output (K) := Flt (88 + K);
             end loop;
-            Inp.DShot_Telemetry := Int (69) = 1;
-            Inp.ERPM_To_Hz := Flt (86);
-            Inp.Motors_Running := Int (87) = 1;
-            Inp.Output_Low := Flt (96);
-            Inp.Output_High := Flt (97);
-            Inp.Pilot_Name := OR2_Name (99);
-            Inp.Rate_Profile_Name := OR2_Name (100);
-            Inp.PID_Profile_Name := OR2_Name (101);
-            Inp.Rate_Index := Interfaces.Unsigned_8 (Int (102));
-            Inp.PID_Index := Interfaces.Unsigned_8 (Int (103));
-            Inp.Battery_Index := Interfaces.Unsigned_8 (Int (104));
-            Inp.Battery_Profile_Name := OR2_Name (105);
+            Inp.Motors.DShot_Telemetry := Int (69) = 1;
+            Inp.Motors.ERPM_To_Hz := Flt (86);
+            Inp.Motors.Running := Int (87) = 1;
+            Inp.Motors.Output_Low := Flt (96);
+            Inp.Motors.Output_High := Flt (97);
+            Inp.Pilot.Label := OR2_Name (99);
+            Inp.Profiles.Rate_Name := OR2_Name (100);
+            Inp.Profiles.PID_Name := OR2_Name (101);
+            Inp.Profiles.Rate_Index := Interfaces.Unsigned_8 (Int (102));
+            Inp.Profiles.PID_Index := Interfaces.Unsigned_8 (Int (103));
+            Inp.Profiles.Battery_Index := Interfaces.Unsigned_8 (Int (104));
+            Inp.Profiles.Battery_Name := OR2_Name (105);
             for M in Message_Index loop
                Inp.Messages (M) := OR2_Name (106 + M);
             end loop;
-            Inp.Custom_Text_Present := Int (110) = 1;
+            Inp.Custom.Present := Int (110) = 1;
             declare
                B : constant Byte_Array := Hex_Bytes (111);
             begin
-               Inp.Custom.Length := Natural'Min (B'Length, Max_Custom_Text);
-               for K in 1 .. Inp.Custom.Length loop
-                  Inp.Custom.Data (K) := Character'Val (B (B'First + K - 1));
+               Inp.Custom.Text.Length := Natural'Min (B'Length, Max_Custom_Text);
+               for K in 1 .. Inp.Custom.Text.Length loop
+                  Inp.Custom.Text.Data (K) := Character'Val (B (B'First + K - 1));
                end loop;
             end;
-            Inp.Adjustment_Present := Int (112) = 1;
-            Inp.Adjustment_Name := OR2_Name (113);
-            Inp.Adjustment_Value := Interfaces.Integer_32 (Int (114));
-            Inp.Rangefinder_Cm := Interfaces.Integer_32 (Int (115));
+            Inp.Adjustment.Present := Int (112) = 1;
+            Inp.Adjustment.Label := OR2_Name (113);
+            Inp.Adjustment.Value := Interfaces.Integer_32 (Int (114));
+            Inp.Sensors.Rangefinder_Cm := Interfaces.Integer_32 (Int (115));
             if Name = "o2bg" then
                Render_Background
                  (I, OR2_State, C, Inp, OR2_Craft (98), False, Interfaces.Unsigned_8 (Int (5)),
@@ -16069,22 +16069,22 @@ procedure Vector_Check is
             C.VTX_Frequency := Interfaces.Unsigned_16 (Int (20));
             C.VTX_Power := Interfaces.Unsigned_8 (Int (21));
             C.VTX_Low_Power_Disarm := Interfaces.Unsigned_8 (Int (22));
-            Inp.Roll := Interfaces.Integer_16 (Int (23));
-            Inp.Pitch := Interfaces.Integer_16 (Int (24));
-            Inp.Yaw := Interfaces.Integer_16 (Int (25));
+            Inp.Attitude.Roll := Interfaces.Integer_16 (Int (23));
+            Inp.Attitude.Pitch := Interfaces.Integer_16 (Int (24));
+            Inp.Attitude.Yaw := Interfaces.Integer_16 (Int (25));
             for K in 0 .. 2 loop
                Inp.Earth_Up (K) := Flt (26 + K);
             end loop;
             for K in 0 .. 7 loop
-               Inp.RC_Data (K) := Flt (29 + K);
+               Inp.Channels (K) := Flt (29 + K);
             end loop;
-            Inp.VTX := OR3_Table;
-            Inp.VTX_Present := Int (37) = 1;
-            Inp.VTX_Status_OK := Int (38) = 1;
-            Inp.VTX_Status := Interfaces.Unsigned_8 (Int (39));
-            Inp.VTX_Power_OK := Int (40) = 1;
-            Inp.VTX_Power_Index := Interfaces.Unsigned_8 (Int (41));
-            Inp.VTX_Control_Disable_Box := Int (42) = 1;
+            Inp.VTX.Table := OR3_Table;
+            Inp.VTX.Present := Int (37) = 1;
+            Inp.VTX.Status_OK := Int (38) = 1;
+            Inp.VTX.Status := Interfaces.Unsigned_8 (Int (39));
+            Inp.VTX.Power_OK := Int (40) = 1;
+            Inp.VTX.Power_Index := Interfaces.Unsigned_8 (Int (41));
+            Inp.VTX.Control_Disable_Box := Int (42) = 1;
             if Name = "o3bg" then
                Render_Background
                  (I, OR3_State, C, Inp, (others => Character'Val (0)), Int (7) = 1, Interfaces.Unsigned_8 (Int (5)),
@@ -16155,10 +16155,10 @@ procedure Vector_Check is
             Craft    : Craft_Name_Buffer;
          begin
             OW_Read_Step (WE_Const, WI, B);
-            Inp.Link_Source := Link_Quality_Source'Val (Int (B + 35));
-            Inp.Link_Quality := Interfaces.Unsigned_16 (Int (B + 36));
-            Inp.RF_Mode := Interfaces.Unsigned_8 (Int (B + 37));
-            Inp.RSSI_Dbm := WI.RSSI_Dbm;
+            Inp.Signal.Link_Source := Link_Quality_Source'Val (Int (B + 35));
+            Inp.Signal.Link_Quality := Interfaces.Unsigned_16 (Int (B + 36));
+            Inp.Signal.RF_Mode := Interfaces.Unsigned_8 (Int (B + 37));
+            Inp.Signal.RSSI_Dbm := WI.RSSI_Dbm;
             declare
                Before : constant Byte_Array := Hex_Bytes (B + 39);
             begin
@@ -16280,12 +16280,12 @@ procedure Vector_Check is
 
    procedure OD_Read_Readings (X : in out Adaflight.OSD_Draw.Context) is
    begin
-      X.Inputs.Roll := Interfaces.Integer_16 (Int (3));
-      X.Inputs.Pitch := Interfaces.Integer_16 (Int (4));
-      X.Inputs.RSSI_Percent := Interfaces.Unsigned_8 (Int (5));
+      X.Inputs.Attitude.Roll := Interfaces.Integer_16 (Int (3));
+      X.Inputs.Attitude.Pitch := Interfaces.Integer_16 (Int (4));
+      X.Inputs.Signal.RSSI_Percent := Interfaces.Unsigned_8 (Int (5));
       X.Warn_Inputs.RSSI_Percent := Integer (Int (5));
       X.Warn_Inputs.Battery := Adaflight.Battery.Battery_State'Val (Int (6));
-      X.Inputs.Battery := Adaflight.Battery.Battery_State'Val (Int (6));
+      X.Inputs.Power.Battery := Adaflight.Battery.Battery_State'Val (Int (6));
       X.Inputs.Clocks := (Now_Us         => Interfaces.Unsigned_32 (Int (8)),
                           Fly_Time_Us    => Interfaces.Unsigned_32 (Int (9)),
                           Armed_Time_Us  => Interfaces.Unsigned_32 (Int (10)),
@@ -16293,24 +16293,24 @@ procedure Vector_Check is
                           Armed          => Int (7) = 1);
       X.Warn_Inputs.Armed := Int (7) = 1;
       X.Warn_Inputs.Now_Us := Interfaces.Unsigned_32 (Int (8));
-      X.Inputs.Throttle_Percent := Interfaces.Integer_8 (Int (12));
+      X.Inputs.Sensors.Throttle_Percent := Interfaces.Integer_8 (Int (12));
       for K in 0 .. 3 loop
          X.Inputs.Debug (K) := Interfaces.Integer_16 (Int (13 + K));
       end loop;
       for K in 0 .. 7 loop
-         X.Inputs.RC_Data (K) := Flt (17 + K);
-         X.Inputs.DShot_RPM (K) := Flt (25 + K);
-         X.Inputs.ESC_RPM (K) := Natural (Int (33 + K));
+         X.Inputs.Channels (K) := Flt (17 + K);
+         X.Inputs.Motors.DShot_RPM (K) := Flt (25 + K);
+         X.Inputs.Motors.ESC_RPM (K) := Natural (Int (33 + K));
       end loop;
-      X.Inputs.ERPM_To_Hz := Flt (41);
-      X.Inputs.GPS_Fix := Int (42) = 1;
-      X.Inputs.GPS_Fix_Ever := Int (43) = 1;
-      X.Inputs.Latitude := Interfaces.Integer_32 (Int (44));
-      X.Inputs.Longitude := Interfaces.Integer_32 (Int (45));
-      X.Inputs.Link_Source := Adaflight.OSD_Render.Link_Quality_Source'Val (Int (47 + OE_Words));
-      X.Inputs.Link_Quality := Interfaces.Unsigned_16 (Int (48 + OE_Words));
-      X.Inputs.RF_Mode := Interfaces.Unsigned_8 (Int (49 + OE_Words));
-      X.Inputs.RSSI_Dbm := Interfaces.Integer_16 (Int (50 + OE_Words));
+      X.Inputs.Motors.ERPM_To_Hz := Flt (41);
+      X.Inputs.GPS.Fix := Int (42) = 1;
+      X.Inputs.GPS.Fix_Ever := Int (43) = 1;
+      X.Inputs.GPS.Latitude := Interfaces.Integer_32 (Int (44));
+      X.Inputs.GPS.Longitude := Interfaces.Integer_32 (Int (45));
+      X.Inputs.Signal.Link_Source := Adaflight.OSD_Render.Link_Quality_Source'Val (Int (47 + OE_Words));
+      X.Inputs.Signal.Link_Quality := Interfaces.Unsigned_16 (Int (48 + OE_Words));
+      X.Inputs.Signal.RF_Mode := Interfaces.Unsigned_8 (Int (49 + OE_Words));
+      X.Inputs.Signal.RSSI_Dbm := Interfaces.Integer_16 (Int (50 + OE_Words));
    end OD_Read_Readings;
 
    procedure Check_OSD_Draw_Line is
@@ -16340,7 +16340,7 @@ procedure Vector_Check is
             OD_Context.Settings.RC_Channels (K) := Interfaces.Integer_8 (Int (15 + K));
          end loop;
          OD_Context.Craft_Name_Messages := Int (19) = 1;
-         OD_Context.Inputs.Motors := Positive (Int (20));
+         OD_Context.Inputs.Motors.Count := Positive (Int (20));
          for W in Adaflight.OSD_Warnings.Warning_Kind loop
             OD_Context.Warn_Settings.Enabled (W) :=
               (Bits (21) and Interfaces.Shift_Left (1, Adaflight.OSD_Warnings.Warning_Kind'Pos (W))) /= 0;
@@ -16348,11 +16348,11 @@ procedure Vector_Check is
          declare
             Pilot : constant Adaflight.OSD_Render.Craft_Name_Buffer := OD_Craft (22);
          begin
-            OD_Context.Inputs.Pilot_Name.Length := 0;
+            OD_Context.Inputs.Pilot.Label.Length := 0;
             for K in 1 .. Adaflight.OSD_Render.Max_Name loop
                exit when Pilot (K) = Character'Val (0);
-               OD_Context.Inputs.Pilot_Name.Data (K) := Pilot (K);
-               OD_Context.Inputs.Pilot_Name.Length := K;
+               OD_Context.Inputs.Pilot.Label.Data (K) := Pilot (K);
+               OD_Context.Inputs.Pilot.Label.Length := K;
             end loop;
          end;
          Adaflight.OSD_Render.Init (OD_Render_State, OD_Context.Settings);
@@ -16371,9 +16371,9 @@ procedure Vector_Check is
          begin
             Inp := (Acc_Present => Int (3) = 1, GPS_Present => Int (4) = 1, ESC_Sensor_Feature => Int (5) = 1,
                     DShot_Telemetry => Int (6) = 1);
-            OD_Context.Inputs.ESC_Sensor_Feature := Inp.ESC_Sensor_Feature;
-            OD_Context.Inputs.DShot_Telemetry := Inp.DShot_Telemetry;
-            OD_Context.Inputs.GPS_Present := Inp.GPS_Present;
+            OD_Context.Inputs.Motors.ESC_Sensor_Feature := Inp.ESC_Sensor_Feature;
+            OD_Context.Inputs.Motors.DShot_Telemetry := Inp.DShot_Telemetry;
+            OD_Context.Inputs.GPS.Present := Inp.GPS_Present;
             for I in Adaflight.OSD_Elements.Item loop
                OD_Pos (I) := Interfaces.Unsigned_16 (Bits (7 + Adaflight.OSD_Elements.Item'Pos (I)));
             end loop;
@@ -16626,7 +16626,7 @@ procedure Vector_Check is
          end;
          C.Draw.Settings.Aux_Symbol := Interfaces.Unsigned_8 (Int (45 + Adaflight.OSD_Elements.Item_Count));
          C.Background_Layer := Int (46 + Adaflight.OSD_Elements.Item_Count) = 1;
-         C.Draw.Inputs.Pilot_Name := OR2_Name (47 + Adaflight.OSD_Elements.Item_Count);
+         C.Draw.Inputs.Pilot.Label := OR2_Name (47 + Adaflight.OSD_Elements.Item_Count);
       elsif Int (2) /= OT_Seq then
          Put_Line ("OSD task line without its start");
          Failures := Failures + 1;
@@ -16665,7 +16665,7 @@ procedure Vector_Check is
             C.Page_Inputs.Acc_Present := Int (22) = 1;
             C.Page_Inputs.Acc_Magnitude := Flt (23);
             OP_Read_Readings (24, C.Readings);
-            C.Draw.Inputs.G_Force := Flt (33);
+            C.Draw.Inputs.Sensors.G_Force := Flt (33);
             C.Alarm_Inputs.Altitude_Cm := Interfaces.Integer_32 (Int (32));
             C.Alarm_Inputs.RSSI_Percent := Interfaces.Unsigned_8 (Int (31));
             C.Alarm_Inputs.RSSI_Dbm := Interfaces.Integer_16 (Int (35));
@@ -16686,7 +16686,7 @@ procedure Vector_Check is
             end loop;
             C.Element_Inputs := (Acc_Present => Int (22) = 1, GPS_Present => Int (57) = 1,
                                  ESC_Sensor_Feature => Int (40) = 1, DShot_Telemetry => Int (44) = 1);
-            C.Draw.Inputs.RSSI_Percent := Interfaces.Unsigned_8 (Int (31));
+            C.Draw.Inputs.Signal.RSSI_Percent := Interfaces.Unsigned_8 (Int (31));
             C.Spec_Inputs.Pack_Voltage := Interfaces.Unsigned_16 (Int (27));
             C.Spec_Inputs.Cell_Voltage := Interfaces.Unsigned_16 (Int (28));
             C.Spec_Inputs.Battery := Adaflight.Battery.Battery_State'Val (Int (55));
@@ -16708,10 +16708,10 @@ procedure Vector_Check is
                Twin_Sched : Adaflight.Scheduler.State := OT_Sched;
                Fresh_Draw : Adaflight.OSD_Draw.Ops;
             begin
-               Update (Twin, C, Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)),
+               OT_Step (Twin, C, Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)),
                        Interfaces.Unsigned_32 (Int (5)), Answers, Twin_Sched, Fresh_Draw, Fresh);
             end;
-            Update (OT_OSD, C, Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)),
+            OT_Step (OT_OSD, C, Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)),
                     Interfaces.Unsigned_32 (Int (5)), Answers, OT_Sched, D, O);
             Record_Int (Name & ".beepershown", Boolean'Pos (Fresh.Reported.Beeper_Shown),
                         Boolean'Pos (O.Reported.Beeper_Shown));
