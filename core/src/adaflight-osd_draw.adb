@@ -22,18 +22,6 @@ package body Adaflight.OSD_Draw with SPARK_Mode is
       O.Reported := (others => <>);
    end Empty;
 
-   function To_Name (Craft : Adaflight.OSD_Render.Craft_Name_Buffer) return Adaflight.OSD_Render.Name is
-      N : Adaflight.OSD_Render.Name;
-   begin
-      for K in 1 .. Adaflight.OSD_Render.Max_Name loop
-         exit when Craft (K) = Character'Val (0);
-         pragma Loop_Invariant (N.Length = K - 1);
-         N.Data (K) := Craft (K);
-         N.Length := K;
-      end loop;
-      return N;
-   end To_Name;
-
    procedure Add_Writes (O : in out Ops; R : Adaflight.OSD_Render.Output)
      with Global => null
    is
@@ -83,17 +71,15 @@ package body Adaflight.OSD_Draw with SPARK_Mode is
      with Global => null,
           Post   => Cy.Active_Number = Cy.Active_Number'Old
    is
-      Inp : Adaflight.OSD_Render.Inputs := X.Inputs;
-      R   : Adaflight.OSD_Render.Output;
+      R : Adaflight.OSD_Render.Output;
    begin
       if not Adaflight.OSD_Render.Background_Supported (I) then
          Rendered := True;
          return;
       end if;
       Set_Up (Cy, I, Pos);
-      Inp.Item_Blinks := B.Bits (I);
-      Inp.Craft_Name := To_Name (Craft);
-      Adaflight.OSD_Render.Render_Background (I, S, X.Settings, Inp, Cy.Pos_X, Cy.Pos_Y, R);
+      Adaflight.OSD_Render.Render_Background
+        (I, S, X.Settings, X.Inputs, Craft, B.Bits (I), Cy.Pos_X, Cy.Pos_Y, R);
       Add_Writes (O, R);
       Take (Cy, R);
       if R.Draw then
@@ -110,7 +96,6 @@ package body Adaflight.OSD_Draw with SPARK_Mode is
           Pre    => Context_Valid (X) and then S.ESC_Motor < Unsigned_8 (X.Inputs.Motors),
           Post   => Cy.Active_Number = Cy.Active_Number'Old
    is
-      Inp      : Adaflight.OSD_Render.Inputs := X.Inputs;
       R        : Adaflight.OSD_Render.Output;
       Reported : Adaflight.OSD_Warnings.Reports;
    begin
@@ -126,16 +111,15 @@ package body Adaflight.OSD_Draw with SPARK_Mode is
       end if;
       if I = Warnings then
          Adaflight.OSD_Render.Render_Warnings
-           (WS, X.Warn_Settings, X.Warn_Inputs, X.Craft_Name_Messages, B.State, Inp, Craft, R, Reported);
+           (WS, X.Warn_Settings, X.Warn_Inputs, X.Craft_Name_Messages, B.State, X.Inputs, Craft, R, Reported);
          O.Reported := Reported;
       elsif I = Nav_Map then
          if not Adaflight.Plan_Build.Enabled then
             return;
          end if;
-         Adaflight.OSD_Render.Render_Nav_Map (S, X.Settings, Inp, Cy.Pos_X, Cy.Pos_Y, R);
+         Adaflight.OSD_Render.Render_Nav_Map (S, X.Settings, X.Inputs, Cy.Pos_X, Cy.Pos_Y, R);
       else
-         Inp.Item_Blinks := B.Bits (I);
-         Adaflight.OSD_Render.Render (I, Variant (Pos (I)), S, X.Settings, Inp, R);
+         Adaflight.OSD_Render.Render (I, Variant (Pos (I)), S, X.Settings, X.Inputs, R);
       end if;
       case R.Blink is
          when Adaflight.OSD_Render.Set => B.Bits (I) := True;
