@@ -31,6 +31,7 @@ package Adaflight.STM32.Gyro_Chip is
    procedure Read_Gyro (Position : Natural; Raw : out Axis_Values; OK : out Boolean);
    procedure Read_Acc (Raw : out Axis_Values; OK : out Boolean);
    function Mode return Read_Mode;
+   function Link_Of (Position : Natural) return Link;
    function Interrupt_Count return Interfaces.Unsigned_32;
    function Sync_Cycles return Interfaces.Unsigned_32;
    function Short_Period return Boolean;
