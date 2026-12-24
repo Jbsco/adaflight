@@ -4748,7 +4748,10 @@ package body Adaflight.STM32.Flight is
             Rescue_Configured       => Rescue_Configured,
             Rescue_Available        => Rescue_State.Is_Available,
             Rescue_Heading_OK       => Rescue_State.Sense.Heading_OK,
-            Armed_Time_Us           => Adaflight.STM32.OSD.Armed_Time_Us,
+            Armed_Time_Us           =>
+              Adaflight.OSD_Warnings.Armed_Time
+                (Adaflight.STM32.Time.Millis - Stats_Tracker.Arm_Ms, Adaflight.STM32.OSD.Counts_Flight_Time,
+                 Adaflight.STM32.OSD.Flight_Time_Us),
             Pos_Hold_Failure        => Pos_Hold_Failure,
             Headfree_Mode           => Modes (Adaflight.Arming.Headfree_Mode),
             Core_Temperature        => Internal.Core_Temperature,
