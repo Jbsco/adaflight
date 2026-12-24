@@ -384,6 +384,51 @@ package Adaflight.OSD_Render with SPARK_Mode is
       Screen_Cols     : Unsigned_8 := 0;
    end record;
 
+   --  Groups by name, with None to fill a list.
+   type Input_Group is
+     (None, Attitude, Sensors, Power, Signal, GPS, Laps, Plan, Modes, Chirp, Motors, Profiles, Pilot, Messages, Custom,
+      Adjustment, Time, VTX, Log, Earth_Up, Channels, Debug);
+   subtype Flight_Group is Input_Group range Attitude .. Debug;
+   type Group_List is array (1 .. 3) of Input_Group;
+
+   --  Groups that an item's renderer or its background reads.
+   function Groups_Of (I : Item) return Group_List is
+     (case I is
+         when Pitch_Angle | Roll_Angle | Compass_Bar | Numerical_Heading | Artificial_Horizon => (Attitude, None, None),
+         when Flip_Arrow => (Attitude, Modes, None),
+         when Home_Direction => (Attitude, GPS, Laps),
+         when Home_Distance => (GPS, Laps, None),
+         when GPS_Lap_Time_Current | GPS_Lap_Time_Previous | GPS_Lap_Time_Best3 => (Laps, None, None),
+         when GPS_Speed | GPS_Sats | GPS_Longitude | GPS_Latitude | Flight_Distance => (GPS, None, None),
+         when Efficiency => (GPS, Power, None),
+         when Altitude | Numerical_Vario => (Sensors, GPS, None),
+         when Core_Temperature | G_Force | Throttle_Position | Lidar_Distance | Airspeed => (Sensors, None, None),
+         when Main_Battery_Voltage | Average_Cell_Voltage | Main_Battery_Usage | Current_Draw | MAh_Drawn | Power
+            | Watt_Hours_Drawn | Remaining_Time_Estimate => (Power, None, None),
+         when RSSI_Value | RSSI_Dbm_Value | RSNR_Value | Link_Quality | TX_Uplink_Power | Warnings =>
+           (Signal, None, None),
+         when WP_Number | WP_Current_Lat | WP_Current_Lon | WP_Distance | WP_Next_Number | WP_ETA | Nav_Map =>
+           (Plan, None, None),
+         when WP_Direction => (Plan, Attitude, None),
+         when WP_Current_Alt => (Plan, Sensors, GPS),
+         when Anti_Gravity | Ready_Mode | Position_Hold_Ready => (Modes, None, None),
+         when Fly_Mode => (Modes, Chirp, None),
+         when ESC_Temperature | ESC_RPM | ESC_RPM_Frequency | Motor_Diagnostics => (Motors, None, None),
+         when Roll_PIDs | Pitch_PIDs | Yaw_PIDs | PID_Rate_Profile | Rate_Profile_Name | PID_Profile_Name
+            | Battery_Profile_Name => (Profiles, None, None),
+         when Pilot_Name | Total_Flights => (Pilot, None, None),
+         when Custom_Message_0 | Custom_Message_1 | Custom_Message_2 | Custom_Message_3 => (Messages, None, None),
+         when Custom_Serial_Text => (Custom, None, None),
+         when Adjustment_Range => (Adjustment, None, None),
+         when RTC_Date_Time => (Time, None, None),
+         when VTX_Channel => (VTX, None, None),
+         when Log_Status => (Log, None, None),
+         when Up_Down_Reference => (Earth_Up, Attitude, None),
+         when Stick_Overlay_Left | Stick_Overlay_Right | RC_Channels => (Channels, None, None),
+         when Debug | Debug2 => (Debug, None, None),
+         when Crosshairs | Horizon_Sidebars | Timer_1 | Timer_2 | Craft_Name | Disarmed | Profile_Name | Camera_Frame
+            | Aux_Value | Sys_Goggle_Voltage .. Sys_Fan_Speed => (None, None, None));
+
    --  What persists between renders: the diversity latch of the RSSI dBm
    --  element, set once a second antenna reports, the efficiency filter, the
    --  motor the ESC elements are on, and the rows the graphics walk.
