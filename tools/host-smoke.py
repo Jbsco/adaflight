@@ -4699,6 +4699,120 @@ def acc_zero_restart_checks(image, work):
     check("stored accelerometer zero keeps the reading level after a restart", level(restarted), repr(restarted))
 
 
+def gyro_calibration_end_checks(image, work):
+    """A gyro calibration's end on the image, with gyro_cal_on_first_arm on and a CRSF receiver on UART3, over a store
+    of its own. The gyro task's run time total in the task list starts again. A calibration by the sticks beeps at its
+    end before a first arming calibration was started. After one it stays silent while an MSP link keeps arming off, and
+    beeps once that link allows arming again. The arming checks run after a restart, since a command line session
+    keeps arming off until one."""
+    store = os.path.join(work, "gyro-calibration-end.bin")
+    if os.path.exists(store):
+        os.remove(store)
+    rest = [992, 992, 172, 992]
+    proc, sock = start(image, store)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in ("set rx_uart = UART3", "aux 0 0 0 1700 2100 0 0",
+                                                "set gyro_cal_on_first_arm = ON")]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("gyro calibration end checks have a receiver port, an arm switch and the first arming calibration",
+          "rx_uart set to UART3" in replies[0] and "aux 0 0 0 1700" in replies[1]
+          and "gyro_cal_on_first_arm set to ON" in replies[2], repr(replies))
+
+    def beeps():
+        """The times of the beeper's on calls so far, in milliseconds."""
+        try:
+            with open(store + ".beeper.txt") as f:
+                lines = [line.split(",") for line in f.read().split()]
+        except OSError:
+            lines = []
+        return [int(l[0]) for l in lines if len(l) == 2 and l[1] == "1"]
+
+    def gyro_total(sock):
+        """The gyro task's run time total in the task list, in milliseconds, from a command line session that ends
+        without a restart."""
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        text = cli(sock, "tasks", 1.5)
+        cli(sock, "exit noreboot")
+        found = re.search(r"\(\s*GYRO\)(?:\s+\S+){5}\s+(\d+)", text)
+        return int(found.group(1)) if found else None
+
+    def armed(sock):
+        status = msp(sock, 150)
+        return None if status is None or len(status) < 7 else status[6] & 1
+
+    def calibrate(sock, receiver):
+        """Throttle low with yaw left and pitch down until the calibrating reason shows, then the sticks at rest until
+        it has gone and a beep of three pulses has had its time. Returns whether that reason showed and went, and the
+        beeper's on calls since the sticks moved."""
+        before = len(beeps())
+        receiver.set(992, 172, 172, 172)
+        showed, _ = until(lambda: arming_reasons(sock), lambda r: r is not None and r & 0x1000 != 0, wait=6.0)
+        receiver.set(992, 992, 172, 992)
+        went, _ = until(lambda: arming_reasons(sock), lambda r: r is not None and r & 0x1000 == 0, wait=10.0)
+        time.sleep(1.2)
+        return showed and went, beeps()[before:]
+
+    # Gyro runs start at one place within a microsecond. A virtual gyro's run is shorter than that and may measure 0
+    # every time, so a chip model runs in its place.
+    proc, sock = start(image, store, {"ADAFLIGHT_GYRO_CHIP": "MPU6000"})
+    receiver = Receiver()
+    receiver.start()
+    try:
+        time.sleep(10.0)
+        ends, totals = [], []
+        for _ in range(4):
+            _, total = until(lambda: gyro_total(sock), lambda t: t is not None and t >= 2, wait=30.0)
+            ends.append(calibrate(sock, receiver))
+            totals.append((total, gyro_total(sock)))
+            if None not in totals[-1] and totals[-1][1] < totals[-1][0]:
+                break
+        calibrated, first = ends[0]
+        check("gyro calibration by the sticks beeps at its end before a first arming calibration",
+              calibrated and len(first) >= 1, repr((calibrated, first)))
+        check("gyro task's run time total starts again at a gyro calibration's end",
+              None not in totals[-1] and totals[-1][1] < totals[-1][0], repr(totals))
+    finally:
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+
+    proc, sock = start(image, store)
+    receiver = Receiver()
+    receiver.start()
+    try:
+        time.sleep(10.0)
+        free, reasons = arming_free(sock)
+        receiver.channels = rest + [1811] + [992] * 11
+        rose, _ = until(lambda: armed(sock), lambda a: a == 1, wait=10.0)
+        receiver.channels = rest + [992] * 12
+        fell, _ = until(lambda: armed(sock), lambda a: a == 0, wait=5.0)
+        check("first arming calibrates the gyro and arms, and the lowered switch disarms", free and rose and fell,
+              repr((free, reasons, rose, fell)))
+        time.sleep(2.0)
+        msp(sock, 99, bytes([1, 0]))
+        held = arming_reasons(sock)
+        calibrated, silent = calibrate(sock, receiver)
+        check("gyro calibration after a first arming calibration stays silent while an MSP link keeps arming off",
+              bool(held) and calibrated and silent == [], repr((held, calibrated, silent)))
+        msp(sock, 99, bytes([0, 0]))
+        free, reasons = arming_free(sock)
+        calibrated, last = calibrate(sock, receiver)
+        check("gyro calibration after a first arming calibration beeps once nothing else keeps arming off",
+              free and calibrated and len(last) >= 1, repr((free, reasons, calibrated, last)))
+    finally:
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+
+
 def gyro_clock_checks(image, work):
     """The gyro clock input over the host's ICM426xx models, with the clock's start and each register write of a
     model in one log. Without a clock pin no clock starts and an ICM-42688-P keeps its own oscillator. With the
@@ -8019,6 +8133,7 @@ class Checks:
         filter_order_checks(image, work)
         status_request_checks(image, work)
         command_line_fact_checks(image, work)
+        gyro_calibration_end_checks(image, work)
         activity_led_checks(image, work)
         flash_read_checks(image, store, chip)
         proc, sock = start(image, store, {"ADAFLIGHT_FLASH_IMAGE": chip})
