@@ -4118,6 +4118,7 @@ package body Adaflight.STM32.Flight is
       F.Disabled := Adaflight.STM32.Pilot.Disabled;
       F.Modes := Adaflight.STM32.Pilot.Flight_Modes;
       F.Airmode := Adaflight.STM32.Pilot.Airmode_Enabled;
+      F.Anti_Gravity := Adaflight.STM32.Control.Anti_Gravity_Active;
       F.Crash_Flip_Box := Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Crash_Flip);
       F.Crash_Flip_Active := Adaflight.STM32.Pilot.Crash_Flip_Active;
       F.Upright := Upright;
@@ -4138,6 +4139,8 @@ package body Adaflight.STM32.Flight is
         Adaflight.Build_Features.Wing and then Adaflight.Wing_Launch.Is_Active (Adaflight.STM32.Pilot.Launch);
       F.Wing_Launch_State := Adaflight.STM32.Pilot.Launch.Current;
       F.Acc_Present := Gyro_Report.Acc_Found;
+      F.Baro_Present := Adaflight.STM32.Baro.Detected;
+      F.Pitch_Trim := Config.Accelerometer_Config.Accelerometer_Trims (1);
       F.G_Force := Float'Max (0.0, Float'Min (100.0, Acc_State.Magnitude));
       F.Roll := Integer_16 (Att_State.Euler.Roll);
       F.Pitch := Integer_16 (Att_State.Euler.Pitch);
@@ -4220,6 +4223,8 @@ package body Adaflight.STM32.Flight is
          F.Motor_Active (I) := Outputs (I) > Adaflight.STM32.Control.Disarm_Output;
       end loop;
       F.Motors_Running := Adaflight.STM32.Control.Motors_Running;
+      F.Output_Low := Adaflight.STM32.Control.Output_Low;
+      F.Output_High := Adaflight.STM32.Control.Output_High;
       F.ESC_Feature := Adaflight.STM32.ESC_Sensor.Feature_On;
       F.DShot_Configured := Config.Motor_Config.Dev.Use_Dshot_Telemetry /= 0;
       if F.ESC_Feature or else F.DShot_Configured then

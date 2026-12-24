@@ -23,7 +23,9 @@ with Adaflight.STM32.Control;
 with Adaflight.STM32.Debug_Values;
 with Adaflight.STM32.DShot_Output;
 with Adaflight.STM32.GPIO;
+with Adaflight.STM32.Limits;
 with Adaflight.STM32.Motors;
+with Adaflight.STM32.Radio;
 with Adaflight.STM32.RTC;
 with Adaflight.STM32.SPI;
 with Adaflight.STM32.Status_LED;
@@ -682,6 +684,8 @@ package body Adaflight.STM32.OSD is
       if Context.Spec_Settings.Min_Cell = Context.Spec_Settings.Max_Cell then
          Context.Spec_Settings.Max_Cell := Context.Spec_Settings.Min_Cell + 1;
       end if;
+      Context.Draw.Warn_Inputs.Launch_Throttle_Percent :=
+        Natural'Min (100, Natural (C.Pid_Profiles (PID).Launch_Control_Throttle_Percent));
    end Take_Profiles;
 
    procedure Configure (C : Adaflight.Config_Groups.Configuration; Version : String) is
@@ -934,6 +938,13 @@ package body Adaflight.STM32.OSD is
       D.Pitch := F.Pitch;
       D.Yaw := F.Yaw;
       D.Anti_Gravity := F.Anti_Gravity;
+      D.Baro_Present := F.Baro_Present;
+      if Adaflight.OSD_Elements.Need_Channels (Task_Data.Active) then
+         for I in D.RC_Data'Range loop
+            D.RC_Data (I) := Adaflight.STM32.Limits.Within
+              (Adaflight.STM32.Radio.Channel (I), Adaflight.OSD_Render.RC_Low, Adaflight.OSD_Render.RC_High);
+         end loop;
+      end if;
       D.Cell_Voltage := F.Cell_Voltage;
       D.Battery := F.Battery;
       D.Amperage := F.Amperage;
@@ -1050,6 +1061,7 @@ package body Adaflight.STM32.OSD is
       D.VTX_Control_Disable_Box := F.VTX_Disable_Box;
       D.VTX := F.VTX_Table;
       D.Rescue_Configured := F.Rescue_Configured;
+      A.Rescue_Configured := F.Rescue_Configured;
       D.GPS_Healthy := F.GPS.Healthy;
       D.Screen_Rows := Port.Rows;
       D.Screen_Cols := Port.Cols;
@@ -1084,6 +1096,7 @@ package body Adaflight.STM32.OSD is
       W.Wing_Launch_State := F.Wing_Launch_State;
       W.Acc_Present := F.Acc_Present;
       W.Pitch_Decidegrees := F.Pitch;
+      W.Pitch_Trim := F.Pitch_Trim;
       W.Throttle_Percent := F.Throttle_Percent;
       W.RSSI_Percent := Natural (F.RSSI_Percent);
       W.RSSI_Dbm := F.RSSI_Dbm;
@@ -1107,6 +1120,7 @@ package body Adaflight.STM32.OSD is
       W.Rescue_Available := F.Rescue_Available;
       W.Rescue_Heading_OK := F.Rescue_Heading_OK;
 
+      Context.Spec_Inputs.Bidir_DShot := Adaflight.STM32.Motors.Telemetry_On;
       Context.Spec_Inputs.Pack_Voltage := F.Pack_Voltage;
       Context.Spec_Inputs.Cell_Voltage := F.Cell_Voltage;
       Context.Spec_Inputs.Battery := F.Battery;
