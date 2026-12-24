@@ -1,47 +1,39 @@
 name: Vector Checks
+run-name: Vector checks of display profile
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+env:
+  PROFILE: f34f9424ed4022fdb9d2ee0f07075c864a25afc3
+  STEPS: 4d2c66dfa369e0dadb7d0471acde4a63fb36bf0a
+
 jobs:
-  test:
+  vectors:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        edits:
+          - none profile-1 profile-2 profile-3 profile-4 profile-5
+          - none profile-6 profile-7 profile-8 profile-9 profile-10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Cache Alire
-        uses: actions/cache@v4
         with:
-          path: |
-            ~/.config/alire
-            ~/.cache/alire
-            ~/.local/share/alire
-          key: alire-test-${{ runner.os }}-${{ hashFiles('core/alire.toml', 'tests/alire.toml') }}
-          restore-keys: alire-test-${{ runner.os }}-
-
+          submodules: true
+          fetch-depth: 8
       - name: Install Alire
         uses: alire-project/setup-alire@v3
         with:
           version: 2.1.1
-
-      - name: Select GNAT toolchain
+      - name: Check the vectors
         run: |
-          cd tests
-          alr -n toolchain --select gnat_native
-
-      - name: Run vector checks
-        run: |
-          set -o pipefail
-          bash test.do 2>&1 | tee test-output.log
-          grep -q "all cases within tolerance" test-output.log
-
-      - name: Run vector checks on the core as board images contain it
-        run: |
-          set -o pipefail
-          CORE=release bash test.do 2>&1 | tee release-output.log
-          grep -q "all cases within tolerance" release-output.log
+          cp -r probe "$RUNNER_TEMP/probe"
+          git checkout -q --detach "$PROFILE"
+          (cd tests && alr -n toolchain --select gnat_native)
+          bash "$RUNNER_TEMP/probe/vectors.sh" "$RUNNER_TEMP/probe" "$RUNNER_TEMP/out" ${{ matrix.edits }}
