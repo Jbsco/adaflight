@@ -19025,3 +19025,23 @@ A build without that test code reads right after it starts its frames, while eac
 check read replies in that way. This check does not cover a decode of the set filled last, an ESC's clock and jitter,
 or a PID loop at 4 kHz either. Images that release their pins for a high level lost their replies on this board, so an
 ESC that does so is not shown to decode there.
+
+## D1042. Smaller proof shards for pull requests (2026-12-24)
+
+A pull request's units proved on one runner until their source passed a nightly shard's share, a sixth of core
+source (D914). One selection of eight units took 208 minutes that way (pull request proof run 51509335022). Its
+source was 877,123 bytes of 6,564,534, or 13.4%.
+
+`tools/changed-units.py --shards` now gives a pull request one shard for each 36th of core source in its selection,
+a sixth of a nightly shard's share. It gives no more shards than units, and six at most. That selection gets five:
+877,123 × 36 / 6,564,534 is 4.8. `--shard` fills shards as before, largest unit first into whichever shard has
+least source. In that selection the command line instance, menu contents and runtime configuration each get a
+runner alone, and its other five units share two runners.
+
+A shard proves each of its units whole, so a pull request's unit proofs take as long as its slowest shard. Each
+shard repeats job set-up and GNATprove's first two phases, which took 1.6 minutes in that run. Nightly shards do
+not change: `--all --shards` still prints 6.
+
+A unit that a pull request deletes counted in its selection with no source and no file to prove. With a second
+shard, such a unit could get that shard alone, and its job failed on an empty unit list. A selection now leaves
+deleted units out.

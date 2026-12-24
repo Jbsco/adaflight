@@ -14,9 +14,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # A pull request proves the units whose sources it changed and the units that
-  # depend on a specification it changed, in as many shards as their source
-  # needs for a shard to stay within one of the nightly run's.
+  # A pull request proves units whose sources it changed and units that depend
+  # on a specification it changed. Their source sets how many shards prove them,
+  # six at most: one for each sixth of a nightly shard's share of core source.
   select:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -191,10 +191,10 @@ jobs:
           grep -q "core 100% proved" prove-family-at32-output.log
           grep -q "(0 pragma Assume, 0 justified" prove-family-at32-output.log
 
-  # The nightly run proves every unit of the core, a generic unit through its
-  # instantiations, in six shards of about equal source, the first also each MCU
-  # family's body, each within an eight hour limit; the shard that held the terminal and the menu contents
-  # passed the six hour limit of four shards on 2026-10-25.
+  # The nightly run proves every core unit, a generic unit through its
+  # instantiations, in six shards of about equal source. Its first shard also
+  # proves each MCU family's body. Each shard has an eight hour limit: with four
+  # shards, one with terminal and menu contents passed six hours on 2026-10-25.
   prove-core:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
