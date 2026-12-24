@@ -4987,6 +4987,125 @@ def display_input_checks(image, work):
         sock.close()
 
 
+def post_flight_page_checks(image, work):
+    """The statistics page after a flight, on the analog display over a store of its own for each log device.
+
+    Each flight runs over the simulator link with a virtual GPS and a virtual current meter. An ESC sensor on UART6
+    gives the battery's voltage, and MSP sets the clock. The board's gyro code reads an MPU6000 with a 2 kHz loop, which
+    the dynamic notch needs.
+
+    With a flash chip a quarter full, the page shows the date, both timers, the flown distance, the current drawn, the
+    chip's use and the dynamic notch's peak. A second flight at low throttle has no peak. With a card the page shows the
+    log's number."""
+    clock = 1772600767
+    chip = os.path.join(work, "page-flash.img")
+    with open(chip, "wb") as f:
+        f.write(b"\x55" * (4 << 20) + b"\xff" * (12 << 20))
+    card = os.path.join(work, "page-card.img")
+    fat16_image(card, 40960)
+    shown = sum(1 << stat for stat in (0, 1, 2, 9, 10, 12, 13, 18, 19, 24))
+    gyro = {"ADAFLIGHT_GYRO_CHIP": "MPU6000"}
+
+    def configure(name, device):
+        store = os.path.join(work, name)
+        if os.path.exists(store):
+            os.remove(store)
+        lines = ("rx_uart = UART3", "gps_provider = VIRTUAL", "current_meter = VIRTUAL", "ibatv_offset = 1000",
+                 "battery_meter = ESC", "esc_sensor_uart = UART6", "pid_process_denom = 4",
+                 "osd_displayport_device = MAX7456", "vcd_video_system = PAL", f"osd_stat_bitmask = {shown}",
+                 f"blackbox_device = {device}")
+        proc, sock = start(image, store, extra=gyro)
+        try:
+            time.sleep(2.5)
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            replies = [cli(sock, "feature ESC_SENSOR"), cli(sock, "aux 0 0 0 1700 2100 0 0"), cli(sock, "feature GPS")]
+            replies += [cli(sock, f"set {line}") for line in lines]
+            cli(sock, "save", wait=2.0)
+            proc.wait(timeout=10)
+        finally:
+            stop(proc)
+            sock.close()
+        check(f"post-flight page checks have their settings in {name}",
+              all(line.replace(" = ", " set to ") in reply for line, reply in zip(lines, replies[3:])), repr(replies))
+        return store
+
+    def page(store):
+        """The statistics page: each label with its value, and the date line under its own name."""
+        try:
+            with open(store + ".osd.txt", encoding="latin-1") as screen:
+                rows = [row.ljust(30) for row in screen.read().splitlines()]
+        except OSError:
+            rows = []
+        found = {row[2:17].strip(): row[22:].strip() for row in rows if row[20:21] == ":"}
+        found.update({"DATE": row[2:].strip() for row in rows if row[2:5] == "202"})
+        return found if any("STATS" in row for row in rows) else {}
+
+    def seconds(value):
+        minutes, _, rest = value.partition(":")
+        return int(minutes) * 60 + int(rest) if minutes.isdigit() and rest.isdigit() else -1
+
+    def flights(store, extra, *throttles):
+        """Flies each list of throttle steps, 1.5 s for each step. Gives for each flight whether it armed, its
+        time, the page after it and what kept arming off before it."""
+        feed = RateFeed()
+        feed.north, feed.place = 10.0, (-105.25, 40.0, 1600.0)
+        receiver = Receiver()
+        esc = ESC()
+        proc, sock = start(image, store, extra={"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1", **gyro, **extra})
+        for thread in (feed, receiver, esc):
+            thread.start()
+        results = []
+        try:
+            time.sleep(2.5)
+            msp(sock, 246, clock.to_bytes(4, "little") + (0).to_bytes(2, "little"))
+            until(lambda: msp(sock, 130), lambda b: bool(b) and b[0] == 4, wait=20.0)
+            for steps in throttles:
+                free, reasons = arming_free(sock)
+                receiver.channels[4] = 1811
+                armed, _ = arm_flag(sock)
+                begun = time.time()
+                for throttle in steps:
+                    receiver.channels[2] = throttle
+                    for _ in range(15):
+                        longitude, latitude, altitude = feed.place
+                        feed.place = (longitude, latitude + 1.0e-5, altitude)
+                        time.sleep(0.1)
+                receiver.channels[4], receiver.channels[2] = 172, 172
+                flown = time.time() - begun
+                _, last = until(lambda: page(store), lambda p: len(p) >= 9, wait=8.0)
+                results.append((armed, flown, last, reasons))
+                time.sleep(1.0)
+        finally:
+            for thread in (feed, receiver, esc):
+                thread.stop.set()
+            stop(proc)
+            sock.close()
+        return results
+
+    if built("Flash_Chip"):
+        first, second = flights(configure("page-flash.bin", "SPIFLASH"), {"ADAFLIGHT_FLASH_IMAGE": chip},
+                                (172, 1811, 992, 172), (172, 172))
+        armed, flown, seen, _ = first
+        check("post-flight page shows the date and both timers",
+              armed and seen.get("DATE", "").startswith("2026-03-04 05:0")
+              and seconds(seen.get("ON TIME", "")) > seconds(seen.get("TOTAL ARM", "")) >= flown - 2.0, repr(first))
+        check("post-flight page shows the flown distance and the current",
+              seen.get("FLIGHT DISTANCE", "0")[:1] in "123456789" and seen.get("MAX CURRENT", "").startswith("10.00")
+              and seen.get("USED MAH", "0")[:1] in "123456789" and "USED WATT HOURS" in seen, repr(first))
+        check("post-flight page shows the flash chip's use",
+              seen.get("BLACKBOX") in ("25%", "26%") and "BB LOG NUM" not in seen, repr(first))
+        check("post-flight page shows the dynamic notch's peak", seen.get("PEAK FFT", "").endswith("HZ"), repr(first))
+        check("arming resets the dynamic notch's peak", second[0] and second[2].get("PEAK FFT") == "THRT<20%",
+              repr(second))
+    if built("SD_Card"):
+        (armed, _, seen, reasons), = flights(configure("page-card.bin", "SDCARD"), {"ADAFLIGHT_SD_IMAGE": card},
+                                             (172, 992))
+        check("post-flight page shows the card's use and the log's number",
+              armed and seen.get("BLACKBOX", "").endswith("%") and seen.get("BB LOG NUM") == "1",
+              repr((armed, reasons, seen)))
+
+
 def gyro_clock_checks(image, work):
     """The gyro clock input over the host's ICM426xx models, with the clock's start and each register write of a
     model in one log. Without a clock pin no clock starts and an ICM-42688-P keeps its own oscillator. With the
@@ -8309,6 +8428,7 @@ class Checks:
         command_line_fact_checks(image, work)
         gyro_calibration_end_checks(image, work)
         display_input_checks(image, work)
+        post_flight_page_checks(image, work)
         activity_led_checks(image, work)
         flash_read_checks(image, store, chip)
         proc, sock = start(image, store, {"ADAFLIGHT_FLASH_IMAGE": chip})
