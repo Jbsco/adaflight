@@ -116,10 +116,6 @@ procedure MSP_Check is
    is (Console_Result = MSP.Console.Prompted and then not Console_Cut
        and then MSP.Console.Ends_With_Prompt (Console_Text.all, Console_Last));
 
-   function Restarting return Boolean
-   is (Console_Result = MSP.Console.Restarting and then not Console_Cut
-       and then MSP.Console.Ends_With_Restart (Console_Text.all, Console_Last));
-
    function Lines_Of (Text : String) return MSP.Backups.Lines
    is (MSP.Backups.Split (Text));
 
@@ -249,8 +245,8 @@ begin
                     & "set a = 1" & LF & "set b = 2" & LF & LF & "# save configuration" & LF & "save"));
    Say ("exit" & LF);
    Check
-     ("exit ends with the restart's line and drops unsaved lines",
-      Restarting and then Heard = "exit" & CR_LF & "Rebooting"
+     ("exit ends without a prompt and drops unsaved lines",
+      Console_Result = MSP.Console.No_Prompt and then Heard = "exit" & CR_LF & "Rebooting"
       and then Model_Board.Exits = 1 and then Model_Board.Saves = 0 and then Model_Board.Kept_Lines = 0);
 
    Model_Board.Configure ((others => <>));
@@ -258,9 +254,8 @@ begin
    Say ("set a = 1" & LF);
    Say ("save" & LF);
    Check
-     ("save ends with the restart's line and keeps the lines",
-      Restarting and then Heard = "save" & CR_LF & "Saving" & CR_LF & "Rebooting"
-      and then MSP.Backups.Shows_Restart (MSP.Backups.Reply_Lines (Heard)) and then Model_Board.Empty_Reads = 6
+     ("save ends without a prompt and keeps the lines",
+      Console_Result = MSP.Console.No_Prompt and then Heard = "save" & CR_LF & "Saving" & CR_LF & "Rebooting"
       and then Model_Board.Saves = 1 and then Model_Board.Exits = 0);
    Say ("#");
    Say ("set c = 3" & LF);
@@ -287,25 +282,11 @@ begin
      ("quiet of one read ends the text at a comment line",
       Prompted and then Heard = "diff all" & CR_LF & CR_LF & "# ");
 
-   Model_Board.Configure ((Chunk => 1, Stall => 1, others => <>));
-   Say ("#", Quiet => 2, Patience => 6);
-   Say ("save" & LF, Quiet => 2, Patience => 6);
-   Check
-     ("restart's line that arrives one byte at a time ends the text",
-      Restarting and then Heard = "save" & CR_LF & "Saving" & CR_LF & "Rebooting");
-   Check
-     ("restart shows with a prompt behind it and not in an error reply",
-      MSP.Backups.Shows_Restart
-        (MSP.Backups.Reply_Lines ("save" & CR_LF & "# saving" & CR_LF & CR_LF & "Rebooting" & CR_LF & "# "))
-      and then not MSP.Backups.Shows_Restart
-                     (MSP.Backups.Reply_Lines ("save" & CR_LF & "###ERROR IN save: Rebooting###" & CR_LF & "# "))
-      and then not MSP.Backups.Shows_Restart (MSP.Backups.Reply_Lines ("")));
-
    Model_Board.Configure ((No_Prompt => True, others => <>));
    Say ("#", Quiet => 2, Patience => 7);
    Check
      ("text without a prompt ends after the empty reads allowed",
-      Console_Result = MSP.Console.No_End and then not Console_Cut
+      Console_Result = MSP.Console.No_Prompt and then not Console_Cut
       and then Heard = CR_LF & "Entering CLI Mode, type 'exit' to return, or 'help'" & CR_LF
       and then Model_Board.Empty_Reads = 7);
 
@@ -329,7 +310,7 @@ begin
    Say ("#");
    Check
      ("port that never goes quiet ends after the reads allowed",
-      Console_Result = MSP.Console.No_End and then Console_Cut and then Console_Last = MSP.Console.Max_Text
+      Console_Result = MSP.Console.No_Prompt and then Console_Cut and then Console_Last = MSP.Console.Max_Text
       and then Model_Board.Reads = MSP.Console.Max_Reads);
 
    Model_Board.Configure ((Accept_Sends => False, others => <>));

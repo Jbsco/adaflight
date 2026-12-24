@@ -163,10 +163,8 @@ package Adaflight.Command_Line with SPARK_Mode is
    --  motor's disarmed value, or every motor's, set to a value; the beeper
    --  silenced and a sound requested; the flash erase's sound; a receiver
    --  bind started; a restart into the ROM bootloader, or into mass storage
-   --  with its timezone offset in minutes. Then what ends the line's answer
-   --  once that work is done: a save's line, and an interactive session's
-   --  prompt. The components are aliased for a smaller image (DESIGN.md
-   --  D1027).
+   --  with its timezone offset in minutes. The components are aliased for a
+   --  smaller image (DESIGN.md D1027).
    type Restart_Mode is (No_Restart, ROM_Bootloader, Mass_Storage);
    type Effects is record
       PID_Profile     : aliased Boolean := False;
@@ -188,8 +186,6 @@ package Adaflight.Command_Line with SPARK_Mode is
       Bind            : aliased RX_Bind.Bind := RX_Bind.No_Bind;
       Restart         : aliased Restart_Mode := No_Restart;
       Timezone_Offset : aliased Interfaces.Integer_16 := 0;
-      Saving_Line     : aliased Boolean := False;
-      Prompt          : aliased Boolean := False;
    end record;
 
    --  The flight plan executor's state the waypoint status reports: whether
@@ -541,11 +537,6 @@ package Adaflight.Command_Line with SPARK_Mode is
      (Into : in out Output; C : in out Configuration; Line : String; Ports : Port_List; Env : Environment;
       Interactive : Boolean; Board : in out Board_State; Sched : in out Scheduler.State; Changes : out Effects)
      with Pre => Valid (Current (C)) and then Ports'Length <= Serial_Feature_Map.Max_Ports;
-
-   --  The end of a line's answer, sent once its effects are applied: a
-   --  save's line, then the restart's line or the prompt. A save that fails
-   --  never gets there.
-   procedure Put_Line_End (Into : in out Output; Changes : Effects);
 
    --  The command names in the order of the reference's table, which the
    --  terminal's completion walks.

@@ -162,9 +162,6 @@ package body Adaflight.STM32.USB is
 
    function Configured return Boolean is (Line.Connected);
 
-   --  A send returns with its bytes in the socket.
-   function All_Taken return Boolean is (True);
-
    function Line_Rate return Interfaces.Unsigned_32 is (0);
 
    procedure Control_Line (State : out Interfaces.Unsigned_16; Count : out Interfaces.Unsigned_32) is

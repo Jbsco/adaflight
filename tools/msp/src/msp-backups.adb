@@ -56,9 +56,6 @@ package body MSP.Backups is
       return Result;
    end Reply_Lines;
 
-   function Shows_Restart (Reply : Lines) return Boolean
-   is (Reply.Contains ("Rebooting"));
-
    function Is_Command (Line : String) return Boolean is
       T : constant String := Trimmed (Line);
    begin

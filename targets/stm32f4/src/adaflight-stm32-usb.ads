@@ -15,8 +15,6 @@ package Adaflight.STM32.USB is
    procedure Disconnect;
    --  Whether the host configured the port.
    function Configured return Boolean;
-   --  Whether the host took every byte sent to it.
-   function All_Taken return Boolean;
    --  Bytes toward the host, taken while no transfer runs and up to the free
    --  room.
    procedure Send (Data : Byte_Array; Accepted : out Natural);

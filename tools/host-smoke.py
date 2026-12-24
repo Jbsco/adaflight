@@ -8,16 +8,14 @@ finds the channels in the RC reply, the fix in the raw GPS reply, the link and t
 finds the craft name on the OSD's screen, then opens the menu with the stick gesture and finds it on
 the screen with its arming hold.
 
-The checks run in four parts, each on stores of its own, so four hosts can run a part each.
+The checks run in five parts, each on stores of its own, so five hosts can run a part each.
 
 Usage: host-smoke.py <host image> [part]
-       part  1 to 4, every part in turn when left out
+       part  1 to 5, every part in turn when left out
 """
 import calendar
-import concurrent.futures
 import math
 import os
-import pty
 import re
 import select
 import signal
@@ -28,7 +26,6 @@ import sys
 import tempfile
 import threading
 import time
-import tty
 
 PORT = 5761
 VCP_PORT = 5780
@@ -3219,7 +3216,6 @@ def failure_mode_checks(image, work):
         leds_before = len(stamps(log, led))
         beeps_before = len(stamps(store + ".beeper.txt"))
         sock.sendall(b"save\r\n")
-        answer = read_all(sock, 3.0)
         try:
             code = proc.wait(timeout=75)
         except subprocess.TimeoutExpired:
@@ -3237,7 +3233,6 @@ def failure_mode_checks(image, work):
           len(beeps) == 20 and all(s in (9, 10) for s in beeps[0::2]) and all(s == 12 for s in beeps[1::2]),
           repr(beeps))
     check("the failure mode ends in a restart into the bootloader", code == 2, repr(code))
-    check("a save to such a store is echoed and gets no answer", answer == b"save\r\n", repr(answer))
 
 
 def hott_checks(image, work):
@@ -4537,71 +4532,6 @@ def simulator_pair_checks(image, work):
         stop(proc)
         sock.close()
         out.close()
-
-
-def restore_ends(client, work):
-    """The MSP client's restore of one line against boards that end it in different ways, side by side. Each board
-    answers a line with its echo and a prompt. Gives each check's name with the future of its verdict and of what
-    came out."""
-    lines = os.path.join(work, "one.txt")
-    with open(lines, "w") as out:
-        out.write("set p_roll = 51\n")
-
-    def restore(target, opened, answer, stays):
-        # A board on a port that opened gives once the client runs. Its answer to the save is none where it closes
-        # that port before one, and it stays for the client's next line or closes at once.
-        done = subprocess.Popen([client, "restore", target, lines], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                text=True)
-        port = opened()
-
-        def received():
-            return os.read(port, 256) if select.select([port], [], [], 40)[0] else b""
-        last = received()
-        while last not in (b"save\n", b""):
-            os.write(port, last + b"\r\n# ")
-            if answer is None and last.startswith(b"set"):
-                break
-            last = received()
-        else:
-            os.write(port, answer)
-        if stays:
-            last = received()
-        os.close(port)
-        said, errors = done.communicate(timeout=60)
-        return done.returncode, last, said, errors
-
-    def over_tcp(answer, stays):
-        with socket.create_server(("127.0.0.1", 0)) as server:
-            server.settimeout(10)
-            return restore(f"tcp:127.0.0.1:{server.getsockname()[1]}", lambda: server.accept()[0].detach(), answer, stays)
-
-    def over_serial(answer, stays):
-        port, device = pty.openpty()
-        try:
-            tty.setraw(device)
-            return restore(os.ttyname(device), lambda: port, answer, stays)
-        finally:
-            os.close(device)
-
-    def judged(link, answer, stays, wanted, reason):
-        seen = link(answer, stays)
-        return seen[:3] == wanted and reason in seen[3] and (reason != "" or seen[3] == ""), repr(seen)
-    refused = b"save\r\n###ERROR IN save: PLEASE FIX ERRORS THEN 'SAVE'###\r\n"
-    gone = "restored 1 lines; the port closed after save\n"
-    cases = (
-        ("reports a save that its board refused", over_tcp, refused + b"# ", True, (1, b"exit\n", ""),
-         "the board did not save"),
-        ("reports a refused save whose port closes before a prompt", over_tcp, refused, False, (1, b"save\n", ""),
-         "the board did not save"),
-        ("reports a port that closes before its save", over_tcp, None, False, (1, b"set p_roll = 51\n", ""),
-         "the port closed before save"),
-        ("reports a board that gives no answer to its save", over_tcp, b"", True, (1, b"exit\n", ""),
-         "no answer to save"),
-        ("says that a port closed with no answer to its save", over_tcp, b"", False, (0, b"save\n", gone), ""),
-        ("says that a serial device went away with no answer to its save", over_serial, b"", False,
-         (0, b"save\n", gone), ""))
-    pool = concurrent.futures.ThreadPoolExecutor(len(cases))
-    return [("MSP client's restore " + name, pool.submit(judged, *case)) for name, *case in cases]
 
 
 class Checks:
@@ -7185,14 +7115,6 @@ class Checks:
         check("flash image names the firmware", b"H Firmware type:Adaflight\n" in head, repr(head[:200]))
         if built("Mass_Storage"):
             mass_storage_checks(image, store, chip, work)
-        rtc6705_checks(image, work)
-        joystick_checks(image, work)
-        attitude_rate_checks(image, work)
-        status_led_checks(image, work)
-        boot_beep_checks(image, work)
-        board_problem_checks(image, work)
-        small_angle_save_checks(image, work)
-        pid_disarm_checks(image, work)
         acro_trainer_checks(image, work)
         chirp_checks(image, work)
         rangefinder_altitude_checks(image, work)
@@ -7202,18 +7124,6 @@ class Checks:
         status_request_checks(image, work)
         activity_led_checks(image, work)
         flash_read_checks(image, store, chip)
-        nand_flash_checks(image, work)
-        failure_mode_checks(image, work)
-        hott_checks(image, work)
-        hott_menu_checks(image, work)
-        menu_live_config_checks(image, work)
-        gyro_chip_checks(image, work)
-        board_gyro_checks(image, work)
-        acc_zero_restart_checks(image, work)
-        ppm_checks(image, work)
-        pwm_checks(image, work)
-        gyro_clock_checks(image, work)
-        baro_chip_checks(image, work)
         proc, sock = start(image, store, {"ADAFLIGHT_FLASH_IMAGE": chip})
         try:
             def flash_used():
@@ -8321,8 +8231,13 @@ class Checks:
         sender.start()
         try:
             time.sleep(2.0)
-            sender.outbox.append(fport_telemetry_request(0x30, bytes([0x30, 0x00, 0x01, 0x00, 0x00, 0x00])))
-            time.sleep(2.0)
+            for _ in range(5):
+                sender.outbox.append(fport_telemetry_request(0x30, bytes([0x30, 0x00, 0x01, 0x00, 0x00, 0x00])))
+                answered, _ = until(lambda: fport_replies(sender.received),
+                                    lambda found: any(r[0] == 0x32 for r in found), wait=2.0)
+                if answered:
+                    break
+            time.sleep(0.5)
             replies = fport_replies(sender.received)
             data = [r for r in replies if r[0] == 0x10]
             check("FPORT telemetry answers the requests with checked SmartPort replies", len(data) >= 10,
@@ -8332,9 +8247,9 @@ class Checks:
             chunks = [r[1].to_bytes(2, "little") + r[2].to_bytes(4, "little") for r in replies if r[0] == 0x32]
             check("FPORT answers an MSP request with server frames", len(chunks) >= 2, repr(chunks[:3]))
             check("FPORT MSP reply opens with its status, size, command and the API version",
-                  chunks[:1] == [bytes([0x30, 3, 1, 0, 1, 49])], repr(chunks[:1]))
-            check("FPORT MSP reply pads its last chunk with zeros", chunks[1:2] == [bytes([0x21, 0, 0, 0, 0, 0])],
-                  repr(chunks[1:2]))
+                  chunks[-2:-1] == [bytes([0x30, 3, 1, 0, 1, 49])], repr(chunks[-2:-1]))
+            check("FPORT MSP reply pads its last chunk with zeros", chunks[-1:] == [bytes([0x21, 0, 0, 0, 0, 0])],
+                  repr(chunks[-1:]))
         finally:
             sender.stop.set()
             stop(proc)
@@ -9353,12 +9268,6 @@ class Checks:
                     msp(sock, 214, struct.pack("<8H", 1100, 1000, 1000, 1000, 1000, 1000, 1000, 1000))
                     ok, pulses = until(lambda: pwm_lines(store), lambda p: ["pulse", "0", "7700"] in p, wait=5.0)
                     check("a motor test value sets the OneShot125 pulse", ok, repr(pulses[-6:]))
-                    sock.sendall(b"#")
-                    read_all(sock, 0.8)
-                    sock.sendall(b"motor 1 1200\r\nmotor 2 1300\r\n")
-                    ok, pulses = until(lambda: pwm_lines(store),
-                                       lambda p: ["pulse", "1", "8400"] in p and ["pulse", "2", "6825"] in p, wait=5.0)
-                    check("two motor commands in one write set both motors", ok, repr(pulses[-6:]))
                 else:
                     check("PWM motors start at 480 Hz without an idle pulse",
                           setups[-4:] == [["setup", str(m), "28000000", "58333", "0"] for m in range(4)], repr(setups))
@@ -10347,7 +10256,6 @@ class Checks:
                 check("MSP client fails on a port it cannot open", status == 1 and nothing == "", nothing)
             finally:
                 stop(proc)
-            ends = restore_ends(client, work)
             # The client's backup, restore and comparison through the image's command line. A backup and a
             # restore each end the image, as an exit and a save do, so each runs against a fresh start.
             store = os.path.join(work, "backup.bin")
@@ -10358,10 +10266,6 @@ class Checks:
                 try:
                     time.sleep(2.5)
                     done = subprocess.run([client, *words], capture_output=True, text=True, timeout=180)
-                    try:
-                        proc.wait(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        return done.returncode, done.stdout, done.stderr + "(the image did not end)"
                     return done.returncode, done.stdout, done.stderr
                 finally:
                     stop(proc)
@@ -10408,16 +10312,20 @@ class Checks:
             check("MSP client's whole backup lists settings at their defaults",
                   status == 0 and len(lines) > 500 and "set craft_name = -" in lines
                   and "set craft_name = -" not in first.splitlines(), repr((status, len(lines), errors)))
-
-            for name, end in ends:
-                check(name, *end.result(timeout=90))
         else:
             print("SKIP the checks of the MSP client: tools/msp is not built")
 
 
-# The parts, of about equal length, and the runs of each in their order.
-PARTS = {"1": (Checks.first_store, Checks.first_store_storage), "2": (Checks.sensors_and_plans,),
-         "3": (Checks.telemetry,), "4": (Checks.displays,)}
+# The parts and the runs of each in their order. A check group listed here starts from stores of its own, so it can go
+# in any part.
+PARTS = {"1": (Checks.first_store, Checks.first_store_storage),
+         "2": (Checks.sensors_and_plans,),
+         "3": (Checks.telemetry, rtc6705_checks, joystick_checks, attitude_rate_checks, status_led_checks,
+               boot_beep_checks, board_problem_checks, small_angle_save_checks, pid_disarm_checks),
+         "4": (Checks.displays,),
+         "5": (nand_flash_checks, failure_mode_checks, hott_checks, hott_menu_checks, menu_live_config_checks,
+               gyro_chip_checks, board_gyro_checks, acc_zero_restart_checks, ppm_checks, pwm_checks,
+               gyro_clock_checks, baro_chip_checks)}
 
 
 def main():

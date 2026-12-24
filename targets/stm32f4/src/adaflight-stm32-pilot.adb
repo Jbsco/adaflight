@@ -185,12 +185,9 @@ package body Adaflight.STM32.Pilot is
       Adaflight.RC_Command.Process
         (RC, RC_Config, Runtime,
          (Active => AP_Yaw_Held and then Served, Rate_Dps => AP_Yaw_Rate, Deadband => AP_Deadband));
-      if Adaflight.STM32.Debug_Values.Recording then
-         Adaflight.RC_Debug.Record_Pass
-           (Adaflight.STM32.Debug_Values.State, RC, Adaflight.STM32.Debug_Values.Axis,
-            Natural'Min (100, Natural (Adaflight.STM32.Radio.Link_Quality_Percent)),
-            Adaflight.STM32.Radio.Receiving);
-      end if;
+      Adaflight.RC_Debug.Record_Pass
+        (Adaflight.STM32.Debug_Values.State, RC, Adaflight.STM32.Debug_Values.Axis,
+         Natural'Min (100, Natural (Adaflight.STM32.Radio.Link_Quality_Percent)), Adaflight.STM32.Radio.Receiving);
    end Process_Commands;
 
    procedure Set_Autopilot_Yaw (Held : Boolean; Rate_Dps : Float) is
@@ -210,9 +207,7 @@ package body Adaflight.STM32.Pilot is
       Step : in out Adaflight.Arming.Outputs) is
    begin
       Adaflight.Arming.Process_PID_Loop (Arm, Arm_Settings, M, Sensed, Channels, Now_Us, Step);
-      if Adaflight.STM32.Debug_Values.Recording then
-         Adaflight.Arming_Debug.Record_Runaway_Loop (Adaflight.STM32.Debug_Values.State, Arm);
-      end if;
+      Adaflight.Arming_Debug.Record_Runaway_Loop (Adaflight.STM32.Debug_Values.State, Arm);
    end Runaway_Check;
 
    function Loop_Runtime return Runtime_View is (Runtime'Access);

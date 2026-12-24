@@ -239,11 +239,9 @@ package body Adaflight.STM32.Control is
             Adaflight.STM32.Pilot.Disarm (Adaflight.Arming.Landing, Adaflight.STM32.Time.Micros, Step);
          end if;
       end if;
-      if Adaflight.STM32.Debug_Values.Recording then
-         Adaflight.PID_Debug.Record_Loop
-           (Adaflight.STM32.Debug_Values.State, Ctl, Adaflight.STM32.Pilot.Loop_Runtime.all, Inp,
-            Adaflight.STM32.Debug_Values.Axis);
-      end if;
+      Adaflight.PID_Debug.Record_Loop
+        (Adaflight.STM32.Debug_Values.State, Ctl, Adaflight.STM32.Pilot.Loop_Runtime.all, Inp,
+         Adaflight.STM32.Debug_Values.Axis);
       if Timed then
          Controller_Us_Last := Adaflight.STM32.Time.Micros - Controller_Start;
       end if;
@@ -329,9 +327,7 @@ package body Adaflight.STM32.Control is
       end loop;
       Adaflight.Mixer.Update
         (Mix, Mix_Config, Ctl, Adaflight.STM32.Pilot.Loop_Runtime.all, Adaflight.STM32.Pilot.Profile.all, Inp);
-      if Adaflight.STM32.Debug_Values.Recording then
-         Adaflight.Mixer_Debug.Record_Update (Adaflight.STM32.Debug_Values.State, Mix);
-      end if;
+      Adaflight.Mixer_Debug.Record_Update (Adaflight.STM32.Debug_Values.State, Mix);
       if not Inp.Armed then
          for M in 0 .. Mix_Config.Count - 1 loop
             Mix.Motors (M) := Disarmed (M);

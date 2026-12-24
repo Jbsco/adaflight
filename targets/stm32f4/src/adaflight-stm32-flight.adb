@@ -1872,9 +1872,6 @@ package body Adaflight.STM32.Flight is
               (Line_Serial (L), Effects.Passthrough_Mode, Natural (Effects.Passthrough_Argument), Unused_Started);
          end;
       end if;
-      if Effects.Reboot then
-         Adaflight.STM32.Serial.Finish (Line_Serial (L));
-      end if;
       Reboot_If_Asked;
    end Answer;
 
@@ -1929,13 +1926,6 @@ package body Adaflight.STM32.Flight is
       end if;
    end Take_Line;
 
-   --  The bytes that a step consumed, taken off those waiting on a port.
-   procedure Drop_Consumed (S : in out Line_State) is
-   begin
-      S.Pending (0 .. S.Waiting - Consumed - 1) := S.Pending (Consumed .. S.Waiting - 1);
-      S.Waiting := S.Waiting - Consumed;
-   end Drop_Consumed;
-
    --  Whether a device streams MSP on the line: a UART the OSD names as a
    --  device's UART.
    function Peripheral_Line (L : MSP_Line) return Boolean is
@@ -1957,7 +1947,8 @@ package body Adaflight.STM32.Flight is
             (Evaluate_Non_MSP => Evaluate_Other_Data, Peripheral => Peripheral_Line (L),
              Reboot_Character => Config.Serial_Config.Reboot_Character, CLI_Running => False),
             Event);
-         Drop_Consumed (S);
+         S.Pending (0 .. S.Waiting - Consumed - 1) := S.Pending (Consumed .. S.Waiting - 1);
+         S.Waiting := S.Waiting - Consumed;
          case Event is
             when Adaflight.MSP_Port.Command_Frame =>
                Refresh_Views;
@@ -2213,65 +2204,9 @@ package body Adaflight.STM32.Flight is
          Throttle_Manual    => Config.Rx_Config.Rc_Smoothing_Throttle_Cutoff /= 0);
    end Report_Smoothing;
 
-   --  Before a restart that the command line asks for: its last text sent,
-   --  then the motors stopped.
-   procedure Finish_Line (L : MSP_Line) is
-   begin
-      Adaflight.STM32.Serial.Finish (Line_Serial (L));
-      Adaflight.STM32.Motors.Shutdown;
-   end Finish_Line;
-
-   --  A command line's effects on the running board, then the end of its
-   --  answer, its restart last. A restart's line or a prompt comes behind the
-   --  configuration's write, so it confirms that write.
-   procedure Apply_Command is
-   begin
-      Adj_Config_Checked := False;
-      if Changes.LEDs then
-         Strip_Layout := Adaflight.LED_Strip.Evaluate (Strip_Settings);
-      end if;
-      if Changes.Modes then
-         Adaflight.STM32.Pilot.Reload_Modes (Config);
-         Scheduler.Set_Task_Enabled (Sched, Scheduler.PINIO_Box, Adaflight.STM32.PINIO.Task_Enabled);
-      end if;
-      if Changes.PID_Profile or else Changes.Rate_Profile then
-         Adaflight.STM32.Pilot.Configure (Config, Runtime_Features, Pilot_Facts);
-         Adaflight.STM32.Control.Init (Config, Runtime_Features);
-      end if;
-      if Changes.Motor then
-         if Changes.Every_Motor then
-            Adaflight.STM32.Control.Set_Disarmed_All (Changes.Motor_Value);
-         else
-            Adaflight.STM32.Control.Set_Disarmed_Motor (Changes.Motor_Index, Changes.Motor_Value);
-         end if;
-      end if;
-      if not Session.Open then
-         Adaflight.STM32.Control.Reset_Disarmed;
-      end if;
-      Adaflight.STM32.Radio.Bind (Changes.Bind);
-      if Changes.Save then
-         Write_Configuration;
-      end if;
-      CLI.Put_Line_End (Into, Changes);
-      case Changes.Restart is
-         when CLI.ROM_Bootloader =>
-            Finish_Line (CLI_Line);
-            Adaflight.STM32.MCU.Reset_To_Bootloader;
-         when CLI.Mass_Storage =>
-            Finish_Line (CLI_Line);
-            Reset_To_Mass_Storage (Changes.Timezone_Offset);
-         when CLI.No_Restart =>
-            if Changes.Reboot then
-               Finish_Line (CLI_Line);
-               Reset;
-            end if;
-      end case;
-   end Apply_Command;
-
    --  The serial task: while the command line is open its port's bytes go to
-   --  it line by line, otherwise each port's bytes go to its MSP framing,
-   --  UART1's while no other device holds it. The status reply reads the loop
-   --  timing first.
+   --  it, otherwise each port's bytes go to its MSP framing, UART1's while no
+   --  other device holds it. The status reply reads the loop timing first.
    procedure MSP_Serial (Evaluate_Other_Data : Boolean) is
    begin
       Now_Ms := Adaflight.STM32.Time.Millis;
@@ -2281,14 +2216,50 @@ package body Adaflight.STM32.Flight is
          declare
             S : Line_State renames Lines (CLI_Line);
          begin
-            while Session.Open and then S.Waiting > 0 loop
+            if S.Waiting > 0 then
                Refresh_Views;
                Report_Smoothing;
-               Terminal.Process (Session, Into, S.Pending (0 .. S.Waiting - 1), Consumed, Now_Ms, Config, Ports, Env,
-                                 Board, Sched, Changes);
-               Drop_Consumed (S);
-               Apply_Command;
-            end loop;
+               Terminal.Process (Session, Into, S.Pending (0 .. S.Waiting - 1), Now_Ms, Config, Ports, Env, Board,
+                                 Sched, Changes);
+               Adj_Config_Checked := False;
+               S.Waiting := 0;
+               if Changes.LEDs then
+                  Strip_Layout := Adaflight.LED_Strip.Evaluate (Strip_Settings);
+               end if;
+               if Changes.Modes then
+                  Adaflight.STM32.Pilot.Reload_Modes (Config);
+                  Scheduler.Set_Task_Enabled (Sched, Scheduler.PINIO_Box, Adaflight.STM32.PINIO.Task_Enabled);
+               end if;
+               if Changes.PID_Profile or else Changes.Rate_Profile then
+                  Adaflight.STM32.Pilot.Configure (Config, Runtime_Features, Pilot_Facts);
+                  Adaflight.STM32.Control.Init (Config, Runtime_Features);
+               end if;
+               if Changes.Motor then
+                  if Changes.Every_Motor then
+                     Adaflight.STM32.Control.Set_Disarmed_All (Changes.Motor_Value);
+                  else
+                     Adaflight.STM32.Control.Set_Disarmed_Motor (Changes.Motor_Index, Changes.Motor_Value);
+                  end if;
+               end if;
+               if not Session.Open then
+                  Adaflight.STM32.Control.Reset_Disarmed;
+               end if;
+               Adaflight.STM32.Radio.Bind (Changes.Bind);
+               if Changes.Save then
+                  Write_Configuration;
+               end if;
+               if CLI."=" (Changes.Restart, CLI.ROM_Bootloader) then
+                  Adaflight.STM32.Motors.Shutdown;
+                  Adaflight.STM32.MCU.Reset_To_Bootloader;
+               elsif CLI."=" (Changes.Restart, CLI.Mass_Storage) then
+                  Adaflight.STM32.Motors.Shutdown;
+                  Reset_To_Mass_Storage (Changes.Timezone_Offset);
+               elsif Changes.Reboot then
+                  Adaflight.STM32.Motors.Shutdown;
+                  Reset;
+               end if;
+               Changes := (others => <>);
+            end if;
          end;
       else
          for L in 1 .. Line_Count loop
@@ -2889,9 +2860,7 @@ package body Adaflight.STM32.Flight is
          end if;
       end loop;
       Adaflight.Gyro_Filters.Accumulate (Gyro_State, Gyro_Settings, Raws, Read, Finished);
-      if Adaflight.STM32.Debug_Values.Recording then
-         Adaflight.Gyro_Debug.Record_Calibration (Adaflight.STM32.Debug_Values.State, Gyro_State);
-      end if;
+      Adaflight.Gyro_Debug.Record_Calibration (Adaflight.STM32.Debug_Values.State, Gyro_State);
       if Finished then
          Request_Beep (Adaflight.Beeper.Gyro_Calibrated);
       end if;
@@ -2934,12 +2903,9 @@ package body Adaflight.STM32.Flight is
       if Time_Step then
          Time_Notch_Step;
       end if;
-      if Adaflight.STM32.Debug_Values.Recording then
-         Adaflight.Gyro_Debug.Record_Filter
-           (Adaflight.STM32.Debug_Values.State, Gyro_State, Gyro_Settings.Debug_Axis,
-            Natural'Min (100, Sched.Average_Load_Percent));
-         Adaflight.Gyro_Debug.Record_Multi (Adaflight.STM32.Debug_Values.State, Gyro_State, Gyro_Settings);
-      end if;
+      Adaflight.Gyro_Debug.Record_Filter
+        (Adaflight.STM32.Debug_Values.State, Gyro_State, Gyro_Settings.Debug_Axis, Natural'Min (100, Sched.Average_Load_Percent));
+      Adaflight.Gyro_Debug.Record_Multi (Adaflight.STM32.Debug_Values.State, Gyro_State, Gyro_Settings);
    end Run_Filter;
 
    --  The attitude task: the estimate from the attitude lowpass of the gyro,
@@ -5812,16 +5778,13 @@ package body Adaflight.STM32.Flight is
                   then Adaflight.STM32.Time.Micros - Before else 0);
             begin
                Run_Control (Before);
-               if Adaflight.STM32.Debug_Values.Recording then
-                  Adaflight.Loop_Debug.Record_PID_Loop
-                    (Adaflight.STM32.Debug_Values.State, Gyro_Us, Adaflight.STM32.Control.Controller_Us,
-                     Adaflight.STM32.Control.Motor_Us, Adaflight.STM32.Control.Subprocess_Us);
-                  Adaflight.Loop_Debug.Record_Cycle
-                    (Adaflight.STM32.Debug_Values.State, Scheduler.Task_Delta_Time (Sched, Scheduler.PID),
-                     Sched.Average_Load_Percent, Adaflight.STM32.Control.Motor_Interval_Us,
-                     Unsigned_32 (Loop_Time_Us));
-               end if;
+               Adaflight.Loop_Debug.Record_PID_Loop
+                 (Adaflight.STM32.Debug_Values.State, Gyro_Us, Adaflight.STM32.Control.Controller_Us,
+                  Adaflight.STM32.Control.Motor_Us, Adaflight.STM32.Control.Subprocess_Us);
             end;
+            Adaflight.Loop_Debug.Record_Cycle
+              (Adaflight.STM32.Debug_Values.State, Scheduler.Task_Delta_Time (Sched, Scheduler.PID),
+               Sched.Average_Load_Percent, Adaflight.STM32.Control.Motor_Interval_Us, Unsigned_32 (Loop_Time_Us));
          when Scheduler.Battery_Voltage =>
             Run_Battery_Voltage;
          when Scheduler.Battery_Current =>
@@ -6552,8 +6515,6 @@ package body Adaflight.STM32.Flight is
          end if;
       end if;
       Scheduler.End_Pass (Sched, Sched_Settings, Start_Us, Adaflight.STM32.Time.Micros);
-      if Adaflight.STM32.Debug_Values.Recording then
-         Adaflight.Loop_Debug.Record_Scheduler (Adaflight.STM32.Debug_Values.State, Sched);
-      end if;
+      Adaflight.Loop_Debug.Record_Scheduler (Adaflight.STM32.Debug_Values.State, Sched);
    end Pass;
 end Adaflight.STM32.Flight;

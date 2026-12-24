@@ -134,30 +134,4 @@ package body MSP.Transport with SPARK_Mode => Off is
          Got := 0;
    end Receive;
 
-   --  A closed connection reads as no bytes at once, where a quiet one runs into the wait. A write of no
-   --  bytes fails on a serial device that is gone.
-   procedure Check (Present : out Boolean) is
-      Buffer : Ada.Streams.Stream_Element_Array (1 .. 1);
-      Last   : Ada.Streams.Stream_Element_Offset;
-   begin
-      case Kind is
-         when Over_TCP =>
-            begin
-               Sockets.Receive_Socket (Socket, Buffer, Last, Flags => Sockets.Peek_At_Incoming_Data);
-               Present := Last = Buffer'Last;
-            exception
-               when E : Sockets.Socket_Error =>
-                  Present := Sockets.Resolve_Exception (E) in Sockets.Resource_Temporarily_Unavailable;
-            end;
-         when Over_Serial =>
-            Serial.Write (Port, Buffer (1 .. 0));
-            Present := True;
-         when Closed =>
-            Present := False;
-      end case;
-   exception
-      when others =>
-         Present := False;
-   end Check;
-
 end MSP.Transport;

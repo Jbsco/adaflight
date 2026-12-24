@@ -4682,7 +4682,6 @@ mode, unsaved changes lost`, or `# leaving CLI mode, no reboot` after `noreboot`
 command line's end and, without `noreboot`, for the restart. `defaults` without `nosave` resets as
 with it, prepares the save the same way, and asks for the write and the restart. The restart prints
 `Rebooting` after an empty line. The requests are the `Effects` fields `Save`, `Reboot` and `Leave`.
-`Put_Line_End` prints a save's line and the `Rebooting` line once a board has applied those requests (D1022).
 `Process_Line` loses `Handled`, since every line is handled now.
 
 The reference's write runs its configuration fix before storing. In adaflight the fix belongs to the
@@ -9195,9 +9194,9 @@ start of text. Each byte of a poll is taken in the reference's order. Interactiv
 - control-L clears the screen and prompts
 - delete takes the last character back with a backspace, a space and a backspace
 - any other byte goes to the common path, where a line end on a non-empty line echoes a line end,
-  runs the line through `Process_Line` with the interactive flag set, clears the line and asks for a
-  prompt behind the line's effects unless the command ends the session, and a printable character
-  past the leading spaces joins the line and echoes
+  runs the line through `Process_Line` with the interactive flag set, clears the line and prompts
+  again unless the command left the command line, and a printable character past the leading spaces
+  joins the line and echoes
 
 A line runs while the configuration's profile indices are valid, the line processor's precondition.
 The configuration fix sets them at load and the profile commands keep them in range, and the
@@ -9223,7 +9222,7 @@ control-D on empty and typed lines, deletes, every line end, leading spaces, byt
 printable range, lines past the buffer, and configurator batches with and without an end of text,
 timed inside and past the two seconds. Every reply of the 1658 that print and every session state
 replays exactly, with at most one line end per batch so the line's effects read as the command
-lines' do. D1021 has batches of several lines.
+lines' do.
 
 ## D379. STM32F4 USART1 and the command line (2026-10-26)
 
@@ -11756,9 +11755,9 @@ lists the options set, list is not implemented, and a device by name and ordinal
 option alone, its stream options for list, or sets an option by number or none with the change noted, an option the
 device or the pin's channel lacks refused. The devices are the SPI buses' output and input under two names each, the
 ADCs and the UARTs' transmit and receive sides, in the reference's order, with no SDIO device (F305). A pin without a
-map entry lists no option and every option is refused for it (F306). The dump's timer section prints default
-entries the map dropped, then each map entry against its pin's default entry (D1019). The dma section prints every
-device's option against its default, then each map entry's, equal only with the same channel or no option, then default
+map entry lists no option and every option is refused for it (F306). The dump's timer section prints each map entry
+against the default entry of its pin and the default entries the map dropped; the dma section prints every device's
+option against its default, then each map entry's, equal only with the same channel or no option, then the default
 entries with an option whose slot has no pin. The board's timer map entries report their owners through the environment,
 the motors, servos and LED strip with their ordinals; the host checker holds every timer free.
 
@@ -11916,7 +11915,7 @@ sixteen bits at protocol bit clock. Handlers cover every stream a motor's timer 
 controllers, at lowest interrupt priority like other handlers.
 
 Capture runs only on hardware. Host motors model replies (D525), and vectors check read and decode (D523, D524), so this
-driver waits for an ESC on a bench. D1024 measures frames alone. Kakute F7 image builds at 654748 bytes of code and
+driver waits for a bench check on Kakute F7 and CLRacing F4S. Kakute F7 image builds at 654748 bytes of code and
 CLRacing F4S image at 657268. Host smoke, style and vectors pass.
 
 ## D530. Bit-band sample decode on F4 (2026-10-30)
@@ -12001,8 +12000,8 @@ group for a motor its setup stopped before (F312). Adaflight keeps no pin owners
 device holds does not stop start with a pin conflict. F7 keeps frames and samples in data tightly coupled memory outside
 data cache, where reference cleans and invalidates cache lines.
 
-This driver runs only on hardware. D1024 measures its frames on an STM32F4 board, and STM32F7 still waits for a bench
-check. Host keeps its timer DShot model. Command line timer and dma listings do not show bit-banged owners yet.
+This driver runs only on hardware and waits for a bench check on Kakute F7 and CLRacing F4S. Host keeps its timer DShot
+model. Command line timer and dma listings do not show bit-banged owners yet.
 
 ## D536. Bit-banged owners in timer and DMA listings (2026-10-30)
 
@@ -18747,137 +18746,6 @@ With MSP processing and flight task steps changed as well, OMNIBUSF4's deepest p
 760,416 bytes on OMNIBUSF4 and from 464,090 to 462,011 on GEPRCF411. Vectors of MSP replies pass with their recorded
 values unchanged. Each stack keeps its size.
 
-## D1018. DShot frames of all motors in one pass (2026-12-24)
-
-DShot motor updates by timers and DMA ran one procedure for each motor. It wrote a frame's 18 buffer slots one by one,
-turned off its timer request, stopped its DMA stream, waited until that stream was off and started it again. After a
-finished frame that stream is off already, since its enable bit clears by itself.
-
-`Motors.Load_Frames` now writes frames of all motors in one loop, four slots for each nibble. `Motors.Start_Transfers`
-then does all register work: it turns off each timer's requests once, restarts each stream, clears each timer's
-counter and turns its requests on. `DMA.Restart` stops a stream and waits for it only where its enable bit is still
-set.
-
-A timer's period register is written again only with bidirectional DShot, where input capture changes it. Frame
-buffers are no longer written as volatile objects, so a data memory barrier stands between them and the first stream's
-start.
-
-Recorders of debug values looked for their own mode on each pass of the flight loop. With no debug mode selected, none
-of them has a value to keep. `Debug_Values.Recording` now tells whether a mode is selected, and the flight loop calls
-its recorders only then.
-
-On a Mini Magnum 2 (OMNIBUSF4, four motors at DSHOT600, PID loop at 8 kHz) a PID task's mean time goes from 52.8 to
-50.6 µs. Its motor stage, timed by cycle counter in images built with stage timers, goes from 22.9 to 21.7 µs. Under
-Renode (D1037), each gyro sample costs 4,209 instructions against 4,248. Code past sector 0 goes from 760,416 to
-760,736 bytes.
-
-## D1019. Servo reversals and timer pins in a replayed dump (2026-12-24)
-
-`dump` and `diff` printed a servo's `smix reverse` lines ahead of `smix reset`, and that command clears them. A replay
-of `dump all` lost every servo reversal. So did one of a `diff all` with a servo rule, which has a `smix reset` line
-since D181. These lines now follow the servo rules. `servo` alone prints them after its servos as before.
-
-The timer section printed a configuration's pins ahead of its `timer X NONE` lines for default pins that left the map.
-A timer map has 21 entries, and three board configurations fill it. There a replay after `defaults` refused a new pin
-in a removed pin's place with `PIN TIMER MAP FULL`. Any board did where new pins outnumbered free entries. `NONE` lines
-now come first.
-
-Betaflight has both faults (F377, F378). Its command line builds here with both fixed for the vectors.
-
-D1013's replay check now has `dump all` after `defaults`, servo reversals with and without a servo rule, a board with a
-full timer map, and a wing build with two gyros.
-
-## D1020. Last text before a restart (2026-12-24)
-
-`exit`, `save` and a reboot over MSP restarted a board before its USB port had sent their last text. That port sends
-queued bytes once in 16 frames of 1 ms, and with DShot motors a restart came about 2 ms after the text. With PWM,
-OneShot and Multishot motors it waits 500 ms longer. A client could not tell such a restart from a lost link.
-
-A restart asked for on a port now waits until that port has sent every byte put into it, for up to 300 ms. On USB,
-`USB_VCP.All_Taken` says whether the host took them. A UART's full ring takes 267 ms at 9600 baud. Motors keep their
-output while a restart waits.
-
-A Mini Magnum 2 (STM32F405, DSHOT600) sent `exit`'s whole answer in 3 of 30 restarts and `save`'s in 2 of 20 before. It
-now sends both in 10 of 10.
-
-Betaflight waits at the same points. Its USB port always reports an empty transmit buffer, so that wait ends at once
-there (F379, read from its source and not measured).
-
-## D1021. One command line per step (2026-12-24)
-
-The terminal ran every line of a read before the board applied any effect, and each line's effects replaced those of
-the line before it. A board reads up to 64 bytes from its port every 10 ms, and a configurator sends up to three lines
-of a pasted file every 5 ms. With `motor 0 1100` ahead of another line in one read, that motor kept its old value.
-`save noreboot` wrote nothing there.
-
-A step now ends with a line or with its session. The board applies that line's effects, a configuration write or a
-restart included, before it runs the next line.
-
-A line that restarts the board ends its session, so no prompt follows `Rebooting` and no later line runs. Bytes behind
-`exit noreboot` or a configurator's end of text stay for that port's MSP. Before, bytes behind an end of text were
-dropped. Lines behind `exit noreboot` still ran within two seconds of entering the command line.
-
-Betaflight runs such lines too in those two seconds, and a command's text stays in front of the next line. There
-`save noreboot` and `motor 1 1200` behind `exit noreboot` write twice and restart the board (F380).
-
-The command line oracle's restarts no longer return while a terminal runs, as on a board. Its port gives no byte once
-that terminal closed, and it reports the bytes left.
-A new family draws batches of up to six lines. They set disarmed motors, start sounds and binds, write or reset the
-configuration, restart the board and leave the command line, among unknown words, comments and empty lines.
-
-## D1022. Confirmed configuration save (2026-12-24)
-
-`adaflight_msp restore` sent `save`, gave up after eight empty reads, 0.4 s on a TCP port, and printed that it had saved
-whatever came back. A refused save and a board with no answer both read as saved, with exit status 0.
-
-Boards printed `saving` and `Rebooting` before they wrote their configuration, so a write that failed read as a save
-too. A line's answer now ends after its effects. `Process_Line` returns a save's line, a restart and a prompt as
-effects, and `Put_Line_End` prints them once a board has applied all others. A save that fails gets no answer.
-Betaflight prints in this order as well.
-
-`restore` waits for a save's answer as long as for any other line's:
-
-| Answer to `save` | Report | Exit status |
-|---|---|---|
-| `Rebooting` line | `restored N lines and saved` | 0 |
-| Error line | that error, `the board did not save` | 1 |
-| Prompt alone | `the board did not save` | 1 |
-| None, port open | `no answer to save` | 1 |
-| None, port gone | `the port closed after save` | 0 |
-
-A board that restarts takes its USB port with it, and Betaflight's last text can be lost with that port (F379). A port
-that closes after `save` is so no failure. One that closes before `save` goes out is.
-
-`MSP.Console` ends a text at a restart's line as it does at a prompt. A restart over a UART adapter, whose port stays,
-needs no long wait. `MSP.Transport.Check` tells a port that is gone from a quiet one: on TCP a closed connection reads as
-no bytes at once, and a serial device that is gone refuses a write of no bytes.
-
-The host smoke stopped its image as soon as a restore returned, with its store written or not. It now waits until that
-image ends by itself. Its new cases are a store that cannot be written and a restore for each row of this table.
-
-## D1024. Timer channel off before its direction changes (2026-12-24)
-
-Bidirectional DShot on timers sent one frame after power-up and none after it. To read a reply, each motor's timer
-channel goes from PWM to input capture, and `Output_Compare` sets it back before the next frame. That procedure wrote PWM
-mode with its channel still on. A channel's direction bits accept a write only while the channel is off, so every channel
-stayed in capture mode and its pin idled.
-
-`Output_Compare` now switches its channel off first. It also clears the compare value before the output goes on. After a
-capture that register has an edge's time, and an output that went on with it could go low for a moment.
-
-A build with a probe timed edges on motor pins of a Mini Magnum 2 (OMNIBUSF4) at DSHOT300, on one write in eight and one
-motor in turn. Its motors are on TIM2 and TIM3. No pin had an edge before this change. Now each measured write sends a
-frame, with bit periods of 558 to 572 cycles against a nominal 560. Bit-banged frames (D535), timed the same way, have
-544 to 561. That board ran on USB power alone, and replies are not measured.
-
-In two runs each at a 4 kHz setting, PID task mean time was 327 and 336 µs at 1,732 and 1,992 passes per second, and is
-110 µs at 3,997 and 3,989 now. That difference fits four waits of 1,000 polls for streams that never ran out.
-
-At 4 kHz this driver leaves little time for other tasks. Filter task mean time goes from 51 and 52 to 83 µs, and the
-attitude task falls from 89 and 94 runs per second to 3. With a 2 kHz PID loop it runs 100 times per second, at a CPU
-load of 46 %. STM32F4 boards use bit-banged output for bidirectional DShot by default, and this driver only with
-`dshot_bitbang = OFF`.
-
 ## D1027. Room for default images of STM32F722 boards (2026-12-23)
 
 Default images of some STM32F722 boards did not build. Their feature set has a barometer, a flight log on a flash
@@ -19111,22 +18979,23 @@ check read replies in that way. This check does not cover a decode of the set fi
 or a PID loop at 4 kHz either. Images that release their pins for a high level lost their replies on this board, so an
 ESC that does so is not shown to decode there.
 
-## D1042. Smaller proof shards for pull requests (2026-12-24)
+## D1044. Host smoke in five parts (2026-12-24)
 
-A pull request's units proved on one runner until their source passed a nightly shard's share, a sixth of core
-source (D914). One selection of eight units took 208 minutes that way (pull request proof run 51509335022). Its
-source was 877,123 bytes of 6,564,534, or 13.4%.
+D915 divided the host smoke into four parts, each on a runner of its own. In target run 51566935645 part 1 took
+26.3 minutes from its first check to its last, and parts 2 to 4 took 17.4, 8.7 and 14.7 minutes. Job `host (1)`
+took 29.3 minutes, the longest of that run's jobs.
 
-`tools/changed-units.py --shards` now gives a pull request one shard for each 36th of core source in its selection,
-a sixth of a nightly shard's share. It gives no more shards than units, and six at most. That selection gets five:
-877,123 × 36 / 6,564,534 is 4.8. `--shard` fills shards as before, largest unit first into whichever shard has
-least source. In that selection the command line instance, menu contents and runtime configuration each get a
-runner alone, and its other five units share two runners.
+Check groups that start from stores of their own do not use part 1's first store. One set of them took 6.4
+minutes in that run and now runs in part 3, after its telemetry checks. Another set took 10.4 minutes and is part 5,
+on a fifth runner. `PARTS` in `tools/host-smoke.py` lists each moved group as a run beside the functions of class
+`Checks`, so a later move of one is an edit of that table.
 
-A shard proves each of its units whole, so a pull request's unit proofs take as long as its slowest shard. Each
-shard repeats job set-up and GNATprove's first two phases, which took 1.6 minutes in that run. Nightly shards do
-not change: `--all --shards` still prints 6.
+By that run's check times, parts 1 to 5 would take 9.5, 17.4, 15.1, 14.7 and 10.4 minutes: 26.3 - 6.4 - 10.4 is 9.5,
+and 8.7 + 6.4 is 15.1. Part 2 would then be the longest, and its job took 20.8 minutes in that run. That run's four
+parts took 67.1 minutes of checks together, a mean of 16.8 minutes over four parts and 13.4 over five, so a fifth part
+leaves room for more checks.
 
-A unit that a pull request deletes counted in its selection with no source and no file to prove. With a second
-shard, such a unit could get that shard alone, and its job failed on an empty unit list. A selection now leaves
-deleted units out.
+Part 3's FPORT check sends its MSP request up to five times, until a reply chunk arrives. An FPORT reply more than
+2 ms late is dropped, and a loaded host can take longer than that before it runs an image again. Beside 16 busy
+processes on two processors, 3 of 12 runs got no reply to a single request. Beside 24 of them all 42 runs got a whole
+reply with repeats, 12 of these after two to four requests.

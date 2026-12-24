@@ -19,9 +19,4 @@ package body MSP.Transport with SPARK_Mode => Off is
       Model_Board.Give (Data, Got);
    end Receive;
 
-   procedure Check (Present : out Boolean) is
-   begin
-      Present := Model_Board.Is_Present;
-   end Check;
-
 end MSP.Transport;

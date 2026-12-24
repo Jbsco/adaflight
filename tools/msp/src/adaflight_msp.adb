@@ -106,8 +106,8 @@ procedure Adaflight_MSP with SPARK_Mode => Off is
       end case;
    end Answer;
 
-   --  The command line's waits in empty reads of the link, a twentieth to a tenth of a second each. A prompt
-   --  ends a short reply or a long one after some quiet, and longer silence gives up on a prompt.
+   --  The command line's waits in empty reads of the link, a twentieth of a second each: the quiet after a
+   --  prompt that ends a short reply or a long one, and the silence that gives up on a prompt.
    Quiet_After_Prompt : constant := 4;
    Quiet_After_Output : constant := 8;
    Short_Patience     : constant := 40;
@@ -207,28 +207,14 @@ procedure Adaflight_MSP with SPARK_Mode => Off is
          raise Usage_Error with "cannot read " & Path;
    end File_Lines;
 
-   --  A line's error replies printed under it and counted.
-   procedure Report_Errors (Line : String; Reply : MSP.Backups.Lines; Errors : in out Natural) is
-   begin
-      for Answer_Line of Reply loop
-         if Ada.Strings.Fixed.Index (Answer_Line, "###ERROR") > 0 then
-            Errors := Errors + 1;
-            Put_Line (Standard_Error, Line);
-            Put_Line (Standard_Error, "  " & Answer_Line);
-         end if;
-      end loop;
-   end Report_Errors;
-
-   --  A backup's lines sent in order as its file has them, each waited on for its prompt. A backup that starts
-   --  with a reset to defaults replaces a board's configuration, and a file of a few lines changes those alone.
-   --  Without an error line in any reply the configuration is saved, which restarts the board. With one, the
-   --  command line is left without a save. A save counts once the board says that it restarts. A port that is
-   --  gone after it, with no error line, is named as such, since a restart takes a USB port with it.
+   --  A backup's lines sent in order as the file has them, each waited on for its prompt, so a backup that
+   --  starts with the reset to defaults replaces the board's configuration and a file of a few lines changes
+   --  those alone. Without an error line in any reply the configuration is saved, which restarts the board.
+   --  With one, the command line is left without a save.
    procedure Restore (Target : String; Path : String) is
       Backup_Lines : constant MSP.Backups.Lines := File_Lines (Path);
       Reply        : MSP.Backups.Lines;
       Prompted     : Boolean;
-      Present      : Boolean;
       Sent         : Natural := 0;
       Errors       : Natural := 0;
    begin
@@ -242,32 +228,22 @@ procedure Adaflight_MSP with SPARK_Mode => Off is
                Leave_Command_Line;
                raise Link_Error with "no prompt after: " & Line;
             end if;
-            Report_Errors (Line, Reply, Errors);
+            for Answer_Line of Reply loop
+               if Ada.Strings.Fixed.Index (Answer_Line, "###ERROR") > 0 then
+                  Errors := Errors + 1;
+                  Put_Line (Standard_Error, Line);
+                  Put_Line (Standard_Error, "  " & Answer_Line);
+               end if;
+            end loop;
          end if;
       end loop;
       if Errors > 0 then
          Leave_Command_Line;
          raise Link_Error with Decimal (Errors) & " of " & Decimal (Sent) & " lines failed; nothing saved";
       end if;
-      --  A closed TCP port still takes a line.
-      MSP.Transport.Check (Present);
-      if not Present then
-         raise Link_Error with "the port closed before save; nothing saved";
-      end if;
-      Console ("save" & Line_Feed, Quiet_After_Prompt, Long_Patience, Reply, Prompted);
-      Report_Errors ("save", Reply, Errors);
-      MSP.Transport.Check (Present);
-      if Errors = 0 and then MSP.Backups.Shows_Restart (Reply) then
-         Put_Line ("restored " & Decimal (Sent) & " lines and saved");
-      elsif Errors = 0 and then not Present then
-         Put_Line ("restored " & Decimal (Sent) & " lines; the port closed after save");
-      else
-         if Present then
-            Leave_Command_Line;
-         end if;
-         raise Link_Error with (if Errors > 0 or else Prompted then "the board did not save" else "no answer to save");
-      end if;
+      Console ("save" & Line_Feed, Quiet_After_Prompt, Quiet_After_Output, Reply, Prompted);
       MSP.Transport.Close;
+      Put_Line ("restored " & Decimal (Sent) & " lines and saved");
    end Restore;
 
    procedure Compare (First, Second : String) is
