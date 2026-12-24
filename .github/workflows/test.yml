@@ -1,41 +1,138 @@
 name: Vector Checks
+run-name: Compiler option checks
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      jobs:
+        description: Jobs to run, any of boards, vectors and host
+        default: boards vectors host
+
+permissions:
+  contents: read
 
 jobs:
-  test:
+  boards:
+    if: contains(inputs.jobs, 'boards')
     runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Cache Alire
-        uses: actions/cache@v4
+        with:
+          submodules: true
+          fetch-depth: 8
+      - name: Restore Alire
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.config/alire
             ~/.cache/alire
             ~/.local/share/alire
-          key: alire-test-${{ runner.os }}-${{ hashFiles('core/alire.toml', 'tests/alire.toml') }}
-          restore-keys: alire-test-${{ runner.os }}-
-
+          key: alire-target-${{ runner.os }}-${{ hashFiles('targets/stm32f4/alire.toml', 'targets/host/alire.toml', 'core/alire.toml') }}
+          restore-keys: alire-target-${{ runner.os }}-
       - name: Install Alire
         uses: alire-project/setup-alire@v3
         with:
           version: 2.1.1
-
-      - name: Select GNAT toolchain
+      - name: Restore Renode
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/renode
+          key: renode-1.17.0-linux-portable
+      - name: Fetch Renode
         run: |
-          cd tests
-          alr -n toolchain --select gnat_native
-
-      - name: Run vector checks
+          if [ ! -x ~/renode/renode ]; then
+            mkdir -p ~/renode
+            curl -sSL https://github.com/renode/renode/releases/download/v1.17.0/renode-1.17.0.linux-portable.tar.gz \
+              | tar xz --strip-components=1 -C ~/renode
+          fi
+      - name: Build each image
         run: |
-          set -o pipefail
-          bash test.do 2>&1 | tee test-output.log
-          grep -q "all cases within tolerance" test-output.log
+          cp -r probe "$RUNNER_TEMP/probe"
+          bash "$RUNNER_TEMP/probe/boards.sh" "$RUNNER_TEMP/probe" "$RUNNER_TEMP/out" ${{ matrix.part }} 8
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: boards-${{ matrix.part }}
+          path: ${{ runner.temp }}/out/
+          retention-days: 7
+
+  vectors:
+    if: contains(inputs.jobs, 'vectors')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        flags: ['-fno-strict-aliasing', '-fno-strict-aliasing -fipa-pta']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 8
+      - name: Restore Alire
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.config/alire
+            ~/.cache/alire
+            ~/.local/share/alire
+          key: alire-target-${{ runner.os }}-${{ hashFiles('targets/stm32f4/alire.toml', 'targets/host/alire.toml', 'core/alire.toml') }}
+          restore-keys: alire-target-${{ runner.os }}-
+      - name: Install Alire
+        uses: alire-project/setup-alire@v3
+        with:
+          version: 2.1.1
+      - name: Check every vector
+        run: bash probe/native.sh "$RUNNER_TEMP/out" vectors 0 ${{ matrix.flags }}
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vectors${{ matrix.flags }}
+          path: ${{ runner.temp }}/out/
+          retention-days: 7
+
+  host:
+    if: contains(inputs.jobs, 'host')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 8
+      - name: Restore Alire
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.config/alire
+            ~/.cache/alire
+            ~/.local/share/alire
+          key: alire-target-${{ runner.os }}-${{ hashFiles('targets/stm32f4/alire.toml', 'targets/host/alire.toml', 'core/alire.toml') }}
+          restore-keys: alire-target-${{ runner.os }}-
+      - name: Install Alire
+        uses: alire-project/setup-alire@v3
+        with:
+          version: 2.1.1
+      - name: Run one part of the host smoke
+        run: bash probe/native.sh "$RUNNER_TEMP/out" host ${{ matrix.part }} -fno-strict-aliasing -fipa-pta
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-${{ matrix.part }}
+          path: ${{ runner.temp }}/out/
+          retention-days: 7

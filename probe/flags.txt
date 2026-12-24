@@ -1,0 +1,64 @@
+base
+ipapta -fipa-pta
+tailmerge --param=max-tail-merge-comparisons=200 --param=max-tail-merge-iterations=10
+crossedges --param=max-crossjump-edges=2000
+nopre -fno-tree-pre
+nohoist -fno-code-hoisting
+hoistdepth --param=max-hoist-depth=0
+nogcse -fno-gcse
+nolim -fno-tree-loop-im -fno-move-loop-invariants
+noivopts -fno-ivopts
+noipasra -fno-ipa-sra
+noipacp -fno-ipa-cp
+cpthresh --param=ipa-cp-eval-threshold=2000
+noonce -fno-inline-functions-called-once
+once1000 --param=max-inline-functions-called-once-insns=1000
+once200 --param=max-inline-functions-called-once-insns=200
+nosmall -fno-inline-small-functions
+nofuncs -fno-inline-functions
+noearly -fno-early-inlining
+earlyiter --param=max-early-inliner-iterations=10
+early2 --param=early-inlining-insns=2
+nopartial -fno-partial-inlining
+noswitch -fno-tree-switch-conversion
+nojump -fno-jump-tables
+mergeall -fmerge-all-constants
+nodom -fno-tree-dominator-opts
+nothread -fno-thread-jumps
+iraall -fira-region=all
+iramixed -fira-region=mixed
+irapri -fira-algorithm=priority
+nohoistp -fno-ira-hoist-pressure
+nocaller -fno-caller-saves
+sched1 -fschedule-insns
+nosched2 -fno-schedule-insns2
+nosplitwide -fno-split-wide-types
+noifcvt -fno-if-conversion -fno-if-conversion2
+rename -frename-registers
+web -fweb
+nosra -fno-tree-sra
+nocprop -fno-cprop-registers
+nosink -fno-tree-sink
+nostorem -fno-store-merging
+nomodref -fno-ipa-modref
+novrp -fno-tree-vrp
+gcselas -fgcse-las -fgcse-sm
+nofwprop -fno-forward-propagate
+noch -fno-tree-ch
+nophiopt -fno-ssa-phiopt
+noslsr -fno-tree-slsr
+noter -fno-tree-ter
+nocse -fno-cse-follow-jumps -fno-rerun-cse-after-loop
+noshrink -fno-shrink-wrap
+noshrinksep -fno-shrink-wrap-separate
+nosibling -fno-optimize-sibling-calls
+nolrs -flive-range-shrinkage
+m4tune -mtune=cortex-m4
+m0tune -mtune=cortex-m0plus
+sra16 --param=sra-max-scalarization-size-Osize=16
+sra64 --param=sra-max-scalarization-size-Osize=64
+nolate -fno-late-combine-instructions
+nomathtrap -fno-math-errno -fno-trapping-math
+nopatterns -fno-tree-loop-distribute-patterns
+noivcanon -fno-tree-loop-ivcanon
+base2

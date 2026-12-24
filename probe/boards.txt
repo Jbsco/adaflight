@@ -1,0 +1,16 @@
+h-nsa stm32f7 HOBBYWING_XROTORF7CONV all -fno-strict-aliasing
+o-nsa stm32f4 OMNIBUSF4 all -fno-strict-aliasing
+g-nsa stm32f4 GEPRCF411 all -fno-strict-aliasing
+k-nsa stm32f7 KAKUTEF7 all -fno-strict-aliasing
+m-nsa stm32f4 MATEKF411RX all -fno-strict-aliasing
+c-nsa stm32f4 CRAZYBEEF4FS all -fno-strict-aliasing
+x-nsa stm32h7 MATEKH743 all -fno-strict-aliasing
+b-nsa at32f4 BETAFPVF435 all -fno-strict-aliasing
+h-nsa-link stm32f7 HOBBYWING_XROTORF7CONV all -fno-strict-aliasing / -fipa-pta
+h-nsa-all stm32f7 HOBBYWING_XROTORF7CONV all -fno-strict-aliasing -fipa-pta
+j-nsa-link stm32f7 JHEF722HD all -fno-strict-aliasing / -fipa-pta
+s-nsa-link stm32f7 SPEDIXF722 all -fno-strict-aliasing / -fipa-pta
+o-nsa-link stm32f4 OMNIBUSF4 all -fno-strict-aliasing / -fipa-pta
+h-nodse stm32f7 HOBBYWING_XROTORF7CONV all -fno-tree-dse / -fipa-pta
+g-nsa-link stm32f4 GEPRCF411 all -fno-strict-aliasing / -fipa-pta
+j-nsa stm32f7 JHEF722HD all -fno-strict-aliasing
