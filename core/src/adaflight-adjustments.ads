@@ -76,12 +76,15 @@ package Adaflight.Adjustments with SPARK_Mode is
    type Audio_Mode is (Off, PID_Sum_X, PID_Sum_Y, PID_Sum_XY);
    subtype LED_Profile_Index is Natural range 0 .. 2;
    subtype LED_Level is Natural range 0 .. 255;
+   subtype OSD_Profile_Code is Natural range 0 .. 255;
 
-   --  The selections the profiles and the peripherals read.
+   --  The selections the profiles and the peripherals read. The OSD profile
+   --  is the stored one, which a switch position sets to one of three.
    type Selections is record
       Rate_Profile    : Rate_Profile_Index := 0;
       Battery_Profile : Battery_Profile_Index := 0;
       Audio           : Audio_Mode := Off;
+      OSD_Profile     : OSD_Profile_Code := 1;
       LED_Profile     : LED_Profile_Index := 0;
       LED_Brightness  : LED_Level := 100;
    end record;
@@ -136,13 +139,15 @@ package Adaflight.Adjustments with SPARK_Mode is
    subtype Beep_Count is Natural range 0 .. 255;
 
    --  The effects of one pass: the confirmation beeps requested and the last
-   --  count, and the reinitializations the changed settings ask for.
+   --  count, the reinitializations the changed settings ask for, and an OSD
+   --  profile change.
    type Outputs is record
-      Beep_Requests  : Range_Count := 0;
-      Beeps          : Beep_Count := 0;
-      PID_Reinit     : Boolean := False;
-      RC_Reinit      : Boolean := False;
-      Battery_Reinit : Boolean := False;
+      Beep_Requests      : Range_Count := 0;
+      Beeps              : Beep_Count := 0;
+      PID_Reinit         : Boolean := False;
+      RC_Reinit          : Boolean := False;
+      Battery_Reinit     : Boolean := False;
+      OSD_Profile_Change : Boolean := False;
    end record;
 
    --  The ranges changed; the step and dial lists rebuild on the next pass.
