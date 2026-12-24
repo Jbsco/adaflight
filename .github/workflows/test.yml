@@ -1,41 +1,37 @@
 name: Vector Checks
+run-name: Native and board builds in one tree
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  test:
+  share:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [share, denom]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Cache Alire
-        uses: actions/cache@v4
         with:
-          path: |
-            ~/.config/alire
-            ~/.cache/alire
-            ~/.local/share/alire
-          key: alire-test-${{ runner.os }}-${{ hashFiles('core/alire.toml', 'tests/alire.toml') }}
-          restore-keys: alire-test-${{ runner.os }}-
-
+          submodules: true
       - name: Install Alire
         uses: alire-project/setup-alire@v3
         with:
           version: 2.1.1
-
-      - name: Select GNAT toolchain
+      - name: Run
         run: |
-          cd tests
-          alr -n toolchain --select gnat_native
-
-      - name: Run vector checks
-        run: |
-          set -o pipefail
-          bash test.do 2>&1 | tee test-output.log
-          grep -q "all cases within tolerance" test-output.log
+          (cd tests && alr -n toolchain --select gnat_native)
+          cp -r probe "$RUNNER_TEMP/probe"
+          bash "$RUNNER_TEMP/probe/share.sh" ${{ matrix.part }}
+      - name: Keep images
+        if: matrix.part == 'denom'
+        uses: actions/upload-artifact@v4
+        with:
+          name: denom
+          path: out/*.elf

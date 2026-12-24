@@ -222,6 +222,10 @@ package Adaflight.STM32.OSD is
    procedure Configure (C : Adaflight.Config_Groups.Configuration; Version : String)
      with Pre => Version'Length in 1 .. Adaflight.OSD_Task.Max_Version;
 
+   --  What the battery symbol and the page of craft specifications show of
+   --  the selected battery, rate and PID profiles, a part of Configure.
+   procedure Take_Profiles (C : Adaflight.Config_Groups.Configuration);
+
    --  The element positions analyzed again at the next frame.
    procedure Analyze_Again;
 
@@ -231,6 +235,9 @@ package Adaflight.STM32.OSD is
    --  A beep began: the warnings show the visual beeper's mark at their
    --  next rendering, once.
    procedure Set_Visual_Beeper;
+
+   --  Whether the statistics page stays off after the next disarming.
+   procedure Suppress_Stats (Value : Boolean);
 
    --  The flight plan the map and the waypoint elements show.
    procedure Set_Plan (Plan : Adaflight.Flight_Plan.Plan);
