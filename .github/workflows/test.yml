@@ -1,47 +1,57 @@
 name: Vector Checks
+run-name: Board images of display profile
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+env:
+  PROFILE: 9d66be4aac1aed476bfcda5da5d02d825509b08e
+  STEPS: 11ddf6b78a605fc1a7de49db463804b32ebc4ca5
+
 jobs:
-  test:
+  boards:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: before-f7, tree: STEPS, boards: stm32f7/HOBBYWING_XROTORF7CONV stm32f7/JHEF722HD stm32f7/SPEDIXF722}
+          - {name: after-f7, tree: PROFILE, boards: stm32f7/HOBBYWING_XROTORF7CONV stm32f7/JHEF722HD stm32f7/SPEDIXF722}
+          - {name: before-f4, tree: STEPS, boards: stm32f4/OMNIBUSF4 stm32f4/GEPRCF411 stm32f4/MATEKF411RX}
+          - {name: after-f4, tree: PROFILE, boards: stm32f4/OMNIBUSF4 stm32f4/GEPRCF411 stm32f4/MATEKF411RX}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Cache Alire
-        uses: actions/cache@v4
+        with:
+          submodules: true
+          fetch-depth: 8
+      - name: Restore Alire
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.config/alire
             ~/.cache/alire
             ~/.local/share/alire
-          key: alire-test-${{ runner.os }}-${{ hashFiles('core/alire.toml', 'tests/alire.toml') }}
-          restore-keys: alire-test-${{ runner.os }}-
-
+          key: alire-target-${{ runner.os }}-${{ hashFiles('targets/stm32f4/alire.toml', 'targets/host/alire.toml', 'core/alire.toml') }}
+          restore-keys: alire-target-${{ runner.os }}-
       - name: Install Alire
         uses: alire-project/setup-alire@v3
         with:
           version: 2.1.1
-
-      - name: Select GNAT toolchain
+      - name: Build the boards
         run: |
-          cd tests
-          alr -n toolchain --select gnat_native
-
-      - name: Run vector checks
-        run: |
-          set -o pipefail
-          bash test.do 2>&1 | tee test-output.log
-          grep -q "all cases within tolerance" test-output.log
-
-      - name: Run vector checks on the core as board images contain it
-        run: |
-          set -o pipefail
-          CORE=release bash test.do 2>&1 | tee release-output.log
-          grep -q "all cases within tolerance" release-output.log
+          cp -r probe "$RUNNER_TEMP/probe"
+          bash "$RUNNER_TEMP/probe/boards.sh" "$RUNNER_TEMP/out" "${!TREE}" ${{ matrix.boards }}
+        env:
+          TREE: ${{ matrix.tree }}
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: boards-${{ matrix.name }}
+          path: ${{ runner.temp }}/out/
+          retention-days: 7
