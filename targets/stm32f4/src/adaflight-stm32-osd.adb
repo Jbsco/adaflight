@@ -839,7 +839,6 @@ package body Adaflight.STM32.OSD is
 
    function Visual_Beeper return Boolean is (Visual_Beeper_On);
    function Waypoint_Capture return Adaflight.Flight_Plan_Capture.Capture is (Capture);
-   function Armed_Time_Us return Unsigned_32 is (Task_Data.Stats.Armed_Time_Us);
 
    --  Follow-up of a rendered warnings line. A visual beeper mark shows once.
    --  Reading the capture message clears it once expired.
