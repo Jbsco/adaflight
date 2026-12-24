@@ -19401,3 +19401,22 @@ board copies channels only while an active element shows them.
 A host image writes the code of each character on its analog display to a second file, since bar and cursor symbols
 have no letter. Host smoke flies two configurations and reads each element above from that file. Controller vectors
 compare the anti gravity rule just below, at and just above its level, and after each controller step.
+
+## D1046. Statistics page after flight (2026-12-24)
+
+The statistics page after a flight lacked most of its lines, since no board gave that page their inputs. A host image
+with an analog display showed `ON TIME 00:00`, `TOTAL ARM 00:00` and `FLIGHT DISTANCE 0.` after a flight of 66 m. It
+showed no line for date, current, used charge, used energy, flight log or noise peak.
+
+`OSD_Task` now gives that page both timers and the date when it draws it. A board reads flown distance, log device and
+dynamic notch on that step alone, in a procedure of its own. A log device without room for a log counts as not working.
+
+The dynamic notch keeps its highest center frequency only above 20 percent throttle. Boards passed it a throttle of
+zero, so that peak never moved. They pass the throttle of their last receiver pass now, and the peak starts again at
+each arming.
+
+The page's date has the format of the date element's variant. On Betaflight's page it has the format of whichever
+element was drawn last (F396).
+
+Display task vectors draw the page with every date format and a new date before each draw, and gyro vectors reset that
+peak. Host smoke flies with a flash chip and with an SD card, and reads the page's lines after landing.
