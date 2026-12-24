@@ -1,47 +1,147 @@
 name: Vector Checks
+run-name: Checks of display profile with menu step
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+env:
+  MAIN: 1eeb4634d6db6d7e3d4bca08406fbd261c87c767
+  PROFILE: 7ad3263e6bab6b320e6a948973b397a0d21be522
+  STEPS: 2b435397834e1555c23247a509c96e29c89ae26a
+
 jobs:
-  test:
+  host:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        edits:
+          - none board-1 board-2 board-3
+          - none board-4 board-5 board-6
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Cache Alire
-        uses: actions/cache@v4
+        with:
+          submodules: true
+          fetch-depth: 8
+      - name: Install Alire
+        uses: alire-project/setup-alire@v3
+        with:
+          version: 2.1.1
+      - name: Run the group
+        run: |
+          cp -r probe "$RUNNER_TEMP/probe"
+          git checkout -q --detach "$PROFILE"
+          (cd targets/host && alr -n toolchain --select gnat_native)
+          bash "$RUNNER_TEMP/probe/groups.sh" "$RUNNER_TEMP/probe" "$RUNNER_TEMP/out" "${{ matrix.edits }}" display_profile_checks
+  vectors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        edits:
+          - none profile-1 profile-2 profile-3 profile-4 profile-5
+          - none profile-6 profile-8 profile-9 profile-10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 8
+      - name: Install Alire
+        uses: alire-project/setup-alire@v3
+        with:
+          version: 2.1.1
+      - name: Check the vectors
+        run: |
+          cp -r probe "$RUNNER_TEMP/probe"
+          git checkout -q --detach "$PROFILE"
+          (cd tests && alr -n toolchain --select gnat_native)
+          bash "$RUNNER_TEMP/probe/vectors.sh" "$RUNNER_TEMP/probe" "$RUNNER_TEMP/out" ${{ matrix.edits }}
+  boards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: before-f7, tree: STEPS, boards: stm32f7/HOBBYWING_XROTORF7CONV stm32f7/JHEF722HD stm32f7/SPEDIXF722}
+          - {name: after-f7, tree: PROFILE, boards: stm32f7/HOBBYWING_XROTORF7CONV stm32f7/JHEF722HD stm32f7/SPEDIXF722}
+          - {name: before-f4, tree: STEPS, boards: stm32f4/OMNIBUSF4 stm32f4/GEPRCF411 stm32f4/MATEKF411RX}
+          - {name: after-f4, tree: PROFILE, boards: stm32f4/OMNIBUSF4 stm32f4/GEPRCF411 stm32f4/MATEKF411RX}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 8
+      - name: Restore Alire
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.config/alire
             ~/.cache/alire
             ~/.local/share/alire
-          key: alire-test-${{ runner.os }}-${{ hashFiles('core/alire.toml', 'tests/alire.toml') }}
-          restore-keys: alire-test-${{ runner.os }}-
-
+          key: alire-target-${{ runner.os }}-${{ hashFiles('targets/stm32f4/alire.toml', 'targets/host/alire.toml', 'core/alire.toml') }}
+          restore-keys: alire-target-${{ runner.os }}-
       - name: Install Alire
         uses: alire-project/setup-alire@v3
         with:
           version: 2.1.1
-
-      - name: Select GNAT toolchain
+      - name: Build the boards
         run: |
-          cd tests
-          alr -n toolchain --select gnat_native
-
-      - name: Run vector checks
+          cp -r probe "$RUNNER_TEMP/probe"
+          bash "$RUNNER_TEMP/probe/boards.sh" "$RUNNER_TEMP/out" "${!TREE}" ${{ matrix.boards }}
+        env:
+          TREE: ${{ matrix.tree }}
+  proofs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: task, tree: PROFILE, units: adaflight-osd_task.adb adaflight-adjustments.adb}
+          - {name: config, tree: PROFILE, units: adaflight-config_runtime.adb adaflight-config_fix.adb}
+          - {name: messages, tree: PROFILE, units: adaflight-msp_osd_out.adb adaflight-msp_views.adb adaflight-msp_receiver_in.adb adaflight-msp_receiver_out.adb adaflight-pid_audio.adb adaflight-serial_feature_map.adb}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 8
+      - name: Restore Alire
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.config/alire
+            ~/.cache/alire
+            ~/.local/share/alire
+          key: alire-prove-${{ runner.os }}-${{ hashFiles('core/alire.toml') }}
+          restore-keys: alire-prove-${{ runner.os }}-
+      - name: Install Alire
+        uses: alire-project/setup-alire@v3
+        with:
+          version: 2.1.1
+      - name: Prove the units
         run: |
           set -o pipefail
-          bash test.do 2>&1 | tee test-output.log
-          grep -q "all cases within tolerance" test-output.log
-
-      - name: Run vector checks on release cores
-        run: |
-          set -o pipefail
-          CORE=release bash test.do 2>&1 | tee release-output.log
-          [ "$(grep -c "all cases within tolerance" release-output.log)" = 3 ]
+          git checkout -q --detach "${!TREE}"
+          for f in prove.do tools/gnatprove.sh tools/prover-group.c tools/memory-log.py; do
+            git show "$MAIN:$f" > "$f"
+          done
+          (cd core && alr -n toolchain --select gnat_native && alr -n update && { alr -n build --stop-after=post-fetch || true; })
+          python3 tools/memory-log.py 120 &
+          trap "kill $!" EXIT
+          PROVE_UNITS="${{ matrix.units }}" bash prove.do 2>&1 | tee prove-output.log
+          grep -q "core 100% proved" prove-output.log
+          grep -q "(0 pragma Assume, 0 justified" prove-output.log
+        env:
+          TREE: ${{ matrix.tree }}
+          PROVE_JOBS: 4
+          PROVE_SWITCHES: --timeout=900
