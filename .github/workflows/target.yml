@@ -112,13 +112,13 @@ jobs:
       - name: Build the AT32F435 bring-up image
         run: CRATE=at32f4 BOARD=BETAFPVF435 bash target.do
 
-  # The host smoke's five parts, each on a runner of its own.
+  # The host smoke's four parts, each on a runner of its own.
   host:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5]
+        part: [1, 2, 3, 4]
     steps:
       - name: Checkout
         uses: actions/checkout@v4

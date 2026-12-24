@@ -2,7 +2,7 @@
 """Checks a wing build of the host image without the flight plan over its UART1 TCP port: the MSP box ids offer
 launch and leave out launch control, the flight plan's boxes and the altitude and position holds, the build options
 list the wing, and the command line has the wing's launch settings and TPA limits without the multirotor rescue
-settings.
+settings. Arming starts the modelled airspeed from rest.
 
 usage: host-wing-check.py <host image>"""
 import importlib.util
@@ -14,6 +14,59 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("host_smoke", os.path.join(HERE, "host-smoke.py"))
 hs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hs)
+
+
+def airspeed_checks(image, work) -> None:
+    """A flying wing's modelled airspeed over the simulator link: full throttle builds it up, a disarm leaves it, and
+    arming starts from rest. The link feeds a level craft and the host reads no battery voltage, so the build's board
+    alignment and the model's scaling by battery voltage are taken out first."""
+    store = os.path.join(work, "airspeed.bin")
+    sim_link = {"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1"}
+    proc, sock = hs.start(image, store, extra=sim_link)
+    try:
+        hs.time.sleep(2.5)
+        sock.sendall(b"#")
+        hs.read_all(sock, 0.8)
+        for line in ("set rx_uart = UART3", "aux 0 0 0 1700 2100 0 0", "mixer FLYING_WING", "set align_board_roll = 0",
+                     "set align_board_pitch = 0", "set align_board_yaw = 0", "set tpa_speed_max_voltage = 0",
+                     "set debug_mode = TPA"):
+            text = hs.cli(sock, line)
+        hs.check("wing checks have the TPA debug values", "debug_mode set to TPA" in text, text[-120:])
+        hs.cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        hs.stop(proc)
+        sock.close()
+    proc, sock = hs.start(image, store, extra=sim_link)
+    receiver, feed = hs.Receiver(), hs.RateFeed()
+    receiver.start()
+    feed.start()
+
+    def airspeed():
+        values = hs.debug_values(sock)
+        return values[4] if values else 0
+
+    def arm():
+        hs.arming_free(sock)
+        receiver.channels[4] = 1811
+        return hs.arm_flag(sock)[0]
+    try:
+        armed = arm()
+        receiver.channels[2] = 1811
+        flying, speed = hs.until(airspeed, lambda v: v >= 100, wait=15.0)
+        receiver.channels[2] = receiver.channels[4] = 172
+        hs.time.sleep(0.6)
+        left = airspeed()
+        again = arm()
+        rest, last = hs.until(airspeed, lambda v: v <= 5, wait=1.5)
+        hs.check("wing's modelled airspeed builds up at full throttle", armed and flying and left >= 60,
+                 repr((armed, speed, left)))
+        hs.check("arming starts the modelled airspeed from rest", left >= 60 and again and rest, repr((again, last)))
+    finally:
+        receiver.stop.set()
+        feed.stop.set()
+        hs.stop(proc)
+        sock.close()
 
 
 def main() -> int:
@@ -56,6 +109,7 @@ def main() -> int:
         finally:
             hs.stop(proc)
             sock.close()
+        airspeed_checks(sys.argv[1], work)
     print("host-wing-check: failures", len(hs.failures))
     return 1 if hs.failures else 0
 
