@@ -1676,6 +1676,11 @@ procedure Vector_Check is
       Update (Step_State, Step_Runtime, Step_Profile, Inp);
       Adaflight.PID_Debug.Record_Loop (PID_Debug, Step_State, Step_Runtime, Inp, PID_Debug_Axis);
       Expect_Float ("iterm_accelerator", Step_State.Iterm_Accelerator);
+      Record_Int ("pidstep.anti_gravity_active",
+                  Boolean'Pos (Inp.Anti_Gravity_Enabled
+                               and then Flt (19) * Float (Step_Profile.Anti_Gravity_Gain) * 0.34
+                                        > Step_Runtime.Anti_Gravity_Osd_Cutoff),
+                  Boolean'Pos (Anti_Gravity_Active (Step_State, Step_Runtime)));
       for A in Adaflight.Axes.Axis loop
          Expect_Float ("p", Step_State.Data (A).P); Expect_Float ("i", Step_State.Data (A).I);
          Expect_Float ("d", Step_State.Data (A).D); Expect_Float ("f", Step_State.Data (A).F);
@@ -1786,6 +1791,16 @@ procedure Vector_Check is
                         To_Bits (Adaflight.PID_Controller.Apply_Thrust_Linearization (R, Flt (3))));
          Record_Result ("pidtl.compensate", Bits (6),
                         To_Bits (Adaflight.PID_Controller.Compensate_Thrust_Linearization (R, Flt (4))));
+      elsif Name = "pidag" then
+         declare
+            Controller : Adaflight.PID_Controller.State;
+         begin
+            Configure (R, P, Profile_Loop_Times (Index), Has_Acc => False,
+                       Serial_Rx_Is_CRSF => Profile_CRSF (Index));
+            Controller.Taps.Iterm_Accelerator := Flt (3);
+            Record_Int ("pidag.active", Int (4),
+                        Boolean'Pos (Adaflight.PID_Controller.Anti_Gravity_Active (Controller, R)));
+         end;
       else
          Put_Line ("unknown pidthr case " & Name);
          Failures := Failures + 1;
