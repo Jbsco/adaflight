@@ -239,6 +239,13 @@ package body Adaflight.STM32.Motors is
 
    function Telemetry_On return Boolean is (Bidir);
 
+   --  The host's replies come with no interrupt.
+   procedure Direction_Change (Began, Ended : out Interfaces.Unsigned_32) is
+   begin
+      Began := 0;
+      Ended := 0;
+   end Direction_Change;
+
    procedure Captures (C : out Adaflight.DShot.Captures; Stamp_Us : out Interfaces.Unsigned_32) is
    begin
       C := Captured;

@@ -70,11 +70,24 @@ package body Adaflight.RC_Command with SPARK_Mode is
       S.Taps.FF_Rate_Hz := S.Smoothed_Rate_Hz;
    end Update_Feedforward_Filters;
 
-   ----------
-   -- Init --
-   ----------
+   ----------------------
+   -- Set_Stick_Scales --
+   ----------------------
 
-   procedure Init (S : out State; C : Config; R : Runtime) is
+   procedure Set_Stick_Scales (S : in out State; C : Config) is
+   begin
+      S.Command_Divider := 500.0 - Float (C.Controls.Deadband);
+      S.Yaw_Divider := 500.0 - Float (C.Controls.Yaw_Deadband);
+      for A in Axis loop
+         S.Max_Rate (A) := Adaflight.Rates.Apply (C.Rates, A, 1.0, 1.0);
+      end loop;
+   end Set_Stick_Scales;
+
+   ------------
+   -- Reload --
+   ------------
+
+   procedure Reload (S : in out State; C : Config; R : Runtime) is
       Thr_Mid   : constant Unit_Interval := Float (C.Rates.Throttle_Mid) / 100.0;
       Expo      : constant Unit_Interval := Float (C.Rates.Throttle_Expo) / 100.0;
       Thr_Hover : constant Unit_Interval := Float (C.Rates.Throttle_Hover) / 100.0;
@@ -83,9 +96,7 @@ package body Adaflight.RC_Command with SPARK_Mode is
       CP2X : constant Unit_Interval := (1.0 + Thr_Mid) * 0.5;
       CP2Y : constant Float := 1.0 + ((Thr_Hover - 1.0) * 0.5 * (1.0 + Expo));
    begin
-      S := (others => <>);
-      S.Command_Divider := 500.0 - Float (C.Controls.Deadband);
-      S.Yaw_Divider := 500.0 - Float (C.Controls.Yaw_Deadband);
+      Set_Stick_Scales (S, C);
       for I in Table_Index loop
          declare
             X : constant Unit_Interval := Float (I) / Float (Throttle_Points - 1);
@@ -102,15 +113,27 @@ package body Adaflight.RC_Command with SPARK_Mode is
       S.Auto_Throttle_Factor := 1.5 / (1.0 + (Float (C.Receiver.Auto_Factor_Throttle) / 10.0));
       S.Setpoint_Cutoff_Hz := C.Receiver.Setpoint_Cutoff;
       S.Throttle_Cutoff_Hz := C.Receiver.Throttle_Cutoff;
+      S.Taps.Cutoffs_Set := False;
       Update_Feedforward_Filters (S, R);
       S.Averaging := Averaging_Count (Adaflight.PID_Profile.Feedforward_Averaging'Pos (R.Feedforward_Average));
       PT1_Init (S.Yaw_Hold_Filter, 0.0);
       for A in Axis loop
-         S.Max_Rate (A) := Adaflight.Rates.Apply (C.Rates, A, 1.0, 1.0);
          if S.Averaging > 0 then
             Moving_Average_Init (S.Averages (A), S.Averaging + 1);
          end if;
       end loop;
+      S.Feedforward_Raw := (others => 0.0);
+      S.Feedforward_Smoothed := (others => 0.0);
+   end Reload;
+
+   ----------
+   -- Init --
+   ----------
+
+   procedure Init (S : out State; C : Config; R : Runtime) is
+   begin
+      S := (others => <>);
+      Reload (S, C, R);
    end Init;
 
    -------------------------

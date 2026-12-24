@@ -39,3 +39,9 @@ jobs:
           set -o pipefail
           bash test.do 2>&1 | tee test-output.log
           grep -q "all cases within tolerance" test-output.log
+
+      - name: Run vector checks on release cores
+        run: |
+          set -o pipefail
+          CORE=release bash test.do 2>&1 | tee release-output.log
+          [ "$(grep -c "all cases within tolerance" release-output.log)" = 3 ]
