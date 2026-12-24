@@ -868,7 +868,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
       3 => (Pitch_Channel, Roll_Channel, Throttle_Channel, Yaw_Channel),
       4 => (Throttle_Channel, Roll_Channel, Pitch_Channel, Yaw_Channel));
 
-   procedure Write_Char (O : in out Output; Inp : Inputs; X, Y : Integer; Char : Character)
+   procedure Write_Char (O : in out Output; Blinks : Boolean; X, Y : Integer; Char : Character)
      with Global => null,
           Pre    => O.Written < Max_Writes,
           Post   => O.Written = O.Written'Old + 1
@@ -876,7 +876,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    begin
       O.Written := O.Written + 1;
       O.Writes (O.Written) := (X => Unsigned_8 (X mod 256), Y => Unsigned_8 (Y mod 256),
-                               Attr => (if Inp.Item_Blinks then Blink_Attribute else 0), Char => Char);
+                               Attr => (if Blinks then Blink_Attribute else 0), Char => Char);
    end Write_Char;
 
    procedure Horizon_Element (S : in out State; C : Settings; Inp : Inputs; O : in out Output)
@@ -1041,7 +1041,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
       end;
    end VTX_Element;
 
-   procedure Sidebars_Background (S : in out State; Inp : Inputs; Pos_X, Pos_Y : Unsigned_8; O : in out Output)
+   procedure Sidebars_Background (S : in out State; Blinks : Boolean; Pos_X, Pos_Y : Unsigned_8; O : in out Output)
      with Global => null,
           Pre    => O.Written = 0
    is
@@ -1049,12 +1049,12 @@ package body Adaflight.OSD_Render with SPARK_Mode is
       Y : constant Integer := Integer (Pos_Y);
    begin
       if S.Sidebar_Level then
-         Write_Char (O, Inp, X - Sidebar_Width + 1, Y, Symbol_AH_Left);
-         Write_Char (O, Inp, X + Sidebar_Width - 1, Y, Symbol_AH_Right);
+         Write_Char (O, Blinks, X - Sidebar_Width + 1, Y, Symbol_AH_Left);
+         Write_Char (O, Blinks, X + Sidebar_Width - 1, Y, Symbol_AH_Right);
          S.Sidebar_Level := False;
       else
-         Write_Char (O, Inp, X - Sidebar_Width, Y + S.Sidebar_Y, Symbol_AH_Decoration);
-         Write_Char (O, Inp, X + Sidebar_Width, Y + S.Sidebar_Y, Symbol_AH_Decoration);
+         Write_Char (O, Blinks, X - Sidebar_Width, Y + S.Sidebar_Y, Symbol_AH_Decoration);
+         Write_Char (O, Blinks, X + Sidebar_Width, Y + S.Sidebar_Y, Symbol_AH_Decoration);
          if S.Sidebar_Y = Sidebar_Height then
             S.Sidebar_Y := -Sidebar_Height;
             S.Sidebar_Level := True;
@@ -1068,7 +1068,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    end Sidebars_Background;
 
    procedure Frame_Background
-     (S : in out State; C : Settings; Inp : Inputs; Pos_X, Pos_Y : Unsigned_8; O : in out Output)
+     (S : in out State; C : Settings; Blinks : Boolean; Pos_X, Pos_Y : Unsigned_8; O : in out Output)
      with Global => null,
           Pre    => O.Written = 0
    is
@@ -1083,8 +1083,8 @@ package body Adaflight.OSD_Render with SPARK_Mode is
          O.Rendered := False;
       end if;
       if S.Frame_Phase = Middle then
-         Write_Char (O, Inp, X, Y + Integer (S.Frame_Row), Symbol_Overlay_Vertical);
-         Write_Char (O, Inp, X + Integer (Width) - 1, Y + Integer (S.Frame_Row), Symbol_Overlay_Vertical);
+         Write_Char (O, Blinks, X, Y + Integer (S.Frame_Row), Symbol_Overlay_Vertical);
+         Write_Char (O, Blinks, X + Integer (Width) - 1, Y + Integer (S.Frame_Row), Symbol_Overlay_Vertical);
          O.Draw := False;
          O.Wrote := False;
          S.Frame_Row := S.Frame_Row + 1;
@@ -1435,16 +1435,29 @@ package body Adaflight.OSD_Render with SPARK_Mode is
       O.Rendered := Row.Rendered;
    end Render_Nav_Map;
 
-   procedure Render_Background (I : Item; S : in out State; C : Settings; Inp : Inputs; Pos_X, Pos_Y : Unsigned_8;
-                                O : out Output) is
+   function To_Name (Craft : Craft_Name_Buffer) return Name is
+      N : Name;
+   begin
+      for K in 1 .. Max_Name loop
+         exit when Craft (K) = Character'Val (0);
+         pragma Loop_Invariant (N.Length = K - 1);
+         N.Data (K) := Craft (K);
+         N.Length := K;
+      end loop;
+      return N;
+   end To_Name;
+
+   procedure Render_Background
+     (I : Item; S : in out State; C : Settings; Inp : Inputs; Craft : Craft_Name_Buffer; Blinks : Boolean;
+      Pos_X, Pos_Y : Unsigned_8; O : out Output) is
    begin
       O := (others => <>);
       case I is
          when Craft_Name =>
-            if Inp.Craft_Name.Length = 0 then
+            if Craft (Craft'First) = Character'Val (0) then
                Append_String (O.Line, "CRAFT_NAME");
             else
-               Append_Name (O, Inp.Craft_Name, True);
+               Append_Name (O, To_Name (Craft), True);
             end if;
          when Pilot_Name =>
             if Inp.Pilot_Name.Length = 0 then
@@ -1453,9 +1466,9 @@ package body Adaflight.OSD_Render with SPARK_Mode is
                Append_Name (O, Inp.Pilot_Name, True);
             end if;
          when Horizon_Sidebars =>
-            Sidebars_Background (S, Inp, Pos_X, Pos_Y, O);
+            Sidebars_Background (S, Blinks, Pos_X, Pos_Y, O);
          when Camera_Frame =>
-            Frame_Background (S, C, Inp, Pos_X, Pos_Y, O);
+            Frame_Background (S, C, Blinks, Pos_X, Pos_Y, O);
          when Stick_Overlay_Left | Stick_Overlay_Right =>
             Overlay_Background (S, O);
          when others =>
