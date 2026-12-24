@@ -56,6 +56,8 @@ package Adaflight.STM32.DShot_Output is
    function Frequencies return Adaflight.DShot.Frequencies;
    function Min_Frequency return Float;
    function Rpm_Average return Adaflight.DShot.Rpm_Value;
+   function Rpm (M : Adaflight.DShot.Motor_Index) return Adaflight.DShot.Rpm_Value;
+   function Motor (M : Adaflight.DShot.Motor_Index) return Adaflight.DShot.Motor_Telemetry;
    function Erpm (M : Adaflight.DShot.Motor_Index) return Interfaces.Unsigned_16;
    function Telemetry_Active return Boolean;
    --  Every reply, count and saved edge forgotten, as arming clears them.

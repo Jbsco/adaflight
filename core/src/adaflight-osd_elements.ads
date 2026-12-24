@@ -197,8 +197,4 @@ package Adaflight.OSD_Elements with SPARK_Mode is
      (for some K in 1 .. A.Count =>
         A.Items (K) in Artificial_Horizon | Pitch_Angle | Roll_Angle | G_Force | Flip_Arrow | Up_Down_Reference);
 
-   --  Whether an active element shows receiver channels.
-   function Need_Channels (A : Active_List) return Boolean is
-     (for some K in 1 .. A.Count => A.Items (K) in Stick_Overlay_Left | Stick_Overlay_Right | RC_Channels);
-
 end Adaflight.OSD_Elements;
