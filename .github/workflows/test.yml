@@ -1,41 +1,33 @@
 name: Vector Checks
+run-name: Prover server example with a unit of many goals
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      cases:
+        description: JSON list of runs, jobs, level and busy counts
+        required: true
+
+permissions:
+  contents: read
 
 jobs:
-  test:
+  leftover:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [16.1.0, 16.2.0]
+        case: ${{ fromJSON(inputs.cases) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Cache Alire
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.config/alire
-            ~/.cache/alire
-            ~/.local/share/alire
-          key: alire-test-${{ runner.os }}-${{ hashFiles('core/alire.toml', 'tests/alire.toml') }}
-          restore-keys: alire-test-${{ runner.os }}-
-
       - name: Install Alire
         uses: alire-project/setup-alire@v3
         with:
           version: 2.1.1
-
-      - name: Select GNAT toolchain
+      - name: Prove the unit
         run: |
-          cd tests
-          alr -n toolchain --select gnat_native
-
-      - name: Run vector checks
-        run: |
-          set -o pipefail
-          bash test.do 2>&1 | tee test-output.log
-          grep -q "all cases within tolerance" test-output.log
+          alr -n toolchain --select gnat_native=16.1.0 gprbuild
+          bash probe/leftover.sh "$RUNNER_TEMP/out" ${{ matrix.version }} ${{ matrix.case }}

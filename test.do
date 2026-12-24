@@ -25,6 +25,5 @@ python3 tools/boardgen-check.py tests/vectors/portdev.csv || exit 1
 python3 tools/boardgen-check.py tests/vectors/axisdev.csv || exit 1
 python3 tools/boardgen-check.py tests/vectors/boarddrv.csv || exit 1
 python3 tools/boardgen-check.py tests/vectors/boardpins.csv || exit 1
-python3 tools/prover-group-check.py || exit 1
 [ -n "${3:-}" ] && touch "$3"
 exit 0

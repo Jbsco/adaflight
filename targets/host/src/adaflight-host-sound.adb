@@ -1,14 +1,28 @@
---  The host's beeper: no pin, and each change of its state as a line in the
---  file the environment variable ADAFLIGHT_BEEPER_LOG names: the time in
---  milliseconds, then one for on or zero for off. Nothing is written without
---  the variable.
+--  The host's beeper: no pin, a frequency's timer channel taken through the
+--  pin map's owners as on the board, and each change of its state as a line
+--  in the file the environment variable ADAFLIGHT_BEEPER_LOG names: the time
+--  in milliseconds, then one for on or zero for off. Nothing is written
+--  without the variable.
 with Ada.Environment_Variables;
 with Ada.Text_IO;
+with Interfaces;
+with Adaflight.CLI_Resources;
 with Adaflight.STM32.Time;
+with Adaflight.STM32.Timers;
 package body Adaflight.STM32.Sound is
    Is_On : Boolean := False;
 
-   procedure Init (P : Pin; Frequency : Interfaces.Unsigned_16; Inverted, Open_Drain : Boolean) is null;
+   procedure Init (C : Adaflight.Config_Groups.Configuration) is
+      use type Interfaces.Unsigned_16;
+      Unused_Entry : Adaflight.STM32.Timers.Timer_Entry;
+      Unused_Slot  : Natural;
+      Unused_Found : Boolean;
+   begin
+      if C.Beeper_Dev_Config.Frequency /= 0 then
+         Adaflight.STM32.Timers.Allocate
+           (C.Beeper_Dev_Config.Io_Tag, Adaflight.CLI_Resources.Beeper, Unused_Entry, Unused_Slot, Unused_Found);
+      end if;
+   end Init;
 
    procedure Set (On : Boolean) is
       File : Ada.Text_IO.File_Type;
