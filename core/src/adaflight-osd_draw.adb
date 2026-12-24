@@ -93,7 +93,7 @@ package body Adaflight.OSD_Draw with SPARK_Mode is
       S : in out Adaflight.OSD_Render.State; WS : in out Adaflight.OSD_Warnings.State; X : Context;
       Craft : in out Adaflight.OSD_Render.Craft_Name_Buffer; O : in out Ops; Rendered : out Boolean)
      with Global => null,
-          Pre    => Context_Valid (X) and then S.ESC_Motor < Unsigned_8 (X.Inputs.Motors),
+          Pre    => Context_Valid (X) and then S.ESC_Motor < Unsigned_8 (X.Inputs.Motors.Count),
           Post   => Cy.Active_Number = Cy.Active_Number'Old
    is
       R        : Adaflight.OSD_Render.Output;

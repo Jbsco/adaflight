@@ -80,9 +80,9 @@ package Adaflight.OSD_Draw with SPARK_Mode is
    end record;
 
    function Context_Valid (X : Context) return Boolean is
-     (X.Inputs.Min_Cell /= X.Inputs.Max_Cell and then X.Inputs.Date.Month in 1 .. 12
-      and then Interfaces.Integer_32 (Float'Truncation (X.Inputs.Output_High))
-               > Interfaces.Integer_32 (Float'Truncation (X.Inputs.Output_Low)));
+     (X.Inputs.Min_Cell /= X.Inputs.Max_Cell and then X.Inputs.Time.Date.Month in 1 .. 12
+      and then Interfaces.Integer_32 (Float'Truncation (X.Inputs.Motors.Output_High))
+               > Interfaces.Integer_32 (Float'Truncation (X.Inputs.Motors.Output_Low)));
 
    --  The elements with a foreground: the rendered ones, the warnings and
    --  the system elements.
@@ -102,7 +102,7 @@ package Adaflight.OSD_Draw with SPARK_Mode is
       B : in out Adaflight.OSD_Elements.Blink; Device_Blink : Boolean; S : in out Adaflight.OSD_Render.State;
       WS : in out Adaflight.OSD_Warnings.State; X : Context; Craft : in out Adaflight.OSD_Render.Craft_Name_Buffer;
       More : out Boolean; O : in out Ops)
-     with Pre => Context_Valid (X) and then S.ESC_Motor < Unsigned_8 (X.Inputs.Motors);
+     with Pre => Context_Valid (X) and then S.ESC_Motor < Unsigned_8 (X.Inputs.Motors.Count);
 
    --  The pending write: the background's, then the foreground's on the
    --  next call; true while the foreground still waits.
