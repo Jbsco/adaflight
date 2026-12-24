@@ -49,9 +49,9 @@ package body Adaflight.Command_Line.Terminal with SPARK_Mode is
       Close (T, Changes);
    end Leave;
 
-   --  A typed character: a line end runs the line and prompts unless that
-   --  line ends the session, a printable character past the leading spaces
-   --  joins the line and echoes.
+   --  A typed character: a line end runs the line and asks for a prompt
+   --  unless that line ends the session, a printable character past the
+   --  leading spaces joins the line and echoes.
    procedure Character_In
      (T       : in out Session;
       Into    : in out Output;
@@ -79,9 +79,7 @@ package body Adaflight.Command_Line.Terminal with SPARK_Mode is
             return;
          end if;
          Clear (T);
-         if T.Interactive then
-            Prompt (Into);
-         end if;
+         Changes.Prompt := T.Interactive;
       elsif T.Length < Buffer_Size - 1 and then Ch in ' ' .. '~' then
          if T.Length = 0 and then Ch = ' ' then
             return;
@@ -216,7 +214,6 @@ package body Adaflight.Command_Line.Terminal with SPARK_Mode is
                if Ch = ASCII.HT or else Ch = '?' then
                   Complete (T, Into);
                elsif T.Length = 0 and then Ch = ASCII.EOT then
-                  Emit (Into, Line_End & "Rebooting");
                   Changes.Reboot := True;
                   Close (T, Changes);
                elsif Ch = ASCII.FF then

@@ -34642,6 +34642,7 @@ procedure Vector_Check is
                      Next := Next + Consumed;
                      CLI_Term_Saves := CLI_Term_Saves + Boolean'Pos (CLI_Changes.Save);
                      Note_CLI_Effects;
+                     CLI.Put_Line_End (CLI_Reply, CLI_Changes);
                   end loop;
                   CLI_Term_Left := Input'Last + 1 - Next;
                end;
@@ -34913,6 +34914,7 @@ procedure Vector_Check is
                CLI.Process_Line
                  (CLI_Reply, CLI_Config, Command, Ports, CLI_Env, False, CLI_Board, CLI_Sched, CLI_Changes);
                Note_CLI_Effects;
+               CLI.Put_Line_End (CLI_Reply, CLI_Changes);
             end if;
          end;
       elsif Str (1) = "clo" then
