@@ -18558,6 +18558,65 @@ On a Mini Magnum 2 (OMNIBUSF4) with `pid_process_denom` 1, gyro, filter and PID 
 second, 7,812 to 7,880 before. Code past sector 0 grows by 360 bytes, from 764,780 to 765,140. That image's interrupt
 stack needs 1,344 of 2,048 bytes, as before.
 
+## D1012. Gyro reads by DMA on STM32F405 and STM32F446 (2026-12-23)
+
+STM32F405 and STM32F446 boards now read a gyro by DMA where its driver asks for that, its SPI bus has both streams and
+no other device, and its data ready line works. A data ready interrupt starts a read of accelerometer, temperature and
+gyro registers. Its gyro task takes that finished read, where it sent a register address and waited for each byte
+before. Accelerometer readings come from that same read.
+
+`Adaflight.STM32.SPI.Streams` sets a bus's two streams up once. A read's start sets its receive stream, lowers its
+select pin, then starts its transmit stream, whose bytes start the bus clock.
+
+A gyro task that finds a read under way waits for it, 50 µs at most. A read of 15 bytes takes 6 µs at 21 MHz and 23 µs
+at 5.25 MHz, the fastest and slowest bus clocks of these gyros. A read past 50 µs is given up, its bytes are dropped,
+and that gyro is polled until the next start. That limit is judged before a read's state is looked at, so a read that
+ended while interrupt handlers ran is taken. A data ready interrupt that comes while a read runs starts none.
+
+A read that its gyro task did not collect leaves its select pin low. Its next data ready interrupt raises that pin and
+starts a read at once. On a Mini Magnum 2, an MPU6000 gave fresh samples with every read begun this way. A BMI270 asks
+for 2 µs with its select pin high after a read, and that interrupt waits for them. No other gyro's data sheet read for
+this names such a time.
+
+A gyro task that finds no read begun in eight runs in a row takes its data ready line as stopped. That gyro then
+counts as one without interrupts and is polled until the next start. A working line starts a read for each run.
+Betaflight goes on with a gyro's last sample while its line is stopped.
+
+Gyro tasks follow data ready by one read's duration. The first DMA read measures that duration, with any interrupt
+that preempts it.
+
+A gyro that shares its bus stays polled: a flash chip's or OSD chip's polled transfer cannot run while a stream does.
+Each bus now counts its devices for this. A gyro position with no chip on it does not count, and two chips on one bus
+do.
+
+LSM6DSO and ICM456xx drivers never ask for DMA, and BMI270's does not with its experimental filter. A gyro with no
+data ready line stays polled. So does a gyro on SPI1 while bit-banged DShot runs, since that takes DMA2 alone on
+STM32F4. LSM6DSV16X family gyros latch each finished read in the gyro task.
+
+SPI hardware access is outside SPARK. Gyro register decoding, proved before, takes DMA buffers through that same
+interface.
+
+On a Mini Magnum 2 (OMNIBUSF4, MPU6000) at 7,974 to 7,981 loops per second, gyro task mean time drops from 15.9 to 9.4
+µs and PID task mean time rises from 50.9 to 53.0 µs. Gyro, filter and PID tasks together drop from 89.6 to 85.2 µs
+per gyro sample. On that board a data ready interrupt lands in the PID task, and it now starts a read as well: 335
+more cycles by that board's cycle counter, 2.0 µs.
+
+That board's accelerometer task ran 112 to 191 times per second and now runs 778 to 949 times. Its attitude task ran
+29 to 39 times and now runs 78 to 89 times.
+
+Under Renode (D1037), OMNIBUSF4's gyro, filter and PID tasks run 783, 2,432 and 4,119 instructions per run against
+802, 2,432 and 4,127. An interrupt runs 169 on average against 53, since a data ready interrupt now starts a read.
+Each gyro sample costs 4,250 instructions against 4,142, 191 of them in interrupts against 60, and its budget rises
+from 4,270 to 4,380. A polled byte costs almost no instructions there, so these counts leave out the wait that a gyro
+task no longer has.
+
+Code past sector 0 grows by 1,664 bytes, from 765,140 to 766,804.
+
+That bench joins SPI1's receive requests to DMA2 stream 0, and its gyro model counts each read of accelerometer,
+temperature and gyro registers in one transfer: 4,000 over 4,000 gyro task runs. Samples follow a changed register
+within 1 ms. With receive requests cut while reads ran, and with data ready stopped, that gyro went on by polled reads
+with fresh values.
+
 ## D1017. Large temporary records off main stack (2026-12-23)
 
 An STM32F405 image keeps 36 KB of its 128 KB main RAM for one stack. Few procedures need that much: those with a copy

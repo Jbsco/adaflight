@@ -13,9 +13,10 @@ package Adaflight.STM32.SPI is
    procedure Init (B : Bus; SCK, SDI, SDO : Pin);
    --  Whether the bus was started.
    function Started (B : Bus) return Boolean;
-   --  A device takes the bus, and whether one did.
+   --  A device takes the bus, how many did, and whether one did.
    procedure Register (B : Bus);
-   function Registered (B : Bus) return Boolean;
+   function Devices (B : Bus) return Natural;
+   function Registered (B : Bus) return Boolean is (Devices (B) > 0);
    --  The smallest power of two from 2 to 256 that brings the clock to Hz
    --  or below.
    function Divider (Hz : Interfaces.Unsigned_32) return Interfaces.Unsigned_16;

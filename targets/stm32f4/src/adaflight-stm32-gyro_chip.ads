@@ -13,7 +13,11 @@
 --  clock input where the board has one, and the other ICM426xx chips run
 --  from their own clock; the clock goes to the first gyro alone. A second
 --  gyro needs an SPI bus and a select pin from the board, and reads without
---  its data ready line where the board names none. The operations are the
+--  its data ready line where the board names none. A gyro alone on a bus
+--  with DMA streams is read by DMA from its data ready interrupt where its
+--  driver asks for that and its data ready line works, and the other gyros
+--  by polled transfers: the LSM6DSO and ICM456xx drivers never ask, and the
+--  BMI270's does not with the experimental filter. The operations are the
 --  board gyro unit's, which a board image passes on to these.
 with Interfaces;
 with Adaflight.Scheduler;

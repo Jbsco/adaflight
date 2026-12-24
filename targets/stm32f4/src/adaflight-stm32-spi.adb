@@ -31,14 +31,7 @@ package body Adaflight.STM32.SPI is
    end record;
 
    package Conversions is new System.Address_To_Access_Conversions (Registers);
-   Base : constant array (Bus) of System.Address :=
-     (SPI1 => System'To_Address (16#4001_3000#),
-      SPI2 => System'To_Address (16#4000_3800#),
-      SPI3 => System'To_Address (16#4000_3C00#),
-      SPI4 => System'To_Address (16#4001_3400#),
-      SPI5 => System'To_Address (16#4001_5000#),
-      SPI6 => System'To_Address (16#4001_5400#));
-   function Regs (B : Bus) return Conversions.Object_Pointer is (Conversions.To_Pointer (Base (B)));
+   function Regs (B : Bus) return Conversions.Object_Pointer is (Conversions.To_Pointer (Family.Base (B)));
 
    RCC_APB1RSTR : Unsigned_32
      with Volatile, Import, Address => System'To_Address (Adaflight.STM32.Memory.RCC_APB1_Reset);
@@ -63,8 +56,9 @@ package body Adaflight.STM32.SPI is
    Transmit_Empty     : constant Unsigned_32 := 2 ** 1;
    Busy               : constant Unsigned_32 := 2 ** 7;
 
+   type Device_Counts is array (Bus) of Natural range 0 .. 255 with Component_Size => 8;
    Running : array (Bus) of Boolean := (others => False);
-   Taken   : array (Bus) of Boolean := (others => False);
+   Taken   : Device_Counts := (others => 0);
 
    procedure Init (B : Bus; SCK, SDI, SDO : Pin) is
    begin
@@ -95,10 +89,10 @@ package body Adaflight.STM32.SPI is
 
    procedure Register (B : Bus) is
    begin
-      Taken (B) := True;
+      Taken (B) := Natural'Min (255, Taken (B) + 1);
    end Register;
 
-   function Registered (B : Bus) return Boolean is (Taken (B));
+   function Devices (B : Bus) return Natural is (Taken (B));
 
    function Divider (Hz : Unsigned_32) return Unsigned_16 is
       Wanted  : constant Unsigned_32 := Unsigned_32'Min (Hz, Family.Max_Hz);

@@ -403,6 +403,8 @@ def generate(config: Path, overrides: dict) -> str:
     out.append(f"   Board_Name      : constant String := \"{defines.get('BOARD_NAME', config.parent.name)}\";")
     out.append(f"   Manufacturer_ID : constant String := \"{defines.get('MANUFACTURER_ID', config.parent.parent.name)}\";")
     out.append(f"   MCU_Name        : constant String := \"{defines.get('FC_TARGET_MCU', '')}\";")
+    out.append("   --  Whether the MCU's SPI buses take DMA streams.")
+    out.append(f"   SPI_Streams     : constant Boolean := {defines.get('FC_TARGET_MCU') in ('STM32F405', 'STM32F446')};")
     out.append(f"   HSE_MHz         : constant := {int(defines.get('SYSTEM_HSE_MHZ', '8'))};")
     out.append(f"   Beeper_Inverted : constant Boolean := {'True' if 'BEEPER_INVERTED' in defines else 'False'};")
     out.append(f"   Beeper_PWM_Hz   : constant := {int(defines.get('BEEPER_PWM_HZ', '0'))};")
