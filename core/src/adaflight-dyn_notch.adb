@@ -84,6 +84,15 @@ package body Adaflight.Dyn_Notch with SPARK_Mode is
       end;
    end Init;
 
+   ----------------------
+   -- Reset_Max_Center --
+   ----------------------
+
+   procedure Reset_Max_Center (S : in out State) is
+   begin
+      S.Max_Center := 0;
+   end Reset_Max_Center;
+
    ----------
    -- Push --
    ----------

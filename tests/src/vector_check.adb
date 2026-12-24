@@ -2967,6 +2967,8 @@ procedure Vector_Check is
          Record_Int ("gyrocaldone.beeps", Int (19), Integer_64 (Gyro_Beeps));
          Record_Int ("gyrocaldone.resets", Int (20), Integer_64 (Gyro_Resets));
          Gyro_Now_Us := Interfaces.Unsigned_32 (Gyro_Cal_Samples * Gyro_Settings.Sample_Time_Us);
+      elsif Name = "gyroarm" then
+         Adaflight.Dyn_Notch.Reset_Max_Center (Gyro_State.Dyn);
       elsif Name = "gyrostep" then
          declare
             K   : Positive := 16;

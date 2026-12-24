@@ -33,6 +33,7 @@ with Adaflight.MSP_Allocation;
 with Adaflight.DShot;
 with Adaflight.DShot_Bitbang;
 with Adaflight.DShot_Command;
+with Adaflight.Dyn_Notch;
 with Adaflight.LED_Strip;
 with Adaflight.LTM_Telemetry;
 with Adaflight.Dashboard;
@@ -3368,6 +3369,7 @@ package body Adaflight.STM32.Flight is
       end loop;
       for I in 1 .. Step.RC_Stats_Arms loop
          Adaflight.RC_Stats.Notify_Arming (RC_Stats_State);
+         Adaflight.Dyn_Notch.Reset_Max_Center (Gyro_State.Dyn);
          Adaflight.STM32.Control.Acro_Trainer_Init;
       end loop;
       if Step.Commands (Adaflight.Arming.Gyro_Calibration) then
