@@ -2450,7 +2450,8 @@ while the display transfers. Each update runs one state, in this order:
   between the first and second when due, and the second opening a transaction each time
 - the alarms, skipped while the menu holds the display
 - the canvas, which waits out the pause, clears for the OSD switch, clears or copies the background
-  layer, re-analyzes the elements when the GPS sensor appears or goes, and syncs the blink
+  layer, analyzes the elements again after a profile change (D1050) and when the GPS sensor appears
+  or goes, and syncs the blink
 - the draw cycle's element draws and displays
 - the spec prearm screen after the elements while disarmed when the setting asks for it
 - the commit
@@ -9712,7 +9713,7 @@ failsafe, the arm, OSD and crash flip boxes, the flight modes, the attitude in d
 acceleration in g, the throttle and the sticks, the RSSI, the battery in centivolts, centiamps and
 milliamp hours with its state, the motors with their outputs, and the profile indexes. The task's
 settings come from the stored configuration at start and again after an OSD message changes the
-elements or the profile, which also analyzes the elements again. The craft name goes into the task's
+elements or the profile, which also analyzes the elements again (D1050). The craft name goes into the task's
 own buffer, which the draw reads.
 
 The display's answers for a state come from the display port before the state runs: the readiness in
@@ -19520,3 +19521,26 @@ alone. With its OSD feature off, its reply stays `RESCUE N/A` until disarming (F
 
 Host smoke turns the OSD feature off, finds an arming reason in the reply and checks that `RESCUE N/A` ends. With an
 arming screen of five seconds, it checks that a display shows `RESCUE N/A` after that screen.
+
+## D1050. OSD profiles on boards (2026-12-24)
+
+Each OSD element belongs to one or more of three profiles, and the display shows those of one profile. A board's OSD
+task showed profile 1's elements whatever profile was stored. A profile set over MSP or in the menu was stored and
+shown by name only. A switch assigned to OSD profile selection did nothing. The statistics page and the arming screen
+took their aux value, G force and warnings lines from the stored profile.
+
+Vectors missed this, since both of their generators were built without `USE_OSD_PROFILES`, which board builds define.
+That build has one profile and ignores the switch. Both now have three, and draw a stored profile from 0 to 255.
+
+`OSD_Task` contains the shown profile. It starts as the stored one, and `Change_Profile` changes it. MSP, the menu and
+an adjustment switch call that, and the elements follow at the next frame. A profile set on the command line shows
+after the restart that its save makes. An index past three shows profile 1 at start and changes nothing later, and
+index 0 shows profile 1.
+
+A board asked for a new analysis of its elements by storing the opposite of its GPS sensor's state, which the task
+compares with that state. The task now has a flag for it, which an analysis clears.
+
+Betaflight analyzes elements inside its change, in the task that asks for it. Display vectors change profiles between
+frames, and the checker allows for that analysis in the first step of the next frame. Host smoke gives each profile a
+text of its own. It reads them from an analog display after a start with a stored profile, an MSP write, three switch
+positions and a command line change.
