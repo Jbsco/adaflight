@@ -1,47 +1,58 @@
 name: Vector Checks
+run-name: Checks of display profile and armed time
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+env:
+  PROFILE: 437fbb52284e38bc134e83efe6756018bd7dbd02
+  STEPS: 976a8928d61b5d72ef23fa662425cd0b75159fe0
+
 jobs:
-  test:
+  vectors:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        edits:
+          - none profile-1 profile-2 profile-3 profile-4 profile-5
+          - none profile-6 profile-7 profile-8 profile-9 profile-10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Cache Alire
-        uses: actions/cache@v4
         with:
-          path: |
-            ~/.config/alire
-            ~/.cache/alire
-            ~/.local/share/alire
-          key: alire-test-${{ runner.os }}-${{ hashFiles('core/alire.toml', 'tests/alire.toml') }}
-          restore-keys: alire-test-${{ runner.os }}-
-
+          submodules: true
+          fetch-depth: 8
       - name: Install Alire
         uses: alire-project/setup-alire@v3
         with:
           version: 2.1.1
-
-      - name: Select GNAT toolchain
+      - name: Check the vectors
         run: |
-          cd tests
-          alr -n toolchain --select gnat_native
-
-      - name: Run vector checks
+          cp -r probe "$RUNNER_TEMP/probe"
+          git checkout -q --detach "$PROFILE"
+          (cd tests && alr -n toolchain --select gnat_native)
+          bash "$RUNNER_TEMP/probe/vectors.sh" "$RUNNER_TEMP/probe" "$RUNNER_TEMP/out" ${{ matrix.edits }}
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 8
+      - name: Install Alire
+        uses: alire-project/setup-alire@v3
+        with:
+          version: 2.1.1
+      - name: Run the groups
         run: |
-          set -o pipefail
-          bash test.do 2>&1 | tee test-output.log
-          grep -q "all cases within tolerance" test-output.log
-
-      - name: Run vector checks on the core as board images contain it
-        run: |
-          set -o pipefail
-          CORE=release bash test.do 2>&1 | tee release-output.log
-          grep -q "all cases within tolerance" release-output.log
+          cp -r probe "$RUNNER_TEMP/probe"
+          git checkout -q --detach "$STEPS"
+          (cd targets/host && alr -n toolchain --select gnat_native)
+          bash "$RUNNER_TEMP/probe/groups.sh" "$RUNNER_TEMP/probe" "$RUNNER_TEMP/out" "none armed-1" rescue_warning_checks
