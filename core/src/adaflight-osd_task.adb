@@ -205,6 +205,11 @@ package body Adaflight.OSD_Task with SPARK_Mode is
          W         : Adaflight.OSD_Page.Writes;
          Completed : Boolean := True;
       begin
+         C.Page.Clocks := Clocks (O, C, Clock_Us);
+         C.Page.RTC_Variant := C.RTC_Variant;
+         C.Page.Has_Time := C.Has_Time;
+         C.Page.Date := C.Date;
+         C.Page.Zone := C.Zone;
          if Adaflight.OSD_Page.Page_Ready (O.Stats, C.Page) then
             Adaflight.OSD_Page.Refresh_Stats (O.Page, C.Page_Settings, O.Stats, C.Page, W, Completed);
             Add_Page_Writes (Result, W);
