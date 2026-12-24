@@ -19438,3 +19438,52 @@ feature units when its image is packed and its processor is an STM32F7, and the 
 No bench runs an STM32F7 image. An OMNIBUSF4 image built with that switch for this purpose ran 4,063 instructions per
 gyro sample where 4,054 ran without it, and had 761,136 bytes of code where 762,644 were. Other images have room
 without that switch and link as before.
+
+## D1045. Board inputs of display elements (2026-12-24)
+
+Several OSD elements read inputs that no board filled. Each input kept its start value in flight. This table lists what
+a host image with an analog display showed before and after:
+
+| Element | Input | Before | After |
+| --- | --- | --- | --- |
+| Motor bars, DShot600 | motors' output range | level -6 at low and 0 to 1 at middle throttle | level 0 at low and 3 at middle throttle |
+| Altitude and climb rate without a GPS | barometer found | `-` | barometer's altitude and climb rate |
+| Stick overlay | receiver channels | cursor in its middle | cursor follows both sticks |
+| Channel values | receiver channels | `0` | value of each channel |
+| Satellite count below the rescue minimum | rescue configured | steady | blinks |
+| Launch warning | pitch trim, trigger throttle | blinks at any throttle, pitch without trim | blinks from ten percent below that throttle, pitch with trim |
+| RPM limit before arming | bidirectional DShot | `RPM LIMIT OFF` | `RPM LIMIT ON` |
+| Anti gravity | I term accelerator | never shown | `AG` during throttle steps |
+
+`PID_Controller.Anti_Gravity_Active` compares the accelerator of roll and pitch with the level that the anti gravity
+gain sets. Yaw clears that accelerator in every loop outside launch control. Betaflight's OSD reads it after that, so
+its element shows nothing outside launch control (F397). `Anti_Gravity_Active` reads the value saved before the axis
+loop.
+
+`OSD_Render` takes channel values from 750 to 2250, which are the receiver's own bounds, in place of 800 to 2200. A
+board copies channels only while an active element shows them.
+
+A host image writes the code of each character on its analog display to a second file, since bar and cursor symbols
+have no letter. Host smoke flies two configurations and reads each element above from that file. Element vectors draw
+channels at both bounds. Controller vectors compare the anti gravity rule just below, at and just above its level, and
+after each controller step.
+
+## D1046. Statistics page after flight (2026-12-24)
+
+Boards gave the statistics page no timers, date, current meter setting, flown distance, log device or noise peak. A
+host image with an analog display showed `NO RTC`, `ON TIME : 00:00`, `TOTAL ARM : 00:00` and `FLIGHT DISTANCE : 0.`
+after a flight of 66 m. That page had no line for maximum current, used charge, used energy, flight log, log number or
+noise peak.
+
+`OSD_Task` gives the page both timers and the date when it draws it. A board fills the other inputs, and reads the log
+device's storage on that step alone. A log device that reports no storage counts as not working.
+
+The dynamic notch keeps its highest center frequency only above 20 percent throttle. Boards passed it a throttle of
+zero, so that peak never moved. They pass the throttle of the last receiver run, and the peak starts again at each
+arming.
+
+Boot screen and statistics page show a date in the date element's format. On Betaflight's page that date has the
+format of whichever element was drawn last, and its boot screen always uses the first format (F396).
+
+Display task vectors draw the page with every date format and a new date before each draw. Gyro vectors reset the noise
+peak. Host smoke flies with a flash chip and with an SD card, and reads the page's lines after landing.
