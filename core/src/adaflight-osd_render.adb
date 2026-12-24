@@ -41,10 +41,10 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    Usage_Steps : constant := 11;
 
    function Capacity_Alarm (C : Settings; Inp : Inputs) return Unsigned_16 is
-     (if Inp.Profile_Capacity > 0 then Inp.Profile_Capacity else C.Cap_Alarm);
+     (if Inp.Power.Profile_Capacity > 0 then Inp.Power.Profile_Capacity else C.Cap_Alarm);
 
    function Over_Capacity (C : Settings; Inp : Inputs) return Boolean is
-     (Capacity_Alarm (C, Inp) > 0 and then Inp.MAh_Drawn >= Integer_32 (Capacity_Alarm (C, Inp)));
+     (Capacity_Alarm (C, Inp) > 0 and then Inp.Power.MAh_Drawn >= Integer_32 (Capacity_Alarm (C, Inp)));
 
    function To_Signed (U : Unsigned_32) return Integer_32 is
      (if U >= 2 ** 31 then Integer_32 (Interfaces.Integer_64 (U) - 2 ** 32) else Integer_32 (U));
@@ -53,9 +53,9 @@ package body Adaflight.OSD_Render with SPARK_Mode is
      with Global => null
    is
    begin
-      if Inp.Battery = Adaflight.Battery.Warning then
+      if Inp.Power.Battery = Adaflight.Battery.Warning then
          O.Attr := Warning;
-      elsif Inp.Battery = Adaflight.Battery.Critical then
+      elsif Inp.Power.Battery = Adaflight.Battery.Critical then
          O.Attr := Critical;
       end if;
    end Battery_Severity;
@@ -64,13 +64,14 @@ package body Adaflight.OSD_Render with SPARK_Mode is
      with Global => null
    is
    begin
-      if Adaflight.OSD_Elements.Alarm_Altitude (Inp.Altitude_Cm, C.Units) >= Integer_32 (C.Alt_Alarm)
+      if Adaflight.OSD_Elements.Alarm_Altitude (Inp.Sensors.Altitude_Cm, C.Units) >= Integer_32 (C.Alt_Alarm)
         and then Inp.Clocks.Armed
       then
          O.Attr := Critical;
       end if;
-      if Inp.Baro_Present or else (Inp.GPS_Present and then Inp.GPS_Fix) then
-         Altitude_String (O.Line, Inp.Altitude_Cm, Variant, Inp.Altitude_Asl_Cm, Inp.Altitude_Cm, False, C.Units);
+      if Inp.Sensors.Baro_Present or else (Inp.GPS.Present and then Inp.GPS.Fix) then
+         Altitude_String (O.Line, Inp.Sensors.Altitude_Cm, Variant, Inp.GPS.Altitude_Asl_Cm,
+                          Inp.Sensors.Altitude_Cm, False, C.Units);
       else
          Append (O.Line, Symbol_Altitude);
          Append (O.Line, Symbol_Hyphen);
@@ -80,7 +81,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    procedure Angle_Element (I : Item; Inp : Inputs; O : in out Output)
      with Global => null
    is
-      Angle : constant Float := Float (if I = Pitch_Angle then Inp.Pitch else Inp.Roll) / 10.0;
+      Angle : constant Float := Float (if I = Pitch_Angle then Inp.Attitude.Pitch else Inp.Attitude.Roll) / 10.0;
    begin
       Print_Float (O.Line, (if I = Pitch_Angle then Symbol_Pitch else Symbol_Roll), abs Angle,
                    (Lead => (if Angle < 0.0 then '-' else ' '), Has_Lead => True, Width => 2, Zero_Pad => True),
@@ -93,14 +94,15 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    is
    begin
       Battery_Severity (Inp, O);
-      Print_Float (O.Line, Battery_Symbol (Natural (Inp.Cell_Voltage), Inp.Battery, Inp.Min_Cell, Inp.Max_Cell),
-                   Float (Inp.Cell_Voltage) / 100.0, Default_Format, 2, False, Symbol_Volt);
+      Print_Float (O.Line,
+                   Battery_Symbol (Natural (Inp.Power.Cell_Voltage), Inp.Power.Battery, Inp.Min_Cell, Inp.Max_Cell),
+                   Float (Inp.Power.Cell_Voltage) / 100.0, Default_Format, 2, False, Symbol_Volt);
    end Cell_Voltage_Element;
 
    procedure Compass_Element (Inp : Inputs; O : in out Output)
      with Global => null
    is
-      Sector : constant Natural := Heading_Sector (Integer (Inp.Yaw) / 10, 16);
+      Sector : constant Natural := Heading_Sector (Integer (Inp.Attitude.Yaw) / 10, 16);
    begin
       Append_String (O.Line, Compass (Sector + 1 .. Sector + 9));
    end Compass_Element;
@@ -111,7 +113,8 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    begin
       Append (O.Line, 'C');
       Append (O.Line, Symbol_Temperature);
-      Append_Integer (O.Line, Integer_32 (Temperature_In_Units (Integer (Inp.Core_Temperature), C.Units)), 3, False);
+      Append_Integer
+        (O.Line, Integer_32 (Temperature_In_Units (Integer (Inp.Sensors.Core_Temperature), C.Units)), 3, False);
       Append (O.Line, Temperature_Symbol (C.Units));
    end Core_Temperature_Element;
 
@@ -119,7 +122,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
      with Global => null
    is
    begin
-      Print_Float (O.Line, Symbol_None, abs (Float (Inp.Amperage) / 100.0),
+      Print_Float (O.Line, Symbol_None, abs (Float (Inp.Power.Amperage) / 100.0),
                    (Lead => ' ', Has_Lead => False, Width => 3, Zero_Pad => False), 2, False, Symbol_Amp);
    end Current_Element;
 
@@ -142,7 +145,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
       if Over_Capacity (C, Inp) then
          O.Attr := Critical;
       end if;
-      Append_Integer (O.Line, Inp.MAh_Drawn, 4, False);
+      Append_Integer (O.Line, Inp.Power.MAh_Drawn, 4, False);
       Append (O.Line, Symbol_MAh);
    end MAh_Element;
 
@@ -154,14 +157,14 @@ package body Adaflight.OSD_Render with SPARK_Mode is
       if Over_Capacity (C, Inp) then
          O.Attr := Critical;
       end if;
-      if Inp.Wh_Drawn < 1.0 then
-         Append_Integer (O.Line, Integer_32 (Adaflight.Maths.Round_Half_Even (Inp.Wh_Drawn * 1000.0)), 3, False);
+      if Inp.Power.Wh_Drawn < 1.0 then
+         Append_Integer (O.Line, Integer_32 (Adaflight.Maths.Round_Half_Even (Inp.Power.Wh_Drawn * 1000.0)), 3, False);
          Append_String (O.Line, "MWH");
       else
          declare
             subtype Whole_Hours is Float range 0.0 .. Wh_Bound;
-            Whole_F  : constant Whole_Hours := Float'Truncation (Inp.Wh_Drawn);
-            Fraction : constant Float := Inp.Wh_Drawn - Whole_F;
+            Whole_F  : constant Whole_Hours := Float'Truncation (Inp.Power.Wh_Drawn);
+            Fraction : constant Float := Inp.Power.Wh_Drawn - Whole_F;
             Scaled   : constant Float := Fraction * 100.0;
          begin
             Whole := Integer (Whole_F);
@@ -182,9 +185,9 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    procedure Usage_Element (Variant : Element_Type; C : Settings; Inp : Inputs; O : in out Output)
      with Global => null
    is
-      Capacity     : constant Integer_32 := Integer_32 (Inp.Profile_Capacity);
+      Capacity     : constant Integer_32 := Integer_32 (Inp.Power.Profile_Capacity);
       Alarm        : constant Unsigned_16 := Capacity_Alarm (C, Inp);
-      Used         : constant Integer_32 := Inp.MAh_Drawn;
+      Used         : constant Integer_32 := Inp.Power.MAh_Drawn;
       Basis        : Integer_32 := Used;
       Percent      : Integer_32 := 0;
       Half_Steps   : Integer_32 := 0;
@@ -195,9 +198,9 @@ package body Adaflight.OSD_Render with SPARK_Mode is
          if Used >= Integer_32 (Alarm) then
             O.Attr := Critical;
          end if;
-      elsif Inp.Battery = Adaflight.Battery.Critical then
+      elsif Inp.Power.Battery = Adaflight.Battery.Critical then
          O.Attr := Critical;
-      elsif Inp.Battery = Adaflight.Battery.Warning then
+      elsif Inp.Power.Battery = Adaflight.Battery.Warning then
          O.Attr := Warning;
       end if;
       case Variant is
@@ -213,8 +216,8 @@ package body Adaflight.OSD_Render with SPARK_Mode is
                               elsif Quotient <= 0.0 then 0
                               else Integer_32 (Adaflight.Maths.Round_Half_Even (Quotient)));
                end;
-            elsif Inp.Battery /= Not_Present then
-               Volt_Percent := Inp.Battery_Percent;
+            elsif Inp.Power.Battery /= Not_Present then
+               Volt_Percent := Inp.Power.Battery_Percent;
                if Variant = Type_4 then
                   Volt_Percent := 100 - Volt_Percent;
                end if;
@@ -233,8 +236,8 @@ package body Adaflight.OSD_Render with SPARK_Mode is
                begin
                   Half_Steps := (Remaining * Usage_Steps * 2 + Capacity - 1) / Capacity;
                end;
-            elsif Inp.Battery /= Not_Present then
-               Volt_Percent := Inp.Battery_Percent;
+            elsif Inp.Power.Battery /= Not_Present then
+               Volt_Percent := Inp.Power.Battery_Percent;
                if Variant = Type_2 then
                   Volt_Percent := 100 - Volt_Percent;
                end if;
@@ -259,17 +262,18 @@ package body Adaflight.OSD_Render with SPARK_Mode is
      with Global => null,
           Pre => Inp.Min_Cell /= Inp.Max_Cell
    is
-      Voltage : constant Float := Float (Inp.Pack_Voltage) / 100.0;
+      Voltage : constant Float := Float (Inp.Power.Pack_Voltage) / 100.0;
    begin
       Battery_Severity (Inp, O);
-      Print_Float (O.Line, Battery_Symbol (Natural (Inp.Cell_Voltage), Inp.Battery, Inp.Min_Cell, Inp.Max_Cell),
+      Print_Float (O.Line,
+                   Battery_Symbol (Natural (Inp.Power.Cell_Voltage), Inp.Power.Battery, Inp.Min_Cell, Inp.Max_Cell),
                    Voltage, Default_Format, (if Voltage >= 10.0 then 1 else 2), True, Symbol_Volt);
    end Voltage_Element;
 
    procedure Heading_Element (Inp : Inputs; O : in out Output)
      with Global => null
    is
-      Heading : constant Integer := Integer (Inp.Yaw) / 10;
+      Heading : constant Integer := Integer (Inp.Attitude.Yaw) / 10;
    begin
       Append (O.Line, Direction_Symbol (Heading));
       Append_Natural (O.Line, Heading, 3, True);
@@ -279,9 +283,9 @@ package body Adaflight.OSD_Render with SPARK_Mode is
      with Global => null
    is
    begin
-      if Inp.Baro_Present or else (Inp.GPS_Present and then Inp.GPS_Fix) then
+      if Inp.Sensors.Baro_Present or else (Inp.GPS.Present and then Inp.GPS.Fix) then
          declare
-            Speed : constant Float := Meters_To_Unit (Integer_32 (Inp.Vario_Cm_S), C.Units) / 100.0;
+            Speed : constant Float := Meters_To_Unit (Integer_32 (Inp.Sensors.Vario_Cm_S), C.Units) / 100.0;
          begin
             Print_Float (O.Line, (if Speed < 0.0 then Symbol_Arrow_Small_Down else Symbol_Arrow_Small_Up), abs Speed,
                          Default_Format, 1, True, Vario_Symbol (C.Units));
@@ -295,9 +299,9 @@ package body Adaflight.OSD_Render with SPARK_Mode is
      with Global => null
    is
    begin
-      Append_Natural (O.Line, Natural (Inp.PID_Index) + 1, 1, False);
+      Append_Natural (O.Line, Natural (Inp.Profiles.PID_Index) + 1, 1, False);
       Append (O.Line, '-');
-      Append_Natural (O.Line, Natural (Inp.Rate_Index) + 1, 1, False);
+      Append_Natural (O.Line, Natural (Inp.Profiles.Rate_Index) + 1, 1, False);
    end Profile_Element;
 
    procedure PID_Element (Label : String; G : PID_Gains; O : in out Output)
@@ -312,7 +316,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
      with Global => null
    is
    begin
-      Append_Integer (O.Line, (Inp.Amperage * Integer_32 (Inp.Pack_Voltage)) / 10_000, 4, False);
+      Append_Integer (O.Line, (Inp.Power.Amperage * Integer_32 (Inp.Power.Pack_Voltage)) / 10_000, 4, False);
       Append (O.Line, 'W');
    end Power_Element;
 
@@ -320,7 +324,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
      with Global => null
    is
       Alarm : constant Unsigned_16 := Capacity_Alarm (C, Inp);
-      MAh   : constant Integer_32 := Inp.MAh_Drawn;
+      MAh   : constant Integer_32 := Inp.Power.MAh_Drawn;
    begin
       if Alarm > 0 and then MAh >= Integer_32 (Alarm) then
          O.Attr := Critical;
@@ -346,26 +350,26 @@ package body Adaflight.OSD_Render with SPARK_Mode is
      with Global => null
    is
    begin
-      if Inp.RSSI_Percent < C.RSSI_Alarm then
+      if Inp.Signal.RSSI_Percent < C.RSSI_Alarm then
          O.Attr := Critical;
       end if;
       Append (O.Line, Symbol_RSSI);
-      Append_Natural (O.Line, Natural'Min (Natural (Inp.RSSI_Percent), 99), 2, False);
+      Append_Natural (O.Line, Natural'Min (Natural (Inp.Signal.RSSI_Percent), 99), 2, False);
    end RSSI_Element;
 
    procedure RSSI_Dbm_Element (S : in out State; C : Settings; Inp : Inputs; O : in out Output)
      with Global => null
    is
    begin
-      if Inp.RSSI_Dbm < C.RSSI_Dbm_Alarm then
+      if Inp.Signal.RSSI_Dbm < C.RSSI_Dbm_Alarm then
          O.Attr := Critical;
       end if;
       Append (O.Line, Symbol_RSSI);
-      Append_Integer (O.Line, Integer_32 (Inp.RSSI_Dbm), 3, False);
-      if Inp.Antenna /= 0 or else S.Diversity then
+      Append_Integer (O.Line, Integer_32 (Inp.Signal.RSSI_Dbm), 3, False);
+      if Inp.Signal.Antenna /= 0 or else S.Diversity then
          S.Diversity := True;
          Append (O.Line, ':');
-         Append_Integer (O.Line, Integer_32 (Inp.Antenna) + 1, 1, False);
+         Append_Integer (O.Line, Integer_32 (Inp.Signal.Antenna) + 1, 1, False);
       end if;
    end RSSI_Dbm_Element;
 
@@ -391,14 +395,15 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    procedure Flip_Arrow_Element (Inp : Inputs; O : in out Output)
      with Global => null
    is
-      Roll_Angle  : Integer := Integer (Inp.Roll) / 10;
-      Pitch_Angle : constant Integer := Integer (Inp.Pitch) / 10;
+      Roll_Angle  : Integer := Integer (Inp.Attitude.Roll) / 10;
+      Pitch_Angle : constant Integer := Integer (Inp.Attitude.Pitch) / 10;
    begin
       if abs Roll_Angle > 90 then
          Roll_Angle := (if Roll_Angle < 0 then -180 else 180) - Roll_Angle;
       end if;
-      if (Inp.Crash_Flip or else (not Inp.Clocks.Armed and then not Inp.Upright))
-        and then not ((Inp.Small_Angle < 180 and then Inp.Upright) or else (Roll_Angle = 0 and then Pitch_Angle = 0))
+      if (Inp.Modes.Crash_Flip or else (not Inp.Clocks.Armed and then not Inp.Modes.Upright))
+        and then not ((Inp.Modes.Small_Angle < 180 and then Inp.Modes.Upright)
+                      or else (Roll_Angle = 0 and then Pitch_Angle = 0))
       then
          O.Attr := Info;
          if abs Pitch_Angle < 2 * abs Roll_Angle and then abs Roll_Angle < 2 * abs Pitch_Angle then
@@ -422,46 +427,46 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    procedure Mode_Element (Inp : Inputs; O : in out Output)
      with Global => null
    is
-      Axis_Char : constant Character := Axis_Chars (Inp.Chirp_Axis + 1);
+      Axis_Char : constant Character := Axis_Chars (Inp.Chirp.Axis + 1);
    begin
-      if Inp.Modes.Rescue_Plan then
+      if Inp.Modes.Flags.Rescue_Plan then
          Append_String (O.Line, "N-RESC");
-      elsif Inp.Modes.Failsafe then
+      elsif Inp.Modes.Flags.Failsafe then
          Append_String (O.Line, "!FS!");
-      elsif Inp.Modes.GPS_Rescue then
+      elsif Inp.Modes.Flags.GPS_Rescue then
          Append_String (O.Line, "RESC");
-      elsif Inp.Modes.Headfree then
+      elsif Inp.Modes.Flags.Headfree then
          Append_String (O.Line, "HEAD");
-      elsif Inp.Modes.Passthru then
+      elsif Inp.Modes.Flags.Passthru then
          Append_String (O.Line, "PASS");
-      elsif Inp.Modes.Pos_Hold then
+      elsif Inp.Modes.Flags.Pos_Hold then
          Append_String (O.Line, "POSH");
-      elsif Inp.Modes.Alt_Hold then
+      elsif Inp.Modes.Flags.Alt_Hold then
          Append_String (O.Line, "ALTH");
-      elsif Inp.Modes.Chirp then
-         if Inp.Chirp_Total <= 1 then
-            if not Inp.Chirp_Finished then
+      elsif Inp.Modes.Flags.Chirp then
+         if Inp.Chirp.Total <= 1 then
+            if not Inp.Chirp.Finished then
                Append_String (O.Line, "CHIR");
             else
                Append (O.Line, Axis_Char);
                Append_String (O.Line, "FIN");
             end if;
-         elsif Inp.Chirp_Series_Finished then
+         elsif Inp.Chirp.Series_Finished then
             Append (O.Line, Axis_Char);
             Append_String (O.Line, "FIN");
          else
             Append (O.Line, Axis_Char);
-            Append_Natural (O.Line, Natural (Inp.Chirp_Current), 1, False);
+            Append_Natural (O.Line, Natural (Inp.Chirp.Current), 1, False);
             Append (O.Line, '/');
-            Append_Natural (O.Line, Natural (Inp.Chirp_Total), 1, False);
+            Append_Natural (O.Line, Natural (Inp.Chirp.Total), 1, False);
          end if;
-      elsif Inp.Modes.Angle then
+      elsif Inp.Modes.Flags.Angle then
          Append_String (O.Line, "ANGL");
-      elsif Inp.Modes.Horizon then
+      elsif Inp.Modes.Flags.Horizon then
          Append_String (O.Line, "HOR ");
-      elsif Inp.Acro_Trainer_Box then
+      elsif Inp.Modes.Acro_Trainer_Box then
          Append_String (O.Line, "ATRN");
-      elsif Inp.Airmode then
+      elsif Inp.Modes.Airmode then
          Append_String (O.Line, "AIR ");
       else
          Append_String (O.Line, "ACRO");
@@ -470,11 +475,11 @@ package body Adaflight.OSD_Render with SPARK_Mode is
 
    procedure Clock_Element (Variant : Element_Type; Inp : Inputs; O : in out Output)
      with Global => null,
-          Pre => Inp.Date.Month in 1 .. 12
+          Pre => Inp.Time.Date.Month in 1 .. 12
    is
       Valid : Boolean;
    begin
-      RTC_Date_Time (O.Line, Variant, Inp.Has_Time, Inp.Date, Inp.Zone, Valid);
+      RTC_Date_Time (O.Line, Variant, Inp.Time.Has_Time, Inp.Time.Date, Inp.Time.Zone, Valid);
       if not Valid then
          O.Line := (others => <>);
       end if;
@@ -506,9 +511,9 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    --  The motor's rotation count a minute from DShot telemetry or the ESC
    --  sensor, zero without either.
    function ESC_RPM_Of (Inp : Inputs; K : Motor_Index) return Integer_32 is
-     (if Inp.DShot_Telemetry then Integer_32 (Adaflight.Maths.Round_Half_Even (Inp.DShot_RPM (K)))
-      elsif Inp.ESC_Sensor_Feature
-      then Integer_32 (Adaflight.Maths.Round_Half_Even (Float (Inp.ESC_RPM (K)) * Inp.ERPM_To_Hz * 60.0))
+     (if Inp.Motors.DShot_Telemetry then Integer_32 (Adaflight.Maths.Round_Half_Even (Inp.Motors.DShot_RPM (K)))
+      elsif Inp.Motors.ESC_Sensor_Feature
+      then Integer_32 (Adaflight.Maths.Round_Half_Even (Float (Inp.Motors.ESC_RPM (K)) * Inp.Motors.ERPM_To_Hz * 60.0))
       else 0);
 
    function Wrap_16 (V : Integer_32) return Integer_16 is
@@ -518,8 +523,8 @@ package body Adaflight.OSD_Render with SPARK_Mode is
      with Global => null
    is
    begin
-      if Inp.GPS_Fix and then Inp.GPS_Fix_Home then
-         Distance_String (O.Line, Integer_32 (Inp.Flown_Cm / 100), Symbol_Total_Distance, C.Units);
+      if Inp.GPS.Fix and then Inp.GPS.Fix_Home then
+         Distance_String (O.Line, Integer_32 (Inp.GPS.Flown_Cm / 100), Symbol_Total_Distance, C.Units);
       else
          Append (O.Line, Symbol_Total_Distance);
          Append (O.Line, Symbol_Hyphen);
@@ -529,15 +534,15 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    procedure Home_Direction_Element (Inp : Inputs; O : in out Output)
      with Global => null
    is
-      Direction : Integer := Integer (Inp.Home_Direction);
+      Direction : Integer := Integer (Inp.GPS.Home_Direction);
    begin
-      if Inp.GPS_Fix and then Inp.GPS_Fix_Home then
-         if Inp.Home_Distance_M > 0 then
-            if Inp.Lap_Running then
+      if Inp.GPS.Fix and then Inp.GPS.Fix_Home then
+         if Inp.GPS.Home_Distance_M > 0 then
+            if Inp.Laps.Running then
                Direction := Integer'Min
-                 (3600, Integer'Max (0, Adaflight.Maths.Round_Half_Even (Float (Inp.Lap_Direction_Cdeg) * 0.1)));
+                 (3600, Integer'Max (0, Adaflight.Maths.Round_Half_Even (Float (Inp.Laps.Direction_Cdeg) * 0.1)));
             end if;
-            Append (O.Line, Direction_Symbol ((Direction - Integer (Inp.Yaw)) / 10));
+            Append (O.Line, Direction_Symbol ((Direction - Integer (Inp.Attitude.Yaw)) / 10));
          else
             Append (O.Line, Symbol_Over_Home);
          end if;
@@ -549,12 +554,12 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    procedure Home_Distance_Element (C : Settings; Inp : Inputs; O : in out Output)
      with Global => null
    is
-      Distance : Integer_32 := Integer_32 (Inp.Home_Distance_M);
+      Distance : Integer_32 := Integer_32 (Inp.GPS.Home_Distance_M);
    begin
-      if Inp.GPS_Fix and then Inp.GPS_Fix_Home then
-         if Inp.Lap_Running then
+      if Inp.GPS.Fix and then Inp.GPS.Fix_Home then
+         if Inp.Laps.Running then
             Distance :=
-              Integer_32 (Integer'Max (0, Adaflight.Maths.Round_Half_Even (Float (Inp.Lap_Distance_Cm) * 0.01)));
+              Integer_32 (Integer'Max (0, Adaflight.Maths.Round_Half_Even (Float (Inp.Laps.Distance_Cm) * 0.01)));
          end if;
          Distance_String (O.Line, Distance, Symbol_Home_Flag, C.Units);
       else
@@ -567,8 +572,8 @@ package body Adaflight.OSD_Render with SPARK_Mode is
      with Global => null
    is
    begin
-      Coordinate (O.Line, I = GPS_Longitude, Variant, Inp.GPS_Fix_Ever, Inp.Latitude, Inp.Longitude);
-      O.Blink := (if Inp.GPS_Fix_Ever and then not Inp.GPS_Fix then Set else Clear);
+      Coordinate (O.Line, I = GPS_Longitude, Variant, Inp.GPS.Fix_Ever, Inp.GPS.Latitude, Inp.GPS.Longitude);
+      O.Blink := (if Inp.GPS.Fix_Ever and then not Inp.GPS.Fix then Set else Clear);
    end Coordinate_Element;
 
    procedure Satellites_Element (C : Settings; Inp : Inputs; O : in out Output)
@@ -576,20 +581,20 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    is
       PDOP : Text;
    begin
-      if not Inp.GPS_Fix or else Inp.Satellites < 4 then
+      if not Inp.GPS.Fix or else Inp.GPS.Satellites < 4 then
          O.Attr := Critical;
-      elsif Inp.Satellites < Inp.Rescue_Min_Sats and then Inp.Rescue_Configured then
+      elsif Inp.GPS.Satellites < Inp.Rescue_Min_Sats and then Inp.GPS.Rescue_Configured then
          O.Attr := Warning;
       end if;
       Append (O.Line, Symbol_Sat_Left);
       Append (O.Line, Symbol_Sat_Right);
-      if not Inp.GPS_Healthy then
+      if not Inp.GPS.Healthy then
          Append_String (O.Line, "NC");
       else
-         Append_Natural (O.Line, Natural (Inp.Satellites), 2, False);
+         Append_Natural (O.Line, Natural (Inp.GPS.Satellites), 2, False);
          if C.Show_PDOP then
             Append (O.Line, ' ');
-            Print_Float (PDOP, Symbol_None, Float (Inp.PDOP) / 100.0, Default_Format, 1, True, Symbol_None);
+            Print_Float (PDOP, Symbol_None, Float (Inp.GPS.PDOP) / 100.0, Default_Format, 1, True, Symbol_None);
             Append_String (O.Line, PDOP.Data (1 .. PDOP.Length));
          end if;
       end if;
@@ -600,9 +605,11 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    is
    begin
       Append (O.Line, Symbol_Speed);
-      if Inp.GPS_Fix then
+      if Inp.GPS.Fix then
          Append_Integer
-           (O.Line, Speed_To_Unit (Integer_32 (if Inp.Use_3D_Speed then Inp.Speed_3D else Inp.Ground_Speed), C.Units),
+           (O.Line,
+            Speed_To_Unit
+              (Integer_32 (if Inp.GPS.Use_3D_Speed then Inp.GPS.Speed_3D else Inp.GPS.Ground_Speed), C.Units),
             3, False);
       else
          Append (O.Line, Symbol_Hyphen);
@@ -615,10 +622,10 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    is
       Efficiency : Integer := 0;
    begin
-      if Inp.GPS_Present and then Inp.Clocks.Armed and then Inp.GPS_Fix and then Inp.Ground_Speed >= 100 then
+      if Inp.GPS.Present and then Inp.Clocks.Armed and then Inp.GPS.Fix and then Inp.GPS.Ground_Speed >= 100 then
          declare
-            Speed    : constant Float := Float (Speed_To_Unit (Integer_32 (Inp.Ground_Speed), C.Units));
-            Current  : constant Float := Float (Inp.Amperage) * 10.0;
+            Speed    : constant Float := Float (Speed_To_Unit (Integer_32 (Inp.GPS.Ground_Speed), C.Units));
+            Current  : constant Float := Float (Inp.Power.Amperage) * 10.0;
             Filtered : Adaflight.Maths.Signal;
          begin
             pragma Assert (Speed >= 2.0);
@@ -653,21 +660,21 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    is
       Quality : Natural;
    begin
-      if Inp.Link_Quality_Percent < C.Link_Quality_Alarm then
+      if Inp.Signal.Link_Quality_Percent < C.Link_Quality_Alarm then
          O.Attr := Critical;
       end if;
       Append (O.Line, Symbol_Link_Quality);
-      case Inp.Link_Source is
+      case Inp.Signal.Link_Source is
          when CRSF =>
             if Variant /= Type_2 then
-               Append_Natural (O.Line, Natural (Inp.RF_Mode), 1, False);
+               Append_Natural (O.Line, Natural (Inp.Signal.RF_Mode), 1, False);
                Append (O.Line, ':');
             end if;
-            Append_Natural (O.Line, Natural (Inp.Link_Quality), 2, False);
+            Append_Natural (O.Line, Natural (Inp.Signal.Link_Quality), 2, False);
          when GHST | MAVLink =>
-            Append_Natural (O.Line, Natural (Inp.Link_Quality), 2, False);
+            Append_Natural (O.Line, Natural (Inp.Signal.Link_Quality), 2, False);
          when None =>
-            Quality := Natural'Min (Natural (Inp.Link_Quality) * 10 / 1023, 9);
+            Quality := Natural'Min (Natural (Inp.Signal.Link_Quality) * 10 / 1023, 9);
             Append_Natural (O.Line, Quality, 1, False);
       end case;
    end Link_Quality_Element;
@@ -676,12 +683,12 @@ package body Adaflight.OSD_Render with SPARK_Mode is
      with Global => null
    is
    begin
-      if Inp.Uplink_Mw < 1000 then
+      if Inp.Signal.Uplink_Mw < 1000 then
          Append (O.Line, Symbol_RSSI);
-         Append_Natural (O.Line, Natural (Inp.Uplink_Mw), 3, False);
+         Append_Natural (O.Line, Natural (Inp.Signal.Uplink_Mw), 3, False);
          Append_String (O.Line, "MW");
       else
-         Print_Float (O.Line, Symbol_RSSI, Float (Inp.Uplink_Mw) / 1000.0, Default_Format, 1, False, 'W');
+         Print_Float (O.Line, Symbol_RSSI, Float (Inp.Signal.Uplink_Mw) / 1000.0, Default_Format, 1, False, 'W');
       end if;
    end Uplink_Power_Element;
 
@@ -689,14 +696,14 @@ package body Adaflight.OSD_Render with SPARK_Mode is
      with Global => null
    is
    begin
-      if Inp.Blackbox_Box then
+      if Inp.Log.Box then
          Append (O.Line, Symbol_Blackbox_Log);
-         if not Inp.Blackbox_Working then
+         if not Inp.Log.Working then
             Append (O.Line, '!');
-         elsif Inp.Blackbox_Full then
+         elsif Inp.Log.Full then
             Append (O.Line, '>');
-         elsif Inp.Log_Number >= 0 then
-            Append_Integer (O.Line, Inp.Log_Number, 1, False);
+         elsif Inp.Log.Number >= 0 then
+            Append_Integer (O.Line, Inp.Log.Number, 1, False);
          end if;
       else
          O.Wrote := False;
@@ -709,14 +716,16 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    begin
       Append (O.Line, 'E');
       Append (O.Line, Symbol_Temperature);
-      if Inp.ESC_Sensor_Feature then
-         Append_Integer (O.Line, Integer_32 (Temperature_In_Units (Integer (Inp.ESC_Temperature), C.Units)), 3, False);
+      if Inp.Motors.ESC_Sensor_Feature then
+         Append_Integer
+           (O.Line, Integer_32 (Temperature_In_Units (Integer (Inp.Motors.ESC_Temperature), C.Units)), 3, False);
          Append (O.Line, Temperature_Symbol (C.Units));
       else
-         for K in 0 .. Inp.Motors - 1 loop
-            if Inp.DShot (K).Has_Temperature then
-               Append_Integer (O.Line, Integer_32 (Temperature_In_Units (Integer (Inp.DShot (K).Temperature), C.Units)),
-                               3, False);
+         for K in 0 .. Inp.Motors.Count - 1 loop
+            if Inp.Motors.DShot (K).Has_Temperature then
+               Append_Integer
+                 (O.Line, Integer_32 (Temperature_In_Units (Integer (Inp.Motors.DShot (K).Temperature), C.Units)),
+                  3, False);
             else
                Append_String (O.Line, "  0");
             end if;
@@ -727,7 +736,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
 
    procedure ESC_RPM_Element (I : Item; S : in out State; Inp : Inputs; O : in out Output)
      with Global => null,
-          Pre => S.ESC_Motor < Unsigned_8 (Inp.Motors)
+          Pre => S.ESC_Motor < Unsigned_8 (Inp.Motors.Count)
    is
       RPM : Integer_32 := ESC_RPM_Of (Inp, Motor_Index (S.ESC_Motor));
    begin
@@ -737,7 +746,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
       Append_Integer (O.Line, Integer_32'Min (RPM, 99_999), 1, False);
       O.Offset_Y := S.ESC_Motor;
       S.ESC_Motor := S.ESC_Motor + 1;
-      if S.ESC_Motor = Unsigned_8 (Inp.Motors) then
+      if S.ESC_Motor = Unsigned_8 (Inp.Motors.Count) then
          S.ESC_Motor := 0;
       else
          O.Rendered := False;
@@ -746,16 +755,17 @@ package body Adaflight.OSD_Render with SPARK_Mode is
 
    procedure Motor_Diagnostics_Element (Inp : Inputs; O : in out Output)
      with Global => null,
-          Pre => Integer_32 (Float'Truncation (Inp.Output_High)) > Integer_32 (Float'Truncation (Inp.Output_Low))
+          Pre => Integer_32 (Float'Truncation (Inp.Motors.Output_High))
+                 > Integer_32 (Float'Truncation (Inp.Motors.Output_Low))
    is
-      Low   : constant Integer_32 := Integer_32 (Float'Truncation (Inp.Output_Low));
-      High  : constant Integer_32 := Integer_32 (Float'Truncation (Inp.Output_High));
+      Low   : constant Integer_32 := Integer_32 (Float'Truncation (Inp.Motors.Output_Low));
+      High  : constant Integer_32 := Integer_32 (Float'Truncation (Inp.Motors.Output_High));
       Level : Integer_32;
    begin
-      for K in 0 .. Inp.Motors - 1 loop
-         if Inp.Motors_Running then
+      for K in 0 .. Inp.Motors.Count - 1 loop
+         if Inp.Motors.Running then
             Level :=
-              Adaflight.Maths.Scale_Range (Integer_32 (Float'Truncation (Inp.Motor_Output (K))), Low, High, 0, 8);
+              Adaflight.Maths.Scale_Range (Integer_32 (Float'Truncation (Inp.Motors.Output (K))), Low, High, 0, 8);
             if ESC_RPM_Of (Inp, K) < Motor_Stopped_RPM then
                Append (O.Line, 'S');
             else
@@ -798,9 +808,9 @@ package body Adaflight.OSD_Render with SPARK_Mode is
      with Global => null
    is
    begin
-      if Inp.Custom_Text_Present and then Inp.Custom.Length > 0 then
-         for K in 1 .. Natural'Min (Inp.Custom.Length, Max_Length) loop
-            Append (O.Line, Inp.Custom.Data (K));
+      if Inp.Custom.Present and then Inp.Custom.Text.Length > 0 then
+         for K in 1 .. Natural'Min (Inp.Custom.Text.Length, Max_Length) loop
+            Append (O.Line, Inp.Custom.Text.Data (K));
          end loop;
       else
          Append_String (O.Line, "---");
@@ -811,10 +821,10 @@ package body Adaflight.OSD_Render with SPARK_Mode is
      with Global => null
    is
    begin
-      if Inp.Adjustment_Present then
-         Append_Name (O, Inp.Adjustment_Name, False);
+      if Inp.Adjustment.Present then
+         Append_Name (O, Inp.Adjustment.Label, False);
          Append_String (O.Line, ": ");
-         Append_Integer (O.Line, Inp.Adjustment_Value, 3, False);
+         Append_Integer (O.Line, Inp.Adjustment.Value, 3, False);
       else
          O.Wrote := False;
       end if;
@@ -823,7 +833,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    procedure Lidar_Element (Inp : Inputs; O : in out Output)
      with Global => null
    is
-      Distance : constant Integer_16 := Wrap_16 (Inp.Rangefinder_Cm);
+      Distance : constant Integer_16 := Wrap_16 (Inp.Sensors.Rangefinder_Cm);
    begin
       Append_String (O.Line, "RF:");
       if Distance > 0 then
@@ -886,8 +896,9 @@ package body Adaflight.OSD_Render with SPARK_Mode is
       Max_Roll    : constant Integer_32 := Integer_32 (C.AH_Max_Roll) * 10;
       Sign        : constant Integer_32 := (if C.AH_Invert then -1 else 1);
       Roll_Angle  : constant Integer_32 :=
-        Adaflight.Maths.Constrain (Integer_32 (Inp.Roll) * Sign, -Max_Roll, Max_Roll);
-      Pitch_Angle : Integer_32 := Adaflight.Maths.Constrain (Integer_32 (Inp.Pitch) * Sign, -Max_Pitch, Max_Pitch);
+        Adaflight.Maths.Constrain (Integer_32 (Inp.Attitude.Roll) * Sign, -Max_Roll, Max_Roll);
+      Pitch_Angle : Integer_32 :=
+        Adaflight.Maths.Constrain (Integer_32 (Inp.Attitude.Pitch) * Sign, -Max_Pitch, Max_Pitch);
       Y           : Integer_32;
    begin
       if Max_Pitch > 0 then
@@ -927,7 +938,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
       Psi   : Float range -1.0 .. 1.0;
    begin
       if abs Up (2) < Sine_25_Degrees and then abs Up (1) < Sine_25_Degrees then
-         if Inp.Pitch > 0 then
+         if Inp.Attitude.Pitch > 0 then
             Theta := -Up (2);
             Psi := -Up (1);
          else
@@ -938,7 +949,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
            (Round_Offset (Adaflight.Maths.Scale_Range_F (Psi, -Quarter_Pi, Quarter_Pi, -14.0, 14.0)) mod 256);
          O.Offset_Y := Unsigned_8
            (Round_Offset (Adaflight.Maths.Scale_Range_F (Theta, -Quarter_Pi, Quarter_Pi, -8.0, 8.0)) mod 256);
-         Append (O.Line, (if Inp.Pitch > 0 then 'D' else 'U'));
+         Append (O.Line, (if Inp.Attitude.Pitch > 0 then 'D' else 'U'));
       else
          O.Wrote := False;
       end if;
@@ -951,10 +962,10 @@ package body Adaflight.OSD_Render with SPARK_Mode is
       V        : constant RC_Channel_Index := (if I = Stick_Overlay_Left then M.Left_Vertical else M.Right_Vertical);
       H        : constant RC_Channel_Index :=
         (if I = Stick_Overlay_Left then M.Left_Horizontal else M.Right_Horizontal);
-      Cursor_X : constant Integer_32 := Stick_Position (Inp.RC_Data (H), Overlay_Width);
+      Cursor_X : constant Integer_32 := Stick_Position (Inp.Channels (H), Overlay_Width);
       Cursor_Y : constant Integer_32 :=
         Overlay_Height * Overlay_Sprite_Height - 1
-        - Stick_Position (Inp.RC_Data (V), Overlay_Height * Overlay_Sprite_Height);
+        - Stick_Position (Inp.Channels (V), Overlay_Height * Overlay_Sprite_Height);
    begin
       Append (O.Line, Character'Val ((Symbol_Sprite_High + Integer (Cursor_Y mod Overlay_Sprite_Height)) mod 256));
       O.Offset_X := Unsigned_8 (Cursor_X mod 256);
@@ -970,7 +981,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
          Append_Integer
            (O.Line,
             Adaflight.Maths.Scale_Range
-              (Integer_32 (Float'Truncation (Inp.RC_Data (RC_Channel_Index (Ch)))), 1000, 2000, -1000, 1000),
+              (Integer_32 (Float'Truncation (Inp.Channels (RC_Channel_Index (Ch)))), 1000, 2000, -1000, 1000),
             5, False);
          O.Offset_Y := Unsigned_8 (S.RC_Channel);
       else
@@ -997,31 +1008,31 @@ package body Adaflight.OSD_Render with SPARK_Mode is
       Ch        : Channel_Count;
    begin
       if Band = 0 then
-         if Inp.VTX_Present then
-            Band_Channel_Of (Inp.VTX, C.VTX_Frequency, B, Ch);
+         if Inp.VTX.Present then
+            Band_Channel_Of (Inp.VTX.Table, C.VTX_Frequency, B, Ch);
             Band := B;
             Channel := Ch;
          else
             Channel := 0;
          end if;
       end if;
-      if Inp.VTX_Present then
-         if Inp.VTX_Status_OK then
-            Status := Inp.VTX_Status;
+      if Inp.VTX.Present then
+         if Inp.VTX.Status_OK then
+            Status := Inp.VTX.Status;
          end if;
-         if C.VTX_Low_Power_Disarm /= 0 and then Inp.VTX_Power_OK then
-            Power := Inp.VTX_Power_Index;
+         if C.VTX_Low_Power_Disarm /= 0 and then Inp.VTX.Power_OK then
+            Power := Inp.VTX.Power_Index;
          end if;
       end if;
-      if Inp.VTX_Control_Disable_Box then
+      if Inp.VTX.Control_Disable_Box then
          Indicator := 'D';
       elsif (Status and 1) /= 0 then
          Indicator := 'P';
       end if;
       declare
-         Letter : constant Character := (if Inp.VTX_Present then Band_Letter_Of (Inp.VTX, Band) else '?');
-         Name   : constant Character := (if Inp.VTX_Present then Channel_Name_Of (Inp.VTX, Channel) else '?');
-         Label  : constant String := (if Inp.VTX_Present then Power_Label_Of (Inp.VTX, Natural (Power)) else "?");
+         Letter : constant Character := (if Inp.VTX.Present then Band_Letter_Of (Inp.VTX.Table, Band) else '?');
+         Name   : constant Character := (if Inp.VTX.Present then Channel_Name_Of (Inp.VTX.Table, Channel) else '?');
+         Label  : constant String := (if Inp.VTX.Present then Power_Label_Of (Inp.VTX.Table, Natural (Power)) else "?");
       begin
          if Variant = Type_2 then
             Append_String (O.Line, Label);
@@ -1142,7 +1153,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
 
    --  The executor's waypoint within the stored plan.
    function WP_Current (Inp : Inputs; Count : Positive) return Natural is
-     (if Natural (Inp.Nav.Nav_Index) < Count then Natural (Inp.Nav.Nav_Index) else Count - 1);
+     (if Natural (Inp.Plan.Nav.Nav_Index) < Count then Natural (Inp.Plan.Nav.Nav_Index) else Count - 1);
 
    --  The flight plan's waypoint elements: the waypoint's number of the
    --  plan's count and the next one's number, its latitude, longitude and
@@ -1153,7 +1164,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
      with Global => null,
           Pre    => I in WP_Number .. WP_ETA
    is
-      Count : constant Natural := Natural (Inp.Nav.Waypoint_Count);
+      Count : constant Natural := Natural (Inp.Plan.Nav.Waypoint_Count);
 
       --  The distance in whole metres with ties to even.
       function Whole_Metres (M : Float) return Integer_32
@@ -1177,7 +1188,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
             declare
                Current : constant Natural := WP_Current (Inp, Count);
                WP      : constant Adaflight.OSD_Nav_Map.Waypoint :=
-                 Inp.Nav.Waypoints (Natural'Min (Current, Adaflight.OSD_Nav_Map.Max_Waypoints - 1));
+                 Inp.Plan.Nav.Waypoints (Natural'Min (Current, Adaflight.OSD_Nav_Map.Max_Waypoints - 1));
             begin
                case I is
                   when WP_Number =>
@@ -1207,28 +1218,28 @@ package body Adaflight.OSD_Render with SPARK_Mode is
                      end;
                   when others =>
                      Altitude_String
-                       (O.Line, WP.Altitude, Variant, Inp.Altitude_Asl_Cm, Inp.Altitude_Cm, True, C.Units);
+                       (O.Line, WP.Altitude, Variant, Inp.GPS.Altitude_Asl_Cm, Inp.Sensors.Altitude_Cm, True, C.Units);
                end case;
             end;
          when WP_Distance =>
-            if Inp.WP_Distance_M < 0.0 then
+            if Inp.Plan.Distance_M < 0.0 then
                Append (O.Line, Symbol_Hyphen);
             else
-               Distance_String (O.Line, Whole_Metres (Inp.WP_Distance_M), Symbol_None, C.Units);
+               Distance_String (O.Line, Whole_Metres (Inp.Plan.Distance_M), Symbol_None, C.Units);
             end if;
          when WP_Direction =>
-            if Inp.WP_Bearing_Deci < 0 then
+            if Inp.Plan.Bearing_Deci < 0 then
                Append (O.Line, Symbol_Hyphen);
             else
-               Append (O.Line, Direction_Symbol ((Integer (Inp.WP_Bearing_Deci) - Integer (Inp.Yaw)) / 10));
+               Append (O.Line, Direction_Symbol ((Integer (Inp.Plan.Bearing_Deci) - Integer (Inp.Attitude.Yaw)) / 10));
             end if;
          when others =>
-            if Inp.WP_ETA_S = 0 then
+            if Inp.Plan.ETA_S = 0 then
                Append (O.Line, Symbol_Hyphen);
             else
-               Append_Natural (O.Line, Natural (Inp.WP_ETA_S / 60), 2, True);
+               Append_Natural (O.Line, Natural (Inp.Plan.ETA_S / 60), 2, True);
                Append (O.Line, ':');
-               Append_Natural (O.Line, Natural (Inp.WP_ETA_S mod 60), 2, True);
+               Append_Natural (O.Line, Natural (Inp.Plan.ETA_S mod 60), 2, True);
             end if;
       end case;
    end Waypoint_Element;
@@ -1241,8 +1252,9 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    begin
       Append (O.Line, Symbol_Speed);
       Append (O.Line, 'a');
-      if Inp.Pitot_Present then
-         Append_Integer (O.Line, Speed_To_Unit (Integer_32 (Float'Truncation (Inp.Airspeed_Cm_S)), C.Units), 3, False);
+      if Inp.Sensors.Pitot_Present then
+         Append_Integer
+           (O.Line, Speed_To_Unit (Integer_32 (Float'Truncation (Inp.Sensors.Airspeed_Cm_S)), C.Units), 3, False);
       else
          Append (O.Line, Symbol_Hyphen);
       end if;
@@ -1263,7 +1275,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
          when Pitch_Angle | Roll_Angle =>
             Angle_Element (I, Inp, O);
          when Anti_Gravity =>
-            if Inp.Anti_Gravity then
+            if Inp.Modes.Anti_Gravity then
                Append_String (O.Line, "AG");
             else
                O.Wrote := False;
@@ -1291,7 +1303,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
                O.Wrote := False;
             end if;
          when G_Force =>
-            Print_Float (O.Line, Symbol_None, Inp.G_Force, Default_Format, 1, True, 'G');
+            Print_Float (O.Line, Symbol_None, Inp.Sensors.G_Force, Default_Format, 1, True, 'G');
          when MAh_Drawn =>
             MAh_Element (C, Inp, O);
          when Watt_Hours_Drawn =>
@@ -1307,11 +1319,11 @@ package body Adaflight.OSD_Render with SPARK_Mode is
          when PID_Rate_Profile =>
             Profile_Element (Inp, O);
          when Roll_PIDs =>
-            PID_Element ("ROL", Inp.PIDs (0), O);
+            PID_Element ("ROL", Inp.Profiles.PIDs (0), O);
          when Pitch_PIDs =>
-            PID_Element ("PIT", Inp.PIDs (1), O);
+            PID_Element ("PIT", Inp.Profiles.PIDs (1), O);
          when Yaw_PIDs =>
-            PID_Element ("YAW", Inp.PIDs (2), O);
+            PID_Element ("YAW", Inp.Profiles.PIDs (2), O);
          when Power =>
             Power_Element (Inp, O);
          when Remaining_Time_Estimate =>
@@ -1322,10 +1334,10 @@ package body Adaflight.OSD_Render with SPARK_Mode is
             RSSI_Dbm_Element (S, C, Inp, O);
          when RSNR_Value =>
             Append (O.Line, Symbol_RSSI);
-            Append_Integer (O.Line, Integer_32 (Inp.RSNR), 3, False);
+            Append_Integer (O.Line, Integer_32 (Inp.Signal.RSNR), 3, False);
          when Throttle_Position =>
             Append (O.Line, Symbol_Throttle);
-            Append_Integer (O.Line, Integer_32 (Inp.Throttle_Percent), 3, False);
+            Append_Integer (O.Line, Integer_32 (Inp.Sensors.Throttle_Percent), 3, False);
          when Timer_1 | Timer_2 =>
             Timer_Element (I, C, Inp, O);
          when Aux_Value =>
@@ -1334,20 +1346,20 @@ package body Adaflight.OSD_Render with SPARK_Mode is
                Append_Natural (O.Line, Natural (Inp.Aux_Value), 1, False);
             end if;
          when Ready_Mode =>
-            if Inp.Ready_Box and then not Inp.Clocks.Armed then
+            if Inp.Modes.Ready_Box and then not Inp.Clocks.Armed then
                Append_String (O.Line, "READY");
             else
                O.Wrote := False;
             end if;
          when Position_Hold_Ready =>
-            if Inp.Pos_Hold_Ready then
+            if Inp.Modes.Pos_Hold_Ready then
                Append_String (O.Line, "POSH RDY");
             else
                O.Wrote := False;
             end if;
          when Total_Flights =>
             Append (O.Line, '#');
-            Append_Integer (O.Line, To_Signed (Inp.Total_Flights), 1, False);
+            Append_Integer (O.Line, To_Signed (Inp.Pilot.Total_Flights), 1, False);
          when Flip_Arrow =>
             Flip_Arrow_Element (Inp, O);
          when Fly_Mode =>
@@ -1369,11 +1381,11 @@ package body Adaflight.OSD_Render with SPARK_Mode is
          when Efficiency =>
             Efficiency_Element (S, C, Inp, O);
          when GPS_Lap_Time_Current =>
-            Lap_Time (O, (if Inp.Lap_Running then Inp.GPS_Time_Ms - Inp.Lap_Last_Ms else 0), Symbol_Total_Distance);
+            Lap_Time (O, (if Inp.Laps.Running then Inp.Laps.Clock_Ms - Inp.Laps.Last_Ms else 0), Symbol_Total_Distance);
          when GPS_Lap_Time_Previous =>
-            Lap_Time (O, Inp.Lap_Previous_Ms, Symbol_Previous_Lap);
+            Lap_Time (O, Inp.Laps.Previous_Ms, Symbol_Previous_Lap);
          when GPS_Lap_Time_Best3 =>
-            Lap_Time (O, Inp.Lap_Best3_Ms, Symbol_Checkered_Flag);
+            Lap_Time (O, Inp.Laps.Best3_Ms, Symbol_Checkered_Flag);
          when Link_Quality =>
             Link_Quality_Element (Variant, C, Inp, O);
          when TX_Uplink_Power =>
@@ -1387,14 +1399,14 @@ package body Adaflight.OSD_Render with SPARK_Mode is
          when Motor_Diagnostics =>
             Motor_Diagnostics_Element (Inp, O);
          when Rate_Profile_Name =>
-            Profile_Name_Element ("RATE_", Inp.Rate_Index, Inp.Rate_Profile_Name, O);
+            Profile_Name_Element ("RATE_", Inp.Profiles.Rate_Index, Inp.Profiles.Rate_Name, O);
          when PID_Profile_Name =>
-            Profile_Name_Element ("PID_", Inp.PID_Index, Inp.PID_Profile_Name, O);
+            Profile_Name_Element ("PID_", Inp.Profiles.PID_Index, Inp.Profiles.PID_Name, O);
          when Profile_Name =>
             Profile_Name_Element
               ("OSD_", Unsigned_8 (C.OSD_Profile_Index) - 1, C.OSD_Profile_Names (C.OSD_Profile_Index), O);
          when Battery_Profile_Name =>
-            Profile_Name_Element ("BAT", Inp.Battery_Index, Inp.Battery_Profile_Name, O);
+            Profile_Name_Element ("BAT", Inp.Profiles.Battery_Index, Inp.Profiles.Battery_Name, O);
          when Custom_Message_0 | Custom_Message_1 | Custom_Message_2 | Custom_Message_3 =>
             Message_Element (I, Inp, O);
          when Custom_Serial_Text =>
@@ -1426,7 +1438,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
       O := (others => <>);
       Map_Settings.Units := C.Units;
       Adaflight.OSD_Nav_Map.Render
-        (S.Nav_Map, Map_Settings, Inp.Nav, Pos_X, Pos_Y, Inp.Screen_Rows, Inp.Screen_Cols, Row);
+        (S.Nav_Map, Map_Settings, Inp.Plan.Nav, Pos_X, Pos_Y, Inp.Screen_Rows, Inp.Screen_Cols, Row);
       for K in 0 .. Row.Length - 1 loop
          Append (O.Line, Character'Val (Row.Line (K)));
       end loop;
@@ -1460,10 +1472,10 @@ package body Adaflight.OSD_Render with SPARK_Mode is
                Append_Name (O, To_Name (Craft), True);
             end if;
          when Pilot_Name =>
-            if Inp.Pilot_Name.Length = 0 then
+            if Inp.Pilot.Label.Length = 0 then
                Append_String (O.Line, "PILOT_NAME");
             else
-               Append_Name (O, Inp.Pilot_Name, True);
+               Append_Name (O, Inp.Pilot.Label, True);
             end if;
          when Horizon_Sidebars =>
             Sidebars_Background (S, Blinks, Pos_X, Pos_Y, O);
@@ -1481,19 +1493,19 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    is
    begin
       Append_String (O.Line, "LQ ");
-      case Inp.Link_Source is
+      case Inp.Signal.Link_Source is
          when CRSF =>
-            Append_Natural (O.Line, Natural (Inp.RF_Mode), 2, False);
+            Append_Natural (O.Line, Natural (Inp.Signal.RF_Mode), 2, False);
             Append (O.Line, ':');
-            Append_Natural (O.Line, Natural (Inp.Link_Quality), 3, True);
+            Append_Natural (O.Line, Natural (Inp.Signal.Link_Quality), 3, True);
             Append (O.Line, ' ');
-            Append_Integer (O.Line, Integer_32 (Inp.RSSI_Dbm), 3, False);
+            Append_Integer (O.Line, Integer_32 (Inp.Signal.RSSI_Dbm), 3, False);
          when GHST =>
-            Append_Natural (O.Line, Natural (Inp.Link_Quality), 3, True);
+            Append_Natural (O.Line, Natural (Inp.Signal.Link_Quality), 3, True);
             Append (O.Line, ' ');
-            Append_Integer (O.Line, Integer_32 (Inp.RSSI_Dbm), 3, False);
+            Append_Integer (O.Line, Integer_32 (Inp.Signal.RSSI_Dbm), 3, False);
          when None | MAVLink =>
-            Append_Natural (O.Line, Natural'Min (Natural (Inp.Link_Quality) * 10 / 1023, 9), 1, False);
+            Append_Natural (O.Line, Natural'Min (Natural (Inp.Signal.Link_Quality) * 10 / 1023, 9), 1, False);
       end case;
    end Link_Quality_Message;
 
