@@ -16597,6 +16597,8 @@ procedure Vector_Check is
          C.Draw.Settings.RSSI_Alarm := Interfaces.Unsigned_8 (Int (16));
          C.Draw.Settings.Units := Adaflight.OSD_Format.Unit_System'Val (Int (15));
          C.Draw.Settings.Timers := (Interfaces.Unsigned_16 (Int (19)), Interfaces.Unsigned_16 (Int (20)));
+         C.Page.Timer_1 := Interfaces.Unsigned_16 (Int (19));
+         C.Page.Timer_2 := Interfaces.Unsigned_16 (Int (20));
          C.Draw.Settings.Framerate_Hz := Interfaces.Unsigned_16 (Int (25));
          for I in Adaflight.OSD_Elements.Item loop
             C.Positions (I) := Interfaces.Unsigned_16 (Bits (43 + Adaflight.OSD_Elements.Item'Pos (I)));
@@ -16614,6 +16616,8 @@ procedure Vector_Check is
             end loop;
          end;
          C.Draw.Settings.Aux_Symbol := Interfaces.Unsigned_8 (Int (45 + Adaflight.OSD_Elements.Item_Count));
+         C.Background_Layer := Int (46 + Adaflight.OSD_Elements.Item_Count) = 1;
+         C.Draw.Inputs.Pilot_Name := OR2_Name (47 + Adaflight.OSD_Elements.Item_Count);
       elsif Int (2) /= OT_Seq then
          Put_Line ("OSD task line without its start");
          Failures := Failures + 1;
@@ -16652,6 +16656,7 @@ procedure Vector_Check is
             C.Page_Inputs.Acc_Present := Int (22) = 1;
             C.Page_Inputs.Acc_Magnitude := Flt (23);
             OP_Read_Readings (24, C.Readings);
+            C.Draw.Inputs.G_Force := Flt (33);
             C.Alarm_Inputs.Altitude_Cm := Interfaces.Integer_32 (Int (32));
             C.Alarm_Inputs.RSSI_Percent := Interfaces.Unsigned_8 (Int (31));
             C.Alarm_Inputs.RSSI_Dbm := Interfaces.Integer_16 (Int (35));

@@ -4191,6 +4191,8 @@ package body Adaflight.STM32.Flight is
       if F.Blackbox_Box then
          Adaflight.STM32.Blackbox.Device_State (F.Blackbox_Working, F.Blackbox_Full, F.Log_Number);
       end if;
+      F.Notch_Active := Gyro_State.Dyn.Active;
+      F.Peak_Hz := Gyro_State.Dyn.Max_Center;
       F.Battery_Percent := Unsigned_8 (Adaflight.Battery.Percentage_Remaining (Bat, Bat_Settings));
       F.Battery_Capacity := Profile.Battery_Capacity;
       F.Motors := Motors;
