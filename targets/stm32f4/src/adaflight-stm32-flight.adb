@@ -571,6 +571,9 @@ package body Adaflight.STM32.Flight is
    --  main RAM has no room for.
    Gyro_State     : Adaflight.Gyro_Filters.State;
    pragma Linker_Section (Gyro_State, ".bss.ccm");
+   --  The throttle in percent at the last receiver pass, for the dynamic
+   --  notch's peak.
+   Notch_Throttle : Natural range 0 .. 100 := 0;
    Acc_Settings   : Adaflight.Accelerometer.Settings;
    Acc_State      : Adaflight.Accelerometer.State;
    Acc_Cal        : Adaflight.Acc_Inflight.State;
@@ -3039,15 +3042,15 @@ package body Adaflight.STM32.Flight is
    procedure Time_Notch_Step with No_Inline is
       Start : constant Unsigned_32 := Adaflight.STM32.Time.Micros;
    begin
-      Adaflight.Gyro_Filters.Run_Notch_Step (Gyro_State, Throttle_Percent => 0);
+      Adaflight.Gyro_Filters.Run_Notch_Step (Gyro_State, Throttle_Percent => Notch_Throttle);
       Adaflight.Gyro_Debug.Record_Notch_Step
         (Adaflight.STM32.Debug_Values.State, Gyro_State, Adaflight.STM32.Time.Micros - Start);
    end Time_Notch_Step;
 
    --  The filter task: the DShot telemetry's replies decoded, then the
-   --  loop's filtering with the motors' frequencies and without the
-   --  throttle yet. While the notch's step time debug mode is selected, the
-   --  notch's step runs after the filtering, timed.
+   --  loop's filtering with the motors' frequencies and the throttle of the
+   --  last receiver pass. While the notch's step time debug mode is selected,
+   --  the notch's step runs after the filtering, timed.
    procedure Run_Filter (Now_Us : Scheduler.Time_Us) is
       Time_Step  : constant Boolean :=
         Adaflight.Debug.Selected (Adaflight.STM32.Debug_Values.State, Adaflight.Debug.FFT_Time);
@@ -3065,7 +3068,7 @@ package body Adaflight.STM32.Flight is
             end loop;
          end;
       end if;
-      Adaflight.Gyro_Filters.Filter (Gyro_State, Gyro_Settings, Now_Us, Throttle_Percent => 0,
+      Adaflight.Gyro_Filters.Filter (Gyro_State, Gyro_Settings, Now_Us, Throttle_Percent => Notch_Throttle,
                                      Motor_Hz => Motor_Hz, Dt_Scale => Scale, Defer_Notch_Step => Time_Step);
       if Time_Step then
          Time_Notch_Step;
@@ -4035,6 +4038,7 @@ package body Adaflight.STM32.Flight is
                 LVC_Enabled => Bat.LVC_Percentage < 100, LVC_Percentage => Bat.LVC_Percentage,
                 Failsafe_Active => Adaflight.STM32.Radio.Failsafe_Active),
                Att_State, Before, Asked);
+            Notch_Throttle := abs Adaflight.STM32.Pilot.Throttle_Percent (Channels);
             --  The first LED with the arming status: on while armed, and
             --  otherwise flashing while a reason holds arming off.
             if Adaflight.STM32.Pilot.Armed then
