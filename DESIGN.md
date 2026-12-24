@@ -18828,3 +18828,47 @@ That loop now has one invariant: `S.Monitoring` keeps its value from loop entry,
 for a whole call. GNATprove proves one pass from it and reports no unrolled loop. With that shard's settings (four
 jobs, 900 s per check) on a workstation, this unit's proof takes 51 s, and that process runs for about 10 s and reaches
 227 MB. Every check of this unit proves, as before. An OMNIBUSF4 image has the same bytes with and without that pragma.
+
+## D1040. Prover process groups in proof runs (2026-12-24)
+
+With several jobs, GNATprove starts every prover on a goal and, once one of them proves it, asks its prover server to
+stop the others. The server stops a prover with a kill signal to the prover's process group. Each prover makes its own
+group after its fork, and a signal that arrives sooner fails with "no such process". The server does not read that
+result, so the prover runs on. GNATprove FSF 16.1.0 does this.
+
+alt-ergo can then run to its time limit. For a prover with a step bound, Why3 sets that limit to twice the `--timeout`
+value plus one second: 1,801 s at CI's 900 s. With CI's settings (four jobs, 900 s per check) on a workstation, one
+proof of `Adaflight.Failsafe` took 51 s (D1039) and another took 31 min. In the second proof, three alt-ergo attempts
+on `Reset` goals ran for 30 min and ended at the time limit. D9's bound of 200,000 steps did not stop them earlier.
+CVC5 and Z3 prove those goals.
+
+`tools/gnatprove.sh` runs GNATprove with `tools/prover-group.c` preloaded. In a program named `why3server`, each new
+prover has a process group of its own when the library's `fork` returns, so the group exists before the server can
+signal it. `prove.do` and CI's proofs of `tools/dfu` and `tools/msp` run GNATprove through the script. If the library
+does not compile, or a crate's path has a space or a colon, the script prints a note on stderr and runs GNATprove
+without it. `test.do` runs `tools/prover-group-check.py`, which checks the library against a model of how the server
+starts and stops a prover.
+
+We proved the unit 36 more times with those settings, each time from scratch with a new server, at load averages
+from 13 to 125 on a workstation with 16 logical processors. Some proofs were pinned to four or two of them. A watchdog
+stopped each alt-ergo process once it was 30 s old, or 60 s old in a proof on two processors. Proofs with the library
+used a build of `tools/prover-group.c` that was preloaded by hand.
+
+| Library | Processors | Under `strace` | Proofs | Proofs with a stopped alt-ergo process |
+| --- | --- | --- | --- | --- |
+| absent | 16 | no | 8 | 3 |
+| preloaded | 16 | no | 6 | 0 |
+| absent | 16 | yes | 7 | 4 |
+| preloaded | 16 | yes | 1 | 0 |
+| absent | 4 | no | 1 | 0 |
+| preloaded | 4 | no | 1 | 0 |
+| absent | 2 | no | 6 | 2 |
+| preloaded | 2 | no | 6 | 0 |
+
+In the seven traces without the library, 14 of 120 group signals failed with "no such process", each 0.2 to 2.8 ms
+after its prover's fork. The 14 include the signals to all 8 alt-ergo processes that the watchdog stopped in those
+proofs. The provers of the other six signals ended by themselves within 3 s. In the trace with the library, each
+prover had its group when `fork` returned, and all 17 group signals were delivered. One of them reached a prover
+0.27 ms after its fork, before that prover made a group itself.
+
+In a proof run with `tools/gnatprove.sh`, the prover server's memory map listed the library.

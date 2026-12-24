@@ -79,7 +79,7 @@ Host image simulator link (flight dynamics in, sticks in, motors out, clock rate
 | `tests/` | Host crate `adaflight_tests`: replays `tests/vectors` through the core |
 | `targets/stm32f4/` | Alire crate `adaflight_stm32f4`: the core on STM32F4 boards with the platform drivers |
 | `targets/host/` | Alire crate `adaflight_host`: the STM32F4 flight software on the host, with its UARTs on TCP |
-| `tools/` | Repository tooling: changed units for CI, markdown rendering check, board package generator, flight loop benchmark under Renode (`tools/bench`) |
+| `tools/` | Repository tooling: changed units for CI, GNATprove runner with its prover group library, markdown rendering check, board package generator, flight loop benchmark under Renode (`tools/bench`) |
 | `tools/dfu/` | Alire crate `adaflight_dfu`: flashes images through the STM32 bootloader over USB, its descriptor parsing, erase plan and requests in SPARK |
 | `tools/msp/` | Alire crate `adaflight_msp`: sends MSP requests to a flight controller on a serial port or a TCP port, dumps every read command, and backs up, restores and compares a configuration through its command line, with frame encoding, reply decoding, request exchange and command line reads in SPARK |
 | `third_party/` | Third-party material with its license and source, and the board configuration repository as a pinned submodule |
