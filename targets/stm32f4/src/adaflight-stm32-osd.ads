@@ -122,6 +122,8 @@ package Adaflight.STM32.OSD is
       Wing_Launch       : Boolean := False;
       Wing_Launch_State : Adaflight.Wing_Launch.State := Adaflight.Wing_Launch.Idle;
       Acc_Present       : Boolean := False;
+      Baro_Present      : Boolean := False;
+      Pitch_Trim        : Interfaces.Integer_16 := 0;
       G_Force           : Float range 0.0 .. 100.0 := 0.0;
       Roll              : Interfaces.Integer_16 := 0;
       Pitch             : Interfaces.Integer_16 := 0;
