@@ -4886,7 +4886,11 @@ procedure Vector_Check is
       end loop;
    end Check_OSD_Canvas_Line;
 
-   USB_Dev : Adaflight.USB_VCP.Device;
+   --  The device under test, the bytes sent toward the host that it has not
+   --  taken, and those of them in the packet under way.
+   USB_Dev       : Adaflight.USB_VCP.Device;
+   USB_Owed      : Natural := 0;
+   USB_Under_Way : Natural := 0;
 
    --  One event of a USB session: the event through the device, then its
    --  endpoint operations and the state after it against the reference's. A
@@ -4925,6 +4929,8 @@ procedure Vector_Check is
                T (K) := Character'Val (B (B'First + K - 1));
             end loop;
             U.Init (USB_Dev, T, Composite => Composite);
+            USB_Owed := 0;
+            USB_Under_Way := 0;
          end;
       elsif Event = "report" then
          U.Send_Report (USB_Dev, Hex_Bytes (6), A);
@@ -4939,6 +4945,10 @@ procedure Vector_Check is
       elsif Event = "out" then
          U.Data_Out (USB_Dev, Natural (Arg), Hex_Bytes (6), A);
       elsif Event = "in" then
+         if USB_Dev.Status in U.Configured and then (Arg = 1 or else (Arg > 1 and then not Composite)) then
+            USB_Owed := USB_Owed - USB_Under_Way;
+            USB_Under_Way := 0;
+         end if;
          U.Data_In (USB_Dev, Natural (Arg), A);
       elsif Event = "sof" then
          for K in 1 .. Arg loop
@@ -4959,6 +4969,7 @@ procedure Vector_Check is
          begin
             U.Send (USB_Dev, Hex_Bytes (6), Accepted);
             Result := Integer_64 (Accepted);
+            USB_Owed := USB_Owed + Accepted;
          end;
       elsif Event = "recv" then
          U.Receive (USB_Dev, Got (0 .. Natural (Arg) - 1), Got_N);
@@ -4967,6 +4978,12 @@ procedure Vector_Check is
       else
          Record_Int ("usb.event", 0, 1);
       end if;
+      for K in 1 .. A.Count loop
+         if A.List (K).Kind in U.Transmit and then A.List (K).Address in U.Data_In_Address then
+            USB_Under_Way := USB_Under_Way + A.List (K).Count;
+         end if;
+      end loop;
+      Record_Int ("usb.all_taken", Boolean'Pos (USB_Owed = 0), Boolean'Pos (U.All_Taken (USB_Dev)));
       Record_Int ("usb.result", Int (7), Result);
       Record_Int ("usb.actions", Int (9), Integer_64 (A.Count));
       for K in 1 .. Natural (Int (9)) loop
@@ -34035,9 +34052,13 @@ procedure Vector_Check is
    package CLI_Term is new CLI.Terminal;
 
    --  The terminal session the "!term" lines drive, and whether the line
-   --  was one of them, whose leave flag is the session's closed state.
-   CLI_Session   : CLI_Term.Session;
-   CLI_Term_Line : Boolean := False;
+   --  was one of them, whose leave flag is the session's closed state. Its
+   --  bytes run in steps: the writes they asked for, and the bytes left once
+   --  the session closed.
+   CLI_Session    : CLI_Term.Session;
+   CLI_Term_Line  : Boolean := False;
+   CLI_Term_Saves : Natural := 0;
+   CLI_Term_Left  : Natural := 0;
 
    CLI_Config   : Adaflight.Config_Groups.Configuration := Adaflight.Config_Groups.Defaults;
    CLI_Identity : constant CLI.Environment :=
@@ -34231,6 +34252,29 @@ procedure Vector_Check is
          end loop;
          return "";
       end Word;
+
+      --  The disarmed motors, binds and sounds that a line asked for, as
+      --  the read-outs report them.
+      procedure Note_CLI_Effects is
+      begin
+         if CLI_Changes.Motor and then CLI_Changes.Every_Motor then
+            for M in 0 .. CLI_Env.Motors - 1 loop
+               CLI_Disarmed (M) := CLI_Changes.Motor_Value;
+            end loop;
+         elsif CLI_Changes.Motor then
+            CLI_Disarmed (CLI_Changes.Motor_Index) := CLI_Changes.Motor_Value;
+         end if;
+         CLI_Binds (CLI_Changes.Bind) := CLI_Binds (CLI_Changes.Bind) + 1;
+         if CLI_Changes.Sound then
+            CLI_Beep_Silences := CLI_Beep_Silences + 1;
+            CLI_Beep_Calls := CLI_Beep_Calls + 1;
+            CLI_Beep_Mode := Adaflight.Beeper.Mode'Pos (CLI_Changes.Sound_Mode);
+         end if;
+         if CLI_Changes.Erase_Sound then
+            CLI_Beep_Calls := CLI_Beep_Calls + 1;
+            CLI_Beep_Mode := Adaflight.Beeper.Mode'Pos (Adaflight.Beeper.Blackbox_Erase);
+         end if;
+      end Note_CLI_Effects;
    begin
       if Str (1) = "cli" then
          if Int (2) = 0 then
@@ -34572,6 +34616,8 @@ procedure Vector_Check is
                   Now         : constant Interfaces.Unsigned_32 := Interfaces.Unsigned_32'Value (Word (Command, 2));
                   Hex         : constant String := Word (Command, 3);
                   Input       : Byte_Array (1 .. Hex'Length / 2);
+                  Next        : Positive := 1;
+                  Consumed    : Natural;
                begin
                   for I in Input'Range loop
                      Input (I) :=
@@ -34585,11 +34631,24 @@ procedure Vector_Check is
                   if CLI_Session.Arming_Held then
                      CLI_Env.Status.Arming_Disabled (Adaflight.Arming.CLI_Open) := True;
                   end if;
-                  CLI_Term.Process
-                    (CLI_Session, CLI_Reply, Input, Now, CLI_Config, Ports, CLI_Env, CLI_Board, CLI_Sched, CLI_Changes);
+                  CLI_Env.Motors := MSP_Motors;
+                  CLI_Env.Motor_Device := MSP_Motor_Kind;
+                  CLI_Env.Three_D := MSP_Three_D;
+                  CLI_Term_Saves := 0;
+                  while CLI_Session.Open and then Next <= Input'Last loop
+                     CLI_Term.Process
+                       (CLI_Session, CLI_Reply, Input (Next .. Input'Last), Consumed, Now, CLI_Config, Ports, CLI_Env,
+                        CLI_Board, CLI_Sched, CLI_Changes);
+                     Next := Next + Consumed;
+                     CLI_Term_Saves := CLI_Term_Saves + Boolean'Pos (CLI_Changes.Save);
+                     Note_CLI_Effects;
+                  end loop;
+                  CLI_Term_Left := Input'Last + 1 - Next;
                end;
             elsif Word (Command, 0) = "!termexit" then
                CLI_Term_Line := True;
+               CLI_Term_Saves := 0;
+               CLI_Term_Left := 0;
                if CLI_Session.Open then
                   CLI_Term.Leave (CLI_Session, CLI_Changes);
                end if;
@@ -34853,23 +34912,7 @@ procedure Vector_Check is
                CLI_Env.Three_D := MSP_Three_D;
                CLI.Process_Line
                  (CLI_Reply, CLI_Config, Command, Ports, CLI_Env, False, CLI_Board, CLI_Sched, CLI_Changes);
-               if CLI_Changes.Motor and then CLI_Changes.Every_Motor then
-                  for M in 0 .. CLI_Env.Motors - 1 loop
-                     CLI_Disarmed (M) := CLI_Changes.Motor_Value;
-                  end loop;
-               elsif CLI_Changes.Motor then
-                  CLI_Disarmed (CLI_Changes.Motor_Index) := CLI_Changes.Motor_Value;
-               end if;
-               CLI_Binds (CLI_Changes.Bind) := CLI_Binds (CLI_Changes.Bind) + 1;
-               if CLI_Changes.Sound then
-                  CLI_Beep_Silences := CLI_Beep_Silences + 1;
-                  CLI_Beep_Calls := CLI_Beep_Calls + 1;
-                  CLI_Beep_Mode := Adaflight.Beeper.Mode'Pos (CLI_Changes.Sound_Mode);
-               end if;
-               if CLI_Changes.Erase_Sound then
-                  CLI_Beep_Calls := CLI_Beep_Calls + 1;
-                  CLI_Beep_Mode := Adaflight.Beeper.Mode'Pos (Adaflight.Beeper.Blackbox_Erase);
-               end if;
+               Note_CLI_Effects;
             end if;
          end;
       elsif Str (1) = "clo" then
@@ -35210,8 +35253,10 @@ procedure Vector_Check is
          Record_Int ("cli.term_interactive", Int (4), Boolean'Pos (CLI_Session.Interactive));
          Record_Int ("cli.term_buffered", Int (5), Integer_64 (CLI_Session.Length));
          Record_Int ("cli.term_arming", Int (6), Boolean'Pos (CLI_Session.Arming_Held));
+         Record_Int ("cli.term_left", Int (7), Integer_64 (CLI_Term_Left));
       elsif Str (1) = "clx" then
-         Record_Int ("cli.save", Int (3), Boolean'Pos (CLI_Changes.Save));
+         Record_Int ("cli.save", Int (3),
+                     (if CLI_Term_Line then Integer_64 (CLI_Term_Saves) else Boolean'Pos (CLI_Changes.Save)));
          Record_Int ("cli.reboot", Int (4), Boolean'Pos (CLI_Changes.Reboot));
          Record_Int ("cli.leave", Int (5),
                      (if CLI_Term_Line then Boolean'Pos (not CLI_Session.Open) else Boolean'Pos (CLI_Changes.Leave)));
@@ -45809,6 +45854,7 @@ begin
    Run (Dir & "/clibatch.csv", "cliset");
    Run (Dir & "/clitask.csv", "cliset");
    Run (Dir & "/cliterm.csv", "cliset");
+   Run (Dir & "/clichunk.csv", "cliset");
    Run (Dir & "/mspintune.csv", "cliset");
    Run (Dir & "/mspinfilt.csv", "cliset");
    Run (Dir & "/mspinrx.csv", "cliset");

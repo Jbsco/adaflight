@@ -9,8 +9,10 @@
 --  the screen and prompts, and delete takes the last character back. A session
 --  a configurator drives answers a start of text, takes the lines without
 --  echo, and closes with an end of text at an end of text or at any byte two
---  seconds after its entry. A command that leaves the command line closes the
---  session. The completion lists only the names that match the typed text;
+--  seconds after its entry. A command that leaves the command line or
+--  restarts the board closes the session, so nothing follows its text. A step
+--  runs one line at most, so the board applies that line's effects before the
+--  next line runs. The completion lists only the names that match the typed text;
 --  the reference lists every name between its first and last match (finding
 --  F286).
 with Adaflight.Bytes; use Adaflight.Bytes;
@@ -42,20 +44,23 @@ package Adaflight.Command_Line.Terminal with SPARK_Mode is
    --  The session closed without a restart; Changes notes the leave.
    procedure Leave (T : in out Session; Changes : in out Effects);
 
-   --  The bytes waiting on the port, each taken as the reference's poll takes
-   --  it, until a configurator session closes; the last line's effects stay in
-   --  Changes, with the leave and the restart the session itself asks for.
+   --  The first bytes waiting on the port, each taken as the reference's poll
+   --  takes it, up to the end of a line or of the session. Consumed counts
+   --  them. Changes has that line's effects, with the leave and the restart
+   --  the session itself asks for.
    procedure Process
-     (T      : in out Session;
-      Into   : in out Output;
-      Input  : Byte_Array;
-      Now_Ms : Interfaces.Unsigned_32;
-      C      : in out Configuration;
-      Ports  : Port_List;
-      Env    : Environment;
-      Board  : in out Board_State;
-      Sched  : in out Scheduler.State;
-      Changes : in out Effects)
-     with Pre => Ports'Length <= Serial_Feature_Map.Max_Ports;
+     (T        : in out Session;
+      Into     : in out Output;
+      Input    : Byte_Array;
+      Consumed : out Natural;
+      Now_Ms   : Interfaces.Unsigned_32;
+      C        : in out Configuration;
+      Ports    : Port_List;
+      Env      : Environment;
+      Board    : in out Board_State;
+      Sched    : in out Scheduler.State;
+      Changes  : out Effects)
+     with Pre  => Ports'Length <= Serial_Feature_Map.Max_Ports,
+          Post => Consumed <= Input'Length and then (if T.Open'Old and then Input'Length > 0 then Consumed > 0);
 
 end Adaflight.Command_Line.Terminal;

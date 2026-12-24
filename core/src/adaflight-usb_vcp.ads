@@ -178,6 +178,9 @@ package Adaflight.USB_VCP with SPARK_Mode is
    function Send_Pending (D : Device) return Natural
      with Post => Send_Pending'Result < Buffer_Size;
    function Configured (D : Device) return Boolean is (D.Port_Configured);
+   --  Whether the host took every byte sent to it.
+   function All_Taken (D : Device) return Boolean is
+     (D.To_Host_In = D.To_Host_Out and then D.Sending = Transmit_Idle);
 
    --  A joystick report toward the host, which a configured composite device
    --  sends on its report endpoint. A serial port alone has no such endpoint

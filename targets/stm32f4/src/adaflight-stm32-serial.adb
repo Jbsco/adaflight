@@ -52,6 +52,16 @@ package body Adaflight.STM32.Serial is
       end if;
    end Put;
 
+   procedure Finish (Which : Line) is
+   begin
+      for Count in 1 .. 3_000 loop
+         exit when (if Which = VCP
+                    then not Adaflight.STM32.USB.Configured or else Adaflight.STM32.USB.All_Taken
+                    else USART.Transmit_Empty (Number_Of (Which)));
+         Adaflight.STM32.Time.Delay_Us (100);
+      end loop;
+   end Finish;
+
    procedure Take (Which : Line; Into : out Byte_Array; Count : out Natural) is
    begin
       if Which = VCP then

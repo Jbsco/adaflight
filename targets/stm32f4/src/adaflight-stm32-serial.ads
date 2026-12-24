@@ -12,6 +12,9 @@ package Adaflight.STM32.Serial is
    --  for up to 50 ms.
    procedure Put (Into : in out Port; Text : String);
    procedure Put (Into : in out Port; Data : Byte_Array);
+   --  Waits until a UART's ring is empty or the USB host took every byte, for
+   --  up to 300 ms: a full ring takes 267 ms at 9600 baud.
+   procedure Finish (Which : Line);
    --  The bytes received since the last take, up to Into's length.
    procedure Take (Which : Line; Into : out Byte_Array; Count : out Natural);
 end Adaflight.STM32.Serial;
