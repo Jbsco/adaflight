@@ -284,6 +284,13 @@ package Adaflight.PID_Controller with SPARK_Mode, Pure is
 
    function Crash_Recovery_Active (S : State) return Boolean is (S.In_Crash_Recovery);
 
+   --  Whether anti gravity raises the I terms of roll and pitch above the
+   --  level from which the OSD shows it. Outside launch control yaw clears
+   --  the accelerator in every loop, so this reads the value saved before
+   --  the axis loop.
+   function Anti_Gravity_Active (S : State; R : Runtime) return Boolean is
+     (S.Taps.Iterm_Accelerator > R.Anti_Gravity_Osd_Cutoff);
+
    --  Motor output shaped so that thrust grows with the command, and the
    --  inverse applied to the base throttle so hover is preserved.
    subtype Motor_Command is Float range -512.0 .. 512.0;

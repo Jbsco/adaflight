@@ -19374,3 +19374,116 @@ flight, and half of those ends beep. Scheduler vectors reset a running task's st
 Host smoke calibrates by sticks. Its gyro task's run time total falls at that calibration's end, and a beep follows
 before a first arming calibration. After one, no beep comes while an MSP link keeps arming off, and a beep comes again
 once that link allows arming.
+
+## D1048. Record copies lost at link time (2026-12-24)
+
+GNAT 15.2.1 and 16.1.0 drop stores into copies of small records when they optimize a program at link time at `-Os` or
+`-O2`, which is how board images are built. A case expression with record arms reads its selected arm through such a
+copy. A trial program that packs four such records into words printed 0, 16777216, 33554432 and 50331648 where 197121,
+17171716, 34146311 and 51120906 were due. GNAT 14.2.1 printed those values, and so did both later versions at `-O1`
+and without link-time optimization.
+
+`Tuning_Word` in `Adaflight.SmartPort_Telemetry` selects PID gains or rates by such an expression. In an STM32F405
+image its code read that record from one of four stack slots. Two of those slots were never written, and the other
+two were buffers of other data. That word is SmartPort and FPORT value `0x0410`, sent when `pid_in_tlm` is on, no GPS
+is present and the GPS feature is off. `pid_in_tlm` is off by default. Vectors cover that value, but they ran only on
+a core with run-time checks and without link-time optimization.
+
+Release builds of the core and of each board crate now compile with `-fno-strict-aliasing`, so GNAT assumes nothing
+about memory from its type, and those stores stay. In the trial program that switch gave the right values in the
+compile, and did not at the link alone.
+
+`CORE=release bash test.do` builds the core in its release profile, links it into the vector checker with link-time
+optimization and runs every vector. CI runs it after the checked core, with GNAT 16.1.0 as its native compiler.
+Without that switch in the core, this run fails on `sportstep.tx` and `sportfpstep.tx` alone: 188 of 53,762 and 344
+of 113,020 compared bytes differ, and four frames differ in length.
+
+In GNAT's expanded sources of eight board images, `Tuning_Word` is the only place that reads a record through such a
+copy, and every other copy of that kind is a string. Its case expression stays, so a build that loses this switch
+fails those vectors.
+
+Unpacked images change by -80 to 2,048 bytes of code, and packed STM32F4 images have 198 to 634 bytes less flash
+left:
+
+| Board | Before | With `-fno-strict-aliasing` |
+| --- | --- | --- |
+| OMNIBUSF4, code | 762,724 bytes | 762,644 bytes |
+| LUXF4OSD, code | 760,392 bytes | 760,496 bytes |
+| CLRACINGF4, code | 747,428 bytes | 747,592 bytes |
+| KAKUTEF7, code | 708,780 bytes | 709,408 bytes |
+| BETAFPVF435, code | 751,784 bytes | 753,348 bytes |
+| MATEKH743, code | 622,236 bytes | 624,284 bytes |
+| GEPRCF411, flash left | 28,219 bytes | 27,981 bytes |
+| MATEKF411RX, flash left | 13,340 bytes | 12,706 bytes |
+| CRAZYBEEF4FS, flash left | 23,849 bytes | 23,365 bytes |
+| NUCLEOF446, flash left | 17,089 bytes | 16,891 bytes |
+
+An OMNIBUSF4 image runs 4,054 instructions per gyro sample under D1037's bench, and ran 4,049 before.
+
+## D1049. Points-to analysis in packed STM32F7 images (2026-12-24)
+
+Default images of three STM32F722 boards had 140 to 188 bytes of flash left, and D1048's switch costs a packed
+STM32F4 image 198 to 634 bytes. Packed STM32F7 images now link with `-fipa-pta`, GCC's points-to analysis across a
+whole program, which no `-O` level turns on. `tools/featuregen.py` writes that switch into a board's generated
+feature units when its image is packed and its processor is an STM32F7, and the STM32F7 project adds it to its link.
+
+| Board, flash left | Before | With `-fipa-pta` | With D1048's switch too |
+| --- | --- | --- | --- |
+| HOBBYWING_XROTORF7CONV | 155 bytes | 3,276 bytes | 3,097 bytes |
+| JHEF722HD | 140 bytes | 3,157 bytes | 3,220 bytes |
+| SPEDIXF722 | 188 bytes | 3,219 bytes | 3,226 bytes |
+| ALIENFLIGHTNGF7_RX | 22,659 bytes | 24,183 bytes | 24,081 bytes |
+| MATEKF722SE | 33,112 bytes | 35,020 bytes | 34,970 bytes |
+
+No bench runs an STM32F7 image. An OMNIBUSF4 image built with that switch for this purpose ran 4,063 instructions per
+gyro sample where 4,054 ran without it, and had 761,136 bytes of code where 762,644 were. Other images have room
+without that switch and link as before.
+
+## D1045. Board inputs of display elements (2026-12-24)
+
+Several OSD elements read inputs that no board filled. Each input kept its start value in flight. This table lists what
+a host image with an analog display showed before and after:
+
+| Element | Input | Before | After |
+| --- | --- | --- | --- |
+| Motor bars, DShot600 | motors' output range | level -6 at low and 0 to 1 at middle throttle | level 0 at low and 3 at middle throttle |
+| Altitude and climb rate without a GPS | barometer found | `-` | barometer's altitude and climb rate |
+| Stick overlay | receiver channels | cursor in its middle | cursor follows both sticks |
+| Channel values | receiver channels | `0` | value of each channel |
+| Satellite count below the rescue minimum | rescue configured | steady | blinks |
+| Launch warning | pitch trim, trigger throttle | blinks at any throttle, pitch without trim | blinks from ten percent below that throttle, pitch with trim |
+| RPM limit before arming | bidirectional DShot | `RPM LIMIT OFF` | `RPM LIMIT ON` |
+| Anti gravity | I term accelerator | never shown | `AG` during throttle steps |
+
+`PID_Controller.Anti_Gravity_Active` compares the accelerator of roll and pitch with the level that the anti gravity
+gain sets. Yaw clears that accelerator in every loop outside launch control. Betaflight's OSD reads it after that, so
+its element shows nothing outside launch control (F397). `Anti_Gravity_Active` reads the value saved before the axis
+loop.
+
+`OSD_Render` takes channel values from 750 to 2250, which are the receiver's own bounds, in place of 800 to 2200. A
+board copies channels only while an active element shows them.
+
+A host image writes the code of each character on its analog display to a second file, since bar and cursor symbols
+have no letter. Host smoke flies two configurations and reads each element above from that file. Element vectors draw
+channels at both bounds. Controller vectors compare the anti gravity rule just below, at and just above its level, and
+after each controller step.
+
+## D1046. Statistics page after flight (2026-12-24)
+
+Boards gave the statistics page no timers, date, current meter setting, flown distance, log device or noise peak. A
+host image with an analog display showed `NO RTC`, `ON TIME : 00:00`, `TOTAL ARM : 00:00` and `FLIGHT DISTANCE : 0.`
+after a flight of 66 m. That page had no line for maximum current, used charge, used energy, flight log, log number or
+noise peak.
+
+`OSD_Task` gives the page both timers and the date when it draws it. A board fills the other inputs, and reads the log
+device's storage on that step alone. A log device that reports no storage counts as not working.
+
+The dynamic notch keeps its highest center frequency only above 20 percent throttle. Boards passed it a throttle of
+zero, so that peak never moved. They pass the throttle of the last receiver run, and the peak starts again at each
+arming.
+
+Boot screen and statistics page show a date in the date element's format. On Betaflight's page that date has the
+format of whichever element was drawn last, and its boot screen always uses the first format (F396).
+
+Display task vectors draw the page with every date format and a new date before each draw. Gyro vectors reset the noise
+peak. Host smoke flies with a flash chip and with an SD card, and reads the page's lines after landing.

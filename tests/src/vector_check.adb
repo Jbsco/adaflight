@@ -1676,6 +1676,11 @@ procedure Vector_Check is
       Update (Step_State, Step_Runtime, Step_Profile, Inp);
       Adaflight.PID_Debug.Record_Loop (PID_Debug, Step_State, Step_Runtime, Inp, PID_Debug_Axis);
       Expect_Float ("iterm_accelerator", Step_State.Iterm_Accelerator);
+      Record_Int ("pidstep.anti_gravity_active",
+                  Boolean'Pos (Inp.Anti_Gravity_Enabled
+                               and then Flt (19) * Float (Step_Profile.Anti_Gravity_Gain) * 0.34
+                                        > Step_Runtime.Anti_Gravity_Osd_Cutoff),
+                  Boolean'Pos (Anti_Gravity_Active (Step_State, Step_Runtime)));
       for A in Adaflight.Axes.Axis loop
          Expect_Float ("p", Step_State.Data (A).P); Expect_Float ("i", Step_State.Data (A).I);
          Expect_Float ("d", Step_State.Data (A).D); Expect_Float ("f", Step_State.Data (A).F);
@@ -1786,6 +1791,16 @@ procedure Vector_Check is
                         To_Bits (Adaflight.PID_Controller.Apply_Thrust_Linearization (R, Flt (3))));
          Record_Result ("pidtl.compensate", Bits (6),
                         To_Bits (Adaflight.PID_Controller.Compensate_Thrust_Linearization (R, Flt (4))));
+      elsif Name = "pidag" then
+         declare
+            Controller : Adaflight.PID_Controller.State;
+         begin
+            Configure (R, P, Profile_Loop_Times (Index), Has_Acc => False,
+                       Serial_Rx_Is_CRSF => Profile_CRSF (Index));
+            Controller.Taps.Iterm_Accelerator := Flt (3);
+            Record_Int ("pidag.active", Int (4),
+                        Boolean'Pos (Adaflight.PID_Controller.Anti_Gravity_Active (Controller, R)));
+         end;
       else
          Put_Line ("unknown pidthr case " & Name);
          Failures := Failures + 1;
@@ -2952,6 +2967,8 @@ procedure Vector_Check is
          Record_Int ("gyrocaldone.beeps", Int (19), Integer_64 (Gyro_Beeps));
          Record_Int ("gyrocaldone.resets", Int (20), Integer_64 (Gyro_Resets));
          Gyro_Now_Us := Interfaces.Unsigned_32 (Gyro_Cal_Samples * Gyro_Settings.Sample_Time_Us);
+      elsif Name = "gyroarm" then
+         Adaflight.Dyn_Notch.Reset_Max_Center (Gyro_State.Dyn);
       elsif Name = "gyrostep" then
          declare
             K   : Positive := 16;
@@ -16580,6 +16597,8 @@ procedure Vector_Check is
          C.Draw.Settings.RSSI_Alarm := Interfaces.Unsigned_8 (Int (16));
          C.Draw.Settings.Units := Adaflight.OSD_Format.Unit_System'Val (Int (15));
          C.Draw.Settings.Timers := (Interfaces.Unsigned_16 (Int (19)), Interfaces.Unsigned_16 (Int (20)));
+         C.Page.Timer_1 := Interfaces.Unsigned_16 (Int (19));
+         C.Page.Timer_2 := Interfaces.Unsigned_16 (Int (20));
          C.Draw.Settings.Framerate_Hz := Interfaces.Unsigned_16 (Int (25));
          for I in Adaflight.OSD_Elements.Item loop
             C.Positions (I) := Interfaces.Unsigned_16 (Bits (43 + Adaflight.OSD_Elements.Item'Pos (I)));
@@ -16597,6 +16616,8 @@ procedure Vector_Check is
             end loop;
          end;
          C.Draw.Settings.Aux_Symbol := Interfaces.Unsigned_8 (Int (45 + Adaflight.OSD_Elements.Item_Count));
+         C.Background_Layer := Int (46 + Adaflight.OSD_Elements.Item_Count) = 1;
+         C.Draw.Inputs.Pilot_Name := OR2_Name (47 + Adaflight.OSD_Elements.Item_Count);
       elsif Int (2) /= OT_Seq then
          Put_Line ("OSD task line without its start");
          Failures := Failures + 1;
@@ -16635,6 +16656,7 @@ procedure Vector_Check is
             C.Page_Inputs.Acc_Present := Int (22) = 1;
             C.Page_Inputs.Acc_Magnitude := Flt (23);
             OP_Read_Readings (24, C.Readings);
+            C.Draw.Inputs.G_Force := Flt (33);
             C.Alarm_Inputs.Altitude_Cm := Interfaces.Integer_32 (Int (32));
             C.Alarm_Inputs.RSSI_Percent := Interfaces.Unsigned_8 (Int (31));
             C.Alarm_Inputs.RSSI_Dbm := Interfaces.Integer_16 (Int (35));
