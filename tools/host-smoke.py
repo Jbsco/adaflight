@@ -5184,6 +5184,78 @@ def post_flight_page_checks(image, work):
               repr((armed, reasons, seen)))
 
 
+def display_profile_checks(image, work):
+    """OSD profiles on the analog display, over a store of its own. Each profile shows a text that others leave out.
+
+    The display starts with the stored profile. MSP changes it, then a switch on AUX2 while AUX3 is high. A profile set
+    on the command line shows from the next start."""
+    store = os.path.join(work, "display-profile.bin")
+    texts = ("ALPHA", "BRAVO", "DISARMED")
+
+    def configure(sock, proc, *lines):
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in lines]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+        check(f"{lines[-1]} saved for the OSD profile checks",
+              all((line[4:].replace(" = ", " set to ") if line.startswith("set ") else line) in reply
+                  for line, reply in zip(lines, replies)), repr(replies))
+
+    def shown():
+        """The profiles whose text is on the display."""
+        try:
+            with open(store + ".osd.txt", encoding="latin-1") as f:
+                screen = f.read()
+        except OSError:
+            screen = ""
+        return [profile for profile, text in enumerate(texts, 1) if text in screen]
+
+    def follows(profile):
+        return until(shown, lambda s: s == [profile], wait=8.0)
+
+    proc, sock = start(image, store)
+    try:
+        configure(sock, proc, "set rx_uart = UART3", "set osd_displayport_device = MAX7456",
+                  "set vcd_video_system = PAL", "set craft_name = ALPHA", "set pilot_name = BRAVO",
+                  "set osd_craft_name_pos = 2177",
+                  "set osd_pilot_name_pos = 4257", "set osd_disarmed_pos = 8385", "adjrange 0 0 2 1700 2100 29 1 0 0",
+                  "set osd_profile = 2")
+    finally:
+        stop(proc)
+        sock.close()
+    receiver = Receiver()
+    proc, sock = start(image, store)
+    receiver.start()
+    try:
+        ok, last = follows(2)
+        check("display starts with the stored OSD profile", ok, repr(last))
+        settings = bytes([0xFF, 1, 1, 20, 0x98, 0x08, 0, 0, 100, 0]) + bytes(6)
+        accepted = msp(sock, 85, settings + bytes([3])) == b""
+        ok, last = follows(3)
+        check("OSD profile set over MSP shows its own elements alone", accepted and ok, repr((accepted, last)))
+        receiver.channels[5], receiver.channels[6] = 172, 1811
+        seen = [follows(1)]
+        for level, profile in ((992, 2), (1811, 3)):
+            receiver.channels[5] = level
+            seen.append(follows(profile))
+        check("OSD profile follows a switch", all(ok for ok, _ in seen), repr(seen))
+        receiver.channels[6] = 172
+        configure(sock, proc, "set osd_profile = 1")
+    finally:
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+    proc, sock = start(image, store)
+    try:
+        ok, last = follows(1)
+        check("OSD profile set on the command line shows after a restart", ok, repr(last))
+    finally:
+        stop(proc)
+        sock.close()
+
+
 def gyro_clock_checks(image, work):
     """The gyro clock input over the host's ICM426xx models, with the clock's start and each register write of a
     model in one log. Without a clock pin no clock starts and an ICM-42688-P keeps its own oscillator. With the
@@ -8516,6 +8588,7 @@ class Checks:
         display_input_checks(image, work)
         post_flight_page_checks(image, work)
         rescue_warning_checks(image, work)
+        display_profile_checks(image, work)
         activity_led_checks(image, work)
         flash_read_checks(image, store, chip)
         nand_flash_checks(image, work)
