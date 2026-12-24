@@ -141,6 +141,9 @@ package Adaflight.Battery with SPARK_Mode is
       Current                : Current_Meter;
       Current_Filter         : Filters.PT1;
       Cells                  : Cell_Count := 0;
+      --  The voltage that the pack was connected with, from which its cells
+      --  are counted.
+      Connect_Voltage        : Centivolts := 0;
       Warning_Voltage        : Centivolts := 0;
       Critical_Voltage       : Centivolts := 0;
       Warning_Hysteresis     : Centivolts := 0;
@@ -148,6 +151,8 @@ package Adaflight.Battery with SPARK_Mode is
       Voltage_State          : Battery_State := Init;
       Consumption_State      : Battery_State := OK;
       Overall                : Battery_State := Init;
+      --  The throttle cutoff of a critical pack, and the share of throttle
+      --  left, which limits throttle whenever it is below 100.
       LVC_Enabled            : Boolean := False;
       LVC_Percentage         : Percent := 100;
       LVC_Start_Us           : Time_Us := 0;
@@ -196,8 +201,14 @@ package Adaflight.Battery with SPARK_Mode is
    --  Presence and cell count from a stable voltage, while disarmed.
    procedure Update_Presence (S : in out State; C : Settings; Events : out Presence_Events);
 
-   --  The voltage, consumption, and overall states, the cutoff ramp, and
-   --  the energy drawn.
+   --  Another battery profile with a pack connected: cell count, warning and
+   --  critical voltages as if the pack had been connected under it. Above that
+   --  warning voltage the pack is not low, so its throttle cutoff ends. The
+   --  meters go on.
+   procedure Change_Profile (S : in out State; C : Settings);
+
+   --  The voltage, consumption, and overall states, the cutoff's ramp down
+   --  and, once it has ended, its way back up, and the energy drawn.
    procedure Update_States (S : in out State; C : Settings; Now_Us : Time_Us; Now_Ms : Time_Ms);
 
    --  The charge drawn: the meter's and the restored charge, at the 32-bit

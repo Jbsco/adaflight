@@ -149,13 +149,16 @@ package Adaflight.STM32.Timers is
    procedure Clear_Flags (S : DMA_Stream);
    procedure Enable_DMA (S : DMA_Stream);
 
-   --  The configured timer pin map taken in at boot, every entry free.
-   procedure Load (Map : Adaflight.Config_Groups.Timer_Io_Config_Record_List_21);
+   --  The configured timer pin map taken in at boot, every entry free. Where
+   --  timers drive the motors, the channels on the pins of the motors in use
+   --  are kept for them, since other outputs start ahead of the motors.
+   procedure Load (C : Adaflight.Config_Groups.Configuration; Motors : Natural);
 
    --  The timer channel of a pin by its tag, which the owner holds from then
    --  on: the pin's first map entry at its occurrence among the pin's
    --  channels, with the entry's slot. A pin without an entry, an occurrence
-   --  past the pin's channels, or a channel another owner holds gives none.
+   --  past the pin's channels, or a channel held for this or another pin
+   --  gives none, and so does a channel kept for a motor to another owner.
    procedure Allocate
      (Tag : Unsigned_8; Who : Adaflight.CLI_Resources.Owner; E : out Timer_Entry; Slot : out Natural;
       Found : out Boolean; Ordinal : Natural := 0);

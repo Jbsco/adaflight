@@ -105,12 +105,13 @@ package Adaflight.Filters with SPARK_Mode, Pure is
      (Filt : in out SVF_Lowpass; Input : Signal; Output : out Signal)
      with Inline;
 
+   --  Aliased, so that a loop over notches can keep a component's address.
    type SVF_Notch is record
-      A1   : Unit_Interval := 1.0;
-      A2Q  : Scaled_Coefficient := 0.0;
-      FQ   : Scaled_Coefficient := 0.0;
-      IC1Q : Signal := 0.0;
-      IC2  : Signal := 0.0;
+      A1   : aliased Unit_Interval := 1.0;
+      A2Q  : aliased Scaled_Coefficient := 0.0;
+      FQ   : aliased Scaled_Coefficient := 0.0;
+      IC1Q : aliased Signal := 0.0;
+      IC2  : aliased Signal := 0.0;
    end record;
 
    procedure SVF_Notch_Init
@@ -127,12 +128,12 @@ package Adaflight.Filters with SPARK_Mode, Pure is
    type Axis_Signals is array (Axis) of Signal;
 
    type Weighted_Notch is record
-      F   : Warped_Frequency := 0.0;
-      A1  : Unit_Interval := 1.0;
-      A2  : Warped_Frequency := 0.0;
-      WQ  : Scaled_Coefficient := 0.0;
-      IC1 : Axis_Signals := (others => 0.0);
-      IC2 : Axis_Signals := (others => 0.0);
+      F   : aliased Warped_Frequency := 0.0;
+      A1  : aliased Unit_Interval := 1.0;
+      A2  : aliased Warped_Frequency := 0.0;
+      WQ  : aliased Scaled_Coefficient := 0.0;
+      IC1 : aliased Axis_Signals := (others => 0.0);
+      IC2 : aliased Axis_Signals := (others => 0.0);
    end record;
 
    procedure Weighted_Notch_Init
