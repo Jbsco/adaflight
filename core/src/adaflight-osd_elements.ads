@@ -71,9 +71,6 @@ package Adaflight.OSD_Elements with SPARK_Mode is
    function Visible (P : Unsigned_16; Profile : Profile_Mask) return Boolean is
      ((Interfaces.Shift_Right (P and 16#3800#, 11) and Profile) /= 0);
 
-   function Visible_In_Profile (P : Unsigned_16; N : Profile_Number) return Boolean is
-     (Visible (P, Profile_Of (N)));
-
    Blink_Period_Us : constant := 500_000;
 
    --  The bits the alarms set and the state of the half second cadence; an
