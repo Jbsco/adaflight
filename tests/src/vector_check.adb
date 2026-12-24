@@ -25,6 +25,7 @@ with Adaflight.PID_Filters;
 with Adaflight.PID_Controller;
 with Adaflight.Mixer;
 with Adaflight.RC_Command;
+with Adaflight.Gyro_Calibration_End;
 with Adaflight.Gyro_Filters;
 with Adaflight.Gyro_Selection;
 with Adaflight.RX_PWM;
@@ -2487,6 +2488,9 @@ procedure Vector_Check is
    Gyro_Settings : Adaflight.Gyro_Filters.Settings;
    Gyro_Denom    : Integer := 1;
    Gyro_Cal_Samples : Natural := 0;
+   Gyro_Reasons  : Adaflight.Arming.Disable_Set := (others => False);
+   Gyro_Beeps    : Natural := 0;
+   Gyro_Resets   : Natural := 0;
    Gyro_Sel           : Adaflight.Gyro_Selection.Inputs;
    Gyro_Multi_Set     : Boolean := False;
    Gyro_Multi_Enabled : Adaflight.Gyro_Filters.Gyro_Flags := (others => False);
@@ -2513,6 +2517,19 @@ procedure Vector_Check is
       Adaflight.Gyro_Debug.Record_Multi (Gyro_Debug, Gyro_State, Gyro_Settings);
    end Gyro_Filter_Loop;
 
+   --  What a board does when an accumulation reports a calibration's end:
+   --  it resets the gyro task's statistics and asks for the beep by the
+   --  arming rule.
+   procedure Finish_Gyro_Calibration (Finished : Boolean) is
+   begin
+      if Finished then
+         Gyro_Resets := Gyro_Resets + 1;
+         if Adaflight.Gyro_Calibration_End.Beeps (Gyro_State.First_Arm_Started, Gyro_Reasons) then
+            Gyro_Beeps := Gyro_Beeps + 1;
+         end if;
+      end if;
+   end Finish_Gyro_Calibration;
+
    procedure Check_Gyro_Line is
       use Adaflight.Gyro_Filters;
       Name : constant String := Str (1);
@@ -2523,6 +2540,7 @@ procedure Vector_Check is
             C : Settings;
             K : Positive := 26;
             T : constant Positive := NF - 24;
+            Multi : constant Boolean := Gyro_Multi_Set;
             function Stage_Kind (St : Stage) return Integer_64 is
               (if not St.Used then 0
                else (case St.Kind is
@@ -2644,7 +2662,11 @@ procedure Vector_Check is
                Put_Line ("gyroinit: settings end at" & Integer'Image (K + 3) & " of" & Integer'Image (NF) & " fields");
                Failures := Failures + 1;
             end if;
-            Start_Calibration (Gyro_State, Gyro_Settings, False);
+            --  The single gyro family starts its boot calibration at its
+            --  debug line, which has that start's kind.
+            if Multi then
+               Start_Calibration (Gyro_State, Gyro_Settings, False);
+            end if;
             Gyro_Cal_Samples := 0;
          end;
       elsif Name = "gyroreinit" then
@@ -2880,6 +2902,7 @@ procedure Vector_Check is
                                        Yaw   => Integer (Int (K + 2))),
                             others => (others => 0)),
                            (others => True), Finished);
+               Finish_Gyro_Calibration (Finished);
                Adaflight.Gyro_Debug.Record_Calibration (Gyro_Debug, Gyro_State);
                Gyro_Cal_Samples := Gyro_Cal_Samples + 1;
                if Gyro_Cal_Samples mod Gyro_Denom = 0 then
@@ -2893,6 +2916,16 @@ procedure Vector_Check is
          Gyro_Debug := (others => <>);
          Adaflight.Debug.Select_Mode (Gyro_Debug, Interfaces.Unsigned_8 (Int (3)));
          Gyro_Settings.Debug_Axis := Adaflight.Axes.Axis'Val (Int (4));
+         if NF >= 6 then
+            --  The boot calibration's start with its kind, and the arming
+            --  reasons that a calibration's last cycle reads.
+            Start_Calibration (Gyro_State, Gyro_Settings, First_Arm => Int (5) /= 0);
+            for R in Adaflight.Arming.Disable_Reason loop
+               Gyro_Reasons (R) := Int (6) / 2 ** Adaflight.Arming.Disable_Reason'Pos (R) mod 2 = 1;
+            end loop;
+            Gyro_Beeps := 0;
+            Gyro_Resets := 0;
+         end if;
       elsif Name = "gyrodbg" then
          for J in Adaflight.Debug.Index loop
             Record_Int ("gyromstep.debug", Int (4 + J), Integer_64 (Gyro_Debug.Data (J)));
@@ -2916,6 +2949,8 @@ procedure Vector_Check is
          for J in Adaflight.Debug.Index loop
             Record_Int ("gyrocaldone.debug", Int (11 + J), Integer_64 (Gyro_Debug.Data (J)));
          end loop;
+         Record_Int ("gyrocaldone.beeps", Int (19), Integer_64 (Gyro_Beeps));
+         Record_Int ("gyrocaldone.resets", Int (20), Integer_64 (Gyro_Resets));
          Gyro_Now_Us := Interfaces.Unsigned_32 (Gyro_Cal_Samples * Gyro_Settings.Sample_Time_Us);
       elsif Name = "gyrostep" then
          declare
@@ -2936,7 +2971,7 @@ procedure Vector_Check is
                Update_Dynamic_Lowpass (Gyro_State, Gyro_Settings, Thr);
             end if;
             if Int (5) /= 0 then
-               Start_Calibration (Gyro_State, Gyro_Settings, False);
+               Start_Calibration (Gyro_State, Gyro_Settings, First_Arm => Int (5) = 2);
             end if;
             for S in 1 .. Gyro_Denom loop
                Accumulate (Gyro_State, Gyro_Settings,
@@ -2944,6 +2979,7 @@ procedure Vector_Check is
                                        Yaw   => Integer (Int (K + 2))),
                             others => (others => 0)),
                            (others => True), Finished);
+               Finish_Gyro_Calibration (Finished);
                Adaflight.Gyro_Debug.Record_Calibration (Gyro_Debug, Gyro_State);
                K := K + 3;
             end loop;
@@ -2987,6 +3023,9 @@ procedure Vector_Check is
                Record_Int ("gyrostep.debug", Int (K), Integer_64 (Gyro_Debug.Data (J)));
                K := K + 1;
             end loop;
+            Record_Int ("gyrostep.beeps", Int (K), Integer_64 (Gyro_Beeps));
+            Record_Int ("gyrostep.resets", Int (K + 1), Integer_64 (Gyro_Resets));
+            K := K + 2;
             if K /= NF + 1 then
                Put_Line ("gyrostep: consumed" & Integer'Image (K) & " of" & Integer'Image (NF) & " fields");
                Failures := Failures + 1;
