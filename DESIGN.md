@@ -18755,3 +18755,24 @@ gyro, filter and PID run over 4,757, 3,170 and 1,585 runs. With every change but
 It reads 802, 2,432 and 4,127 per run now, over 4,000, 2,000 and 2,000 runs, with 320 per interrupt over 4,500
 interrupts. That is 802 + 2,432 / 2 + 4,127 / 2 + 360 = 4,442 per gyro sample at 8,000 flight loops per second. Its
 budget stays at 4,550. D1010's sums of 4,552 and 4,424 were read with that earlier count.
+
+## D1038. Board default proof by configuration group (2026-12-23)
+
+`Reset_Config` in `Adaflight.Board_Info` writes a board's hardware defaults into a whole configuration record. Each
+group of hardware defaults with more than one write has a local procedure with a `Global => null` contract, as the
+command line's printers have (D186), and `Reset_Config` passes it that one group. GNATprove proves each procedure as
+a target of its own. PINIO pins and their boxes share a procedure, since one loop writes both. A procedure that
+writes every component of its group takes that group in `out` mode. Groups with a single write stay in
+`Reset_Config`.
+
+As one body with every hardware default, `Reset_Config` was a single proof target. With CI's settings (four jobs,
+900 s per check) on a workstation, one proof of this unit read:
+
+| Body | Time | Peak of all processes | Largest prover process |
+| --- | --- | --- | --- |
+| one body with every hardware default | 15 min | 5,140 MB | 4,260 MB |
+| one procedure per group | 2 min | 1,768 MB | 702 MB |
+
+That largest process proved `Reset_Config` in the first row and proves `Store_Information` in the second. No
+statement reads the record that it writes. With each call replaced by its procedure's statements, both bodies have
+the same statements, and those of one group keep their order.
