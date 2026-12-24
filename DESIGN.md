@@ -18815,3 +18815,16 @@ As one body with every hardware default, `Reset_Config` was a single proof targe
 That largest process proved `Reset_Config` in the first row and proves `Store_Information` in the second. No
 statement reads the record that it writes. With each call replaced by its procedure's statements, both bodies have
 the same statements, and those of one group keep their order.
+
+## D1039. Loop invariant in failsafe update (2026-12-24)
+
+`Update` in `Adaflight.Failsafe` runs its stages in a loop of at most eight passes: a pass that changes stage asks for
+another. That loop had static bounds and no invariant, and GNATprove's log of a nightly proof shard reports that it
+unrolled this loop. On that hosted runner with 15,983 MB, the prover process of `Update` ran for about 20 min and
+reached 12,368 MB. In readings 2 min apart, the next largest process was that of `Reset_Config` as one body (D1038), at
+4,281 MB.
+
+That loop now has one invariant: `S.Monitoring` keeps its value from loop entry, which `Update`'s postcondition states
+for a whole call. GNATprove proves one pass from it and reports no unrolled loop. With that shard's settings (four
+jobs, 900 s per check) on a workstation, this unit's proof takes 51 s, and that process runs for about 10 s and reaches
+227 MB. Every check of this unit proves, as before. An OMNIBUSF4 image has the same bytes with and without that pragma.
