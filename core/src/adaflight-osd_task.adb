@@ -100,12 +100,25 @@ package body Adaflight.OSD_Task with SPARK_Mode is
    is
    begin
       Adaflight.Scheduler.Ignore_Task_Exec_Time (Sched);
-      Adaflight.OSD_Elements.Add_Active_Elements (O.Active, C.Positions, 1, C.Element_Inputs);
+      Adaflight.OSD_Elements.Add_Active_Elements (O.Active, C.Positions, O.Profile, C.Element_Inputs);
       Set_Clocks (O, C, Clock_Us);
       Adaflight.OSD_Draw.Draw_Backgrounds
         (O.Cycle, O.Active, C.Positions, O.Blink, O.Render, C.Draw, O.Craft, Draw_List);
       Add_Draw_Ops (Result, Draw_List);
    end Analyze;
+
+   procedure Change_Profile (O : in out OSD; C : in out Context; Index : Unsigned_8) is
+      use Adaflight.OSD_Elements;
+   begin
+      if Index <= Profile_Count then
+         O.Profile := Profile_Of (Natural (Index));
+         O.Analysis_Due := True;
+         C.Draw.Settings.OSD_Profile_Index := Positive'Max (1, Natural (Index));
+      end if;
+      C.Page_Settings.Aux_Visible := Visible (C.Positions (Aux_Value), O.Profile);
+      C.Page_Settings.G_Force_Visible := Visible (C.Positions (G_Force), O.Profile);
+      C.Page_Settings.Warnings_Visible := Visible (C.Positions (Warnings), O.Profile);
+   end Change_Profile;
 
    procedure Add_Boot_Screen (C : Context; Result : in out Ops)
      with Global => null,
@@ -137,6 +150,7 @@ package body Adaflight.OSD_Task with SPARK_Mode is
       Adaflight.OSD_Render.Init (O.Render, C.Draw.Settings);
       Adaflight.OSD_Draw.Init (O.Cycle, O.Background_Layer);
       O.Active := (others => <>);
+      O.Analysis_Due := False;
       Analyze (O, C, Clock_Us, Sched, Draw_List, Result);
    end Complete_Initialization;
    pragma No_Inline (Complete_Initialization);
@@ -316,7 +330,8 @@ package body Adaflight.OSD_Task with SPARK_Mode is
                else
                   Add (Result, (Kind => Clear, Attr => 0, others => <>));
                end if;
-               if O.Last_GPS /= C.Element_Inputs.GPS_Present then
+               if O.Analysis_Due or else O.Last_GPS /= C.Element_Inputs.GPS_Present then
+                  O.Analysis_Due := False;
                   O.Last_GPS := C.Element_Inputs.GPS_Present;
                   Analyze (O, C, Clock_Us, Sched, Draw_List, Result);
                end if;

@@ -1685,6 +1685,14 @@ package body Adaflight.STM32.Flight is
         MSP_Reboot_Required or else (Adaflight.Build_Features.Menus and then Adaflight.STM32.Menu.Reboot_Required);
    end Report_Status;
 
+   --  The OSD's settings taken again after a change from MSP or the menu, with
+   --  this time left out of the scheduler's estimate of the asking task.
+   procedure Reload_OSD is
+   begin
+      Adaflight.STM32.OSD.Configure (Config, Version_Text);
+      Scheduler.Ignore_Task_Exec_Time (Sched);
+   end Reload_OSD;
+
    --  The flash read's reply, built in the reply buffer from reads of the
    --  flash chip.
    procedure Answer_Flash_Read (Request : Adaflight.Bytes.Byte_Array; Room : Positive) with No_Inline is
@@ -1818,8 +1826,7 @@ package body Adaflight.STM32.Flight is
          Adaflight.STM32.OSD.Write_Font (Effects.Font.Address, Effects.Font.Data);
       end if;
       if Effects.OSD.OSD_Elements or else Effects.Text.OSD_Elements or else Effects.OSD.Profile_Change then
-         Adaflight.STM32.OSD.Configure (Config, Version_Text);
-         Adaflight.STM32.OSD.Analyze_Again;
+         Reload_OSD;
       end if;
       if Effects.Receiver.Modes_Init then
          Reload_Modes;
@@ -4835,9 +4842,6 @@ package body Adaflight.STM32.Flight is
       if R.Rate_Profile then
          Config.System_Config.Active_Rate_Profile := Unsigned_8'Min (3, R.Rate_Profile_Idx);
       end if;
-      if R.OSD_Profile then
-         Config.Osd_Config.Osd_Profile_Index := Unsigned_8'Max (1, Unsigned_8'Min (3, R.OSD_Profile_Idx));
-      end if;
       if R.MAh_Restore then
          Adaflight.Battery.Set_mAh_Drawn (Bat, R.MAh_Restored);
       end if;
@@ -4845,8 +4849,7 @@ package body Adaflight.STM32.Flight is
          Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
       end if;
       if R.Elements or else R.OSD_Profile or else R.PID_Profile or else R.Rate_Profile then
-         Adaflight.STM32.OSD.Configure (Config, Version_Text);
-         Adaflight.STM32.OSD.Analyze_Again;
+         Reload_OSD;
       end if;
       if R.Save then
          Save_And_Notify;
