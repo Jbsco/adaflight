@@ -19570,6 +19570,40 @@ format of whichever element was drawn last, and its boot screen always uses the 
 Display task vectors draw the page with every date format, and set a new date before each draw. Gyro vectors reset the
 noise peak. Host smoke flies with a flash chip and with an SD card, and reads the page's lines after landing.
 
+## D1047. Display inputs read per step (2026-12-24)
+
+A step of a board's OSD task first read most of what any element, warning or statistic shows, then copied it into the
+task's own context. Most steps show one element or none. An OMNIBUSF4 image under Renode took these instructions per
+step, disarmed, with an MSP display:
+
+| Elements shown | Mean before | Mean after | Longest before | Longest after |
+| --- | --- | --- | --- | --- |
+| defaults | 5,961 | 854 | 7,813 | 2,846 |
+| sixteen | 6,833 | 872 | 8,843 | 2,909 |
+
+`OSD_Render.Inputs` has one record for each source, such as attitude, battery or GPS. `Groups_Of` lists the records
+that an element reads. `OSD_Task.Records_Of` lists the records that a state of the task reads. Before a step, a board
+fills only these records, in place. OMNIBUSF4 code grew from 763,428 to 764,040 bytes.
+
+Nearly every fill assigns a whole record, so a new field with no value is a compile error. OSD vectors draw each
+element twice, once from all inputs and once from its listed records with start values elsewhere, and compare output
+and state. They also check that each listed record changes some draw. Task vectors do both for each state.
+
+A board recorded for each element how long the element before it had taken. `OSD_Task.Record_Times` takes the time that
+a step used, readings included, after that step. The scheduler sets the next step's expected time from these times. A
+state's clock is read right before its step, without that state's last run time added (D399).
+
+An MSP warnings reply showed what the last OSD step had read, so it described start values while no OSD task ran. A
+board takes fresh readings for each reply.
+
+`RESCUE N/A` shows for five seconds of armed time, which starts again when the arming screen ends. The OSD task counts
+that time. While it does not run, a board counts from its last arming, so `RESCUE N/A` ends in replies too. One minute
+after arming, that time stops, since a microsecond counter wraps after 71 minutes. Betaflight counts in its OSD task
+alone. With its OSD feature off, its reply stays `RESCUE N/A` until disarming (F398).
+
+Host smoke turns the OSD feature off, finds an arming reason in the reply and checks that `RESCUE N/A` ends. With a
+five-second arming screen, it checks that a display shows `RESCUE N/A` after that screen.
+
 ## D1048. Record copies lost at link time (2026-12-24)
 
 GNAT 15.2.1 and 16.1.0 drop stores into copies of small records when they optimize a program at link time at `-Os`,
