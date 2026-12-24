@@ -9205,7 +9205,7 @@ postcondition. A configurator session takes the common path without echo, and cl
 text at an end of text or at any byte more than two seconds after its entry, leaving the rest of the
 poll's bytes. An unknown command in an interactive session gets the `###ERROR IN input: UNKNOWN
 COMMAND, TRY 'HELP'###` line and the prompt, where a configurator gets `ERR_CMD_NA` with the line,
-so the command line's environment has the interactive flag. The command line also names its 62
+so the interactive flag is a parameter of `Process_Line`. The command line also names its 62
 commands in the order of the reference's table, which `help` already follows and the completion
 walks. The reference extends the line while its first and last matching names agree and lists every
 name between them, and its table keeps `battery_profile` after `play_sound`, so a typed `b` lists 38
@@ -18704,7 +18704,7 @@ read the four speeds that were sent: 120,000, 150,000, 200,000 and 240,000 eRPM.
 motor after a start and none later. Over twelve starts, 58 of 1,494 replies failed their checksum before and 50 of 1,473
 after.
 
-## D1017. Large temporary records off main stack (2026-12-23)
+## D1017. Large temporary records off main stack (2026-12-24)
 
 An STM32F405 image keeps 36 KB of its 128 KB main RAM for one stack. Few procedures need that much: those with a copy
 of a whole configuration, a buffer for its stored image or a long list of drawing operations as local variables.
@@ -18719,6 +18719,8 @@ Frames in bytes, each unit compiled alone at `-Os` for an STM32F405:
 | dashboard start | 9,304 | 80 |
 | OSD task's search for active elements | 6,248 | 48 |
 | OSD statistics page | 5,136 | 496 |
+| MSP command processing | 3,712 | 1,688 |
+| flight loop's control pass | 2,112 | 48 |
 
 These changes made them smaller:
 
@@ -18732,9 +18734,17 @@ These changes made them smaller:
   needs 8 entries instead of 104.
 - OSD element draws set their clock values in the task's own context, where each draw copied it.
 - `defaults group_id` copies one group between two configurations, where it encoded both as a whole.
+- Setting descriptions go straight into their MSP reply.
+- Rare steps of flight tasks have procedures of their own: dashboard, telemetry protocols on their own ports, a log's
+  header, adjustments, plan modes and the reply to a flash read. A control pass has no room for them in its frame.
 
 Vectors of stored configurations and OSD drawing pass with their recorded values unchanged. These changes alone take
 OMNIBUSF4 from 766,872 to 765,308 bytes of code past sector 0, and GEPRCF411 from 470,403 to 469,069.
+
+With MSP processing and flight task steps changed as well, OMNIBUSF4's deepest path from start needs 14,692 bytes of
+36,864 against 21,084, and GEPRCF411's needs 12,244 of 32,768 against 20,012. Code past sector 0 goes from 760,988 to
+760,416 bytes on OMNIBUSF4 and from 464,090 to 462,011 on GEPRCF411. Vectors of MSP replies pass with their recorded
+values unchanged. Each stack keeps its size.
 
 ## D1027. Room for default images of STM32F722 boards (2026-12-23)
 

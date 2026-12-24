@@ -34079,7 +34079,6 @@ procedure Vector_Check is
       Baro            => <>,
       Mag             => <>,
       Raw_Gyro_ICM456 => False,
-      Interactive     => False,
       DMA_Owners      => <>,
       Pacers          => <>,
       Timer_Owners    => <>,
@@ -34163,7 +34162,8 @@ procedure Vector_Check is
    MSP_Board_Effects   : Adaflight.MSP_Board_In.Effects;
    MSP_Motor_Effects   : Adaflight.MSP_Motor_In.Effects;
    MSP_Setting_Reply   : Adaflight.MSP_CLI_Setting.Reply_Text;
-   MSP_Info_Reply      : Adaflight.MSP_CLI_Setting.Info_Reply;
+   MSP_Info_Length     : Natural := 0;
+   MSP_Info_Data       : Byte_Array (0 .. Adaflight.MSP_CLI_Setting.Max_Info - 1) := (others => 0);
    MSP_Info_Ran        : Boolean := False;
    MSP_Info_Stats      : Boolean := False;
    MSP_Motor_Kind      : Adaflight.MSP_Motor_In.Device_Kind := Adaflight.MSP_Motor_In.No_Device;
@@ -34524,7 +34524,7 @@ procedure Vector_Check is
                   MSP_Motor_Effects := E.Motor;
                   MSP_Font_Effects := E.Font;
                   MSP_Setting_Reply := (Length => 0, Text => (others => ' '));
-                  MSP_Info_Reply := (Length => 0, Data => (others => 0));
+                  MSP_Info_Length := 0;
                   MSP_Info_Ran := False;
                   CLI_Changes.Save := E.Save;
                   CLI_Changes.Reboot := E.OSD.Reboot;
@@ -34535,8 +34535,8 @@ procedure Vector_Check is
                      end loop;
                   elsif Adaflight.MSP_CLI_Setting.Handles_Info (Cmd) then
                      MSP_Info_Ran := True;
-                     MSP_Info_Reply.Length := St.Next;
-                     MSP_Info_Reply.Data (0 .. St.Next - 1) := Reply (0 .. St.Next - 1);
+                     MSP_Info_Length := St.Next;
+                     MSP_Info_Data (0 .. St.Next - 1) := Reply (0 .. St.Next - 1);
                      declare
                         Name : Unbounded_String;
                      begin
@@ -34851,7 +34851,8 @@ procedure Vector_Check is
                CLI_Env.Motors := MSP_Motors;
                CLI_Env.Motor_Device := MSP_Motor_Kind;
                CLI_Env.Three_D := MSP_Three_D;
-               CLI.Process_Line (CLI_Reply, CLI_Config, Command, Ports, CLI_Env, CLI_Board, CLI_Sched, CLI_Changes);
+               CLI.Process_Line
+                 (CLI_Reply, CLI_Config, Command, Ports, CLI_Env, False, CLI_Board, CLI_Sched, CLI_Changes);
                if CLI_Changes.Motor and then CLI_Changes.Every_Motor then
                   for M in 0 .. CLI_Env.Motors - 1 loop
                      CLI_Disarmed (M) := CLI_Changes.Motor_Value;
@@ -35056,15 +35057,15 @@ procedure Vector_Check is
                                                  & LF & "default=";
                   Reference : constant String := Head & "0";
                   Own       : constant String := Head & "1879062316";
-                  Matches   : Boolean := MSP_Info_Reply.Length = Own'Length + 2
-                                         and then Integer (MSP_Info_Reply.Data (0)) = Own'Length
-                                         and then Integer (MSP_Info_Reply.Data (1)) = 0;
+                  Matches   : Boolean := MSP_Info_Length = Own'Length + 2
+                                         and then Integer (MSP_Info_Data (0)) = Own'Length
+                                         and then Integer (MSP_Info_Data (1)) = 0;
                   Recorded  : Boolean := Expected = Reference'Length + 2 and then Byte_At (1) = Reference'Length
                                          and then Byte_At (2) = 0;
                begin
                   for K in Own'Range loop
                      exit when not Matches;
-                     Matches := Character'Val (MSP_Info_Reply.Data (K - Own'First + 2)) = Own (K);
+                     Matches := Character'Val (MSP_Info_Data (K - Own'First + 2)) = Own (K);
                   end loop;
                   for K in Reference'Range loop
                      exit when not Recorded;
@@ -35073,9 +35074,9 @@ procedure Vector_Check is
                   Record_Int ("msp.setting_info.stats_default", Boolean'Pos (Recorded), Boolean'Pos (Matches));
                end;
             elsif MSP_Info_Ran then
-               Record_Int ("msp.setting_info_length", Integer_64 (Expected), Integer_64 (MSP_Info_Reply.Length));
-               for K in 1 .. Natural'Min (Expected, MSP_Info_Reply.Length) loop
-                  Record_Int ("msp.setting_info_byte", Byte_At (K), Integer_64 (MSP_Info_Reply.Data (K - 1)));
+               Record_Int ("msp.setting_info_length", Integer_64 (Expected), Integer_64 (MSP_Info_Length));
+               for K in 1 .. Natural'Min (Expected, MSP_Info_Length) loop
+                  Record_Int ("msp.setting_info_byte", Byte_At (K), Integer_64 (MSP_Info_Data (K - 1)));
                end loop;
             else
                Record_Int ("msp.setting_length", Integer_64 (Expected), Integer_64 (MSP_Setting_Reply.Length));
@@ -42911,10 +42912,10 @@ procedure Vector_Check is
                                   Port    => Natural (S.Ports (P).Port));
             end if;
          end loop;
-         CLI.Process_Line (Reply, Config, "timer show", Ports, Env, Board, Sched, Changes);
+         CLI.Process_Line (Reply, Config, "timer show", Ports, Env, False, Board, Sched, Changes);
          Record_Text ("bbsetup.timer_show", Str (129), Bars (Ada.Strings.Unbounded.To_String (Reply.Target.Text)));
          Reply.Target.Text := Ada.Strings.Unbounded.Null_Unbounded_String;
-         CLI.Process_Line (Reply, Config, "dma show", Ports, Env, Board, Sched, Changes);
+         CLI.Process_Line (Reply, Config, "dma show", Ports, Env, False, Board, Sched, Changes);
          Record_Text ("bbsetup.dma_show", Str (130), Bars (Ada.Strings.Unbounded.To_String (Reply.Target.Text)));
       end;
    end Check_BB_Setup_Line;
@@ -42949,7 +42950,7 @@ procedure Vector_Check is
          Sched   : Adaflight.Scheduler.State;
          Changes : CLI.Effects;
       begin
-         CLI.Process_Line (Into, C, Line, Ports, CLI_Identity, B, Sched, Changes);
+         CLI.Process_Line (Into, C, Line, Ports, CLI_Identity, False, B, Sched, Changes);
          Append (Text, Into.Target.Text);
       end Run;
 
@@ -43062,14 +43063,16 @@ procedure Vector_Check is
       function Described_Default (C : Groups.Configuration; S : Table.Setting) return String is
          Mark : constant String := ASCII.LF & "default=";
          R    : Query.Result;
-         Info : Query.Info_Reply;
+         Info : Byte_Array (0 .. Query.Max_Info - 1) := (others => 0);
+         St   : Adaflight.Stream_Buffers.Stream;
       begin
-         Query.Setting_Info (C, Board, Request (S), Ports, False, 1, R, Info);
+         Adaflight.Stream_Buffers.Init (St, 0, Info'Length);
+         Query.Setting_Info (C, Board, Request (S), Ports, False, 1, R, Info, St);
          declare
-            Text : String (1 .. Info.Length - 2);
+            Text : String (1 .. St.Next - 2);
          begin
             for K in Text'Range loop
-               Text (K) := Character'Val (Info.Data (K + 1));
+               Text (K) := Character'Val (Info (K + 1));
             end loop;
             return Text (Ada.Strings.Fixed.Index (Text, Mark, Text'Last, Ada.Strings.Backward) + Mark'Length
                          .. Text'Last);

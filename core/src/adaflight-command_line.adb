@@ -8341,7 +8341,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
 
    procedure Process_Line
      (Into : in out Output; C : in out Configuration; Line : String; Ports : Port_List; Env : Environment;
-      Board : in out Board_State; Sched : in out Scheduler.State; Changes : out Effects)
+      Interactive : Boolean; Board : in out Board_State; Sched : in out Scheduler.State; Changes : out Effects)
    is
       Buffer    : Line_Buffer := (others => ASCII.NUL);
       Length    : Natural := 0;
@@ -8395,7 +8395,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
       begin
          case Kind is
             when No_Command =>
-               if Env.Interactive then
+               if Interactive then
                   Put_Error (Into, "input: UNKNOWN COMMAND, TRY 'HELP'###");
                else
                   Put (Into, "ERR_CMD_NA: ");

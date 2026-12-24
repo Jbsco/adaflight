@@ -539,7 +539,7 @@ package body Adaflight.STM32.Flight is
    --  answers before it and its requests after it.
    procedure Run_Plan_Modes
      (Channels : Adaflight.RC_Command.Channel_Values; Aux : Adaflight.Modes.Aux_Values; Now_Us : Unsigned_32;
-      Delta_Us : Natural; Asked : in out Adaflight.Arming.Outputs);
+      Delta_Us : Natural; Asked : in out Adaflight.Arming.Outputs) with No_Inline;
    --  The position hold's update of a build with the flight plan, which
    --  hands a reached leg to the executor.
    procedure Run_Plan_Position_Hold (Inp : Adaflight.Position_Control.Inputs; Enable_XY : out Boolean);
@@ -851,7 +851,6 @@ package body Adaflight.STM32.Flight is
       Baro            => <>,
       Mag             => <>,
       Raw_Gyro_ICM456 => False,
-      Interactive     => True,
       DMA_Owners      => <>,
       Pacers          => <>,
       Rangefinder     => <>,
@@ -1497,7 +1496,6 @@ package body Adaflight.STM32.Flight is
    --  mark, a configurator session from the start of text.
    procedure Enter_Command_Line (Interactive : Boolean) is
    begin
-      Env.Interactive := Interactive;
       Terminal.Enter (Session, Into, Interactive, Now_Ms);
    end Enter_Command_Line;
 
@@ -1588,6 +1586,33 @@ package body Adaflight.STM32.Flight is
         MSP_Reboot_Required or else (Adaflight.Build_Features.Menus and then Adaflight.STM32.Menu.Reboot_Required);
    end Report_Status;
 
+   --  The flash read's reply, built in the reply buffer from reads of the
+   --  flash chip.
+   procedure Answer_Flash_Read (Request : Adaflight.Bytes.Byte_Array; Room : Positive) with No_Inline is
+      package FR renames Adaflight.MSP_Flash_Read;
+      S      : FR.State;
+      Length : Natural;
+   begin
+      FR.Start (S, FR.Parse (Request), Room, Adaflight.STM32.Flash_Chip.Summary.Size, Reply);
+      while FR.Next_Count (S) > 0 loop
+         declare
+            Data  : Adaflight.Bytes.Byte_Array (0 .. FR.Next_Count (S) - 1);
+            Count : Natural;
+         begin
+            Adaflight.STM32.Flash_Chip.Read (FR.Next_Address (S), Data, Count);
+            if Count = 0 then
+               FR.Stop (S);
+            else
+               FR.Feed (S, Data (0 .. Count - 1), Reply);
+            end if;
+         end;
+      end loop;
+      FR.Finish (S, Reply, Length);
+      Adaflight.Stream_Buffers.Advance (Stream, Length);
+      Result := MSP.Ack;
+      Effects := (others => <>);
+   end Answer_Flash_Read;
+
    --  One command through the processor, with the link it came in on. A
    --  request that came in on the MSP display port's serial port gets the
    --  replies its device expects, and one from the telemetry link's MSP
@@ -1662,32 +1687,7 @@ package body Adaflight.STM32.Flight is
       Ctx.Control.MSC_Ready := Adaflight.STM32.Mass_Storage_Mode.Ready (Config);
       Ctx.Three_D := (Runtime_Features and Adaflight.Config_Fix.Feature_3D) /= 0;
       if Command = MSP.Dataflash_Read_Command and then Adaflight.STM32.Flash_Chip.Summary.Built then
-         --  The flash read's reply, built in the reply buffer from reads of
-         --  the flash chip.
-         declare
-            package FR renames Adaflight.MSP_Flash_Read;
-            S      : FR.State;
-            Length : Natural;
-         begin
-            FR.Start (S, FR.Parse (Request), Room, Adaflight.STM32.Flash_Chip.Summary.Size, Reply);
-            while FR.Next_Count (S) > 0 loop
-               declare
-                  Data  : Adaflight.Bytes.Byte_Array (0 .. FR.Next_Count (S) - 1);
-                  Count : Natural;
-               begin
-                  Adaflight.STM32.Flash_Chip.Read (FR.Next_Address (S), Data, Count);
-                  if Count = 0 then
-                     FR.Stop (S);
-                  else
-                     FR.Feed (S, Data (0 .. Count - 1), Reply);
-                  end if;
-               end;
-            end loop;
-            FR.Finish (S, Reply, Length);
-            Adaflight.Stream_Buffers.Advance (Stream, Length);
-            Result := MSP.Ack;
-            Effects := (others => <>);
-         end;
+         Answer_Flash_Read (Request, Room);
       else
          MSP.Process (Ctx, Config, Board, Links, Command, Request, Ports, Reply, Stream, Result, Effects);
          Adj_Config_Checked := False;
@@ -3436,6 +3436,12 @@ package body Adaflight.STM32.Flight is
       end loop;
    end Show_Servos;
 
+   procedure Set_Log_Info with No_Inline is
+   begin
+      Adaflight.STM32.Blackbox.Set_Info
+        (Adaflight.Blackbox_Info.Sysinfo_Of (Config, Log_Facts, Wing => Adaflight.Build_Features.Wing));
+   end Set_Log_Info;
+
    procedure Run_Control (Before : Unsigned_32) is
       Channels : constant Adaflight.RC_Command.Channel_Values := Flight_Channels;
       Mode     : constant Adaflight.Mixer_Init.Mixer_Mode := Adaflight.STM32.Pilot.Mixer_Mode;
@@ -3446,8 +3452,7 @@ package body Adaflight.STM32.Flight is
          Update_Log_Facts;
          Adaflight.STM32.Blackbox.Set_Facts (Facts_Now);
          if Adaflight.STM32.Blackbox.Needs_Info then
-            Adaflight.STM32.Blackbox.Set_Info (Adaflight.Blackbox_Info.Sysinfo_Of
-              (Config, Log_Facts, Wing => Adaflight.Build_Features.Wing));
+            Set_Log_Info;
          end if;
       end if;
       I.Now_Us := Before;
@@ -3654,7 +3659,7 @@ package body Adaflight.STM32.Flight is
    --  the configuration, the changed values and selections written back, the
    --  profiles' users configured again as the pass asks, and the
    --  confirmation beeps.
-   procedure Run_Adjustments (Aux : Adaflight.Modes.Aux_Values) is
+   procedure Run_Adjustments (Aux : Adaflight.Modes.Aux_Values) with No_Inline is
       use type Adaflight.Config_Groups.Adjustment_Range_Record_List_30;
       P_Idx    : constant Natural := Natural'Min (3, Natural (Config.System_Config.Pid_Profile_Index));
       Sel      : Adaflight.Adjustments.Selections renames Adj_State.Selected;
@@ -5578,8 +5583,6 @@ package body Adaflight.STM32.Flight is
       end if;
    end Run_Telemetry;
 
-   --  A task's body between the scheduler's execution prologue and
-   --  epilogue, at the clock around its run.
    --  What the LED strip reads: the clock, the LED low and beeper switches,
    --  the arming, the failsafe, the crash flip, the beeper, the flight modes,
    --  the battery with its meter, the signal, the GPS with the rescue's
@@ -5657,6 +5660,79 @@ package body Adaflight.STM32.Flight is
       end if;
    end Run_VTX_Control;
 
+   --  The telemetry protocols on serial ports of their own.
+   procedure Run_Port_Telemetry with No_Inline is
+   begin
+      if not Session.Open and then (Runtime_Features and Adaflight.Config_Fix.Feature_Telemetry) /= 0 then
+         if Adaflight.STM32.FrSky_Hub.Enabled then
+            Adaflight.STM32.FrSky_Hub.Run (FrSky_Hub_Inputs);
+         end if;
+         if Adaflight.Build_Features.HoTT_Telemetry and then Adaflight.STM32.HoTT.Enabled then
+            declare
+               Reschedule : Boolean;
+               Period     : Integer_32;
+               Asks       : Adaflight.STM32.HoTT.Menu_Asks;
+            begin
+               Adaflight.STM32.HoTT.Run
+                 (HoTT_Inputs, Adaflight.STM32.GPS.Current.Present, Reschedule, Period, Asks);
+               if Reschedule and then Period > 0 then
+                  Scheduler.Reschedule
+                    (Sched, Sched_Settings, Scheduler.Telemetry, Scheduler.Time_Delta (Period));
+               end if;
+               if Adaflight.Build_Features.Menus then
+                  Run_HoTT_Menu (Asks);
+               end if;
+            end;
+         end if;
+         if Adaflight.STM32.SmartPort.Enabled then
+            SmartPort_Run (SmartPort_Inputs);
+         end if;
+         if Adaflight.Build_Features.LTM_Telemetry and then Adaflight.STM32.LTM.Enabled then
+            Adaflight.STM32.LTM.Run (Adaflight.STM32.Time.Millis, LTM_Inputs);
+         end if;
+         if Adaflight.Build_Features.Jeti_EX_Bus and then Adaflight.STM32.Radio.Jeti_Telemetry_On then
+            Adaflight.STM32.Radio.Jeti_Telemetry_Step (Jeti_Inputs, Adaflight.STM32.Time.Micros);
+         end if;
+         if Adaflight.STM32.Radio.SRXL_Telemetry_On then
+            Adaflight.STM32.Radio.SRXL_Telemetry_Step (SRXL_Inputs);
+         end if;
+         if Mission_Built then
+            Run_MAVLink_Mission;
+         elsif Adaflight.Build_Features.MAVLink_Telemetry and then Adaflight.STM32.MAVLink.Running then
+            declare
+               Requests : Adaflight.MAVLink_Commands.Requests;
+            begin
+               Adaflight.STM32.MAVLink.Run
+                 (Adaflight.STM32.Time.Micros, Adaflight.STM32.Time.Millis, MAVLink_Inputs,
+                  (Armed  => Adaflight.STM32.Pilot.Armed, GPS_Fix => Adaflight.STM32.GPS.Current.Fix,
+                   Now_Us => Adaflight.STM32.Time.Micros, Now_Ms => Adaflight.STM32.Time.Millis),
+                  Requests);
+               Serve_MAVLink_Requests (Requests);
+            end;
+         end if;
+      end if;
+   end Run_Port_Telemetry;
+
+   --  The telemetry protocols that run after a CRSF receiver's.
+   procedure Run_Late_Telemetry with No_Inline is
+   begin
+      if not Session.Open and then (Runtime_Features and Adaflight.Config_Fix.Feature_Telemetry) /= 0 then
+         if Adaflight.STM32.Radio.GHST_Telemetry_On then
+            Adaflight.STM32.Radio.GHST_Telemetry_Step (GHST_Inputs);
+         end if;
+         if Adaflight.Build_Features.IBus_Telemetry and then Adaflight.STM32.IBus.Enabled then
+            Adaflight.STM32.IBus.Run (IBus_Inputs);
+         end if;
+      end if;
+   end Run_Late_Telemetry;
+
+   procedure Run_Dashboard (Now_Us : Unsigned_32) with No_Inline is
+   begin
+      Adaflight.STM32.Dashboard.Update (Now_Us, Dashboard_Readings);
+   end Run_Dashboard;
+
+   --  A task's body between the scheduler's execution prologue and
+   --  epilogue, at the clock around its run.
    procedure Run_Body (Id : Scheduler.Task_Id) is
       Before : constant Unsigned_32 := Adaflight.STM32.Time.Micros;
       Inputs : constant Tasks.Inputs :=
@@ -5770,63 +5846,9 @@ package body Adaflight.STM32.Flight is
          when Scheduler.ADC_Internal =>
             Run_ADC_Internal;
          when Scheduler.Telemetry =>
-            if not Session.Open and then (Runtime_Features and Adaflight.Config_Fix.Feature_Telemetry) /= 0 then
-               if Adaflight.STM32.FrSky_Hub.Enabled then
-                  Adaflight.STM32.FrSky_Hub.Run (FrSky_Hub_Inputs);
-               end if;
-               if Adaflight.Build_Features.HoTT_Telemetry and then Adaflight.STM32.HoTT.Enabled then
-                  declare
-                     Reschedule : Boolean;
-                     Period     : Integer_32;
-                     Asks       : Adaflight.STM32.HoTT.Menu_Asks;
-                  begin
-                     Adaflight.STM32.HoTT.Run
-                       (HoTT_Inputs, Adaflight.STM32.GPS.Current.Present, Reschedule, Period, Asks);
-                     if Reschedule and then Period > 0 then
-                        Scheduler.Reschedule
-                          (Sched, Sched_Settings, Scheduler.Telemetry, Scheduler.Time_Delta (Period));
-                     end if;
-                     if Adaflight.Build_Features.Menus then
-                        Run_HoTT_Menu (Asks);
-                     end if;
-                  end;
-               end if;
-               if Adaflight.STM32.SmartPort.Enabled then
-                  SmartPort_Run (SmartPort_Inputs);
-               end if;
-               if Adaflight.Build_Features.LTM_Telemetry and then Adaflight.STM32.LTM.Enabled then
-                  Adaflight.STM32.LTM.Run (Adaflight.STM32.Time.Millis, LTM_Inputs);
-               end if;
-               if Adaflight.Build_Features.Jeti_EX_Bus and then Adaflight.STM32.Radio.Jeti_Telemetry_On then
-                  Adaflight.STM32.Radio.Jeti_Telemetry_Step (Jeti_Inputs, Adaflight.STM32.Time.Micros);
-               end if;
-               if Adaflight.STM32.Radio.SRXL_Telemetry_On then
-                  Adaflight.STM32.Radio.SRXL_Telemetry_Step (SRXL_Inputs);
-               end if;
-               if Mission_Built then
-                  Run_MAVLink_Mission;
-               elsif Adaflight.Build_Features.MAVLink_Telemetry and then Adaflight.STM32.MAVLink.Running then
-                  declare
-                     Requests : Adaflight.MAVLink_Commands.Requests;
-                  begin
-                     Adaflight.STM32.MAVLink.Run
-                       (Adaflight.STM32.Time.Micros, Adaflight.STM32.Time.Millis, MAVLink_Inputs,
-                        (Armed  => Adaflight.STM32.Pilot.Armed, GPS_Fix => Adaflight.STM32.GPS.Current.Fix,
-                         Now_Us => Adaflight.STM32.Time.Micros, Now_Ms => Adaflight.STM32.Time.Millis),
-                        Requests);
-                     Serve_MAVLink_Requests (Requests);
-                  end;
-               end if;
-            end if;
+            Run_Port_Telemetry;
             Tasks.Telemetry (Inputs, Before);
-            if not Session.Open and then (Runtime_Features and Adaflight.Config_Fix.Feature_Telemetry) /= 0 then
-               if Adaflight.STM32.Radio.GHST_Telemetry_On then
-                  Adaflight.STM32.Radio.GHST_Telemetry_Step (GHST_Inputs);
-               end if;
-               if Adaflight.Build_Features.IBus_Telemetry and then Adaflight.STM32.IBus.Enabled then
-                  Adaflight.STM32.IBus.Run (IBus_Inputs);
-               end if;
-            end if;
+            Run_Late_Telemetry;
          when Scheduler.LED_Strip =>
             Run_LED_Strip;
          when Scheduler.Transponder =>
@@ -5842,7 +5864,7 @@ package body Adaflight.STM32.Flight is
          when Scheduler.Stack_Check =>
             Env.Status.Stack_Used := Adaflight.STM32.Stack_Check.Used;
          when Scheduler.Dashboard =>
-            Adaflight.STM32.Dashboard.Update (Unsigned_32 (Before), Dashboard_Readings);
+            Run_Dashboard (Before);
          when others =>
             null;
       end case;
@@ -5922,6 +5944,16 @@ package body Adaflight.STM32.Flight is
          Open_Line (L);
       end loop;
    end Open_MSP_Lines;
+
+   procedure Start_Dashboard with No_Inline is
+   begin
+      Adaflight.STM32.Dashboard.Init (Config, Adaflight.STM32.Time.Micros, Dashboard_Readings);
+      if Adaflight.Build_Features.Menus and then Adaflight.STM32.Dashboard.Present then
+         Adaflight.STM32.Menu.Register_OLED;
+      end if;
+      Adaflight.STM32.Dashboard.Reset_Cycling;
+      Adaflight.STM32.Dashboard.Enable_Cycling;
+   end Start_Dashboard;
 
    procedure Init is
    begin
@@ -6213,12 +6245,7 @@ package body Adaflight.STM32.Flight is
         (Config.Gps_Rescue_Config, Config.Autopilot_Config, Config.Gps_Config);
       Adaflight.GPS_Rescue.Init (Rescue_State, Rescue_Settings);
       if Adaflight.Build_Features.Dashboard and then (Runtime_Features and Feature_Dashboard) /= 0 then
-         Adaflight.STM32.Dashboard.Init (Config, Adaflight.STM32.Time.Micros, Dashboard_Readings);
-         if Adaflight.Build_Features.Menus and then Adaflight.STM32.Dashboard.Present then
-            Adaflight.STM32.Menu.Register_OLED;
-         end if;
-         Adaflight.STM32.Dashboard.Reset_Cycling;
-         Adaflight.STM32.Dashboard.Enable_Cycling;
+         Start_Dashboard;
       end if;
       declare
          Hub_Settings : constant Adaflight.FrSky_Hub_Telemetry.Settings :=
