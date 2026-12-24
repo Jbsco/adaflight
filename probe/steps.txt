@@ -1,0 +1,16 @@
+gnatprove --version
+uname -srm
+nproc
+SERVER=$(dirname "$(command -v gnatprove)")/../libexec/spark/bin/why3server
+python3 lost.py "$SERVER" 0
+python3 lost.py "$SERVER" 200
+python3 lost.py "$SERVER" 500
+python3 lost.py "$SERVER" 1000
+bash make.sh
+time gnatprove -P repro.gpr -j1 --level=2 -f
+time gnatprove -P repro.gpr -j2 --level=2 -f
+grep -A 9 'Summary of SPARK' obj/gnatprove/gnatprove.out
+gnatprove -P repro.gpr -j2 --level=2 --timeout=60 -f > prove.txt 2>&1 &
+sleep 30; ps -C alt-ergo,cvc5,z3 -o pid,etimes,cputimes,comm
+time wait
+tail -n 2 prove.txt

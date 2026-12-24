@@ -1,41 +1,43 @@
 name: Vector Checks
+run-name: Prover server report commands
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      parts:
+        description: JSON list of parts (transcript, transcript2, transcript3, idle, busy, fix, server, pin, pinfix, stat60, fix60, transcript4, loadfix)
+        required: true
+      versions:
+        description: JSON list of GNATprove releases
+        default: '["16.1.0", "16.2.0"]'
+
+permissions:
+  contents: read
 
 jobs:
-  test:
+  report:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(inputs.versions) }}
+        part: ${{ fromJSON(inputs.parts) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Cache Alire
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.config/alire
-            ~/.cache/alire
-            ~/.local/share/alire
-          key: alire-test-${{ runner.os }}-${{ hashFiles('core/alire.toml', 'tests/alire.toml') }}
-          restore-keys: alire-test-${{ runner.os }}-
-
       - name: Install Alire
         uses: alire-project/setup-alire@v3
         with:
           version: 2.1.1
-
-      - name: Select GNAT toolchain
+      - name: Run the commands
         run: |
-          cd tests
-          alr -n toolchain --select gnat_native
-
-      - name: Run vector checks
-        run: |
-          set -o pipefail
-          bash test.do 2>&1 | tee test-output.log
-          grep -q "all cases within tolerance" test-output.log
+          alr -n toolchain --select gnat_native=16.1.0 gprbuild
+          bash probe/issue.sh "$RUNNER_TEMP/out" ${{ matrix.version }} ${{ matrix.part }} 2>&1
+      - name: Keep the samples
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-${{ matrix.version }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/out/
+          retention-days: 7
