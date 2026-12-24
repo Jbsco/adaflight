@@ -19250,6 +19250,56 @@ motor count from its caller, so a board has no count of its own to pass.
 The configuration check builds a custom mix of zero to eight motors for each configuration, and compares the filter's
 motor count with the mixer's. Vectors of mixer setup compare that count with Betaflight's.
 
+## D1036. Board facts in command line replies (2026-12-25)
+
+The command line prints what it knows of a board from a record that the board fills. Several fields of that record
+kept their start values on every board, so a reply showed a default in place of that board's own value. A host image
+gives these replies before and after:
+
+| Command | Before | After |
+| --- | --- | --- |
+| `tasks` in debug mode `SCHEDULER_DETERMINISM` | no cycle line | `Scheduler start cycles 957 guard cycles 504` |
+| `motor 0 1500` with feature `3D` | `motor 0: 1046` | `motor 0: 0` |
+| `motor 0 1300` with feature `3D` | `motor 0: 646` | `motor 0: 446` |
+| `status` after an MSP clock write | no time | `Current Time: 2026-12-23T21:25:10.740+00:00` |
+| `status`, failed I2C transfers of one host run | `I2C=1 (0 errors)` | `I2C=1 (2 errors)` |
+| `peripherals`, an open MSP port | `serial UART1: msp_2` | `serial UART1: msp_2*` |
+| `peripherals`, virtual gyro | `gyro 1: VIRTUAL* on SPI1` | `gyro 1: VIRTUAL*` |
+| `gyroregisters` with an ICM-45686 | `WHO_AM_I 0x0`, `CONFIG 0x0` | `WHO_AM_I 0xE9 (0x72)`, `PWR_MGMT0 0xF (0x10)` |
+
+`Report_Environment` in the flight unit runs before each pass of the command line. It takes what changes while a board
+runs: its clock in microseconds, the debug mode in use, feature `3D`, the real-time clock and failed I2C transfers. It
+also takes each gyro's bus with its read mode, each serial port's function and DShot direction change times. A
+rangefinder and an ICM-456xx register map are written once at start.
+
+- **Clock.** `tasks` divides the time that check functions took by the time since its last listing. That clock moved
+  only when an MSP command ran, so a listing with none since its last one read no time and printed 0.0 %. It follows
+  the processor's microsecond clock at each pass. On a Mini Magnum 2 with no receiver, check functions took about
+  1 ms in their first 21 s, so three listings one second apart print 0.0 % with either clock. A host image printed
+  0.0 % in eight listings, and host smoke does not check this value.
+- **Motor values.** `motor` converts its value as an MSP motor write does. With feature `3D`, 1500 stops a motor and a
+  value below it asks for reverse.
+- **I2C errors.** Each transfer that ends without an acknowledge or past its time limit counts, on all buses together.
+  `status` and MSP status print that count. STM32F4 boards have no I2C driver, and their count stays zero.
+- **Gyro bus.** Each gyro reports its own SPI bus, the devices on that bus and its own read mode. A virtual gyro is on
+  no bus. Before, every gyro was listed on SPI1 with that bus to itself, and only gyro 1 got its read mode.
+- **Serial ports.** `peripherals` stars the function that a port is open for. Each unit that opens a port names its
+  function, an MSP line counts for its port, and a flight log counts for a port of its own while a log is open. A
+  UP-T1 module set as optical flow hardware alone counts as its port's user as well. Before, that port read as free to
+  MSP allocation and to the OSD custom text and gimbal units.
+- **Rangefinder.** `status` lists a detected rangefinder with its hardware name.
+- **Clock source.** `status` and `env` name a clock source on STM32F4 processors only. STM32F7, STM32H7 and AT32
+  boards printed one as well.
+- **Direction change.** With bidirectional DShot on timers, `dshot_telemetry_info` prints the cycles between a frame's
+  end and its channel's change to input. On a Mini Magnum 2 it printed `cycles: 0, micros: 0` before and prints
+  `cycles: 359, micros: 2`. Bit-banged DShot does not time its change and prints zero.
+
+`tools/boardreads.py` reads the command line's record as well, and fails on a field that no board source names. It
+reads board sources once and skips their comments: a run takes 0.2 s, 42.1 s before. Accelerometer revision, build key
+and release name stay at their defaults, each with a row that says why. Host smoke checks that table's replies on a
+host image, with a star for a GPS port, a flow module's port and a flight log's port. Load of check functions and
+direction change times are read on a board.
+
 ## D1037. Flight loop bench counts (2026-12-23)
 
 `tools/bench/bench.py` (D962) hooks each return address of a direct call to Run_Task in its flight unit, and counts
