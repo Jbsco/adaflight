@@ -19487,3 +19487,32 @@ format of whichever element was drawn last, and its boot screen always uses the 
 
 Display task vectors draw the page with every date format and a new date before each draw. Gyro vectors reset the noise
 peak. Host smoke flies with a flash chip and with an SD card, and reads the page's lines after landing.
+
+## D1047. Display inputs read per step (2026-12-24)
+
+A step of a board's OSD task first read most of what any element, warning or statistic shows, then copied it into the
+task's own context. Most steps show one element or none. An OMNIBUSF4 image under Renode took these instructions per
+step, disarmed, with an MSP display:
+
+| Elements shown | Mean before | Mean after | Longest before | Longest after |
+| --- | --- | --- | --- | --- |
+| defaults | 6,019 | 842 | 7,867 | 2,866 |
+| sixteen | 6,740 | 857 | 8,759 | 2,863 |
+
+`OSD_Render.Inputs` has one record for each source, such as attitude, battery or GPS. `Groups_Of` lists the records
+that an element reads. `OSD_Task.Records_Of` lists the records that a state of the task reads. Before a step, a board
+fills only these records, in place. OMNIBUSF4 code grew by 236 bytes.
+
+Nearly every fill assigns a whole record, so a new field with no value is a compile error. OSD vectors draw each
+element twice, once from all inputs and once from its listed records with start values elsewhere, and compare output
+and state. They also check that each listed record changes some draw. Task vectors do both for each state.
+
+A board recorded for each element how long the element before it had taken. `OSD_Task.Record_Times` takes the time that
+a step used, readings included, after that step. The scheduler sets the next step's expected time from these times. A
+step's clock is read right before that step, in place of its task's start plus an earlier run time (D399).
+
+An MSP warnings reply showed what the last OSD step had read, so it described start values while no OSD task ran. A
+board takes fresh readings for each reply. The warning of an unavailable rescue ends five seconds after arming, and a
+board counts that time from its last arming. Betaflight counts it in its OSD task (F398), so its reply names that
+warning until disarming while the OSD feature is off. Host smoke turns the OSD feature off, finds an arming reason in
+the reply, and sees the rescue warning end.
