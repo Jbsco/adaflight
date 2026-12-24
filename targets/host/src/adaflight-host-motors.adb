@@ -239,6 +239,13 @@ package body Adaflight.STM32.Motors is
 
    function Telemetry_On return Boolean is (Bidir);
 
+   --  The host's replies come with no interrupt.
+   procedure Direction_Change (Began, Ended : out Interfaces.Unsigned_32) is
+   begin
+      Began := 0;
+      Ended := 0;
+   end Direction_Change;
+
    procedure Captures (C : out Adaflight.DShot.Captures; Stamp_Us : out Interfaces.Unsigned_32) is
    begin
       C := Captured;
@@ -263,12 +270,17 @@ package body Adaflight.STM32.Motors is
    end record;
    Frames : array (0 .. 7) of Frame;
 
-   procedure Send_Frame (Index : Natural; Value : Interfaces.Unsigned_16; Request : Boolean) is
+   procedure Load_Frames
+     (Values : Frame_Values; Requests : Frame_Requests; First : Adaflight.DShot.Motor_Index;
+      Count  : Adaflight.DShot.Motor_Total)
+   is
    begin
-      if Index <= Frames'Last then
-         Frames (Index) := (Loaded => True, Value => Natural (Value), Request => Request);
-      end if;
-   end Send_Frame;
+      for M in First .. First + Count - 1 loop
+         if Enabled_Motors (M) then
+            Frames (M) := (Loaded => True, Value => Natural (Values (M)), Request => Requests (M));
+         end if;
+      end loop;
+   end Load_Frames;
 
    function Image (N : Natural) return String is (Image (Interfaces.Unsigned_32 (N)));
 

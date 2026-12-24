@@ -1817,9 +1817,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
       Put (Into, CRLF);
    end Put_Servo;
 
-   --  Each servo's line, then a reverse line for each input source it
-   --  reverses. A changed servo's default line, and a reverse line the
-   --  defaults have and the servo no longer has, come first for
+   --  Each servo's line. A changed servo's default line comes first for
    --  Show_Defaults; only a changed servo prints the heading.
    procedure Put_Servos
      (Into : in out Output; Params : Servo_Param_Record_List_8;
@@ -1845,6 +1843,18 @@ package body Adaflight.Command_Line with SPARK_Mode is
             end if;
          end;
       end loop;
+   end Put_Servos;
+
+   --  A reverse line for each input source each servo reverses. One that the
+   --  defaults have and the servo no longer has comes first for
+   --  Show_Defaults. A dump prints them behind its smix reset line, which
+   --  clears them.
+   procedure Put_Servo_Reversals
+     (Into : in out Output; Params : Servo_Param_Record_List_8;
+      Default : Servo_Param_Record_List_8 := Defaults.Servo_Params; Mode : Dump_Mode := Listing)
+     with Global => null
+   is
+   begin
       for I in Params'Range loop
          pragma Loop_Invariant (I in Params'Range);
          for Input in 0 .. Input_Source_Count - 1 loop
@@ -1866,7 +1876,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
             end;
          end loop;
       end loop;
-   end Put_Servos;
+   end Put_Servo_Reversals;
 
    --  servo: every servo's parameters, or one servo's minimum, maximum,
    --  middle, rate and forwarded channel from six numbers, each wrapped to
@@ -1881,6 +1891,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
    begin
       if Arguments'Length = 0 then
          Put_Servos (Into, Params);
+         Put_Servo_Reversals (Into, Params);
          return;
       end if;
       while P <= Arguments'Last loop
@@ -4136,15 +4147,6 @@ package body Adaflight.Command_Line with SPARK_Mode is
       end if;
    end Version_Command;
 
-   --  The restart: the Rebooting line after an empty one, and the restart
-   --  requested.
-   procedure Reboot_Board (Into : in out Output; Changes : in out Effects) is
-   begin
-      Put (Into, CRLF);
-      Put (Into, "Rebooting");
-      Changes.Reboot := True;
-   end Reboot_Board;
-
    --  The save's preparation: inside a batch that printed an error, the
    --  batch warning, the batch closed and no save; else the board's updated
    --  information stored, and its updated signature while none is stored.
@@ -4172,8 +4174,8 @@ package body Adaflight.Command_Line with SPARK_Mode is
    end Prepare_Save;
 
    --  save: after the save's preparation, the configuration marked
-   --  configured and its write requested, the saving line, and the restart
-   --  unless noreboot follows.
+   --  configured and its write requested, the saving line behind that write,
+   --  and the restart unless noreboot follows.
    procedure Save_Command
      (Into : in out Output; C : in out Configuration; Board : in out Board_State; Arguments : String;
       Changes : in out Effects)
@@ -4186,11 +4188,8 @@ package body Adaflight.Command_Line with SPARK_Mode is
       end if;
       C.System_Config.Configuration_State := 1;
       Changes.Save := True;
-      Put_Hash_Line (Into, "saving");
-      if CLI_Text.Same_Ignoring_Case (Arguments, "noreboot") then
-         return;
-      end if;
-      Reboot_Board (Into, Changes);
+      Changes.Saving_Line := True;
+      Changes.Reboot := not CLI_Text.Same_Ignoring_Case (Arguments, "noreboot");
    end Save_Command;
 
    --  exit: the leaving line, the command line left, and the restart unless
@@ -4201,9 +4200,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
       Put_Hash_Line
         (Into, (if Reboot then "leaving CLI mode, unsaved changes lost" else "leaving CLI mode, no reboot"));
       Changes.Leave := True;
-      if Reboot then
-         Reboot_Board (Into, Changes);
-      end if;
+      Changes.Reboot := Reboot;
    end Exit_Command;
 
    --  defaults with nosave: the configuration reset to its defaults, or one
@@ -4277,7 +4274,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
          Prepare_Save (Into, C, Board, "defaults", OK);
          if OK then
             Changes.Save := True;
-            Reboot_Board (Into, Changes);
+            Changes.Reboot := True;
          end if;
       end if;
    end Defaults_Command;
@@ -4328,13 +4325,13 @@ package body Adaflight.Command_Line with SPARK_Mode is
 
    --  The dump's sections from the mixer on, each under its heading: the
    --  mixer with its custom motor mix, the servos, the servo rules, the
-   --  beepers, the beacons, the channel map, the LEDs, the colors, the mode
-   --  colors, the mode conditions, the adjustment ranges, the channel ranges,
-   --  the VTX table, the VTX conditions, the channel failsafe and the flight
-   --  plan. Each compares with the reset configuration. The motor mix's and
-   --  the servo rules' reset lines follow the configuration's first motor and
-   --  first rule, and without the servo rules' reset line the rules print
-   --  their heading.
+   --  servo reversals, the beepers, the beacons, the channel map, the LEDs,
+   --  the colors, the mode colors, the mode conditions, the adjustment ranges,
+   --  the channel ranges, the VTX table, the VTX conditions, the channel
+   --  failsafe and the flight plan. Each compares with the reset
+   --  configuration. The motor mix's and the servo rules' reset lines follow
+   --  the configuration's first motor and first rule, and without the servo
+   --  rules' reset line the rules print their heading.
    procedure Put_Sections (Into : in out Output; C, Fresh : Configuration; Mode : Dump_Mode)
      with Global => null
    is
@@ -4370,6 +4367,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
               (Into, C.Custom_Servo_Mixers, Default => Fresh.Custom_Servo_Mixers, Mode => Mode,
                Heading => "servo mixer");
          end if;
+         Put_Servo_Reversals (Into, C.Servo_Params, Default => Fresh.Servo_Params, Mode => Mode);
       end if;
       Put_Beeper_Dump
         (Into, "beeper", C.Beeper_Config.Beeper_Off_Flags, Fresh.Beeper_Config.Beeper_Off_Flags, Beeper_Allowed,
@@ -5214,7 +5212,6 @@ package body Adaflight.Command_Line with SPARK_Mode is
                  and then CLI_Text.Same_Ignoring_Case (Arguments (Arguments'First .. Arguments'First + 2), "rom"))
       then
          Put_Hash_Line (Into, "restarting in ROM bootloader mode");
-         Put (Into, CRLF & "Rebooting");
          Changes.Restart := ROM_Bootloader;
       else
          Put_Error (Into, "bl: Invalid option###" & CRLF);
@@ -5247,7 +5244,6 @@ package body Adaflight.Command_Line with SPARK_Mode is
          end if;
       end if;
       Put_Hash_Line (Into, "Restarting in mass storage mode");
-      Put (Into, CRLF & "Rebooting");
       Changes.Restart := Mass_Storage;
       Changes.Timezone_Offset := Interfaces.Integer_16 (Offset);
    end MSC_Command;
@@ -7208,19 +7204,28 @@ package body Adaflight.Command_Line with SPARK_Mode is
       end if;
    end Put_Timer_Line;
 
-   --  The timer section: each map entry with a pin against the default
-   --  entry of the same pin, then the default entries whose pins the map
-   --  no longer has, as changed, each with its default and NONE.
+   --  The timer section. A dump starts with the default entries whose pins
+   --  the map no longer has, as changed, each with its default and NONE: on
+   --  a board with a full default map a new pin takes one of their places.
+   --  Each map entry with a pin follows, against the default entry of the
+   --  same pin.
    procedure Put_Timer_Dump
      (Into : in out Output; C : Configuration; Mode : Dump_Mode; Dump : Boolean;
       Default : Timer_Io_Config_Record_List_21 := Defaults.Timer_Io_Config)
      with Global => null
    is
       Pending : Boolean := Dump;
-      In_Use  : array (Default'Range) of Boolean := (others => False);
    begin
       if Dump then
          Put_Heading (Into, Mode, False, "timer", Pending);
+         for D of Default loop
+            pragma Loop_Invariant (True);
+            if D.Io_Tag /= 0 and then not (for some E of C.Timer_Io_Config => E.Io_Tag = D.Io_Tag) then
+               Put_Heading (Into, Mode, True, "timer", Pending);
+               Put_Timer_Line (Into, D.Io_Tag, Natural (D.Index), Mode, False, As_Default => True);
+               Put_Timer_Line (Into, D.Io_Tag, 0, Mode, False, As_Default => False);
+            end if;
+         end loop;
       end if;
       for I in C.Timer_Io_Config'Range loop
          pragma Loop_Invariant (True);
@@ -7235,7 +7240,6 @@ package body Adaflight.Command_Line with SPARK_Mode is
                      pragma Loop_Invariant (True);
                      if Default (J).Io_Tag = Tag then
                         Default_Index := Natural (Default (J).Index);
-                        In_Use (J) := True;
                         exit;
                      end if;
                   end loop;
@@ -7248,17 +7252,6 @@ package body Adaflight.Command_Line with SPARK_Mode is
             end if;
          end;
       end loop;
-      if Dump then
-         for J in Default'Range loop
-            pragma Loop_Invariant (True);
-            if not In_Use (J) and then Default (J).Io_Tag /= 0 then
-               Put_Heading (Into, Mode, True, "timer", Pending);
-               Put_Timer_Line
-                 (Into, Default (J).Io_Tag, Natural (Default (J).Index), Mode, False, As_Default => True);
-               Put_Timer_Line (Into, Default (J).Io_Tag, 0, Mode, False, As_Default => False);
-            end if;
-         end loop;
-      end if;
    end Put_Timer_Dump;
 
    --  The peripherals with DMA options, by the reference's device names and
@@ -8570,5 +8563,17 @@ package body Adaflight.Command_Line with SPARK_Mode is
          end case;
       end;
    end Process_Line;
+
+   procedure Put_Line_End (Into : in out Output; Changes : Effects) is
+   begin
+      if Changes.Saving_Line then
+         Put_Hash_Line (Into, "saving");
+      end if;
+      if Changes.Reboot or else Changes.Restart /= No_Restart then
+         Put (Into, CRLF & "Rebooting");
+      elsif Changes.Prompt then
+         Put (Into, CRLF & "# ");
+      end if;
+   end Put_Line_End;
 
 end Adaflight.Command_Line;

@@ -171,6 +171,15 @@ package Adaflight.RC_Command with SPARK_Mode, Pure is
    --  filters from the settings and runtime constants.
    procedure Init (S : out State; C : Config; R : Runtime);
 
+   --  The same from changed settings while the commands run: commands,
+   --  setpoints, smoothing filters and the receiver's rate stay, and
+   --  feedforward starts from zero.
+   procedure Reload (S : in out State; C : Config; R : Runtime);
+
+   --  The sticks' dividers and the rates at full deflection. No state starts
+   --  over.
+   procedure Set_Stick_Scales (S : in out State; C : Config);
+
    --  Tracks the receiver frame interval and rate from the frame times.
    procedure Update_Refresh_Rate
      (S : in out State; Time_Us : Unsigned_32; Receiving : Boolean; Frame_Time_Us : Unsigned_32);

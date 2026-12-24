@@ -13,6 +13,9 @@ package MSP.Backups is
    --  A command's output: the lines between the echoed command and the prompt.
    function Reply_Lines (Text : String) return Lines;
 
+   --  Whether a command's output has the line that a board prints before it restarts.
+   function Shows_Restart (Reply : Lines) return Boolean;
+
    --  Whether a restore sends a backup's line: not empty, not a comment, and not the save, which a restore
    --  sends itself once no line failed.
    function Is_Command (Line : String) return Boolean;

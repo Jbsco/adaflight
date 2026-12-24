@@ -157,6 +157,7 @@ with Adaflight.Debug;
 with Adaflight.Loop_Debug;
 with Adaflight.Power_Debug;
 with Adaflight.IMU_Debug;
+with Adaflight.Gyro_Calibration_End;
 with Adaflight.Gyro_Debug;
 with Adaflight.Position_Debug;
 with Adaflight.Sensor_Debug;
@@ -545,6 +546,8 @@ package body Adaflight.STM32.Flight is
    procedure Run_Plan_Position_Hold (Inp : Adaflight.Position_Control.Inputs; Enable_XY : out Boolean);
    procedure Sync_Reasons;
    procedure Report_Battery;
+   procedure Reload_Loop_Settings (Changed : Adaflight.STM32.Control.Loop_Parts) with No_Inline;
+   procedure Change_Battery_Profile;
    function Flight_Channels return Adaflight.RC_Command.Channel_Values;
    function Pos_Hold_Failure return Boolean;
    function Pos_Hold_Ready return Boolean;
@@ -670,23 +673,66 @@ package body Adaflight.STM32.Flight is
       return Integer_16 (Integer_32'Max (-32_768, Integer_32'Min (32_767, V)));
    end Estimated_Vario;
 
-   --  Whether a telemetry stream holds a UART.
-   function Telemetry_Holds (N : Adaflight.STM32.USART.Number) return Boolean is
-     (Adaflight.STM32.FrSky_Hub.Holds (N) or else Adaflight.STM32.SmartPort.Holds (N)
-      or else (Adaflight.Build_Features.HoTT_Telemetry and then Adaflight.STM32.HoTT.Holds (N))
-      or else (Adaflight.Build_Features.LTM_Telemetry and then Adaflight.STM32.LTM.Holds (N))
-      or else (Adaflight.Build_Features.MAVLink_Telemetry and then Adaflight.STM32.MAVLink.Holds (N))
-      or else (Adaflight.Build_Features.IBus_Telemetry and then Adaflight.STM32.IBus.Holds (N)));
+   --  The serial function of the telemetry stream that holds a UART, none
+   --  without one.
+   function Telemetry_Function (N : Adaflight.STM32.USART.Number) return Unsigned_32 is
+     (if Adaflight.STM32.FrSky_Hub.Holds (N) then Adaflight.Serial_Feature_Map.Function_FrSky_Hub
+      elsif Adaflight.STM32.SmartPort.Holds (N) then Adaflight.Serial_Feature_Map.Function_SmartPort
+      elsif Adaflight.Build_Features.HoTT_Telemetry and then Adaflight.STM32.HoTT.Holds (N)
+      then Adaflight.Serial_Feature_Map.Function_HoTT
+      elsif Adaflight.Build_Features.LTM_Telemetry and then Adaflight.STM32.LTM.Holds (N)
+      then Adaflight.Serial_Feature_Map.Function_LTM
+      elsif Adaflight.Build_Features.MAVLink_Telemetry and then Adaflight.STM32.MAVLink.Holds (N)
+      then Adaflight.Serial_Feature_Map.Function_MAVLink
+      elsif Adaflight.Build_Features.IBus_Telemetry and then Adaflight.STM32.IBus.Holds (N)
+      then Adaflight.Serial_Feature_Map.Function_IBus
+      else 0);
+   function Telemetry_Holds (N : Adaflight.STM32.USART.Number) return Boolean is (Telemetry_Function (N) /= 0);
 
-   --  Whether one of the functions that open their ports before the MSP holds
-   --  a UART.
-   function Held_Before_MSP (N : Adaflight.STM32.USART.Number) return Boolean is
-     (Adaflight.STM32.Rangefinder.Holds (N) or else Adaflight.STM32.Radio.Holds (N)
-      or else Adaflight.STM32.GPS.Holds (N) or else Adaflight.STM32.OSD_Custom_Text.Holds (N)
-      or else Adaflight.STM32.ESC_Sensor.Holds (N) or else Adaflight.STM32.Blackbox.Holds (N)
-      or else Adaflight.STM32.VTX.Holds (N)
-      or else (Adaflight.Build_Features.Gimbal and then Adaflight.STM32.Gimbal.Holds (N))
-      or else Adaflight.STM32.RunCam.Holds (N));
+   --  The serial function that opened a UART before the MSP, none without
+   --  one.
+   function Function_Before_MSP (N : Adaflight.STM32.USART.Number) return Unsigned_32 is
+     (if Adaflight.STM32.Rangefinder.Holds (N) then Adaflight.Serial_Feature_Map.Function_Lidar
+      elsif Adaflight.STM32.Radio.Holds (N) then Adaflight.Serial_Feature_Map.Function_RX_Serial
+      elsif Adaflight.STM32.GPS.Holds (N) then Adaflight.Serial_Feature_Map.Function_GPS
+      elsif Adaflight.STM32.OSD_Custom_Text.Holds (N) then Adaflight.Serial_Feature_Map.Function_OSD_Custom_Text
+      elsif Adaflight.STM32.ESC_Sensor.Holds (N) then Adaflight.Serial_Feature_Map.Function_ESC_Sensor
+      elsif Adaflight.STM32.Blackbox.Holds (N) then Adaflight.Serial_Feature_Map.Function_Blackbox
+      elsif Adaflight.STM32.VTX.Holds (N) then Adaflight.STM32.VTX.Port_Function
+      elsif Adaflight.Build_Features.Gimbal and then Adaflight.STM32.Gimbal.Holds (N)
+      then Adaflight.Serial_Feature_Map.Function_Gimbal
+      elsif Adaflight.STM32.RunCam.Holds (N) then Adaflight.Serial_Feature_Map.Function_RCDevice
+      else 0);
+   function Held_Before_MSP (N : Adaflight.STM32.USART.Number) return Boolean is (Function_Before_MSP (N) /= 0);
+
+   --  The serial function that one of the board's ports is open for: that of
+   --  the unit that holds it, the MSP where one of its lines serves it, none
+   --  for a closed port.
+   function Open_Function (Id : Adaflight.Serial_Feature_Map.Port_Id) return Unsigned_32 is
+      package Map renames Adaflight.Serial_Feature_Map;
+      Holder : Unsigned_32 := 0;
+   begin
+      if Id in 51 .. 56 | Map.Soft_Serial_1 .. Map.Soft_Serial_1 + 1 then
+         declare
+            N : constant Adaflight.STM32.USART.Number :=
+              Adaflight.STM32.USART.Number'Val
+                (if Id in 51 .. 56 then Id - 51
+                 else Adaflight.STM32.USART.Number'Pos (Adaflight.STM32.USART.Soft1) + Id - Map.Soft_Serial_1);
+         begin
+            Holder := Function_Before_MSP (N);
+            if Holder = 0 and then Adaflight.STM32.Blackbox.Logs_To (N) then
+               Holder := Map.Function_Blackbox;
+            end if;
+            if Holder = 0 then
+               Holder := Telemetry_Function (N);
+            end if;
+         end;
+      end if;
+      if Holder = 0 and then (for some L in 1 .. Line_Count => Line_Id (Line_Serial (L)) = Id) then
+         Holder := Map.Function_MSP;
+      end if;
+      return Holder;
+   end Open_Function;
 
    function Text (S : String) return Common.Text is
       T : Common.Text;
@@ -861,7 +907,7 @@ package body Adaflight.STM32.Flight is
       GPS             => <>,
       Status          => (MCU_Name      => CLI.To_Identity (Adaflight.Board.MCU_Name),
                           Core_Clock_Hz => Adaflight.STM32.Time.Core_Clock_Hz,
-                          Clock_Sources => True,
+                          Clock_Sources => Adaflight.STM32.Clocks.Selects_Source,
                           System_Source => 2,
                           PLL_Source    => 1,
                           Internal_ADC  => True,
@@ -890,11 +936,14 @@ package body Adaflight.STM32.Flight is
    end Configure_Soft_Serial;
 
    --  The configuration's checks over the hardware the board knows: the
-   --  gyro's sample rate once it runs, no motors and no timers yet.
+   --  gyro's sample rate once it runs, the motors that the loop units started
+   --  with, and the timers behind the pins by the configured map.
    procedure Fix_Configuration is
       Hardware : constant Adaflight.Config_Fix.Hardware :=
         (Gyro_Sample_Rate_Hz => Ctx.Gyro_Sample_Rate_Hz,
          Limits_DShot_Telemetry => Adaflight.STM32.Clocks.Limits_DShot_Telemetry,
+         Motors => (if Loop_Units_Started then Gyro_Settings.Motors else 0),
+         Timers => Adaflight.Config_Fix.Timers_Of (Config.Timer_Io_Config),
          UDP_Receiver => Adaflight.STM32.MCU.UDP_Receiver_Available,
          Default_RX_Feature => Adaflight.Board.Default_RX_Feature, others => <>);
       Results  : Adaflight.Config_Fix.Results;
@@ -963,12 +1012,12 @@ package body Adaflight.STM32.Flight is
    end Write_Configuration;
 
    --  The mode boxes the image offers: those always offered, those of the
-   --  features running, of the accelerometer, of the GPS feature, of the
-   --  mixer and of a DShot motor protocol, the user boxes a PINIO output
-   --  watches, and the MSP override when it names channels. The build holds
-   --  the acro trainer, the camera control, the video transmitter control,
-   --  PID audio, launch control, the lap timer and the chirp, the flight
-   --  plan's boxes when it has the flight plan, and no magnetometer.
+   --  features running, of the accelerometer, of a detected compass, of the
+   --  GPS feature, of the mixer and of a DShot motor protocol, the user boxes
+   --  a PINIO output watches, and the MSP override when it names channels. The
+   --  build holds the acro trainer, the camera control, the video transmitter
+   --  control, PID audio, launch control, the lap timer and the chirp, and the
+   --  flight plan's boxes when it has the flight plan.
    function Available_Boxes return Adaflight.Modes.Mask is
       use type Adaflight.Mixer_Init.Mixer_Mode;
       Servo_Tilt : constant Unsigned_32 := 16#0000_0020#;
@@ -1002,7 +1051,7 @@ package body Adaflight.STM32.Flight is
          M (Adaflight.Modes.Calib) := On (Adaflight.Config_Fix.Feature_Inflight_Acc_Cal);
          M (Adaflight.Modes.Acro_Trainer) := True;
       end if;
-      M (Adaflight.Modes.Mag) := Adaflight.STM32.Compass.Detected;
+      M (Adaflight.Modes.Mag) := Adaflight.STM32.Compass.Detected and then not Adaflight.Build_Features.Wing;
       if Adaflight.Build_Features.GPS and then On (Adaflight.Config_Fix.Feature_GPS) then
          M (Adaflight.Modes.GPS_Rescue) :=
            not On (Adaflight.Config_Fix.Feature_3D)
@@ -1057,9 +1106,9 @@ package body Adaflight.STM32.Flight is
    --  The stored configuration loaded with the receiver signal suspended:
    --  every group from its defaults and its stored bytes, the running
    --  features, the checks, the board's information taken in, the failsafe
-   --  reset, the accelerometer's zero and lowpass and the attitude settings
-   --  once the loop units run, and the mode boxes offered; Success says the
-   --  image held every group.
+   --  reset, the settings of accelerometer, attitude and control loop once
+   --  the loop units run, and the mode boxes offered; Success says the image
+   --  held every group.
    procedure Load_Configuration (Success : out Boolean) is
       Data : Adaflight.Config_Codec.Data;
    begin
@@ -1083,6 +1132,7 @@ package body Adaflight.STM32.Flight is
          Adaflight.Accelerometer.Activate (Acc_State, Acc_Settings, Stored_Acc_Zero);
          Att_Config := Adaflight.Attitude.Configure
            (Adaflight.Config_Runtime.Attitude_Settings_Of (Config.Imu_Config, Config.Throttle_Correction_Config));
+         Reload_Loop_Settings ((RC_Commands => True, others => False));
       end if;
       Offered := Available_Boxes;
       Adaflight.STM32.Radio.Resume_Signal;
@@ -1121,14 +1171,6 @@ package body Adaflight.STM32.Flight is
       end if;
       Note_Config_Size;
    end Init_Configuration;
-
-   --  The gyro's interrupt mode as the status report names it.
-   function Gyro_Mode return CLI.Gyro_Mode is
-     (case Adaflight.STM32.Gyro.Mode is
-         when Adaflight.STM32.Gyro.Interrupt_Init => CLI.Interrupt_Init,
-         when Adaflight.STM32.Gyro.Interrupt_DMA  => CLI.Interrupt_DMA,
-         when Adaflight.STM32.Gyro.Interrupt      => CLI.Interrupt,
-         when Adaflight.STM32.Gyro.No_Interrupt   => CLI.No_Interrupt);
 
    --  The gyro's start: the bus, the detection and initialization, the
    --  selection over the one position, the configuration's gyro checks, and
@@ -1241,7 +1283,6 @@ package body Adaflight.STM32.Flight is
    procedure Start_Gyro is
       Inputs  : Adaflight.Gyro_Selection.Inputs;
       Rate    : Adaflight.Config_Fix.Gyro_Rate;
-      Bus     : constant CLI.Device_Bus := (Kind => CLI.SPI_Bus, Number => 1, Address => 0);
       Reports : array (0 .. Gyro_Count - 1) of Adaflight.STM32.Gyro.Report;
       Scan    : Adaflight.Gyro_Selection.Mask;
    begin
@@ -1304,11 +1345,12 @@ package body Adaflight.STM32.Flight is
       Ctx.Out_Views.Hardware.Gyro_Count := Gyro_Count;
       for G in Reports'Range loop
          Ctx.Out_Views.Hardware.Detected_Gyros (G + 1) := Reports (G).Hardware;
-         Env.Gyros (G) := (Hardware => Natural (Reports (G).Hardware), Bus => Bus, Mode => CLI.Interrupt_Init,
-                           Bus_Devices => 1);
+         Env.Gyros (G).Hardware := Natural (Reports (G).Hardware);
       end loop;
       Env.Gyros_Enabled := Selection.Enabled;
-      Env.Acc := (Detected => Gyro_Report.Acc_Found, Hardware => Gyro_Report.Acc_Hardware, Bus => Bus);
+      Env.Acc.Detected := Gyro_Report.Acc_Found;
+      Env.Acc.Hardware := Gyro_Report.Acc_Hardware;
+      Env.Raw_Gyro_ICM456 := Gyro_Report.ICM456xx;
    end Start_Gyro;
 
    --  The loop units' settings from the configuration once the gyro is
@@ -1397,6 +1439,43 @@ package body Adaflight.STM32.Flight is
       Adaflight.Gyro_Filters.Init_Filters (Gyro_State, Gyro_Settings);
    end Reload_Gyro_Filters;
 
+   --  The RC commands, the controller and the mixer take their settings from
+   --  the configuration. Disarmed, every part starts over with them. Armed,
+   --  only the parts that a change names do. The OSD takes the values that it
+   --  shows of the selected profiles.
+   procedure Reload_Loop_Settings (Changed : Adaflight.STM32.Control.Loop_Parts) is
+      Again : constant Adaflight.STM32.Control.Loop_Parts :=
+        (if Adaflight.STM32.Pilot.Armed then Changed else Adaflight.STM32.Control.Every_Part);
+   begin
+      Adaflight.STM32.Pilot.Configure (Config, Runtime_Features, Pilot_Facts);
+      if Again.RC_Commands then
+         Adaflight.STM32.Pilot.Reload_RC_Commands;
+      end if;
+      Adaflight.Gyro_Filters.Init_Yaw_Spin_Recovery
+        (Gyro_State, Gyro_Settings,
+         Natural (Float'Truncation
+           (Adaflight.STM32.Limits.Within (Adaflight.STM32.Pilot.Max_Rate (Adaflight.Axes.Yaw), 0.0, 10_000.0))));
+      Adaflight.STM32.Control.Reload (Config, Runtime_Features, Again, Unsigned_16 (Bat.Voltage.Display_Filtered));
+      Adaflight.STM32.OSD.Take_Profiles (Config);
+   end Reload_Loop_Settings;
+
+   --  The pilot takes its mode ranges from the configuration, and the tasks
+   --  that wait for a range start or stop with it. A heading hold that stops
+   --  gives its yaw back.
+   procedure Reload_Modes is
+      Held : constant Boolean := Scheduler.Enabled (Sched, Scheduler.Mag_Hold);
+   begin
+      Adaflight.STM32.Pilot.Reload_Modes (Config);
+      Scheduler.Set_Task_Enabled (Sched, Scheduler.PINIO_Box, Adaflight.STM32.PINIO.Task_Enabled);
+      Adaflight.Task_Init.Update_Mode_Gated_Enables
+        (Sched, (Mag => Adaflight.Build_Features.Compass, others => False), Adaflight.STM32.Compass.Detected,
+         Adaflight.STM32.Pilot.Heading_Hold_Configured);
+      if Held and then not Scheduler.Enabled (Sched, Scheduler.Mag_Hold) then
+         Adaflight.Position_Control.Disable_Yaw_Control (Pos_Hold_State.Control);
+         Adaflight.STM32.Pilot.Set_Autopilot_Yaw (False, 0.0);
+      end if;
+   end Reload_Modes;
+
    --  The scheduler with the tasks the image serves: the system load, the
    --  main and serial tasks, the realtime gyro, filter and PID tasks, the
    --  accelerometer and attitude tasks, and the receiver task whose check
@@ -1473,7 +1552,7 @@ package body Adaflight.STM32.Flight is
       Inputs.Optical_Flow_Detected := Adaflight.STM32.Optical_Flow.Detected;
       Inputs.Feature_Optical_Flow := (Runtime_Features and Feature_Optical_Flow) /= 0;
       Inputs.Mag_Detected := Adaflight.STM32.Compass.Detected;
-      Inputs.Mag_Mode_Present := Adaflight.STM32.Pilot.Box_Configured (Adaflight.Modes.Mag);
+      Inputs.Mag_Mode_Present := Adaflight.STM32.Pilot.Heading_Hold_Configured;
       Inputs.Feature_Rangefinder := (Runtime_Features and Feature_Rangefinder) /= 0;
       Inputs.Feature_LED_Strip := (Runtime_Features and Adaflight.Config_Fix.Feature_LED_Strip) /= 0;
       Inputs.OSD_Framerate_Hz :=
@@ -1624,7 +1703,6 @@ package body Adaflight.STM32.Flight is
       Unused_Success : Boolean;
       Asked          : Adaflight.Arming.Outputs;
    begin
-      Env.Now_Us := Now_Ms * 1000;
       Adaflight.Stream_Buffers.Init (Stream, 0, Room);
       Ctx.OSD_Port := Adaflight.STM32.OSD.Port_Present;
       Ctx.Font_Write_Taken := Adaflight.STM32.OSD.Font_Write_Taken;
@@ -1724,17 +1802,22 @@ package body Adaflight.STM32.Flight is
          Adaflight.STM32.OSD.Analyze_Again;
       end if;
       if Effects.Receiver.Modes_Init then
-         Adaflight.STM32.Pilot.Reload_Modes (Config);
-         Scheduler.Set_Task_Enabled (Sched, Scheduler.PINIO_Box, Adaflight.STM32.PINIO.Task_Enabled);
+         Reload_Modes;
       end if;
       if Effects.Tuning.PID_Init or else Effects.Tuning.RC_Init or else Effects.Tuning.PID_Filters
         or else Effects.Tuning.ESC_Endpoints or else Effects.Tuning.Mixer_Profile or else Effects.Peripheral.PID_Init
       then
-         Adaflight.STM32.Pilot.Configure (Config, Runtime_Features, Pilot_Facts);
-         Adaflight.STM32.Control.Init (Config, Runtime_Features);
+         Reload_Loop_Settings
+           ((RC_Commands  => Effects.Tuning.RC_Init or else Effects.Tuning.Mixer_Profile,
+             Chirp_Series => Effects.Tuning.PID_Init or else Effects.Peripheral.PID_Init,
+             Filters      => Effects.Tuning.PID_Filters,
+             RPM_Limiter  => Effects.Tuning.Mixer_Profile));
       end if;
       if Effects.Tuning.Gyro_Filters then
          Reload_Gyro_Filters;
+      end if;
+      if Effects.Profile.Battery_Profile then
+         Change_Battery_Profile;
       end if;
       if Effects.Control.Erase_Flash then
          Adaflight.STM32.Blackbox.Erase_All (Config, Loop_Time_Us);
@@ -1872,6 +1955,9 @@ package body Adaflight.STM32.Flight is
               (Line_Serial (L), Effects.Passthrough_Mode, Natural (Effects.Passthrough_Argument), Unused_Started);
          end;
       end if;
+      if Effects.Reboot then
+         Adaflight.STM32.Serial.Finish (Line_Serial (L));
+      end if;
       Reboot_If_Asked;
    end Answer;
 
@@ -1926,6 +2012,13 @@ package body Adaflight.STM32.Flight is
       end if;
    end Take_Line;
 
+   --  The bytes that a step consumed, taken off those waiting on a port.
+   procedure Drop_Consumed (S : in out Line_State) is
+   begin
+      S.Pending (0 .. S.Waiting - Consumed - 1) := S.Pending (Consumed .. S.Waiting - 1);
+      S.Waiting := S.Waiting - Consumed;
+   end Drop_Consumed;
+
    --  Whether a device streams MSP on the line: a UART the OSD names as a
    --  device's UART.
    function Peripheral_Line (L : MSP_Line) return Boolean is
@@ -1947,8 +2040,7 @@ package body Adaflight.STM32.Flight is
             (Evaluate_Non_MSP => Evaluate_Other_Data, Peripheral => Peripheral_Line (L),
              Reboot_Character => Config.Serial_Config.Reboot_Character, CLI_Running => False),
             Event);
-         S.Pending (0 .. S.Waiting - Consumed - 1) := S.Pending (Consumed .. S.Waiting - 1);
-         S.Waiting := S.Waiting - Consumed;
+         Drop_Consumed (S);
          case Event is
             when Adaflight.MSP_Port.Command_Frame =>
                Refresh_Views;
@@ -2047,8 +2139,8 @@ package body Adaflight.STM32.Flight is
       Env.Status.Uptime_Ms := Now_Ms;
       Ctx.Out_Views.State.Status.PID_Delta_Us := Scheduler.Task_Delta_Time (Sched, Scheduler.PID);
       Ctx.Out_Views.State.Status.Load_Percent := Unsigned_16 (Sched.Average_Load_Percent);
+      Ctx.Out_Views.State.Status.I2C_Errors := Adaflight.STM32.I2C.Errors;
       Ctx.Out_Views.State.Debug := Adaflight.MSP_Out.Debug_Values (Adaflight.STM32.Debug_Values.State.Data);
-      Env.Gyros (0).Mode := Gyro_Mode;
       Env.SD_Card := SD_Status;
       Env.Timer_Owners := Adaflight.STM32.Timers.Owners;
       Env.VTX_Present := Adaflight.STM32.VTX.Device.Present;
@@ -2204,9 +2296,100 @@ package body Adaflight.STM32.Flight is
          Throttle_Manual    => Config.Rx_Config.Rc_Smoothing_Throttle_Cutoff /= 0);
    end Report_Smoothing;
 
+   --  What the command line alone reads of the board, taken before each of
+   --  its passes.
+   procedure Report_Environment is
+      Changed : CLI.DShot_Status renames Env.DShot_Telemetry;
+   begin
+      Env.Now_Us := Adaflight.STM32.Time.Micros;
+      Env.Debug_Mode := Unsigned_8 (Adaflight.STM32.Debug_Values.State.Selected);
+      Env.Three_D := (Runtime_Features and Adaflight.Config_Fix.Feature_3D) /= 0;
+      Report_Smoothing;
+      Env.Status.Clock := Adaflight.STM32.RTC.Running;
+      Env.Status.I2C_Errors := Adaflight.STM32.I2C.Errors;
+      Adaflight.STM32.Motors.Direction_Change (Changed.Interrupt_Cycle, Changed.Direction_Cycle);
+      Changed.Clock_Rate := Adaflight.STM32.Time.Cycles_Per_Us;
+      for G in 0 .. Gyro_Count - 1 loop
+         declare
+            Link : constant Adaflight.STM32.Gyro.Link := Adaflight.STM32.Gyro.Link_Of (G);
+         begin
+            Env.Gyros (G).Bus :=
+              (Kind => (if Link.Bus = 0 then CLI.No_Bus else CLI.SPI_Bus), Number => Link.Bus, Address => 0);
+            Env.Gyros (G).Mode :=
+              (case Link.Mode is
+                  when Adaflight.STM32.Gyro.Interrupt_Init => CLI.Interrupt_Init,
+                  when Adaflight.STM32.Gyro.Interrupt_DMA  => CLI.Interrupt_DMA,
+                  when Adaflight.STM32.Gyro.Interrupt      => CLI.Interrupt,
+                  when Adaflight.STM32.Gyro.No_Interrupt   => CLI.No_Interrupt);
+            Env.Gyros (G).Bus_Devices := Unsigned_8 (Link.Devices);
+         end;
+      end loop;
+      Env.Acc.Bus := Env.Gyros (Active_Gyro).Bus;
+      for I in Ports'Range loop
+         Env.Serial_Ports (I).Open_Function := Open_Function (Ports (I));
+      end loop;
+   end Report_Environment;
+
+   --  Before a restart that the command line asks for: its last text sent,
+   --  then the motors stopped.
+   procedure Finish_Line (L : MSP_Line) is
+   begin
+      Adaflight.STM32.Serial.Finish (Line_Serial (L));
+      Adaflight.STM32.Motors.Shutdown;
+   end Finish_Line;
+
+   --  A command line's effects on the running board, then the end of its
+   --  answer, its restart last. A restart's line or a prompt comes behind the
+   --  configuration's write, so it confirms that write.
+   procedure Apply_Command is
+   begin
+      Adj_Config_Checked := False;
+      if Changes.LEDs then
+         Strip_Layout := Adaflight.LED_Strip.Evaluate (Strip_Settings);
+      end if;
+      if Changes.Modes then
+         Reload_Modes;
+      end if;
+      if Changes.PID_Profile or else Changes.Rate_Profile then
+         Reload_Loop_Settings ((RC_Commands => True, others => Changes.PID_Profile));
+      end if;
+      if Changes.Battery_Profile then
+         Change_Battery_Profile;
+      end if;
+      if Changes.Motor then
+         if Changes.Every_Motor then
+            Adaflight.STM32.Control.Set_Disarmed_All (Changes.Motor_Value);
+         else
+            Adaflight.STM32.Control.Set_Disarmed_Motor (Changes.Motor_Index, Changes.Motor_Value);
+         end if;
+      end if;
+      if not Session.Open then
+         Adaflight.STM32.Control.Reset_Disarmed;
+      end if;
+      Adaflight.STM32.Radio.Bind (Changes.Bind);
+      if Changes.Save then
+         Write_Configuration;
+      end if;
+      CLI.Put_Line_End (Into, Changes);
+      case Changes.Restart is
+         when CLI.ROM_Bootloader =>
+            Finish_Line (CLI_Line);
+            Adaflight.STM32.MCU.Reset_To_Bootloader;
+         when CLI.Mass_Storage =>
+            Finish_Line (CLI_Line);
+            Reset_To_Mass_Storage (Changes.Timezone_Offset);
+         when CLI.No_Restart =>
+            if Changes.Reboot then
+               Finish_Line (CLI_Line);
+               Reset;
+            end if;
+      end case;
+   end Apply_Command;
+
    --  The serial task: while the command line is open its port's bytes go to
-   --  it, otherwise each port's bytes go to its MSP framing, UART1's while no
-   --  other device holds it. The status reply reads the loop timing first.
+   --  it line by line, otherwise each port's bytes go to its MSP framing,
+   --  UART1's while no other device holds it. The status reply reads the loop
+   --  timing first.
    procedure MSP_Serial (Evaluate_Other_Data : Boolean) is
    begin
       Now_Ms := Adaflight.STM32.Time.Millis;
@@ -2216,50 +2399,14 @@ package body Adaflight.STM32.Flight is
          declare
             S : Line_State renames Lines (CLI_Line);
          begin
-            if S.Waiting > 0 then
+            while Session.Open and then S.Waiting > 0 loop
                Refresh_Views;
-               Report_Smoothing;
-               Terminal.Process (Session, Into, S.Pending (0 .. S.Waiting - 1), Now_Ms, Config, Ports, Env, Board,
-                                 Sched, Changes);
-               Adj_Config_Checked := False;
-               S.Waiting := 0;
-               if Changes.LEDs then
-                  Strip_Layout := Adaflight.LED_Strip.Evaluate (Strip_Settings);
-               end if;
-               if Changes.Modes then
-                  Adaflight.STM32.Pilot.Reload_Modes (Config);
-                  Scheduler.Set_Task_Enabled (Sched, Scheduler.PINIO_Box, Adaflight.STM32.PINIO.Task_Enabled);
-               end if;
-               if Changes.PID_Profile or else Changes.Rate_Profile then
-                  Adaflight.STM32.Pilot.Configure (Config, Runtime_Features, Pilot_Facts);
-                  Adaflight.STM32.Control.Init (Config, Runtime_Features);
-               end if;
-               if Changes.Motor then
-                  if Changes.Every_Motor then
-                     Adaflight.STM32.Control.Set_Disarmed_All (Changes.Motor_Value);
-                  else
-                     Adaflight.STM32.Control.Set_Disarmed_Motor (Changes.Motor_Index, Changes.Motor_Value);
-                  end if;
-               end if;
-               if not Session.Open then
-                  Adaflight.STM32.Control.Reset_Disarmed;
-               end if;
-               Adaflight.STM32.Radio.Bind (Changes.Bind);
-               if Changes.Save then
-                  Write_Configuration;
-               end if;
-               if CLI."=" (Changes.Restart, CLI.ROM_Bootloader) then
-                  Adaflight.STM32.Motors.Shutdown;
-                  Adaflight.STM32.MCU.Reset_To_Bootloader;
-               elsif CLI."=" (Changes.Restart, CLI.Mass_Storage) then
-                  Adaflight.STM32.Motors.Shutdown;
-                  Reset_To_Mass_Storage (Changes.Timezone_Offset);
-               elsif Changes.Reboot then
-                  Adaflight.STM32.Motors.Shutdown;
-                  Reset;
-               end if;
-               Changes := (others => <>);
-            end if;
+               Report_Environment;
+               Terminal.Process (Session, Into, S.Pending (0 .. S.Waiting - 1), Consumed, Now_Ms, Config, Ports, Env,
+                                 Board, Sched, Changes);
+               Drop_Consumed (S);
+               Apply_Command;
+            end loop;
          end;
       else
          for L in 1 .. Line_Count loop
@@ -2520,6 +2667,15 @@ package body Adaflight.STM32.Flight is
          Config.Current_Sensor_Virtual_Config, Config.Esc_Sensor_Config,
          Adaflight.Config_Runtime.Sag_Compensation_Of (Config.Pid_Profiles, Config.Mixer_Config)));
 
+   --  A selected battery profile takes effect on a connected battery, and on
+   --  the sag compensation and the OSD.
+   procedure Change_Battery_Profile is
+   begin
+      Bat_Settings := Battery_Settings;
+      Adaflight.Battery.Change_Profile (Bat, Bat_Settings);
+      Reload_Loop_Settings ((others => False));
+   end Change_Battery_Profile;
+
    --  The pin of a tag as the configuration stores it: the port from one in
    --  the high nibble and the pin number in the low one.
    function Tagged_Pin (Tag : Unsigned_8) return Boolean is
@@ -2760,8 +2916,7 @@ package body Adaflight.STM32.Flight is
          Chosen := Adaflight.Config_Runtime.Profile_For_Cells (Config.Pid_Profiles, Current, Events.Detected_Cells);
          if Chosen /= Current then
             Config.System_Config.Pid_Profile_Index := Unsigned_8 (Chosen);
-            Adaflight.STM32.Pilot.Configure (Config, Runtime_Features, Pilot_Facts);
-            Adaflight.STM32.Control.Init (Config, Runtime_Features, Unsigned_16 (Bat.Voltage.Display_Filtered));
+            Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
          end if;
       end if;
       Adaflight.STM32.Control.Reset_RPM_Limiter (Unsigned_16 (Bat.Voltage.Display_Filtered));
@@ -2842,6 +2997,16 @@ package body Adaflight.STM32.Flight is
       Telemetry_Process      => Run_Telemetry,
       Camera_Control_Process => Adaflight.STM32.Camera_Control.Process);
 
+   --  A gyro calibration's end: the gyro task's run time total and peaks
+   --  are reset, and the beep sounds by the arming rule.
+   procedure Finish_Gyro_Calibration with No_Inline is
+   begin
+      Scheduler.Reset_Task_Statistics (Sched, Scheduler.Gyro);
+      if Adaflight.Gyro_Calibration_End.Beeps (Gyro_State.First_Arm_Started, Adaflight.STM32.Pilot.Disabled) then
+         Request_Beep (Adaflight.Beeper.Gyro_Calibrated);
+      end if;
+   end Finish_Gyro_Calibration;
+
    --  The gyro task: one reading of each enabled gyro into the gyro
    --  filters' accumulation, and the core loop's cadence.
    procedure Run_Gyro is
@@ -2860,9 +3025,11 @@ package body Adaflight.STM32.Flight is
          end if;
       end loop;
       Adaflight.Gyro_Filters.Accumulate (Gyro_State, Gyro_Settings, Raws, Read, Finished);
-      Adaflight.Gyro_Debug.Record_Calibration (Adaflight.STM32.Debug_Values.State, Gyro_State);
+      if Adaflight.STM32.Debug_Values.Recording then
+         Adaflight.Gyro_Debug.Record_Calibration (Adaflight.STM32.Debug_Values.State, Gyro_State);
+      end if;
       if Finished then
-         Request_Beep (Adaflight.Beeper.Gyro_Calibrated);
+         Finish_Gyro_Calibration;
       end if;
       Adaflight.Core_Loop.Gyro_Sampled (Cadence, Loop_Ratio);
    end Run_Gyro;
@@ -2903,9 +3070,12 @@ package body Adaflight.STM32.Flight is
       if Time_Step then
          Time_Notch_Step;
       end if;
-      Adaflight.Gyro_Debug.Record_Filter
-        (Adaflight.STM32.Debug_Values.State, Gyro_State, Gyro_Settings.Debug_Axis, Natural'Min (100, Sched.Average_Load_Percent));
-      Adaflight.Gyro_Debug.Record_Multi (Adaflight.STM32.Debug_Values.State, Gyro_State, Gyro_Settings);
+      if Adaflight.STM32.Debug_Values.Recording then
+         Adaflight.Gyro_Debug.Record_Filter
+           (Adaflight.STM32.Debug_Values.State, Gyro_State, Gyro_Settings.Debug_Axis,
+            Natural'Min (100, Sched.Average_Load_Percent));
+         Adaflight.Gyro_Debug.Record_Multi (Adaflight.STM32.Debug_Values.State, Gyro_State, Gyro_Settings);
+      end if;
    end Run_Filter;
 
    --  The attitude task: the estimate from the attitude lowpass of the gyro,
@@ -3155,11 +3325,13 @@ package body Adaflight.STM32.Flight is
    end Check_Telemetry;
 
    --  What the arming logic asked of the board after a step: the GPS home
-   --  resets, the flight statistics at arming and disarming, the stick
-   --  commands the board can serve, the saves, the trims, the beeper, the
-   --  first arming calibration, the headfree offset, the failsafe's
-   --  monitoring, the attitude task's rate, the telemetry ports' state and
-   --  the DShot commands queued for the motors.
+   --  resets, the trust in the GPS course, the resets of the RPM limiter, the
+   --  I terms and the modelled airspeed, the OSD's statistics page, the flight
+   --  statistics at arming and disarming, the stick commands the board can
+   --  serve, the saves, the trims, the beeper, the first arming calibration,
+   --  the headfree offset, the failsafe's monitoring, the attitude task's
+   --  rate, the telemetry ports' state and the DShot commands queued for the
+   --  motors.
    procedure Apply (Step : Adaflight.Arming.Outputs) is
       Trims : Adaflight.Config_Groups.Integer_16_List_2 renames Config.Accelerometer_Config.Accelerometer_Trims;
       Set   : Boolean;
@@ -3167,6 +3339,23 @@ package body Adaflight.STM32.Flight is
       for I in 1 .. Step.GPS_Home_Resets loop
          Adaflight.STM32.GPS.Reset_Home;
       end loop;
+      if Step.GPS_Heading_Blocked then
+         Att_State.GPS_Heading := False;
+      end if;
+      if Step.RPM_Limiter_Resets > 0 then
+         Adaflight.STM32.Control.Reset_RPM_Limiter (Unsigned_16 (Bat.Voltage.Display_Filtered));
+      end if;
+      if Step.Iterm_Resets > 0 then
+         Adaflight.STM32.Control.Reset_Iterm;
+      end if;
+      if Adaflight.Build_Features.Wing and then Step.TPA_Speed_Resets > 0 then
+         Adaflight.STM32.Control.Reset_TPA_Speed;
+      end if;
+      case Step.OSD_Stats is
+         when Adaflight.Arming.Unchanged => null;
+         when Adaflight.Arming.Allow_Stats => Adaflight.STM32.OSD.Suppress_Stats (False);
+         when Adaflight.Arming.Suppress_Stats => Adaflight.STM32.OSD.Suppress_Stats (True);
+      end case;
       for I in 1 .. Step.Stats_Arms loop
          Adaflight.Flight_Stats.On_Arm
            (Stats_Tracker, Adaflight.STM32.Time.Millis, Adaflight.STM32.GPS.Current.Distance_Flown_Cm);
@@ -3208,8 +3397,7 @@ package body Adaflight.STM32.Flight is
             Config.System_Config.Pid_Profile_Index :=
               Unsigned_8 (Adaflight.Arming.Stick_Command'Pos (Profile)
                           - Adaflight.Arming.Stick_Command'Pos (Adaflight.Arming.PID_Profile_1));
-            Adaflight.STM32.Pilot.Configure (Config, Runtime_Features, Pilot_Facts);
-            Adaflight.STM32.Control.Init (Config, Runtime_Features);
+            Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
          end if;
       end loop;
       for Profile in Adaflight.Arming.Rate_Profile_1 .. Adaflight.Arming.Rate_Profile_4 loop
@@ -3217,8 +3405,7 @@ package body Adaflight.STM32.Flight is
             Config.System_Config.Active_Rate_Profile :=
               Unsigned_8 (Adaflight.Arming.Stick_Command'Pos (Profile)
                           - Adaflight.Arming.Stick_Command'Pos (Adaflight.Arming.Rate_Profile_1));
-            Adaflight.STM32.Pilot.Configure (Config, Runtime_Features, Pilot_Facts);
-            Adaflight.STM32.Control.Init (Config, Runtime_Features);
+            Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
          end if;
       end loop;
       if Step.Commands (Adaflight.Arming.Dashboard_Cycling_Off) then
@@ -3227,6 +3414,11 @@ package body Adaflight.STM32.Flight is
       if Step.Commands (Adaflight.Arming.Dashboard_Cycling_On) then
          Adaflight.STM32.Dashboard.Enable_Cycling;
       end if;
+      for Command in Adaflight.Arming.VTX_Command loop
+         if Step.Commands (Command) then
+            Adaflight.STM32.VTX.Step (Config, Command, Adaflight.STM32.Pilot.Armed);
+         end if;
+      end loop;
       if Step.Trim_Roll /= 0 or else Step.Trim_Pitch /= 0 then
          Trims (0) := Integer_16 (Integer'Max (-300, Integer'Min (300, Integer (Trims (0)) + Step.Trim_Roll)));
          Trims (1) := Integer_16 (Integer'Max (-300, Integer'Min (300, Integer (Trims (1)) + Step.Trim_Pitch)));
@@ -3717,11 +3909,12 @@ package body Adaflight.STM32.Flight is
       Config.Led_Strip_Config.Ledstrip_Profile := Unsigned_8 (Sel.LED_Profile);
       Config.Led_Strip_Config.Ledstrip_Brightness := Unsigned_8 (Sel.LED_Brightness);
       if Result.PID_Reinit or else Result.RC_Reinit or else Sel.Rate_Profile /= Rate_Was then
-         Adaflight.STM32.Pilot.Configure (Config, Runtime_Features, Pilot_Facts);
-         Adaflight.STM32.Control.Init (Config, Runtime_Features);
+         Reload_Loop_Settings
+           ((RC_Commands  => Result.RC_Reinit or else Sel.Rate_Profile /= Rate_Was,
+             Chirp_Series => Result.PID_Reinit, others => False));
       end if;
       if Result.Battery_Reinit then
-         Bat_Settings := Battery_Settings;
+         Change_Battery_Profile;
       end if;
       if Result.Beep_Requests > 0 then
          Confirmation_Beeps (Result.Beeps);
@@ -3782,6 +3975,7 @@ package body Adaflight.STM32.Flight is
    end Run_Display_Command;
 
    procedure Run_Receiver (Before : Unsigned_32) is
+      use type Adaflight.RX_Task.Step;
       Step        : constant Adaflight.RX_Task.Step := Adaflight.RX_Task.Current_Step (RX_State);
       Ready       : Boolean := True;
       Anticipated : constant Scheduler.Time_Delta := Scheduler.Next_State_Time (Sched);
@@ -3831,7 +4025,6 @@ package body Adaflight.STM32.Flight is
             if Asked.Run_Adjustments then
                Run_Adjustments (Aux);
             end if;
-            Adaflight.STM32.VTX.Switches (Config, Aux, Adaflight.STM32.Pilot.Armed);
             Adaflight.STM32.Control.Set_Acro_Trainer
               (Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Acro_Trainer) and then Gyro_Report.Acc_Found);
             Adaflight.STM32.Control.Set_Anti_Gravity (Asked.Anti_Gravity);
@@ -3839,7 +4032,7 @@ package body Adaflight.STM32.Flight is
             Adaflight.STM32.Pilot.Update_Pass
               (Sense (Channels), Channels,
                (Box_3D => Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Three_D),
-                LVC_Enabled => Bat.LVC_Enabled, LVC_Percentage => Bat.LVC_Percentage,
+                LVC_Enabled => Bat.LVC_Percentage < 100, LVC_Percentage => Bat.LVC_Percentage,
                 Failsafe_Active => Adaflight.STM32.Radio.Failsafe_Active),
                Att_State, Before, Asked);
             --  The first LED with the arming status: on while armed, and
@@ -3861,6 +4054,11 @@ package body Adaflight.STM32.Flight is
             end if;
       end case;
       Apply (Asked);
+      --  The transmitter's switch conditions have the last word over a stick
+      --  command that stepped its band or channel.
+      if Step = Adaflight.RX_Task.Modes then
+         Adaflight.STM32.VTX.Switches (Config, Aux, Adaflight.STM32.Pilot.Armed);
+      end if;
       --  A composite device's joystick report from the receiver's channels,
       --  after the arming status and while disarmed.
       if Config.Usb_Dev_Config.Type_Value = Composite_Type
@@ -4135,8 +4333,7 @@ package body Adaflight.STM32.Flight is
          Adaflight.Battery.Set_mAh_Drawn (Bat, R.MAh_Restored);
       end if;
       if R.PID_Profile or else R.Rate_Profile or else R.PID_Init then
-         Adaflight.STM32.Pilot.Configure (Config, Runtime_Features, Pilot_Facts);
-         Adaflight.STM32.Control.Init (Config, Runtime_Features);
+         Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
       end if;
       if R.Elements or else R.OSD_Profile or else R.PID_Profile or else R.Rate_Profile then
          Adaflight.STM32.OSD.Configure (Config, Version_Text);
@@ -4373,11 +4570,13 @@ package body Adaflight.STM32.Flight is
      (Adaflight.Attitude.Heading_Valid
         (Att_State, Compass_Calibrated => Adaflight.STM32.Compass.Enabled_And_Calibrated));
 
-   --  What the position hold reads: the arming, the failsafe and the modes,
-   --  the interval the scheduler measured since its last run, the estimate's
+   --  What a hold reads in the task that runs it: the arming, the failsafe
+   --  and the modes, with position hold and rescue only where their tasks run,
+   --  the interval the scheduler measured since the task's last run, the
+   --  attitude's heading and the yaw stick. With a position estimate also its
    --  horizontal state, height and validity, whether its source needs a
-   --  heading, the attitude's heading, and the sticks.
-   function Hold_Inputs return Adaflight.Position_Control.Inputs is
+   --  heading, and the other sticks.
+   function Hold_Inputs (Id : Scheduler.Task_Id) return Adaflight.Position_Control.Inputs is
       M     : constant Adaflight.Arming.Mode_Set := Adaflight.STM32.Pilot.Flight_Modes;
       Bound : constant := Adaflight.Position_Control.Estimate_Bound;
       function Held (V : Float) return Float is (Float'Max (-Bound, Float'Min (Bound, V)));
@@ -4387,40 +4586,46 @@ package body Adaflight.STM32.Flight is
         (Float'Max (1.0, Float'Min (5_000.0, Adaflight.STM32.Pilot.Max_Rate (A))));
       function Stick (A : Adaflight.Axes.Axis) return Float is (Adaflight.STM32.Pilot.Deflection_Abs (A));
       Yaw   : constant Adaflight.RC_Command.Channel := Adaflight.Axes.Axis'Pos (Adaflight.Axes.Yaw);
+      Inp   : Adaflight.Position_Control.Inputs :=
+        (Armed           => Adaflight.STM32.Pilot.Armed,
+         Failsafe_Active => Adaflight.STM32.Radio.Failsafe_Active,
+         Pos_Hold_Mode   => M (Adaflight.Arming.Pos_Hold_Mode)
+                            and then Scheduler.Enabled (Sched, Scheduler.Pos_Hold),
+         Rescue_Mode     => M (Adaflight.Arming.GPS_Rescue_Mode)
+                            and then Scheduler.Enabled (Sched, Scheduler.GPS_Rescue),
+         Autopilot_Mode  => M (Adaflight.Arming.Autopilot_Mode),
+         Mag_Mode        => M (Adaflight.Arming.Mag_Mode),
+         Interval_Us     => Scheduler.Task_Delta_Time (Sched, Id),
+         Yaw             => Att_State.Euler.Yaw,
+         Heading_Valid   => Heading_Valid,
+         Yaw_Command     => Float'Max (-500.0, Float'Min (500.0, Adaflight.STM32.Pilot.Command (Yaw))),
+         others          => <>);
    begin
-      return
-        (Armed            => Adaflight.STM32.Pilot.Armed,
-         Failsafe_Active  => Adaflight.STM32.Radio.Failsafe_Active,
-         Pos_Hold_Mode    => M (Adaflight.Arming.Pos_Hold_Mode),
-         Rescue_Mode      => M (Adaflight.Arming.GPS_Rescue_Mode),
-         Autopilot_Mode   => M (Adaflight.Arming.Autopilot_Mode),
-         Mag_Mode         => M (Adaflight.Arming.Mag_Mode),
-         Interval_Us      => Scheduler.Task_Delta_Time (Sched, Scheduler.Pos_Hold),
-         Position         => (Held (Pos_State.Position_East), Held (Pos_State.Position_North)),
-         Velocity         => (Held (Pos_State.Velocity_East), Held (Pos_State.Velocity_North)),
-         Acceleration     => (Held (Pos_State.Acceleration_East), Held (Pos_State.Acceleration_North)),
-         Position_Up      => Pos_State.Position_Up,
-         Velocity_Up      => Pos_State.Velocity_Up,
-         Valid_XY         => Pos_State.Valid_XY,
-         Heading_Required =>
+      if Adaflight.Build_Features.GPS then
+         Inp.Position := (Held (Pos_State.Position_East), Held (Pos_State.Position_North));
+         Inp.Velocity := (Held (Pos_State.Velocity_East), Held (Pos_State.Velocity_North));
+         Inp.Acceleration := (Held (Pos_State.Acceleration_East), Held (Pos_State.Acceleration_North));
+         Inp.Position_Up := Pos_State.Position_Up;
+         Inp.Velocity_Up := Pos_State.Velocity_Up;
+         Inp.Valid_XY := Pos_State.Valid_XY;
+         Inp.Heading_Required :=
            Adaflight.Position_Estimator.Heading_Required
-             (Pos_State, Pos_Settings, Position_Inputs (Adaflight.STM32.Time.Micros)),
-         Yaw              => Att_State.Euler.Yaw,
-         Heading_Valid    => Heading_Valid,
-         Setpoint_Pitch   => Rate (Adaflight.Axes.Pitch),
-         Setpoint_Roll    => Rate (Adaflight.Axes.Roll),
-         Max_Rate_Pitch   => Max_Rate (Adaflight.Axes.Pitch),
-         Max_Rate_Roll    => Max_Rate (Adaflight.Axes.Roll),
-         Yaw_Command      => Float'Max (-500.0, Float'Min (500.0, Adaflight.STM32.Pilot.Command (Yaw))),
-         Deflection_Pitch => Stick (Adaflight.Axes.Pitch),
-         Deflection_Roll  => Stick (Adaflight.Axes.Roll));
+             (Pos_State, Pos_Settings, Position_Inputs (Adaflight.STM32.Time.Micros));
+         Inp.Setpoint_Pitch := Rate (Adaflight.Axes.Pitch);
+         Inp.Setpoint_Roll := Rate (Adaflight.Axes.Roll);
+         Inp.Max_Rate_Pitch := Max_Rate (Adaflight.Axes.Pitch);
+         Inp.Max_Rate_Roll := Max_Rate (Adaflight.Axes.Roll);
+         Inp.Deflection_Pitch := Stick (Adaflight.Axes.Pitch);
+         Inp.Deflection_Roll := Stick (Adaflight.Axes.Roll);
+      end if;
+      return Inp;
    end Hold_Inputs;
 
    --  The position hold task: the hold over an idle navigator, the
    --  estimator's horizontal axes started when the controller starts, and
    --  the autopilot's yaw handed to the pilot's RC processing.
    procedure Run_Position_Hold is
-      Inp       : constant Adaflight.Position_Control.Inputs := Hold_Inputs;
+      Inp       : constant Adaflight.Position_Control.Inputs := Hold_Inputs (Scheduler.Pos_Hold);
       Enable_XY : Boolean;
    begin
       if Adaflight.Build_Features.Wing then
@@ -4442,6 +4647,20 @@ package body Adaflight.STM32.Flight is
         (Pos_Hold_State.Control.Yaw_Active, Pos_Hold_State.Control.Yaw_Rate_Dps);
    end Run_Position_Hold;
 
+   --  The heading hold task: the yaw controller the position hold and the
+   --  rescue share, run for the MAG mode switch alone and handed to the
+   --  pilot's RC processing.
+   procedure Run_Heading_Hold with No_Inline;
+
+   procedure Run_Heading_Hold is
+   begin
+      Adaflight.Position_Control.Update_Heading_Hold
+        (Pos_Hold_State.Control, Control_Settings, Hold_Inputs (Scheduler.Mag_Hold), Navigator);
+      Adaflight.Autopilot_Debug.Record_Heading (Adaflight.STM32.Debug_Values.State, Pos_Hold_State.Control);
+      Adaflight.STM32.Pilot.Set_Autopilot_Yaw
+        (Pos_Hold_State.Control.Yaw_Active, Pos_Hold_State.Control.Yaw_Rate_Dps);
+   end Run_Heading_Hold;
+
    --  Whether the position hold is engaged and failing, and whether it could
    --  engage now.
    function Pos_Hold_Failure return Boolean is
@@ -4454,7 +4673,7 @@ package body Adaflight.STM32.Flight is
    procedure Run_Rescue_Step is
       M     : constant Adaflight.Arming.Mode_Set := Adaflight.STM32.Pilot.Flight_Modes;
       G     : constant Adaflight.STM32.GPS.Readings := Adaflight.STM32.GPS.Current;
-      P_Inp : constant Adaflight.Position_Control.Inputs := Hold_Inputs;
+      P_Inp : constant Adaflight.Position_Control.Inputs := Hold_Inputs (Scheduler.GPS_Rescue);
       Bound : constant := Adaflight.GPS_Rescue.Estimate_Bound;
       function Held (V : Float) return Float is (Float'Max (-Bound, Float'Min (Bound, V)));
       Inp   : constant Adaflight.GPS_Rescue.Inputs :=
@@ -5778,13 +5997,16 @@ package body Adaflight.STM32.Flight is
                   then Adaflight.STM32.Time.Micros - Before else 0);
             begin
                Run_Control (Before);
-               Adaflight.Loop_Debug.Record_PID_Loop
-                 (Adaflight.STM32.Debug_Values.State, Gyro_Us, Adaflight.STM32.Control.Controller_Us,
-                  Adaflight.STM32.Control.Motor_Us, Adaflight.STM32.Control.Subprocess_Us);
+               if Adaflight.STM32.Debug_Values.Recording then
+                  Adaflight.Loop_Debug.Record_PID_Loop
+                    (Adaflight.STM32.Debug_Values.State, Gyro_Us, Adaflight.STM32.Control.Controller_Us,
+                     Adaflight.STM32.Control.Motor_Us, Adaflight.STM32.Control.Subprocess_Us);
+                  Adaflight.Loop_Debug.Record_Cycle
+                    (Adaflight.STM32.Debug_Values.State, Scheduler.Task_Delta_Time (Sched, Scheduler.PID),
+                     Sched.Average_Load_Percent, Adaflight.STM32.Control.Motor_Interval_Us,
+                     Unsigned_32 (Loop_Time_Us));
+               end if;
             end;
-            Adaflight.Loop_Debug.Record_Cycle
-              (Adaflight.STM32.Debug_Values.State, Scheduler.Task_Delta_Time (Sched, Scheduler.PID),
-               Sched.Average_Load_Percent, Adaflight.STM32.Control.Motor_Interval_Us, Unsigned_32 (Loop_Time_Us));
          when Scheduler.Battery_Voltage =>
             Run_Battery_Voltage;
          when Scheduler.Battery_Current =>
@@ -5812,6 +6034,10 @@ package body Adaflight.STM32.Flight is
          when Scheduler.Pos_Hold =>
             if Adaflight.Build_Features.GPS then
                Run_Position_Hold;
+            end if;
+         when Scheduler.Mag_Hold =>
+            if Adaflight.Build_Features.Compass and then not Adaflight.Build_Features.Wing then
+               Run_Heading_Hold;
             end if;
          when Scheduler.GPS_Rescue =>
             if Adaflight.Build_Features.GPS then
@@ -5970,7 +6196,9 @@ package body Adaflight.STM32.Flight is
       Init_Configuration;
       Adaflight.STM32.Status_LED.Init (Config.Status_Led_Config);
       Adaflight.STM32.Status_LED.Set (2, True);
-      Adaflight.STM32.Timers.Load (Config.Timer_Io_Config);
+      Adaflight.STM32.Timers.Load
+        (Config, Motors => Adaflight.Config_Runtime.Motors_Of
+                             (Config.Mixer_Config, Config.Custom_Motor_Mixer, (others => <>)));
       Adaflight.STM32.PINIO.Init (Config);
       declare
          Bind_Saved : Boolean;
@@ -6029,12 +6257,7 @@ package body Adaflight.STM32.Flight is
          end;
       end loop;
       Ctx.Out_Views.Serial_Count := Ports'Length;
-      if Tagged_Pin (Config.Beeper_Dev_Config.Io_Tag) then
-         Adaflight.STM32.Sound.Init
-           (Pin_Of (Config.Beeper_Dev_Config.Io_Tag), Config.Beeper_Dev_Config.Frequency,
-            Inverted => Config.Beeper_Dev_Config.Is_Inverted /= 0,
-            Open_Drain => Config.Beeper_Dev_Config.Is_Open_Drain /= 0);
-      end if;
+      Adaflight.STM32.Sound.Init (Config);
       Adaflight.STM32.ADC.Init;
       Start_Buses;
       Start_Gyro;
@@ -6107,18 +6330,22 @@ package body Adaflight.STM32.Flight is
       Adaflight.STM32.RunCam.Init (Config, Adaflight.STM32.Time.Millis);
       Ctx.Out_Views.State.Status.Sensors (Adaflight.MSP_Out.GPS) := Adaflight.STM32.GPS.Current.Present;
       Ctx.Out_Views.State.Status.Sensors (Adaflight.MSP_Out.Rangefinder) := Adaflight.STM32.Rangefinder.Detected;
-      Ctx.Out_Views.Hardware.Detected (Adaflight.MSP_Hardware_Out.Rangefinder) :=
-        (if Adaflight.STM32.Rangefinder.Detected then Config.Rangefinder_Config.Rangefinder_Hardware else 0);
+      Env.Rangefinder :=
+        (Detected => Adaflight.STM32.Rangefinder.Detected,
+         Hardware => (if Adaflight.STM32.Rangefinder.Detected then Config.Rangefinder_Config.Rangefinder_Hardware
+                      else 0),
+         Bus      => (Kind => CLI.No_Bus, Number => 0, Address => 0));
+      Ctx.Out_Views.Hardware.Detected (Adaflight.MSP_Hardware_Out.Rangefinder) := Env.Rangefinder.Hardware;
       Pilot_Facts := (Sensors        => (Gyro => Selection.Found, Acc => Gyro_Report.Acc_Found,
                                          Baro => Adaflight.STM32.Baro.Detected,
                                          Mag  => Adaflight.STM32.Compass.Detected),
                       Sample_Time_Us => Natural (Sample_Us),
                       Loop_Ratio     => Positive (Loop_Ratio),
                       CRSF           => Adaflight.STM32.Radio.Is_CRSF);
-      Adaflight.STM32.Pilot.Init (Config, Runtime_Features, Pilot_Facts);
+      Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
+      Adaflight.STM32.Pilot.Init;
       Adaflight.STM32.PINIO.Init_Boxes (Config);
       Adaflight.STM32.Pilot.Set_Reason (Adaflight.Arming.No_Gyro, not Selection.Found);
-      Adaflight.STM32.Control.Init (Config, Runtime_Features);
       Adaflight.STM32.Control.Reset_Disarmed;
       Adaflight.STM32.Motors.Init
         (Config, Adaflight.STM32.Control.Motor_Count, (Runtime_Features and Adaflight.Config_Fix.Feature_3D) /= 0);
@@ -6515,6 +6742,8 @@ package body Adaflight.STM32.Flight is
          end if;
       end if;
       Scheduler.End_Pass (Sched, Sched_Settings, Start_Us, Adaflight.STM32.Time.Micros);
-      Adaflight.Loop_Debug.Record_Scheduler (Adaflight.STM32.Debug_Values.State, Sched);
+      if Adaflight.STM32.Debug_Values.Recording then
+         Adaflight.Loop_Debug.Record_Scheduler (Adaflight.STM32.Debug_Values.State, Sched);
+      end if;
    end Pass;
 end Adaflight.STM32.Flight;

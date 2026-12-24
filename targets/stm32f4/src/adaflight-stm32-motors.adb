@@ -30,8 +30,10 @@ package body Adaflight.STM32.Motors is
    Bit_0      : constant := 7;
    Bit_1      : constant := 14;
    Buffer_Size : constant := 18;
-   --  Each nibble of a frame as its four bit times, highest bit first.
+   --  Each nibble of a frame as its four bit times, highest bit first, and a
+   --  frame's bits as four nibbles.
    type Nibble_Times is array (0 .. 3) of Unsigned_32;
+   type Frame_Nibbles is array (0 .. 3) of Nibble_Times;
    Nibble_Bits : constant array (Unsigned_16 range 0 .. 15) of Nibble_Times :=
      (0  => (Bit_0, Bit_0, Bit_0, Bit_0),
       1  => (Bit_0, Bit_0, Bit_0, Bit_1),
@@ -67,12 +69,13 @@ package body Adaflight.STM32.Motors is
       Source     : Unsigned_32 := 0;
       Stream     : DMA_Stream;
       Restart    : DMA.Restart_Handle;
-      Registers  : System.Address := System.Null_Address;
       N          : Boolean := False;
       Low        : Boolean := False;
       AF         : GPIO.Alternate_Function := 1;
    end record;
    Outputs : array (Motor_Slot) of Output;
+   --  The motors whose frame waits for the next transfers.
+   Loaded  : array (Motor_Slot) of Boolean := (others => False);
 
    --  Bidirectional DShot: the frames' signal and checksum inverted, and each
    --  channel in input capture from the end of its frame until the read of
@@ -154,6 +157,7 @@ package body Adaflight.STM32.Motors is
    protected Capture with Interrupt_Priority => System.Interrupt_Priority'First is
       function Input (Slot : Motor_Slot) return Boolean;
       function Stamp return Unsigned_32;
+      procedure Change_Times (Began, Ended : out Unsigned_32);
       procedure Leave (Slot : Motor_Slot);
       procedure Clear_Stamp;
       --  Whether a group still samples its replies.
@@ -189,6 +193,8 @@ package body Adaflight.STM32.Motors is
       procedure Slot_14 with Attach_Handler => DMA.Slot_Vector (14);
       Inputs       : Motor_Flags_Array := (others => False);
       Switch_Stamp : Unsigned_32 := 0;
+      Change_Began : Unsigned_32 := 0;
+      Change_Ended : Unsigned_32 := 0;
       BB_Fill      : Sample_Set := 0;
       BB_Reload    : Group_Flags := (others => False);
       BB_Input     : Group_Flags := (others => False);
@@ -197,6 +203,12 @@ package body Adaflight.STM32.Motors is
    protected body Capture is
       function Input (Slot : Motor_Slot) return Boolean is (Inputs (Slot));
       function Stamp return Unsigned_32 is (Switch_Stamp);
+
+      procedure Change_Times (Began, Ended : out Unsigned_32) is
+      begin
+         Began := Change_Began;
+         Ended := Change_Ended;
+      end Change_Times;
 
       procedure Leave (Slot : Motor_Slot) is
       begin
@@ -330,6 +342,9 @@ package body Adaflight.STM32.Motors is
          if Slot < 0 or else not DMA.Transfer_Complete (S) then
             return;
          end if;
+         if Bidir then
+            Change_Began := Adaflight.STM32.Time.Cycle_Count;
+         end if;
          declare
             O    : Output renames Outputs (Slot);
             Regs : Timer_Registers with Import, Address => Timer_Base (O.Timer);
@@ -348,6 +363,7 @@ package body Adaflight.STM32.Motors is
                DMA.Set_Count (O.Stream, Input_Length);
                DMA.Start (O.Stream);
                Regs.DIER := Regs.DIER or O.Source;
+               Change_Ended := Adaflight.STM32.Time.Cycle_Count;
             end if;
          end;
       end Complete;
@@ -369,9 +385,13 @@ package body Adaflight.STM32.Motors is
    end Capture;
 
    Used    : array (Timer_Name) of Boolean := (others => False);
-   Used_Timers : array (1 .. Timer_Name'Pos (Timer_Name'Last) + 1) of Timer_Name := (others => TIM1);
+   --  Each timer used: its registers and its motors' DMA requests.
+   type Timer_Use is record
+      Registers : System.Address := System.Null_Address;
+      Requests  : Unsigned_32 := 0;
+   end record;
+   Used_Timers : array (1 .. Timer_Name'Pos (Timer_Name'Last) + 1) of Timer_Use;
    Used_Count  : Natural range 0 .. Used_Timers'Last := 0;
-   Sources : array (Timer_Name) of Unsigned_32 := (others => 0);
    Driven  : Natural range 0 .. 8 := 0;
    Is_On   : Boolean := False;
    Kind    : Adaflight.MSP_Motor_In.Device_Kind := Adaflight.MSP_Motor_In.No_Device;
@@ -442,12 +462,15 @@ package body Adaflight.STM32.Motors is
 
    --  A channel in PWM mode 1 at zero with its output on, low when the
    --  output is inverted, its preload off during the setup and on after.
+   --  The channel goes off first, since its direction changes only then, and
+   --  on again once its compare value no longer has a captured time.
    procedure Output_Compare (O : Output) is
       Regs : Timer_Registers with Import, Address => Timer_Base (O.Timer);
       Byte : constant Natural := (if O.Channel mod 2 = 1 then 0 else 8);
       Base : constant Natural := 4 * (O.Channel - 1);
       Mode : Unsigned_32;
    begin
+      Regs.CCER := Regs.CCER and not Shift_Left (16#F#, Base);
       Mode := (if O.Channel <= 2 then Regs.CCMR1 else Regs.CCMR2);
       Mode := Mode and not Shift_Left (16#08#, Byte);
       Mode := (Mode and not Shift_Left (16#73#, Byte)) or Shift_Left (16#60#, Byte);
@@ -456,7 +479,11 @@ package body Adaflight.STM32.Motors is
       else
          Regs.CCMR2 := Mode;
       end if;
-      Regs.CCER := Regs.CCER and not Shift_Left (16#F#, Base);
+      declare
+         CCR : Unsigned_32 with Volatile, Import, Address => System'To_Address (CCR_Value (O.Timer, O.Channel));
+      begin
+         CCR := 0;
+      end;
       if O.N then
          Regs.CCER := Regs.CCER or Shift_Left (Unsigned_32'(2#0100#), Base)
            or (if O.Low then Shift_Left (Unsigned_32'(2#1000#), Base) else Unsigned_32'(0));
@@ -468,11 +495,6 @@ package body Adaflight.STM32.Motors is
          Regs.CR2 := (Regs.CR2 and not Shift_Left (2#11#, 8 + 2 * (O.Channel - 1)))
            or (if O.N then Unsigned_32'(0) else Shift_Left (Unsigned_32'(1), 8 + 2 * (O.Channel - 1)));
       end if;
-      declare
-         CCR : Unsigned_32 with Volatile, Import, Address => System'To_Address (CCR_Value (O.Timer, O.Channel));
-      begin
-         CCR := 0;
-      end;
       Mode := (if O.Channel <= 2 then Regs.CCMR1 else Regs.CCMR2) or Shift_Left (16#08#, Byte);
       if O.Channel <= 2 then
          Regs.CCMR1 := Mode;
@@ -526,9 +548,8 @@ package body Adaflight.STM32.Motors is
       Outputs (Slot) :=
         (Configured => True, Where => E.Where, Timer => E.Timer, Channel => E.Channel,
          Source => Shift_Left (1, 8 + E.Channel), Stream => S, Restart => DMA.Handle_Of (S),
-         Registers => Timer_Base (E.Timer), N => E.N, Low => Inverted /= Bidir, AF => E.AF);
+         N => E.N, Low => Inverted /= Bidir, AF => E.AF);
       Output_Compare (Outputs (Slot));
-      Sources (E.Timer) := Sources (E.Timer) and not Outputs (Slot).Source;
       DMA.Stop (S, 100_000);
       DMA.Enable (S);
       Stream_Output (Slot);
@@ -685,7 +706,12 @@ package body Adaflight.STM32.Motors is
       for T in Timer_Name loop
          if Used (T) then
             Used_Count := Used_Count + 1;
-            Used_Timers (Used_Count) := T;
+            Used_Timers (Used_Count) := (Registers => Timer_Base (T), Requests => 0);
+            for M in 0 .. Driven - 1 loop
+               if Outputs (M).Timer = T then
+                  Used_Timers (Used_Count).Requests := Used_Timers (Used_Count).Requests or Outputs (M).Source;
+               end if;
+            end loop;
          end if;
       end loop;
    end Note_Outputs;
@@ -953,53 +979,56 @@ package body Adaflight.STM32.Motors is
 
    function Device return Adaflight.MSP_Motor_In.Device_Kind is (Kind);
 
-   --  A motor's frame into its buffer, most significant bit first, then two
-   --  zero slots, and its stream armed; the stream and the request the
-   --  previous frame left on end first, as the reference's transfer complete
-   --  interrupt ends them.
-   procedure Send_Frame (Index : Natural; Value : Unsigned_16; Request : Boolean) is
-      Slot   : constant Motor_Slot := Index;
-      O      : Output renames Outputs (Slot);
-      Regs   : Timer_Registers with Import, Address => O.Registers;
-      Packet : constant Unsigned_16 :=
-        Adaflight.DShot.Frame (Adaflight.DShot.Frame_Value (Unsigned_16'Min (Value, 2_047)),
-                               Request_Telemetry => Request, Inverted_Checksum => Bidir);
+   --  Each motor's frame into its buffer, most significant bit first, then
+   --  two zero slots, or into its group's buffer with the bit-banged driver.
+   procedure Load_Frames
+     (Values : Frame_Values; Requests : Frame_Requests; First : Adaflight.DShot.Motor_Index;
+      Count  : Adaflight.DShot.Motor_Total)
+   is
+      Last     : constant Integer := First + Count - 1;
+      Inverted : constant Boolean := Bidir;
+
+      function Packet (M : Motor_Slot) return Unsigned_16 is
+        (Adaflight.DShot.Frame
+           (Adaflight.DShot.Frame_Value (Unsigned_16'Min (Values (M), 2_047)),
+            Request_Telemetry => Requests (M), Inverted_Checksum => Inverted))
+        with Inline_Always;
    begin
       if BB_On then
-         if Index < Driven and then BB_Setup.Motors (Index).Configured then
-            BB.Set (BB_Frames (BB_Setup.Motors (Index).Group), BB_Setup.Motors (Index).Pin, Packet, Inverted => Bidir);
+         for M in First .. Last loop
+            if Enabled_Motors (M) then
+               BB.Set (BB_Frames (BB_Setup.Motors (M).Group), BB_Setup.Motors (M).Pin, Packet (M), Inverted);
+            end if;
+         end loop;
+         return;
+      end if;
+      for M in First .. Last loop
+         if Enabled_Motors (M) then
+            declare
+               Bits    : constant Unsigned_16 := Packet (M);
+               Nibbles : Frame_Nibbles with Import, Address => Buffers (M)'Address;
+            begin
+               Nibbles (0) := Nibble_Bits (Shift_Right (Bits, 12));
+               Nibbles (1) := Nibble_Bits (Shift_Right (Bits, 8) and 15);
+               Nibbles (2) := Nibble_Bits (Shift_Right (Bits, 4) and 15);
+               Nibbles (3) := Nibble_Bits (Bits and 15);
+            end;
+            Buffers (M) (16) := 0;
+            Buffers (M) (17) := 0;
+            Loaded (M) := True;
          end if;
-         return;
-      end if;
-      if not O.Configured then
-         return;
-      end if;
-      declare
-         procedure Put_Nibble (N : Natural) with Inline_Always is
-            Times : Nibble_Times renames Nibble_Bits (Shift_Right (Packet, 12 - 4 * N) and 15);
-         begin
-            Buffers (Slot) (4 * N) := Times (0);
-            Buffers (Slot) (4 * N + 1) := Times (1);
-            Buffers (Slot) (4 * N + 2) := Times (2);
-            Buffers (Slot) (4 * N + 3) := Times (3);
-         end Put_Nibble;
-      begin
-         Put_Nibble (0);
-         Put_Nibble (1);
-         Put_Nibble (2);
-         Put_Nibble (3);
-      end;
-      Buffers (Slot) (16) := 0;
-      Buffers (Slot) (17) := 0;
-      Regs.DIER := Regs.DIER and not O.Source;
-      DMA.Restart (O.Restart, Buffer_Size, Spins => 1_000);
-      Sources (O.Timer) := Sources (O.Timer) or O.Source;
-   end Send_Frame;
+      end loop;
+   end Load_Frames;
 
    function Telemetry_Configured (C : Adaflight.Config_Groups.Configuration) return Boolean is
      (C.Motor_Config.Dev.Use_Dshot_Telemetry /= 0 and then C.Motor_Config.Dev.Motor_Protocol in 5 .. 7);
 
    function Telemetry_On return Boolean is (Bidir);
+
+   procedure Direction_Change (Began, Ended : out Unsigned_32) is
+   begin
+      Capture.Change_Times (Began, Ended);
+   end Direction_Change;
 
    --  Each motor's capture: whether its channel is in input, the deadtime,
    --  the edges its stream took from the count left, and their times.
@@ -1053,25 +1082,41 @@ package body Adaflight.STM32.Motors is
       end if;
    end Leave_Input;
 
-   --  Each timer used restarts with its period reloaded and asks for the
-   --  transfers its motors armed.
+   --  The requests the last frames left on end before a stream starts, or it
+   --  would take one at once and send its frame a bit early. Each timer then
+   --  restarts, with its period reloaded where input capture changed it.
    procedure Start_Transfers is
    begin
+      --  The frames are in memory before a stream reads them.
+      System.Machine_Code.Asm ("dmb", Clobber => "memory", Volatile => True);
       if BB_On then
          Capture.BB_Start;
          return;
       end if;
       for K in 1 .. Used_Count loop
          declare
-            T    : constant Timer_Name := Used_Timers (K);
-            Regs : Timer_Registers with Import, Address => Timer_Base (T);
+            Regs : Timer_Registers with Import, Address => Used_Timers (K).Registers;
          begin
-            Regs.CR1 := Regs.CR1 and not ARPE;
-            Regs.ARR := Bit_Length - 1;
-            Regs.CR1 := Regs.CR1 or ARPE;
+            Regs.DIER := Regs.DIER and not Used_Timers (K).Requests;
+         end;
+      end loop;
+      for M in 0 .. Driven - 1 loop
+         if Loaded (M) then
+            DMA.Restart (Outputs (M).Restart, Buffer_Size, Spins => 1_000);
+            Loaded (M) := False;
+         end if;
+      end loop;
+      for K in 1 .. Used_Count loop
+         declare
+            Regs : Timer_Registers with Import, Address => Used_Timers (K).Registers;
+         begin
+            if Bidir then
+               Regs.CR1 := Regs.CR1 and not ARPE;
+               Regs.ARR := Bit_Length - 1;
+               Regs.CR1 := Regs.CR1 or ARPE;
+            end if;
             Regs.CNT := 0;
-            Regs.DIER := Regs.DIER or Sources (T);
-            Sources (T) := 0;
+            Regs.DIER := Regs.DIER or Used_Timers (K).Requests;
          end;
       end loop;
    end Start_Transfers;

@@ -12,6 +12,7 @@ with GNAT.CRC32;
 with Interfaces;
 with Adaflight.Axes;
 with Adaflight.Maths;
+with Adaflight.Maths.Saturation;
 with Adaflight.Filters;
 with Adaflight.Menu;
 with Adaflight.Menu_Content;
@@ -24,6 +25,7 @@ with Adaflight.PID_Filters;
 with Adaflight.PID_Controller;
 with Adaflight.Mixer;
 with Adaflight.RC_Command;
+with Adaflight.Gyro_Calibration_End;
 with Adaflight.Gyro_Filters;
 with Adaflight.Gyro_Selection;
 with Adaflight.RX_PWM;
@@ -1396,7 +1398,11 @@ procedure Vector_Check is
       end if;
       Expect_Float ("throttle_k", S.Throttle_Boost.K);
       for A in Adaflight.Axes.Axis loop
-         Expect_Float ("windup_k", S.Windup (A).K);
+         if R.Iterm_Relax /= Off then
+            Expect_Float ("windup_k", S.Windup (A).K);
+         else
+            K := K + 1;
+         end if;
       end loop;
       for A in Adaflight.Axes.Axis loop
          Expect_Float ("dmax_range_k", S.D_Max_Range (A).K);
@@ -1458,6 +1464,32 @@ procedure Vector_Check is
       Repeat    : Integer := 1;
    end record;
    Step_Chirp : Chirp_Inputs;
+   type Curve_Inputs is record
+      Valid    : Boolean := False;
+      Kind     : Adaflight.PID_Profile.TPA_Curve_Kind := Adaflight.PID_Profile.Classic;
+      Stall    : Integer := 0;
+      PID_Zero : Integer := 0;
+      PID_Full : Integer := 0;
+      Expo     : Integer := 0;
+   end record;
+   Step_Curve : Curve_Inputs;
+   --  A settings change before a step: the profile whose settings replace the
+   --  running ones, its gains and limits or its filter settings or both, and
+   --  whether the filters start over.
+   type Reload_Inputs is record
+      Valid           : Boolean := False;
+      Index           : Integer range 0 .. 299 := 0;
+      Gains           : Boolean := False;
+      Filter_Settings : Boolean := False;
+      Restart         : Boolean := False;
+   end record;
+   Step_Reload : Reload_Inputs;
+   --  The throttle that tunes the dynamic lowpass filter before a step.
+   type Lowpass_Inputs is record
+      Valid    : Boolean := False;
+      Throttle : Float range 0.0 .. 1.0 := 0.0;
+   end record;
+   Step_Lowpass : Lowpass_Inputs;
    Step_Wing_Valid   : Boolean := False;
    Step_Wing_Profile : Adaflight.PID_Profile.Profile;
    Step_Wing_Setup   : Adaflight.PID_Config.Wing_Setup;
@@ -1479,12 +1511,11 @@ procedure Vector_Check is
          Record_Result ("pidstep." & Name, Bits (K), To_Bits (Actual));
          K := K + 1;
       end Expect_Float;
-   begin
-      if Step = 0 then
-         Step_Profile := (if Step_Wing_Valid then Step_Wing_Profile else Profiles (Index));
-         if not Step_Wing_Valid then
-            Step_Yaw_Max_Rate := 670.0;
-         end if;
+
+      --  A profile with the settings that the lines give themselves.
+      procedure Take_Profile (P : Profile) is
+      begin
+         Step_Profile := P;
          Step_Profile.TPA_Terms := TPA_Mode'Val (Integer'Value (Str (5)));
          if NF >= 65 then
             Step_Profile.Crash_Recovery := Crash_Recovery_Mode'Val (Int (51));
@@ -1506,18 +1537,77 @@ procedure Vector_Check is
             Step_Profile.Chirp_Time_Seconds := Step_Chirp.Seconds;
             Step_Profile.Chirp_Repeat := Step_Chirp.Repeat;
          end if;
+         if Step_Curve.Valid then
+            Step_Profile.TPA_Curve_Type := Step_Curve.Kind;
+            Step_Profile.TPA_Curve_Stall_Throttle := Step_Curve.Stall;
+            Step_Profile.TPA_Curve_PID_Thr0 := Step_Curve.PID_Zero;
+            Step_Profile.TPA_Curve_PID_Thr100 := Step_Curve.PID_Full;
+            Step_Profile.TPA_Curve_Expo := Step_Curve.Expo;
+         end if;
+      end Take_Profile;
+
+      procedure Take_Filters (P : Profile) is
+      begin
+         Step_Profile.Dterm_Notch_Hz := P.Dterm_Notch_Hz;
+         Step_Profile.Dterm_Notch_Cutoff := P.Dterm_Notch_Cutoff;
+         Step_Profile.Dterm_LPF1_Type := P.Dterm_LPF1_Type;
+         Step_Profile.Dterm_LPF1_Static_Hz := P.Dterm_LPF1_Static_Hz;
+         Step_Profile.Dterm_LPF1_Dyn_Min_Hz := P.Dterm_LPF1_Dyn_Min_Hz;
+         Step_Profile.Dterm_LPF1_Dyn_Max_Hz := P.Dterm_LPF1_Dyn_Max_Hz;
+         Step_Profile.Dterm_LPF1_Dyn_Expo := P.Dterm_LPF1_Dyn_Expo;
+         Step_Profile.Dterm_LPF2_Static_Hz := P.Dterm_LPF2_Static_Hz;
+         Step_Profile.Dterm_LPF2_Type := P.Dterm_LPF2_Type;
+         Step_Profile.Yaw_Lowpass_Hz := P.Yaw_Lowpass_Hz;
+      end Take_Filters;
+
+      procedure Set_Up is
+      begin
+         Configure (Step_Runtime, Step_Profile, Loop_Time, Has_Acc => NF >= 68 and then Int (68) /= 0,
+                    Serial_Rx_Is_CRSF => Profile_CRSF (Index),
+                    Wing => (if Step_Wing_Valid then Step_Wing_Setup else No_Wing));
+      end Set_Up;
+   begin
+      if Step = 0 then
+         Take_Profile (if Step_Wing_Valid then Step_Wing_Profile else Profiles (Index));
+         if not Step_Wing_Valid then
+            Step_Yaw_Max_Rate := 670.0;
+         end if;
          if Step_Train.Valid then
             Step_Profile.Acro_Trainer_Angle_Limit := Step_Train.Angle_Limit;
             Step_Profile.Acro_Trainer_Lookahead_Ms := Step_Train.Lookahead;
             Step_Profile.Acro_Trainer_Gain := Step_Train.Gain;
             Step_Profile.Acro_Trainer_Debug_Axis := Step_Train.Debug_Axis;
          end if;
-         Configure (Step_Runtime, Step_Profile, Loop_Time, Has_Acc => NF >= 68 and then Int (68) /= 0,
-                    Serial_Rx_Is_CRSF => Profile_CRSF (Index),
-                    Wing => (if Step_Wing_Valid then Step_Wing_Setup else No_Wing));
+         Set_Up;
          Step_Wing_Valid := False;
          Init (Step_State, Step_Profile, Step_Runtime);
          Set_Stabilisation (Step_State, True);
+      end if;
+      if Step_Reload.Valid then
+         if Step_Reload.Gains then
+            declare
+               Was : constant Profile := Step_Profile;
+            begin
+               Take_Profile (Profiles (Step_Reload.Index));
+               if not Step_Reload.Filter_Settings then
+                  Take_Filters (Was);
+               end if;
+            end;
+            Restart_Chirp_Series (Step_State);
+         else
+            Take_Filters (Profiles (Step_Reload.Index));
+         end if;
+         Set_Up;
+         if Step_Reload.Restart then
+            Restart_Filters (Step_State, Step_Profile, Step_Runtime);
+         else
+            Set_Relax_Cutoff (Step_State, Step_Runtime);
+         end if;
+         Step_Reload := (others => <>);
+      end if;
+      if Step_Lowpass.Valid then
+         Adaflight.PID_Filters.Update_Dynamic_Lowpass (Step_State.Filters, Step_Runtime, Step_Lowpass.Throttle);
+         Step_Lowpass := (others => <>);
       end if;
       Inp.Anti_Gravity_Enabled := Str (6) = "1";
       Inp.Zero_Throttle_Iterm_Reset := Str (7) = "1";
@@ -1582,6 +1672,7 @@ procedure Vector_Check is
          Step_Train := (others => <>);
       end if;
       Step_Chirp := (others => <>);
+      Step_Curve := (others => <>);
       Update (Step_State, Step_Runtime, Step_Profile, Inp);
       Adaflight.PID_Debug.Record_Loop (PID_Debug, Step_State, Step_Runtime, Inp, PID_Debug_Axis);
       Expect_Float ("iterm_accelerator", Step_State.Iterm_Accelerator);
@@ -1956,7 +2047,7 @@ procedure Vector_Check is
       elsif Name = "mixspin" then
          Mix_Spin := Str (4) = "1";
          Mix_AP.Launch := Str (5) = "1";
-      elsif Name = "wingtpainit" then
+      elsif Name = "wingtpainit" or else Name = "wingtpaset" then
          declare
             Mode     : constant Adaflight.Mixer_Init.Mixer_Mode :=
               Adaflight.Mixer_Init.Mixer_Mode'Val (Integer (Int (3)) - 1);
@@ -1985,18 +2076,20 @@ procedure Vector_Check is
                        Serial_Rx_Is_CRSF => Profile_CRSF (Index),
                        Wing => (Build => True, Fixed_Wing => Adaflight.Mixer_Init.Is_Fixed_Wing (Mode),
                                 Motor_KV => Integer (Int (17))));
-            Record_Result ("wingtpainit.max_speed", Bits (19), To_Bits (Mix_Runtime.TPA_Speed.Max_Speed));
-            Record_Result ("wingtpainit.thrust_weight", Bits (20), To_Bits (Mix_Runtime.TPA_Speed.Thrust_Weight));
-            Record_Result ("wingtpainit.drag_mass", Bits (21), To_Bits (Mix_Runtime.TPA_Speed.Drag_Mass));
-            Record_Result ("wingtpainit.inverse_prop_speed", Bits (22),
+            Record_Result (Name & ".max_speed", Bits (19), To_Bits (Mix_Runtime.TPA_Speed.Max_Speed));
+            Record_Result (Name & ".thrust_weight", Bits (20), To_Bits (Mix_Runtime.TPA_Speed.Thrust_Weight));
+            Record_Result (Name & ".drag_mass", Bits (21), To_Bits (Mix_Runtime.TPA_Speed.Drag_Mass));
+            Record_Result (Name & ".inverse_prop_speed", Bits (22),
                            To_Bits (Mix_Runtime.TPA_Speed.Inverse_Prop_Speed));
-            Init (Mix_Ctl, Mix_Profile, Mix_Runtime);
-            Set_Stabilisation (Mix_Ctl, True);
-            Adaflight.Mixer_Init.Configure_Output
-              ((others => <>), Mode, (others => <>), Mix_Config.Disarm_Output, Current, Count, Launch, Disarmed);
-            Mix_Config.Table := Current;
-            Mix_Config.Count := Count;
-            Mix_Config.Launch_Table := Launch;
+            if Name = "wingtpainit" then
+               Init (Mix_Ctl, Mix_Profile, Mix_Runtime);
+               Set_Stabilisation (Mix_Ctl, True);
+               Adaflight.Mixer_Init.Configure_Output
+                 ((others => <>), Mode, (others => <>), Mix_Config.Disarm_Output, Current, Count, Launch, Disarmed);
+               Mix_Config.Table := Current;
+               Mix_Config.Count := Count;
+               Mix_Config.Launch_Table := Launch;
+            end if;
          end;
       elsif Name = "mixdyninit" then
          Mix_Profile.Dyn_Idle_Min_RPM := Integer (Int (4));
@@ -2128,6 +2221,9 @@ procedure Vector_Check is
    --  vector the oracle's stand-in hands back, and the stick vector the port
    --  turned.
    RC_Headfree : Boolean := False;
+   --  Whether averaging ran since the sequence's start, and whether other settings came since.
+   RC_Averaged : Boolean := False;
+   RC_Reloaded : Boolean := False;
    RC_Level    : Boolean := False;
    RC_Turned   : Adaflight.Vectors.Vector3;
    RC_Stick    : Adaflight.Vectors.Vector3;
@@ -2142,15 +2238,16 @@ procedure Vector_Check is
       K    : Positive := 10;
       --  Declared deviation (DESIGN.md D6): the averaged feedforward carries the
       --  moving average's recomputed sum, held within 512 representable values
-      --  or a hundredth of a degree per second.
+      --  or a hundredth of a degree per second. New rates in a sequence step
+      --  its setpoints further, and two hundredths then bound it.
       procedure Expect_Float (N : String; Actual : Float; Tolerance : Integer_64 := 0) is
       begin
          Record_Result ("rcstep." & N, Bits (K), To_Bits (Actual), Tolerance,
-                        Absolute => (if Tolerance > 0 then 0.01 else 0.0));
+                        Absolute => (if Tolerance = 0 then 0.0 elsif RC_Reloaded then 0.02 else 0.01));
          K := K + 1;
       end Expect_Float;
    begin
-      if Name = "rcinit" then
+      if Name = "rcinit" or else Name = "rcreload" or else Name = "rcscales" then
          RC_Headfree := False;
          RC_Level := False;
          RC_Autopilot := (others => <>);
@@ -2197,9 +2294,19 @@ procedure Vector_Check is
               Adaflight.PID_Profile.Feedforward_Averaging'Val (Integer'Value (Str (40)));
             RC_Config := C;
             RC_Runtime := R;
-            RC_Inputs := (others => <>);
-            RC_Time := 0;
-            Init (RC_State, RC_Config, RC_Runtime);
+            if Name = "rcinit" then
+               RC_Inputs := (others => <>);
+               RC_Time := 0;
+               Init (RC_State, RC_Config, RC_Runtime);
+               RC_Averaged := False;
+               RC_Reloaded := False;
+            elsif Name = "rcreload" then
+               Reload (RC_State, RC_Config, RC_Runtime);
+               RC_Reloaded := True;
+            else
+               Set_Stick_Scales (RC_State, RC_Config);
+            end if;
+            RC_Averaged := RC_Averaged or else RC_State.Averaging > 0;
             for I in Table_Index loop
                Record_Int ("rcinit.table", Int (41 + I), Integer_64 (RC_State.Table (I)));
             end loop;
@@ -2246,7 +2353,7 @@ procedure Vector_Check is
             Interval : constant Integer := Integer'Value (Str (4));
             Loops    : constant Integer := Integer'Value (Str (5));
             Data     : Channel_Values;
-            FF_Tol   : constant Integer_64 := (if RC_State.Averaging > 0 then 512 else 0);
+            FF_Tol   : constant Integer_64 := (if RC_Averaged then 512 else 0);
          begin
             RC_Time := RC_Time + Interfaces.Unsigned_32 (Interval);
             Update_Refresh_Rate (RC_State, RC_Time, True, RC_Time);
@@ -2381,6 +2488,9 @@ procedure Vector_Check is
    Gyro_Settings : Adaflight.Gyro_Filters.Settings;
    Gyro_Denom    : Integer := 1;
    Gyro_Cal_Samples : Natural := 0;
+   Gyro_Reasons  : Adaflight.Arming.Disable_Set := (others => False);
+   Gyro_Beeps    : Natural := 0;
+   Gyro_Resets   : Natural := 0;
    Gyro_Sel           : Adaflight.Gyro_Selection.Inputs;
    Gyro_Multi_Set     : Boolean := False;
    Gyro_Multi_Enabled : Adaflight.Gyro_Filters.Gyro_Flags := (others => False);
@@ -2407,6 +2517,19 @@ procedure Vector_Check is
       Adaflight.Gyro_Debug.Record_Multi (Gyro_Debug, Gyro_State, Gyro_Settings);
    end Gyro_Filter_Loop;
 
+   --  What a board does when an accumulation reports a calibration's end:
+   --  it resets the gyro task's statistics and asks for the beep by the
+   --  arming rule.
+   procedure Finish_Gyro_Calibration (Finished : Boolean) is
+   begin
+      if Finished then
+         Gyro_Resets := Gyro_Resets + 1;
+         if Adaflight.Gyro_Calibration_End.Beeps (Gyro_State.First_Arm_Started, Gyro_Reasons) then
+            Gyro_Beeps := Gyro_Beeps + 1;
+         end if;
+      end if;
+   end Finish_Gyro_Calibration;
+
    procedure Check_Gyro_Line is
       use Adaflight.Gyro_Filters;
       Name : constant String := Str (1);
@@ -2417,6 +2540,7 @@ procedure Vector_Check is
             C : Settings;
             K : Positive := 26;
             T : constant Positive := NF - 24;
+            Multi : constant Boolean := Gyro_Multi_Set;
             function Stage_Kind (St : Stage) return Integer_64 is
               (if not St.Used then 0
                else (case St.Kind is
@@ -2538,7 +2662,11 @@ procedure Vector_Check is
                Put_Line ("gyroinit: settings end at" & Integer'Image (K + 3) & " of" & Integer'Image (NF) & " fields");
                Failures := Failures + 1;
             end if;
-            Start_Calibration (Gyro_State, Gyro_Settings, False);
+            --  The single gyro family starts its boot calibration at its
+            --  debug line, which has that start's kind.
+            if Multi then
+               Start_Calibration (Gyro_State, Gyro_Settings, False);
+            end if;
             Gyro_Cal_Samples := 0;
          end;
       elsif Name = "gyroreinit" then
@@ -2774,6 +2902,7 @@ procedure Vector_Check is
                                        Yaw   => Integer (Int (K + 2))),
                             others => (others => 0)),
                            (others => True), Finished);
+               Finish_Gyro_Calibration (Finished);
                Adaflight.Gyro_Debug.Record_Calibration (Gyro_Debug, Gyro_State);
                Gyro_Cal_Samples := Gyro_Cal_Samples + 1;
                if Gyro_Cal_Samples mod Gyro_Denom = 0 then
@@ -2787,6 +2916,16 @@ procedure Vector_Check is
          Gyro_Debug := (others => <>);
          Adaflight.Debug.Select_Mode (Gyro_Debug, Interfaces.Unsigned_8 (Int (3)));
          Gyro_Settings.Debug_Axis := Adaflight.Axes.Axis'Val (Int (4));
+         if NF >= 6 then
+            --  The boot calibration's start with its kind, and the arming
+            --  reasons that a calibration's last cycle reads.
+            Start_Calibration (Gyro_State, Gyro_Settings, First_Arm => Int (5) /= 0);
+            for R in Adaflight.Arming.Disable_Reason loop
+               Gyro_Reasons (R) := Int (6) / 2 ** Adaflight.Arming.Disable_Reason'Pos (R) mod 2 = 1;
+            end loop;
+            Gyro_Beeps := 0;
+            Gyro_Resets := 0;
+         end if;
       elsif Name = "gyrodbg" then
          for J in Adaflight.Debug.Index loop
             Record_Int ("gyromstep.debug", Int (4 + J), Integer_64 (Gyro_Debug.Data (J)));
@@ -2810,6 +2949,8 @@ procedure Vector_Check is
          for J in Adaflight.Debug.Index loop
             Record_Int ("gyrocaldone.debug", Int (11 + J), Integer_64 (Gyro_Debug.Data (J)));
          end loop;
+         Record_Int ("gyrocaldone.beeps", Int (19), Integer_64 (Gyro_Beeps));
+         Record_Int ("gyrocaldone.resets", Int (20), Integer_64 (Gyro_Resets));
          Gyro_Now_Us := Interfaces.Unsigned_32 (Gyro_Cal_Samples * Gyro_Settings.Sample_Time_Us);
       elsif Name = "gyrostep" then
          declare
@@ -2830,7 +2971,7 @@ procedure Vector_Check is
                Update_Dynamic_Lowpass (Gyro_State, Gyro_Settings, Thr);
             end if;
             if Int (5) /= 0 then
-               Start_Calibration (Gyro_State, Gyro_Settings, False);
+               Start_Calibration (Gyro_State, Gyro_Settings, First_Arm => Int (5) = 2);
             end if;
             for S in 1 .. Gyro_Denom loop
                Accumulate (Gyro_State, Gyro_Settings,
@@ -2838,6 +2979,7 @@ procedure Vector_Check is
                                        Yaw   => Integer (Int (K + 2))),
                             others => (others => 0)),
                            (others => True), Finished);
+               Finish_Gyro_Calibration (Finished);
                Adaflight.Gyro_Debug.Record_Calibration (Gyro_Debug, Gyro_State);
                K := K + 3;
             end loop;
@@ -2881,6 +3023,9 @@ procedure Vector_Check is
                Record_Int ("gyrostep.debug", Int (K), Integer_64 (Gyro_Debug.Data (J)));
                K := K + 1;
             end loop;
+            Record_Int ("gyrostep.beeps", Int (K), Integer_64 (Gyro_Beeps));
+            Record_Int ("gyrostep.resets", Int (K + 1), Integer_64 (Gyro_Resets));
+            K := K + 2;
             if K /= NF + 1 then
                Put_Line ("gyrostep: consumed" & Integer'Image (K) & " of" & Integer'Image (NF) & " fields");
                Failures := Failures + 1;
@@ -3266,6 +3411,7 @@ procedure Vector_Check is
          Rate       : Boolean := False;
          Time       : Boolean := False;
          Next_State : Integer_64 := -1;
+         Reset      : Boolean := False;
          Result     : Boolean := False;
       end record;
       Events      : array (1 .. 80) of Event;
@@ -3339,6 +3485,9 @@ procedure Vector_Check is
          end if;
          if E.Next_State >= 0 then
             Set_Next_State_Time (Sched_State, Time_Delta (E.Next_State));
+         end if;
+         if E.Reset then
+            Reset_Task_Statistics (Sched_State, T);
          end if;
          Execute_End (Sched_State, Sched_Settings, Before, Micros);
       end Run_Body;
@@ -3580,6 +3729,7 @@ procedure Vector_Check is
                   Ev.Rate := Next /= 0;
                   Ev.Time := Next /= 0;
                   Ev.Next_State := Next;
+                  Ev.Reset := Next /= 0;
                   Run_Count := Run_Count + 1;
                   Run_Events (Run_Count) := Ev.Task_Of;
                else
@@ -4745,6 +4895,10 @@ procedure Vector_Check is
    Battery_Settings : Adaflight.Battery.Settings;
    Bat_Dbg          : Adaflight.Debug.State;
    Battery_Events   : Adaflight.Battery.Presence_Events;
+   --  The settings under each battery profile of a sequence, and the profile
+   --  in use.
+   Pack_Profiles    : array (0 .. 2) of Adaflight.Battery.Settings;
+   Pack_Profile     : Natural range 0 .. 2 := 0;
 
    procedure Check_Battery_Line is
       use Adaflight.Battery;
@@ -4776,7 +4930,26 @@ procedure Vector_Check is
             Current_Scale                  => Integer (Int (24)),
             Current_Offset                 => Integer (Int (25)),
             others                         => <>);
+         Pack_Profiles := (others => Battery_Settings);
+         Pack_Profile := 0;
          Init (Battery_State_V, Battery_Settings);
+      elsif Name = "batprofile" then
+         declare
+            P : Settings renames Pack_Profiles (Natural (Int (3)));
+         begin
+            P.Max_Cell_Voltage := Integer (Int (4));
+            P.Min_Cell_Voltage := Integer (Int (5));
+            P.Warning_Cell_Voltage := Integer (Int (6));
+            P.Full_Cell_Voltage := Integer (Int (7));
+            P.Capacity_mAh := Integer (Int (8));
+            P.Force_Cell_Count := Integer (Int (9));
+            P.Consumption_Warning_Percentage := Integer (Int (10));
+         end;
+         Battery_Settings := Pack_Profiles (Pack_Profile);
+      elsif Name = "batselect" then
+         Pack_Profile := Natural (Int (4));
+         Battery_Settings := Pack_Profiles (Pack_Profile);
+         Change_Profile (Battery_State_V, Battery_Settings);
       elsif Name = "batsaginit" then
          declare
             Profiles : Adaflight.Config_Groups.Pid_Profile_Record_List_4 :=
@@ -4886,7 +5059,11 @@ procedure Vector_Check is
       end loop;
    end Check_OSD_Canvas_Line;
 
-   USB_Dev : Adaflight.USB_VCP.Device;
+   --  The device under test, the bytes sent toward the host that it has not
+   --  taken, and those of them in the packet under way.
+   USB_Dev       : Adaflight.USB_VCP.Device;
+   USB_Owed      : Natural := 0;
+   USB_Under_Way : Natural := 0;
 
    --  One event of a USB session: the event through the device, then its
    --  endpoint operations and the state after it against the reference's. A
@@ -4925,6 +5102,8 @@ procedure Vector_Check is
                T (K) := Character'Val (B (B'First + K - 1));
             end loop;
             U.Init (USB_Dev, T, Composite => Composite);
+            USB_Owed := 0;
+            USB_Under_Way := 0;
          end;
       elsif Event = "report" then
          U.Send_Report (USB_Dev, Hex_Bytes (6), A);
@@ -4939,6 +5118,10 @@ procedure Vector_Check is
       elsif Event = "out" then
          U.Data_Out (USB_Dev, Natural (Arg), Hex_Bytes (6), A);
       elsif Event = "in" then
+         if USB_Dev.Status in U.Configured and then (Arg = 1 or else (Arg > 1 and then not Composite)) then
+            USB_Owed := USB_Owed - USB_Under_Way;
+            USB_Under_Way := 0;
+         end if;
          U.Data_In (USB_Dev, Natural (Arg), A);
       elsif Event = "sof" then
          for K in 1 .. Arg loop
@@ -4959,6 +5142,7 @@ procedure Vector_Check is
          begin
             U.Send (USB_Dev, Hex_Bytes (6), Accepted);
             Result := Integer_64 (Accepted);
+            USB_Owed := USB_Owed + Accepted;
          end;
       elsif Event = "recv" then
          U.Receive (USB_Dev, Got (0 .. Natural (Arg) - 1), Got_N);
@@ -4967,6 +5151,12 @@ procedure Vector_Check is
       else
          Record_Int ("usb.event", 0, 1);
       end if;
+      for K in 1 .. A.Count loop
+         if A.List (K).Kind in U.Transmit and then A.List (K).Address in U.Data_In_Address then
+            USB_Under_Way := USB_Under_Way + A.List (K).Count;
+         end if;
+      end loop;
+      Record_Int ("usb.all_taken", Boolean'Pos (USB_Owed = 0), Boolean'Pos (U.All_Taken (USB_Dev)));
       Record_Int ("usb.result", Int (7), Result);
       Record_Int ("usb.actions", Int (9), Integer_64 (A.Count));
       for K in 1 .. Natural (Int (9)) loop
@@ -5306,6 +5496,7 @@ procedure Vector_Check is
             Rescue_Min_Sats            => 0,
             Altitude_Control           => False,
             Position_Control           => False,
+            Heading_Control            => True,
             Plane_Mixer                => Int (153) = 8 or else Int (153) = 14,
             Telemetry_Feature          => False,
             Launch_Wing                => False,
@@ -5809,6 +6000,15 @@ procedure Vector_Check is
                         Amplitude => (Integer (Int (6)), Integer (Int (7)), Integer (Int (8))),
                         Start => Integer (Int (9)), Finish => Integer (Int (10)), Seconds => Integer (Int (11)),
                         Repeat => Integer (Int (12)));
+      elsif Str (1) = "pidcurve" then
+         Step_Curve := (Valid => True, Kind => Adaflight.PID_Profile.TPA_Curve_Kind'Val (Int (4)),
+                        Stall => Integer (Int (5)), PID_Zero => Integer (Int (6)), PID_Full => Integer (Int (7)),
+                        Expo => Integer (Int (8)));
+      elsif Str (1) = "pidreload" then
+         Step_Reload := (Valid => True, Index => Integer (Int (5)), Gains => Int (4) /= 2,
+                         Filter_Settings => Int (4) /= 1, Restart => Int (4) in 2 .. 3);
+      elsif Str (1) = "pidlowpass" then
+         Step_Lowpass := (Valid => True, Throttle => Flt (4));
       elsif Str (1) = "pidchirpout" then
          Record_Int ("pidchirp.axis", Int (4), Integer_64 (Adaflight.Axes.Axis'Pos (Step_State.Chirp.Active_Axis)));
          Record_Int ("pidchirp.repeats_left", Int (5), Integer_64 (Step_State.Chirp.Repeats_Remaining));
@@ -5851,6 +6051,35 @@ procedure Vector_Check is
          end;
       end loop;
    end Check_Twiddles;
+
+   --  Values saturated together take what each takes alone, at a bound, one step past it and far past it.
+   procedure Check_Saturation is
+      use Adaflight.Maths.Saturation;
+      Bound : constant Float := 2.0 ** 32;
+      Cases : constant array (1 .. 10) of Float :=
+        (0.0, Float'Copy_Sign (0.0, -1.0), 1.0, Bound / 3.0, -Bound / 2.0, Bound, -Bound, Float'Succ (Bound),
+         -Float'Succ (Bound), 2.0 ** 99);
+      A, B, C : Wide;
+   begin
+      for X of Cases loop
+         for Y of Cases loop
+            A := X;
+            B := Y;
+            Saturate_Each (A, B, Bound);
+            Record_Result ("saturate.two", To_Bits (Clamped (X, Bound)), To_Bits (A));
+            Record_Result ("saturate.two", To_Bits (Clamped (Y, Bound)), To_Bits (B));
+            for Z of Cases loop
+               A := X;
+               B := Y;
+               C := Z;
+               Saturate_Each (A, B, C, Bound);
+               Record_Result ("saturate.three", To_Bits (Clamped (X, Bound)), To_Bits (A));
+               Record_Result ("saturate.three", To_Bits (Clamped (Y, Bound)), To_Bits (B));
+               Record_Result ("saturate.three", To_Bits (Clamped (Z, Bound)), To_Bits (C));
+            end loop;
+         end loop;
+      end loop;
+   end Check_Saturation;
 
    CRSF_State    : Adaflight.CRSF.State;
    CRSF_Rx       : Adaflight.Receiver.State;
@@ -34035,9 +34264,13 @@ procedure Vector_Check is
    package CLI_Term is new CLI.Terminal;
 
    --  The terminal session the "!term" lines drive, and whether the line
-   --  was one of them, whose leave flag is the session's closed state.
-   CLI_Session   : CLI_Term.Session;
-   CLI_Term_Line : Boolean := False;
+   --  was one of them, whose leave flag is the session's closed state. Its
+   --  bytes run in steps: the writes they asked for, and the bytes left once
+   --  the session closed.
+   CLI_Session    : CLI_Term.Session;
+   CLI_Term_Line  : Boolean := False;
+   CLI_Term_Saves : Natural := 0;
+   CLI_Term_Left  : Natural := 0;
 
    CLI_Config   : Adaflight.Config_Groups.Configuration := Adaflight.Config_Groups.Defaults;
    CLI_Identity : constant CLI.Environment :=
@@ -34231,6 +34464,29 @@ procedure Vector_Check is
          end loop;
          return "";
       end Word;
+
+      --  The disarmed motors, binds and sounds that a line asked for, as
+      --  the read-outs report them.
+      procedure Note_CLI_Effects is
+      begin
+         if CLI_Changes.Motor and then CLI_Changes.Every_Motor then
+            for M in 0 .. CLI_Env.Motors - 1 loop
+               CLI_Disarmed (M) := CLI_Changes.Motor_Value;
+            end loop;
+         elsif CLI_Changes.Motor then
+            CLI_Disarmed (CLI_Changes.Motor_Index) := CLI_Changes.Motor_Value;
+         end if;
+         CLI_Binds (CLI_Changes.Bind) := CLI_Binds (CLI_Changes.Bind) + 1;
+         if CLI_Changes.Sound then
+            CLI_Beep_Silences := CLI_Beep_Silences + 1;
+            CLI_Beep_Calls := CLI_Beep_Calls + 1;
+            CLI_Beep_Mode := Adaflight.Beeper.Mode'Pos (CLI_Changes.Sound_Mode);
+         end if;
+         if CLI_Changes.Erase_Sound then
+            CLI_Beep_Calls := CLI_Beep_Calls + 1;
+            CLI_Beep_Mode := Adaflight.Beeper.Mode'Pos (Adaflight.Beeper.Blackbox_Erase);
+         end if;
+      end Note_CLI_Effects;
    begin
       if Str (1) = "cli" then
          if Int (2) = 0 then
@@ -34572,6 +34828,8 @@ procedure Vector_Check is
                   Now         : constant Interfaces.Unsigned_32 := Interfaces.Unsigned_32'Value (Word (Command, 2));
                   Hex         : constant String := Word (Command, 3);
                   Input       : Byte_Array (1 .. Hex'Length / 2);
+                  Next        : Positive := 1;
+                  Consumed    : Natural;
                begin
                   for I in Input'Range loop
                      Input (I) :=
@@ -34585,11 +34843,25 @@ procedure Vector_Check is
                   if CLI_Session.Arming_Held then
                      CLI_Env.Status.Arming_Disabled (Adaflight.Arming.CLI_Open) := True;
                   end if;
-                  CLI_Term.Process
-                    (CLI_Session, CLI_Reply, Input, Now, CLI_Config, Ports, CLI_Env, CLI_Board, CLI_Sched, CLI_Changes);
+                  CLI_Env.Motors := MSP_Motors;
+                  CLI_Env.Motor_Device := MSP_Motor_Kind;
+                  CLI_Env.Three_D := MSP_Three_D;
+                  CLI_Term_Saves := 0;
+                  while CLI_Session.Open and then Next <= Input'Last loop
+                     CLI_Term.Process
+                       (CLI_Session, CLI_Reply, Input (Next .. Input'Last), Consumed, Now, CLI_Config, Ports, CLI_Env,
+                        CLI_Board, CLI_Sched, CLI_Changes);
+                     Next := Next + Consumed;
+                     CLI_Term_Saves := CLI_Term_Saves + Boolean'Pos (CLI_Changes.Save);
+                     Note_CLI_Effects;
+                     CLI.Put_Line_End (CLI_Reply, CLI_Changes);
+                  end loop;
+                  CLI_Term_Left := Input'Last + 1 - Next;
                end;
             elsif Word (Command, 0) = "!termexit" then
                CLI_Term_Line := True;
+               CLI_Term_Saves := 0;
+               CLI_Term_Left := 0;
                if CLI_Session.Open then
                   CLI_Term.Leave (CLI_Session, CLI_Changes);
                end if;
@@ -34853,23 +35125,8 @@ procedure Vector_Check is
                CLI_Env.Three_D := MSP_Three_D;
                CLI.Process_Line
                  (CLI_Reply, CLI_Config, Command, Ports, CLI_Env, False, CLI_Board, CLI_Sched, CLI_Changes);
-               if CLI_Changes.Motor and then CLI_Changes.Every_Motor then
-                  for M in 0 .. CLI_Env.Motors - 1 loop
-                     CLI_Disarmed (M) := CLI_Changes.Motor_Value;
-                  end loop;
-               elsif CLI_Changes.Motor then
-                  CLI_Disarmed (CLI_Changes.Motor_Index) := CLI_Changes.Motor_Value;
-               end if;
-               CLI_Binds (CLI_Changes.Bind) := CLI_Binds (CLI_Changes.Bind) + 1;
-               if CLI_Changes.Sound then
-                  CLI_Beep_Silences := CLI_Beep_Silences + 1;
-                  CLI_Beep_Calls := CLI_Beep_Calls + 1;
-                  CLI_Beep_Mode := Adaflight.Beeper.Mode'Pos (CLI_Changes.Sound_Mode);
-               end if;
-               if CLI_Changes.Erase_Sound then
-                  CLI_Beep_Calls := CLI_Beep_Calls + 1;
-                  CLI_Beep_Mode := Adaflight.Beeper.Mode'Pos (Adaflight.Beeper.Blackbox_Erase);
-               end if;
+               Note_CLI_Effects;
+               CLI.Put_Line_End (CLI_Reply, CLI_Changes);
             end if;
          end;
       elsif Str (1) = "clo" then
@@ -35210,8 +35467,10 @@ procedure Vector_Check is
          Record_Int ("cli.term_interactive", Int (4), Boolean'Pos (CLI_Session.Interactive));
          Record_Int ("cli.term_buffered", Int (5), Integer_64 (CLI_Session.Length));
          Record_Int ("cli.term_arming", Int (6), Boolean'Pos (CLI_Session.Arming_Held));
+         Record_Int ("cli.term_left", Int (7), Integer_64 (CLI_Term_Left));
       elsif Str (1) = "clx" then
-         Record_Int ("cli.save", Int (3), Boolean'Pos (CLI_Changes.Save));
+         Record_Int ("cli.save", Int (3),
+                     (if CLI_Term_Line then Integer_64 (CLI_Term_Saves) else Boolean'Pos (CLI_Changes.Save)));
          Record_Int ("cli.reboot", Int (4), Boolean'Pos (CLI_Changes.Reboot));
          Record_Int ("cli.leave", Int (5),
                      (if CLI_Term_Line then Boolean'Pos (not CLI_Session.Open) else Boolean'Pos (CLI_Changes.Leave)));
@@ -42433,6 +42692,11 @@ procedure Vector_Check is
                else TA.Channel_Owner (TA_Table, K));
          begin
             Record_Int ("timeralloc.configured", Int (5), Integer_64 (K));
+            Record_Text ("timeralloc.kind",
+                         (if Int (5) = 0 then "NO_TIMER"
+                          elsif Int (8) = 1 then "N_CHANNEL"
+                          else "NORMAL_CHANNEL"),
+                         Adaflight.Config_Fix.Timers_Of (TA_Table.Map) (Interfaces.Unsigned_8 (Int (4)))'Image);
             Record_Text ("timeralloc.owner", Str (6), Owner_Text (O));
             Record_Int ("timeralloc.ordinal", Int (7), Integer_64 (O.Ordinal));
          end;
@@ -42923,8 +43187,8 @@ procedure Vector_Check is
    --  The command line and the configurator's setting query on a board whose
    --  hardware has other defaults than the build: both compare with the
    --  configuration that a reset gives there, and the lines of diff all
-   --  bring a configuration back after that reset.
-   procedure Check_Board_Reset is
+   --  or dump all bring a configuration back after that reset.
+   procedure Check_Board_Reset (Wing : Boolean; Gyros : Positive) is
       use Ada.Strings.Unbounded;
       use type Interfaces.Integer_8;
       package Groups renames Adaflight.Config_Groups;
@@ -42934,13 +43198,21 @@ procedure Vector_Check is
 
       Ports    : constant Adaflight.Serial_Feature_Map.Port_List := (20, 51, 52, 53, 54, 55, 56, 30, 31);
       Line_End : constant String := (ASCII.CR, ASCII.LF);
-      Built    : Groups.Configuration renames Groups.Defaults;
       Plain    : CLI.Board_State;
+      Built    : constant Groups.Configuration := Adaflight.Config_Reset.Reset (Plain, Wing, Gyros);
       Board    : CLI.Board_State;
       H        : Adaflight.Board_Info.Hardware_Defaults renames Board.Hardware;
       Fresh    : Groups.Configuration;
       User     : Groups.Configuration;
       Replies  : Unbounded_String;
+
+      function Build return CLI.Environment is
+         E : CLI.Environment := CLI_Identity;
+      begin
+         E.Wing := Wing;
+         E.Gyro_Positions := Gyros;
+         return E;
+      end Build;
 
       --  A line run on a board, with its reply added to a text.
       procedure Run
@@ -42950,7 +43222,7 @@ procedure Vector_Check is
          Sched   : Adaflight.Scheduler.State;
          Changes : CLI.Effects;
       begin
-         CLI.Process_Line (Into, C, Line, Ports, CLI_Identity, False, B, Sched, Changes);
+         CLI.Process_Line (Into, C, Line, Ports, Build, False, B, Sched, Changes);
          Append (Text, Into.Target.Text);
       end Run;
 
@@ -43011,14 +43283,21 @@ procedure Vector_Check is
          return Result;
       end Image;
 
-      --  The lines of diff all, run on the board from another configuration.
-      procedure Check_Replay (Name : String; C : Groups.Configuration) is
-         B        : CLI.Board_State := Board;
+      --  The lines a command prints, run on a board from another
+      --  configuration.
+      procedure Check_Replay
+        (Name : String; On : CLI.Board_State; C : Groups.Configuration; Command : String := "diff all")
+      is
+         B        : CLI.Board_State := On;
          Restored : Groups.Configuration := Built;
          Text     : Unbounded_String;
       begin
          Restored.Pid_Config.Pid_Process_Denom := 8;
-         Run_Lines (B, Restored, Reply (Board, C, "diff all"), Line_End, Text);
+         --  A diff has its own reset line, and a dump has none.
+         if Command = "dump all" then
+            Run (B, Restored, "defaults nosave", Text);
+         end if;
+         Run_Lines (B, Restored, Reply (On, C, Command), Line_End, Text);
          Record_Int (Name & ".errors", 0, Errors (To_String (Text)));
          declare
             Expected : constant Codec.Data := Image (C);
@@ -43030,7 +43309,7 @@ procedure Vector_Check is
                   Same : constant Boolean := Expected (Of_Group) = Actual (Of_Group);
                begin
                   if not Same then
-                     Put_Line (Name & ": diff all does not restore group" & G.Number'Image);
+                     Put_Line (Name & ": " & Command & " does not restore group" & G.Number'Image);
                   end if;
                   Record_Int (Name & ".groups", 1, Boolean'Pos (Same));
                end;
@@ -43055,7 +43334,7 @@ procedure Vector_Check is
          R    : Query.Result;
          Text : Query.Reply_Text;
       begin
-         Query.Process (Same, Request (S), Ports, False, 1, R, Text);
+         Query.Process (Same, Request (S), Ports, Wing, Gyros, R, Text);
          return Text.Text (Table.Name (S)'Length + 4 .. Text.Length);
       end Value;
 
@@ -43067,7 +43346,7 @@ procedure Vector_Check is
          St   : Adaflight.Stream_Buffers.Stream;
       begin
          Adaflight.Stream_Buffers.Init (St, 0, Info'Length);
-         Query.Setting_Info (C, Board, Request (S), Ports, False, 1, R, Info, St);
+         Query.Setting_Info (C, Board, Request (S), Ports, Wing, Gyros, R, Info, St);
          declare
             Text : String (1 .. St.Next - 2);
          begin
@@ -43191,7 +43470,12 @@ procedure Vector_Check is
       H.VTX_Type := 3;
       H.Features := 16#0045_0408#;
       H.PID_Denom := 2;
-      Fresh := Adaflight.Config_Reset.Reset (Board);
+      if Gyros > 1 then
+         H.Gyros (1) := (SPI_Device => 2, CS_Tag => 16#1C#, EXTI_Tag => 16#1D#, Clkin_Tag => 0, Align => 0,
+                         Custom_Align => (others => 0));
+         H.Gyros_Enabled := 3;
+      end if;
+      Fresh := Adaflight.Config_Reset.Reset (Board, Wing, Gyros);
 
       --  A fresh configuration has the same diff on either board.
       Record_Text ("boardreset.diff", Reply (Plain, Built, "diff all"), Reply (Board, Fresh, "diff all"));
@@ -43201,13 +43485,14 @@ procedure Vector_Check is
 
       --  The build's defaults on this board, then a user's configuration with
       --  a timer pin moved to another slot and each section changed.
-      Check_Replay ("boardreset.built", Built);
+      Check_Replay ("boardreset.built", Board, Built);
       User := Fresh;
       Run_Lines
         (Board, User,
          "feature -OSD|feature GPS|resource MOTOR 1 C06|resource BEEPER NONE|timer B00 NONE|timer B01 NONE|"
          & "timer B01 AF2|dma pin B01 0|dma ADC 3 NONE|dma SPI_SDO 1 0|mixer HEX6X|mmix 0 1 -0.5 0.25 1|"
-         & "servo 1 1100 1900 1500 50 -1|smix 0 2 1 100 0 0 100 0|beeper -GYRO_CALIBRATED|beacon RX_LOST|map TAER1234|"
+         & "servo 1 1100 1900 1500 50 -1|smix 0 2 1 100 0 0 100 0|smix reverse 1 2 r|smix reverse 3 0 r|"
+         & "beeper -GYRO_CALIBRATED|beacon RX_LOST|map TAER1234|"
          & "led 1 1,2:N:C:3|color 2 120,40,143|mode_color 1 2 7|aux 0 1 1 1700 2100 0 0|"
          & "adjrange 1 0 1 900 2100 3 2 0 0|rxrange 1 1100 1900|rxfail 4 s 1500|vtxtable bands 1|vtxtable channels 8|"
          & "vtxtable band 1 RACEBAND R FACTORY 5658 5695 5732 5769 5806 5843 5880 5917|vtxtable powerlevels 2|"
@@ -43215,7 +43500,27 @@ procedure Vector_Check is
          & "set serialrx_provider = CRSF|set rx_uart = UART4|set craft_name = Test|profile 1|set p_pitch = 60|"
          & "rateprofile 2|set thr_mid = 40|battery_profile 1|set vbat_min_cell_voltage = 340", "|", Replies);
       Record_Int ("boardreset.user.lines", 0, Errors (To_String (Replies)));
-      Check_Replay ("boardreset.user", User);
+      Check_Replay ("boardreset.user", Board, User);
+      Check_Replay ("boardreset.user", Board, User, "dump all");
+
+      --  A board whose timer map is full, with a new pin in the place of two
+      --  and a servo reversal that has no rule.
+      declare
+         Crowded : CLI.Board_State := Board;
+      begin
+         Crowded.Hardware.Timer_Map :=
+           ((16#25#, 1, 0), (16#24#, 1, 0), (16#20#, 2, 0), (16#21#, 2, 0), (16#39#, 2, 0), (16#38#, 2, 1),
+            (16#29#, 2, -1), (16#28#, 2, -1), (16#27#, 1, 0), (16#19#, 1, 0), (16#2F#, 3, -1), (16#26#, 1, 0),
+            (16#12#, 3, -1), (16#13#, 3, -1), (16#2A#, 1, 0), (16#2B#, 1, 0), (16#10#, 2, 0), (16#11#, 2, 0),
+            (16#36#, 2, 0), (16#37#, 2, 1), (16#1A#, 1, 0));
+         User := Adaflight.Config_Reset.Reset (Crowded, Wing, Gyros);
+         Replies := Null_Unbounded_String;
+         Run_Lines
+           (Crowded, User, "timer B15 NONE|timer A10 NONE|timer A08 AF1|smix reverse 2 1 r", "|", Replies);
+         Record_Int ("boardreset.full.lines", 0, Errors (To_String (Replies)));
+         Check_Replay ("boardreset.full", Crowded, User);
+         Check_Replay ("boardreset.full", Crowded, User, "dump all");
+      end;
 
       --  Every setting's default by the query, and by get and diff, which
       --  print one where the value differs.
@@ -43223,7 +43528,7 @@ procedure Vector_Check is
          Shown : constant String := Reply (Board, Built, "diff all defaults");
       begin
          for S in Table.Setting loop
-            if Table.In_Build (S, False, 1) then
+            if Table.In_Build (S, Wing, Gyros) then
                declare
                   Default : constant String := Value (Fresh, S);
                   Printed : constant String := (if Default = Value (Built, S) then "" else Default);
@@ -45410,6 +45715,7 @@ begin
    Run (Dir & "/pidmodes.csv", "pid");
    Run (Dir & "/pidtrain.csv", "pid");
    Run (Dir & "/pidchirp.csv", "pid");
+   Run (Dir & "/pidreload.csv", "pid");
    Run (Dir & "/pidland.csv", "pid");
    Run (Dir & "/wingmodes.csv", "pid");
    Run (Dir & "/winglaunch.csv", "pid");
@@ -45430,6 +45736,7 @@ begin
    Run (Dir & "/rcthr.csv", "rc");
    Run (Dir & "/rchf.csv", "rc");
    Run (Dir & "/rcap.csv", "rc");
+   Run (Dir & "/rcreload.csv", "rc");
    Run (Dir & "/gyro.csv", "gyro");
    Run (Dir & "/gyromulti.csv", "gyro");
    Run (Dir & "/gyrosel.csv", "gyro");
@@ -45446,6 +45753,8 @@ begin
    Run (Dir & "/batsag.csv", "battery");
    Run (Dir & "/batevent.csv", "battery");
    Run (Dir & "/batcont.csv", "battery");
+   Run (Dir & "/batprof.csv", "battery");
+   Run (Dir & "/batrun.csv", "battery");
    Run (Dir & "/cellprof.csv", "cellprof");
    Run (Dir & "/osdcanvas.csv", "osdcanvas");
    Run (Dir & "/arming.csv", "arming");
@@ -45458,6 +45767,7 @@ begin
    Run (Dir & "/armplan.csv", "arming");
    Run (Dir & "/arminfl.csv", "arming");
    Run (Dir & "/armjoy.csv", "arming");
+   Run (Dir & "/armmag.csv", "arming");
    Run (Dir & "/compass.csv", "compass");
    Run (Dir & "/compread.csv", "compass");
    Run (Dir & "/position.csv", "position");
@@ -45768,6 +46078,7 @@ begin
    Run (Dir & "/clibatch.csv", "cliset");
    Run (Dir & "/clitask.csv", "cliset");
    Run (Dir & "/cliterm.csv", "cliset");
+   Run (Dir & "/clichunk.csv", "cliset");
    Run (Dir & "/mspintune.csv", "cliset");
    Run (Dir & "/mspinfilt.csv", "cliset");
    Run (Dir & "/mspinrx.csv", "cliset");
@@ -46193,7 +46504,9 @@ begin
    Run (Dir & "/imusim.csv", "imusim");
    Run (Dir & "/dshotread.csv", "dshotread");
    Check_Twiddles;
-   Check_Board_Reset;
+   Check_Saturation;
+   Check_Board_Reset (Wing => False, Gyros => 1);
+   Check_Board_Reset (Wing => True, Gyros => 2);
    New_Line;
    Put_Line ("case                      cases    exact  max_ulp  tol");
    for C in Tallies.Iterate loop

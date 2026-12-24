@@ -1,8 +1,8 @@
 with Interfaces;
 with MSP.Transport;
 
---  A flight controller's command line over the link: bytes sent, and the text read until its prompt ends
---  it.
+--  A flight controller's command line over the link: bytes sent, and the text read until its prompt or a
+--  restart ends it.
 package MSP.Console with SPARK_Mode is
 
    use type Interfaces.Unsigned_8;
@@ -14,8 +14,8 @@ package MSP.Console with SPARK_Mode is
    Max_Line  : constant := 1024;
    Max_Reads : constant := 100_000;
 
-   --  The prompt ended the text, no prompt came, or the bytes did not go out.
-   type Status is (Prompted, No_Prompt, Not_Sent);
+   --  A prompt ended the text, a restart did, neither came, or the bytes did not go out.
+   type Status is (Prompted, Restarting, No_End, Not_Sent);
 
    --  The command line's prompt after a line end, which a text ends with once a command is done.
    function Ends_With_Prompt (Text : Text_Buffer; Last : Text_Length) return Boolean
@@ -25,10 +25,20 @@ package MSP.Console with SPARK_Mode is
        and then Text (Last - 1) = Character'Pos ('#')
        and then Text (Last) = Character'Pos (' '));
 
-   --  Sends the bytes and reads the link. The text is done when it ends with the prompt and Quiet empty
-   --  reads follow in a row, since a line of the text itself can start as the prompt does. Without a prompt
-   --  the reads stop after Patience empty reads in a row. Text holds what arrived up to its size, Last is
-   --  its length, and Cut says that more arrived than it holds.
+   --  A restart's line: a line feed and the word Rebooting, which a board prints last before it restarts.
+   Restart_Line : constant Byte_Array :=
+     (10, Character'Pos ('R'), Character'Pos ('e'), Character'Pos ('b'), Character'Pos ('o'), Character'Pos ('o'),
+      Character'Pos ('t'), Character'Pos ('i'), Character'Pos ('n'), Character'Pos ('g'));
+
+   function Ends_With_Restart (Text : Text_Buffer; Last : Text_Length) return Boolean
+   is (Last >= Restart_Line'Length
+       and then (for all K in Restart_Line'Range =>
+                   Text (Last - (Restart_Line'Last - K)) = Restart_Line (K)));
+
+   --  Sends a line's bytes and reads the link. A text is done when it ends with a prompt or a restart's line
+   --  and Quiet empty reads follow in a row, since a line of text can itself start as a prompt does.
+   --  Without such an end the reads stop after Patience empty reads in a row. Text is what arrived up to its
+   --  size, Last is its length, and Cut says that more arrived than it has room for.
    procedure Exchange
      (Line     : Byte_Array;
       Quiet    : Positive;
@@ -42,6 +52,7 @@ package MSP.Console with SPARK_Mode is
      Pre    => Line'Length <= Max_Line,
      Post   =>
        (if Result = Not_Sent then Last = 0)
-       and then (if Result = Prompted and then not Cut then Ends_With_Prompt (Text, Last));
+       and then (if Result = Prompted and then not Cut then Ends_With_Prompt (Text, Last))
+       and then (if Result = Restarting and then not Cut then Ends_With_Restart (Text, Last));
 
 end MSP.Console;
