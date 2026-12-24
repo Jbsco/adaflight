@@ -107,11 +107,14 @@ package Adaflight.STM32.OSD is
       Switch_Active, Channels_Valid, Plan_Active : Boolean; Where : Adaflight.Flight_Plan_Capture.Position);
 
    --  Display state that the warnings line reads: a visual beeper mark that
-   --  was not shown yet, the waypoint capture, and the armed time of the
-   --  statistics.
+   --  was not shown yet, and the waypoint capture.
    function Visual_Beeper return Boolean;
    function Waypoint_Capture return Adaflight.Flight_Plan_Capture.Capture;
-   function Armed_Time_Us return Interfaces.Unsigned_32;
+
+   --  Flight time from the task's statistics, and whether the task counts it
+   --  yet. Counting starts with the boot screen.
+   function Flight_Time_Us return Interfaces.Unsigned_32;
+   function Counts_Flight_Time return Boolean;
 
    --  The OSD task's check: due once a frame is.
    function Task_Due (Now_Us : Interfaces.Unsigned_32) return Boolean;
