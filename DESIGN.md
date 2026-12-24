@@ -18930,3 +18930,51 @@ prover had its group when `fork` returned, and all 17 group signals were deliver
 0.27 ms after its fork, before that prover made a group itself.
 
 In a proof run with `tools/gnatprove.sh`, the prover server's memory map listed the library.
+
+## D1041. DShot reply check with driven motor pins (2026-12-24)
+
+D1016's test image answered each frame through a motor pin's pull resistors. On a Mini Magnum 2 (STM32F405) on USB
+power alone it gave about thirty decoded replies for each motor after a start and none later. An image that drives low
+levels and releases its pin for high ones gave that result too. Its samples of motors 1 and 3 show that a pin released
+after a low level stays low.
+
+In a further image of that kind, motor 3's pin did so from a point between 17.7 and 26.1 ms after the first frame, at
+two loop rates. When the first 3,000 frames got no reply, the first reply was not decoded either, so this does not
+follow the count of replies. The cause is not known. This board is part of a stack whose ESC had no power, and that
+ESC's connection to these pins during the runs was not checked.
+
+A second test image drives both levels from its motor pins, with bidirectional DSHOT300 at about 1,270 motor updates
+per second (5,053 to 5,112 decodes per second over four motors). A decode finds no reply when its samples have no low
+level, or give fewer than 18 or more than 21 bits. The image with the change also keeps decoder samples for display.
+
+Counted from each start's first read, two starts of 240 s without D1016's change ran 2,427,100 decodes and two with the
+change ran 2,441,492. All found a reply. Before that read, the four decodes of the first update found none in each
+start with the change. No other decode did in either image.
+
+In this test a reply ends while its group still takes samples: five kept readings from images with the same reply
+timing had 35 to 37 of 140 samples left at that point. With D1016's change the read that follows takes the set before,
+which contains replies to the update before. No frame has filled that set at a start, so the first update's four
+decodes find no reply. Without the change the read copies the stream's one buffer and decodes the reply just sent.
+
+Twelve shorter starts of each image read 1,632,996 replies in all. None failed its checksum, and each start read the
+four speeds that were sent: 120,000, 150,000, 200,000 and 240,000 eRPM. Four starts of 300 s followed for each image,
+two of them with debug mode `DSHOT_TELEMETRY_COUNTS`:
+
+| Image | Debug mode | Replies | Checksum failures |
+| --- | --- | --- | --- |
+| without D1016's change | `NONE` | 3,212,574 | 0 |
+| without D1016's change | `DSHOT_TELEMETRY_COUNTS` | 3,208,140 | 4 |
+| with D1016's change | `NONE` | 3,223,388 | 4 |
+| with D1016's change | `DSHOT_TELEMETRY_COUNTS` | 3,221,632 | 0 |
+
+Three of those eight starts had failures, each within one interval of 100 s between two reads: 2, 2 and 4. One more
+start with D1016's change had 1 failure in 104,751 replies. Their cause is not known.
+
+This check reads levels that test code drives at the sampler's own clock, and that code turns each pin to output and
+back. Each motor's replies are equal from frame to frame, so a decode of one set twice, or one frame late, would give
+these counts. With D1016's change the check covers a decode of the set before while a group takes samples.
+
+A build without that test code reads right after it starts its frames, while each group still sends. No run of this
+check read replies in that way. This check does not cover a decode of the set filled last, an ESC's clock and jitter,
+or a PID loop at 4 kHz either. Images that release their pins for a high level lost their replies on this board, so an
+ESC that does so is not shown to decode there.
