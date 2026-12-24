@@ -23,6 +23,7 @@ targets/*/gen/
 # The host image's configuration store and OSD screen when run from its directory
 targets/host/adaflight-eeprom.bin
 targets/host/adaflight-osd.txt
+targets/host/adaflight-osd.txt.codes
 targets/stm32f4/runtime/
 targets/stm32f7/runtime/
 targets/stm32h7/runtime/
