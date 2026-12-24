@@ -1,11 +1,13 @@
 #!/bin/bash
 # Style and hygiene gate: Ada style warnings from a fresh compile, markdown
 # that renders in the local viewer, no local paths or private material, and
-# a board reader for every field the MSP processor exchanges with a board.
+# a board reader for every field the MSP processor exchanges with a board. It
+# also checks that release builds of core and board crates have
+# -fno-strict-aliasing (DESIGN.md D1048).
 exec >&2
 FAIL=0
 
-echo "== 1/4  Ada style"
+echo "== 1/5  Ada style"
 if command -v alr >/dev/null 2>&1; then
     for crate in core tests tools/dfu tools/dfu/tests tools/msp tools/msp/tests; do
         (cd "$crate" && alr -n clean >/dev/null 2>&1)
@@ -23,7 +25,7 @@ else
     echo "  alr not found - skipped"
 fi
 
-echo "== 2/4  Markdown renders in the local viewer"
+echo "== 2/5  Markdown renders in the local viewer"
 MD=$(git ls-files '*.md')
 if [ -n "$MD" ] && command -v markdown >/dev/null 2>&1; then
     if python3 tools/mdlint.py $MD; then
@@ -35,7 +37,7 @@ else
     echo "  markdown renderer not found - skipped"
 fi
 
-echo "== 3/4  Content sanitization"
+echo "== 3/5  Content sanitization"
 PATHS=$(git ls-files -z | xargs -0 grep -nE '~/|/home/[a-z]+/' 2>/dev/null \
         | grep -v '^style.do:' | grep -v '^.github/workflows/' || true)
 if [ -n "$PATHS" ]; then
@@ -82,8 +84,19 @@ if [ -n "$LEAK" ]; then
 fi
 [ -z "$PATHS$LEAK" ] && echo "  clean"
 
-echo "== 4/4  Board readers of MSP views and effects"
+echo "== 4/5  Board readers of MSP views and effects"
 python3 tools/boardreads.py || FAIL=1
+
+echo "== 5/5  Release builds without type-based alias analysis (DESIGN.md D1048)"
+ALIAS=$(git ls-files core/alire.toml 'targets/*/alire.toml' | grep -v '^targets/host' \
+        | xargs grep -LE '^("\*"|release)\.optimization = .*"-fno-strict-aliasing"')
+if [ -n "$ALIAS" ]; then
+    echo "  no -fno-strict-aliasing in release builds of:"
+    echo "$ALIAS" | sed 's/^/    /'
+    FAIL=1
+else
+    echo "  clean"
+fi
 
 echo "=========================================="
 if [ "$FAIL" != "0" ]; then
