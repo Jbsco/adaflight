@@ -3411,6 +3411,7 @@ procedure Vector_Check is
          Rate       : Boolean := False;
          Time       : Boolean := False;
          Next_State : Integer_64 := -1;
+         Reset      : Boolean := False;
          Result     : Boolean := False;
       end record;
       Events      : array (1 .. 80) of Event;
@@ -3484,6 +3485,9 @@ procedure Vector_Check is
          end if;
          if E.Next_State >= 0 then
             Set_Next_State_Time (Sched_State, Time_Delta (E.Next_State));
+         end if;
+         if E.Reset then
+            Reset_Task_Statistics (Sched_State, T);
          end if;
          Execute_End (Sched_State, Sched_Settings, Before, Micros);
       end Run_Body;
@@ -3725,6 +3729,7 @@ procedure Vector_Check is
                   Ev.Rate := Next /= 0;
                   Ev.Time := Next /= 0;
                   Ev.Next_State := Next;
+                  Ev.Reset := Next /= 0;
                   Run_Count := Run_Count + 1;
                   Run_Events (Run_Count) := Ev.Task_Of;
                else
