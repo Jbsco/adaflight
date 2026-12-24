@@ -19522,6 +19522,86 @@ Part 3's FPORT check sends its MSP request up to five times, until a reply chunk
 processes on two processors, 3 of 12 runs got no reply to a single request. Beside 24 of them all 42 runs got a whole
 reply with repeats, 12 of these after two to four requests.
 
+## D1048. Record copies lost at link time (2026-12-25)
+
+GNAT 15.2.1 and 16.1.0 drop stores into copies of small records when they optimize a program at link time at `-Os`,
+`-O2` or `-O3`. Board images are built that way, at `-Os` and `-O2`. A case expression with record arms reads its
+selected arm through such a copy. A trial program that packs four such records into words printed 0, 16777216,
+33554432 and 50331648 where 197121, 17171716, 34146311 and 51120906 were due. GNAT 14.2.1 printed the right values,
+and so did both later versions at `-O1` and without link-time optimization.
+
+`Tuning_Word` in `Adaflight.SmartPort_Telemetry` selects PID gains or rates by such an expression. In an STM32F405
+image its code read that record from one of four stack slots. Two of those slots were never written, and the other
+two were buffers for other data. That word is SmartPort and FPORT value `0x0410`, sent when `pid_in_tlm` is on, no GPS
+is present and the GPS feature is off. `pid_in_tlm` is off by default. Vectors cover that value, but they ran only on
+a core with run-time checks and without link-time optimization.
+
+Release builds of the core and of each board crate now compile with `-fno-strict-aliasing`, which turns type-based
+alias analysis off. The trial program prints the right values when it is compiled with that switch. Adding it only at
+the link does not help.
+
+`CORE=release bash test.do` builds the core in its release profile, links it into the vector checker with link-time
+optimization and runs every vector. It does so for three release cores: with flight loop units built for size, with
+those units and `-fipa-pta` at the link (D1049), and with flight loop units built for speed (D978). CI runs it after
+the checked core, with GNAT 16.1.0 as its native compiler. Without `-fno-strict-aliasing` in the core, all three builds
+fail on `sportstep.tx` and `sportfpstep.tx` alone: 188 of 53,762 and 344 of 113,020 compared bytes differ, and four
+frames differ in length.
+
+In GNAT's expanded sources of eight board images, `Tuning_Word` is the only place that reads a record through such a
+copy, and every other copy of that kind is a string. Its case expression stays, so a core build that loses this
+switch fails those vectors. No vector runs a board crate's own code, so `style.do` checks that release builds of the
+core and of each board crate have this switch.
+
+Unpacked images change by -80 to 2,048 bytes of code, and packed STM32F4 images have 198 to 634 bytes less flash
+left:
+
+| Board | Before | With `-fno-strict-aliasing` |
+| --- | --- | --- |
+| OMNIBUSF4, code | 762,724 bytes | 762,644 bytes |
+| LUXF4OSD, code | 760,392 bytes | 760,496 bytes |
+| CLRACINGF4, code | 747,428 bytes | 747,592 bytes |
+| KAKUTEF7, code | 708,780 bytes | 709,408 bytes |
+| BETAFPVF435, code | 751,784 bytes | 753,348 bytes |
+| MATEKH743, code | 622,236 bytes | 624,284 bytes |
+| GEPRCF411, flash left | 28,219 bytes | 27,981 bytes |
+| MATEKF411RX, flash left | 13,340 bytes | 12,706 bytes |
+| CRAZYBEEF4FS, flash left | 23,849 bytes | 23,365 bytes |
+| NUCLEOF446, flash left | 17,089 bytes | 16,891 bytes |
+
+An OMNIBUSF4 image runs 4,054 instructions per gyro sample on the Renode bench (D1037), and ran 4,049 before. That
+bench runs the PID loop at half the gyro rate. Mean task times on a Mini Magnum 2 with both at 8 kHz, over three runs
+of each image:
+
+| Task | Before | With `-fno-strict-aliasing` |
+| --- | --- | --- |
+| Gyro | 9.02 µs | 9.03 µs |
+| Filter | 20.53 µs | 21.13 µs |
+| PID | 50.41 µs | 50.67 µs |
+
+With both rates equal, as on that board, a filter task run on the bench is 1,767 instructions, and was 1,764. Its
+filter functions execute 275 loads and 127 stores per run, compared to 264 and 125 before. Those accesses likely
+explain part of its longer time. Code position in flash likely adds to it: over four images of each build, with
+functions moved by 0, 4, 8 and 12 bytes, that task averages 21.09 µs, compared to 20.73 µs before.
+
+## D1049. Points-to analysis in packed STM32F7 images (2026-12-25)
+
+Default images of three STM32F722 boards had 140 to 188 bytes of flash left, and D1048's switch costs a packed
+STM32F4 image 198 to 634 bytes. Packed STM32F7 images now link with `-fipa-pta`, GCC's points-to analysis across a
+whole program, which no `-O` level turns on. `tools/featuregen.py` writes that switch into a board's generated
+feature units when its image is packed and its processor is an STM32F7, and the STM32F7 project adds it to its link.
+
+| Board, flash left | Before | With `-fipa-pta` | With D1048's switch too |
+| --- | --- | --- | --- |
+| HOBBYWING_XROTORF7CONV | 155 bytes | 3,276 bytes | 3,097 bytes |
+| JHEF722HD | 140 bytes | 3,157 bytes | 3,220 bytes |
+| SPEDIXF722 | 188 bytes | 3,219 bytes | 3,226 bytes |
+| ALIENFLIGHTNGF7_RX | 22,659 bytes | 24,183 bytes | 24,081 bytes |
+| MATEKF722SE | 33,112 bytes | 35,020 bytes | 34,970 bytes |
+
+The Renode bench (D1037) runs no STM32F7 image. An OMNIBUSF4 test image linked with that switch ran 4,063 instructions
+per gyro sample, compared to 4,054 without it. Its code was 761,136 bytes, compared to 762,644. Other images have room
+without that switch and link as before.
+
 ## D1052. Locked GNATprove release for hosted proofs (2026-12-24)
 
 The proof workflow ran `alr update` before each proof. That command replaces the release in `core/alire/alire.lock`
