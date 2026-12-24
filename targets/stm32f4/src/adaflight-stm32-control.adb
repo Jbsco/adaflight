@@ -37,14 +37,14 @@ package body Adaflight.STM32.Control is
    Mix          : Adaflight.Mixer.State;
    Mix_Config   : Adaflight.Mixer.Config;
    Disarmed     : Adaflight.Mixer.Motor_Outputs := (others => 0.0);
-   Stabilised   : Boolean := False;
    Iterm_Reset  : Boolean := True;
    Anti_Gravity : Boolean := False;
    Current      : Inputs renames Next;
    Sensed       : Adaflight.Arming.Inputs;
    Channels     : Adaflight.RC_Command.Channel_Values := (others => 1_500.0);
    Step_Changed : Boolean := False;
-   Last_Step    : Integer range -1 .. Adaflight.Mixer.Dyn_LPF_Throttle_Steps := -1;
+   --  The mixer's last tuning of the dynamic lowpass filters.
+   Tuned_Us     : Interfaces.Unsigned_32 := 0;
    Servo_Settings : Adaflight.Servo_Mixer.Settings;
    Servo_State    : Adaflight.Servo_Mixer.State;
 
@@ -52,8 +52,8 @@ package body Adaflight.STM32.Control is
    function Index_Of (Setting : Interfaces.Unsigned_8; Last : Natural) return Natural is
      (Natural'Min (Last, Natural (Setting)));
 
-   procedure Init (Config : Adaflight.Config_Groups.Configuration; Runtime_Features : Interfaces.Unsigned_32;
-                   Battery_Voltage : Interfaces.Unsigned_16 := 0) is
+   procedure Reload (Config : Adaflight.Config_Groups.Configuration; Runtime_Features : Interfaces.Unsigned_32;
+                     Again : Loop_Parts; Battery_Voltage : Interfaces.Unsigned_16) is
       Options : constant Adaflight.Mixer_Init.Options := (others => <>);
       P       : constant Natural := Index_Of (Config.System_Config.Pid_Profile_Index, 3);
       R       : constant Natural := Index_Of (Config.System_Config.Active_Rate_Profile, 3);
@@ -63,16 +63,24 @@ package body Adaflight.STM32.Control is
         (Config.Mixer_Config, Config.Motor_Config, Config.Flight3_D_Config, Config.Rx_Config,
          Config.Control_Rate_Profiles (R), Config.Pid_Profiles (P), Config.Battery_Profiles (B),
          Config.Custom_Motor_Mixer, Runtime_Features, Options);
-      Adaflight.PID_Controller.Init (Ctl, Adaflight.STM32.Pilot.Profile.all, Adaflight.STM32.Pilot.Loop_Runtime.all);
-      Adaflight.PID_Controller.Set_Stabilisation (Ctl, Stabilised);
-      Mix := (others => <>);
-      Adaflight.Mixer.Init_RPM_Limiter (Mix, Mix_Config, Adaflight.STM32.Pilot.Loop_Runtime.all, Battery_Voltage);
+      if Again.Chirp_Series then
+         Adaflight.PID_Controller.Restart_Chirp_Series (Ctl);
+      end if;
+      if Again.Filters then
+         Adaflight.PID_Controller.Restart_Filters
+           (Ctl, Adaflight.STM32.Pilot.Profile.all, Adaflight.STM32.Pilot.Loop_Runtime.all);
+         --  The mixer's next update tunes the dynamic lowpass filters again.
+         Mix.Dyn_LPF_Previous_Step := -1;
+      else
+         Adaflight.PID_Controller.Set_Relax_Cutoff (Ctl, Adaflight.STM32.Pilot.Loop_Runtime.all);
+      end if;
+      if Again.RPM_Limiter then
+         Adaflight.Mixer.Init_RPM_Limiter (Mix, Mix_Config, Adaflight.STM32.Pilot.Loop_Runtime.all, Battery_Voltage);
+      end if;
       Adaflight.Mixer.Init_Dyn_Idle
         (Mix, Mix_Config, Adaflight.STM32.Pilot.Loop_Runtime.all, Adaflight.STM32.Pilot.Profile.all,
          DShot_Telemetry => Adaflight.STM32.Motors.Telemetry_Configured (Config), Motor_Idle => Natural'Min (2_000, Natural (Config.Motor_Config.Motor_Idle)));
-      Last_Step := Mix.Dyn_LPF_Previous_Step;
-      Step_Changed := False;
-   end Init;
+   end Reload;
 
    procedure Set_Servo_Config (Config : Adaflight.Config_Groups.Configuration) is
       use type Interfaces.Unsigned_8;
@@ -125,7 +133,6 @@ package body Adaflight.STM32.Control is
 
    procedure Set_Stabilisation (Enabled : Boolean; Iterm_Reset : Boolean) is
    begin
-      Stabilised := Enabled;
       Control.Iterm_Reset := Iterm_Reset;
       Adaflight.PID_Controller.Set_Stabilisation (Ctl, Enabled);
    end Set_Stabilisation;
@@ -337,8 +344,8 @@ package body Adaflight.STM32.Control is
             Mix.Motors (M) := Disarmed (M);
          end loop;
       end if;
-      Step_Changed := Mix.Dyn_LPF_Previous_Step /= Last_Step;
-      Last_Step := Mix.Dyn_LPF_Previous_Step;
+      Step_Changed := Mix.Dyn_LPF_Last_Update_Us /= Tuned_Us;
+      Tuned_Us := Mix.Dyn_LPF_Last_Update_Us;
    end Run_Mixer;
 
    --  The mix's outputs to the motors.
@@ -482,12 +489,22 @@ package body Adaflight.STM32.Control is
       Adaflight.Mixer.Reset_RPM_Limiter (Mix, Mix_Config, Battery_Voltage);
    end Reset_RPM_Limiter;
 
+   procedure Reset_Iterm is
+   begin
+      Adaflight.PID_Controller.Reset_Iterm (Ctl);
+   end Reset_Iterm;
+
+   procedure Reset_TPA_Speed is
+   begin
+      Adaflight.PID_Controller.Reset_TPA_Speed (Ctl);
+   end Reset_TPA_Speed;
+
    function Throttle return Float is (Mix.Throttle);
 
    function Throttle_Step_Changed return Boolean is (Step_Changed);
 
    function Throttle_Step return Float is
-     (Float (Integer'Max (0, Last_Step)) / Float (Adaflight.Mixer.Dyn_LPF_Throttle_Steps));
+     (Float (Integer'Max (0, Mix.Dyn_LPF_Previous_Step)) / Float (Adaflight.Mixer.Dyn_LPF_Throttle_Steps));
 
    function Motors return Adaflight.Mixer.Motor_Outputs is (Mix.Motors);
 

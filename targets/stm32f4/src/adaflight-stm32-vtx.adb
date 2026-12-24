@@ -156,6 +156,10 @@ package body Adaflight.STM32.VTX is
    function Holds (N : USART.Number) return Boolean is
      (Open and then V.Kind /= Core.MSP_Device and then N = Which);
 
+   function Port_Function return Interfaces.Unsigned_32 is
+     (if V.Kind = Core.Tramp_Device then Adaflight.Serial_Feature_Map.Function_Tramp
+      else Adaflight.Serial_Feature_Map.Function_SmartAudio);
+
    procedure Run
      (C                    : in out Adaflight.Config_Groups.Configuration;
       Now_Ms               : Interfaces.Unsigned_32;
@@ -265,6 +269,20 @@ package body Adaflight.STM32.VTX is
       Core.Update_Activated_Channel (V, S, Conds, Aux, Armed);
       Store (C, S);
    end Switches;
+
+   procedure Step
+     (C : in out Adaflight.Config_Groups.Configuration; Command : Adaflight.Arming.VTX_Command; Armed : Boolean)
+   is
+      S : Core.Settings := Adaflight.Config_Runtime.VTX_Settings_Of (C.Vtx_Settings_Config);
+   begin
+      case Command is
+         when Adaflight.Arming.VTX_Band_Up => Core.Increment_Band (V, S, T, Armed);
+         when Adaflight.Arming.VTX_Band_Down => Core.Decrement_Band (V, S, T, Armed);
+         when Adaflight.Arming.VTX_Channel_Up => Core.Increment_Channel (V, S, T, Armed);
+         when Adaflight.Arming.VTX_Channel_Down => Core.Decrement_Channel (V, S, T, Armed);
+      end case;
+      Store (C, S);
+   end Step;
 
    procedure Set_Pit_Mode (Value : Interfaces.Unsigned_8) is
    begin
