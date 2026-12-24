@@ -1,7 +1,6 @@
 with Adaflight.DShot_Bitbang;
 with Adaflight.DShot_Debug;
 with Adaflight.STM32.Debug_Values;
-with Adaflight.STM32.Limits;
 with Adaflight.DShot_Command.Blocking_Run;
 with Adaflight.Maths;
 with Adaflight.MSP_Motor_In;
@@ -17,8 +16,8 @@ package body Adaflight.STM32.DShot_Output is
    Enable_Ms : Interfaces.Unsigned_32 := 0;
    --  Each motor's last value, the stop when it idles, and its telemetry
    --  request for the next frame.
-   Last      : array (Motor_Index) of Interfaces.Unsigned_16 := (others => 0);
-   Requests  : array (Motor_Index) of Boolean := (others => False);
+   Last      : Adaflight.STM32.Motors.Frame_Values := (others => 0);
+   Requests  : Adaflight.STM32.Motors.Frame_Requests := (others => False);
    --  The motors' telemetry, its read counts and their reply quality, and
    --  for the bit-banged driver the ports' aborted waits and the sample
    --  decoder's memory.
@@ -75,22 +74,18 @@ package body Adaflight.STM32.DShot_Output is
       Adaflight.DShot_Command.Streaming_Enabled (Queue, Facts, Enabled);
    end Streaming_Enabled;
 
-   --  A motor's value as the timer layer writes it: the current command in
-   --  its place while one is processing, with a telemetry request when it is
-   --  not the stop, then the value kept as the motor's idle state and the
-   --  request taken by the frame.
-   procedure Write_Int (Q : Adaflight.DShot_Command.Queue; Index : Motor_Index; Value : Interfaces.Unsigned_16) is
-      V : Interfaces.Unsigned_16 := Value;
-      R : Boolean := Requests (Index);
+   --  An enabled motor's value for its next frame: the current command in its
+   --  place while one is processing, with a telemetry request when it is not
+   --  the stop.
+   procedure Set_Value (Q : Adaflight.DShot_Command.Queue; Index : Motor_Index; Value : Interfaces.Unsigned_16)
+     with Inline
+   is
    begin
-      if not Adaflight.STM32.Motors.Motor_Enabled (Index) then
-         return;
+      if Adaflight.STM32.Motors.Motor_Enabled (Index) then
+         Last (Index) := Value;
+         Command_Value (Q, Index, Last (Index), Requests (Index));
       end if;
-      Command_Value (Q, Index, V, R);
-      Last (Index) := V;
-      Requests (Index) := False;
-      Adaflight.STM32.Motors.Send_Frame (Index, V, R);
-   end Write_Int;
+   end Set_Value;
 
    --  The end of a motor update: with commands queued, the queue's output
    --  gate decides whether the transfers start.
@@ -127,8 +122,10 @@ package body Adaflight.STM32.DShot_Output is
       end loop;
       Adaflight.STM32.Motors.Read_Replies
         (Telemetry_State, Read_Counts, Quality, Decoder, Port_Inputs, Commands, Adaflight.STM32.Time.Micros, Now_Ms);
-      Adaflight.DShot_Debug.Record_Decode (Adaflight.STM32.Debug_Values.State, Decoder);
-      Adaflight.DShot_Debug.Record_Read (Adaflight.STM32.Debug_Values.State, Read_Counts);
+      if Adaflight.STM32.Debug_Values.Recording then
+         Adaflight.DShot_Debug.Record_Decode (Adaflight.STM32.Debug_Values.State, Decoder);
+         Adaflight.DShot_Debug.Record_Read (Adaflight.STM32.Debug_Values.State, Read_Counts);
+      end if;
    end Read_Ports;
 
    procedure Read_Captures (Done : out Boolean) is
@@ -162,7 +159,9 @@ package body Adaflight.STM32.DShot_Output is
    begin
       if Adaflight.STM32.Motors.Telemetry_On then
          Adaflight.DShot.Update (Telemetry_State);
-         Adaflight.DShot_Debug.Record_Update (Adaflight.STM32.Debug_Values.State, Telemetry_State);
+         if Adaflight.STM32.Debug_Values.Recording then
+            Adaflight.DShot_Debug.Record_Update (Adaflight.STM32.Debug_Values.State, Telemetry_State);
+         end if;
       end if;
    end Update_Telemetry;
 
@@ -220,7 +219,9 @@ package body Adaflight.STM32.DShot_Output is
    is
       pragma Unreferenced (T);
    begin
-      Write_Int (Q, Index, Value);
+      Set_Value (Q, Index, Value);
+      Adaflight.STM32.Motors.Load_Frames (Last, Requests, First => Index, Count => 1);
+      Requests (Index) := False;
    end Table_Write;
 
    procedure Table_Complete (T : in out Table; Q : in out Adaflight.DShot_Command.Queue) is
@@ -283,12 +284,10 @@ package body Adaflight.STM32.DShot_Output is
          Read_Telemetry (Done);
       end if;
       for M in 0 .. Driven - 1 loop
-         declare
-            Clamped : constant Float := Adaflight.STM32.Limits.Within (Float (Values (M)), 0.0, 2_047.0);
-         begin
-            Write_Int (Queue, M, Interfaces.Unsigned_16 (Adaflight.Maths.Round_Half_Even (Clamped)));
-         end;
+         Set_Value (Queue, M, Interfaces.Unsigned_16 (Adaflight.Maths.Round_Half_Even (Values (M))));
       end loop;
+      Adaflight.STM32.Motors.Load_Frames (Last, Requests, First => 0, Count => Driven);
+      Requests := (others => False);
       if Adaflight.STM32.Motors.Bitbang_On then
          Adaflight.STM32.Motors.Telemetry_Wait (Port_Inputs);
          Complete (Queue);

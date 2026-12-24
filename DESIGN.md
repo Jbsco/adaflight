@@ -18746,6 +18746,30 @@ With MSP processing and flight task steps changed as well, OMNIBUSF4's deepest p
 760,416 bytes on OMNIBUSF4 and from 464,090 to 462,011 on GEPRCF411. Vectors of MSP replies pass with their recorded
 values unchanged. Each stack keeps its size.
 
+## D1018. DShot frames of all motors in one pass (2026-12-24)
+
+DShot motor updates by timers and DMA ran one procedure for each motor. It wrote a frame's 18 buffer slots one by one,
+turned off its timer request, stopped its DMA stream, waited until that stream was off and started it again. After a
+finished frame that stream is off already, since its enable bit clears by itself.
+
+`Motors.Load_Frames` now writes frames of all motors in one loop, four slots for each nibble. `Motors.Start_Transfers`
+then does all register work: it turns off each timer's requests once, restarts each stream, clears each timer's
+counter and turns its requests on. `DMA.Restart` stops a stream and waits for it only where its enable bit is still
+set.
+
+A timer's period register is written again only with bidirectional DShot, where input capture changes it. Frame
+buffers are no longer written as volatile objects, so a data memory barrier stands between them and the first stream's
+start.
+
+Recorders of debug values looked for their own mode on each pass of the flight loop. With no debug mode selected, none
+of them has a value to keep. `Debug_Values.Recording` now tells whether a mode is selected, and the flight loop calls
+its recorders only then.
+
+On a Mini Magnum 2 (OMNIBUSF4, four motors at DSHOT600, PID loop at 8 kHz) a PID task's mean time goes from 52.8 to
+50.6 µs. Its motor stage, timed by cycle counter in images built with stage timers, goes from 22.9 to 21.7 µs. Under
+Renode (D1037), each gyro sample costs 4,209 instructions against 4,248. Code past sector 0 goes from 760,416 to
+760,736 bytes.
+
 ## D1027. Room for default images of STM32F722 boards (2026-12-23)
 
 Default images of some STM32F722 boards did not build. Their feature set has a barometer, a flight log on a flash

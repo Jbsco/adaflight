@@ -4,15 +4,16 @@
 --  processor's timer table. In DShot the stream of the map's DMA option
 --  writes a frame's sixteen bits and two zero slots into the channel's
 --  compare register at each compare event, twenty counts a bit at the
---  protocol's bit clock: a frame loads into its motor's buffer and arms its
---  stream, then each timer restarts and asks for the transfers. In PWM,
---  OneShot, MultiShot and brushed a write sets the compare register to the
---  motor value's pulse, and without continuous updates each timer's first
---  motor forces an overflow that starts the pulses before the registers
---  clear. The bit-banged DShot driver instead groups the motors by GPIO
---  port: a TIM8 or TIM1 channel paces each group's stream, which writes the
---  frames' set and reset words into the port, three a bit, and with
---  bidirectional DShot samples the port's input register for the replies.
+--  protocol's bit clock: an update loads its motors' frames into their
+--  buffers, then arms their streams, restarts each timer and asks for the
+--  transfers. In PWM, OneShot, MultiShot and brushed a write sets the
+--  compare register to the motor value's pulse, and without continuous
+--  updates each timer's first motor forces an overflow that starts the
+--  pulses before the registers clear. The bit-banged DShot driver instead
+--  groups the motors by GPIO port: a TIM8 or TIM1 channel paces each
+--  group's stream, which writes the frames' set and reset words into the
+--  port, three a bit, and with bidirectional DShot samples the port's
+--  input register for the replies.
 with Interfaces;
 with Adaflight.Config_Groups;
 with Adaflight.DShot;
@@ -53,9 +54,16 @@ package Adaflight.STM32.Motors is
    --  The motor count and the output device the MSP replies report.
    function Count return Natural;
    function Device return Adaflight.MSP_Motor_In.Device_Kind;
-   --  A motor's frame of a value and its telemetry request, its stream armed.
-   procedure Send_Frame (Index : Natural; Value : Interfaces.Unsigned_16; Request : Boolean);
-   --  Each timer used restarts and asks for the transfers its motors armed.
+   --  The frames of Count motors from First, each motor's value with its
+   --  telemetry request, loaded for the next transfers. A motor that is not
+   --  enabled gets none.
+   type Frame_Values is array (Adaflight.DShot.Motor_Index) of Interfaces.Unsigned_16;
+   type Frame_Requests is array (Adaflight.DShot.Motor_Index) of Boolean;
+   procedure Load_Frames
+     (Values : Frame_Values; Requests : Frame_Requests; First : Adaflight.DShot.Motor_Index;
+      Count  : Adaflight.DShot.Motor_Total);
+   --  The loaded frames' streams armed, then each timer used restarts and
+   --  asks for its motors' transfers.
    procedure Start_Transfers;
    --  An analog motor's value as its pulse, and the end of an update: without
    --  continuous updates each timer's first motor forces its overflow and
