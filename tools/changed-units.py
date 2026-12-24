@@ -116,6 +116,8 @@ while pending:
             if is_generic(instance):
                 pending.append(instance)
 
+# A unit that the pull request deletes has no file to prove.
+selected = {name for name in selected if (src / (name + ".ads")).exists() or (src / (name + ".adb")).exists()}
 
 
 def generic_of(name):
