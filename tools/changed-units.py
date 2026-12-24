@@ -1,21 +1,15 @@
 #!/usr/bin/env python3
-"""Print the core units a pull request has to prove.
-
-Those are every unit whose specification or body changed against the base, and every unit
-that depends on a changed specification by a with clause or as its child. A changed
-declaration can undo a proof in a unit that the pull request leaves alone. A generic unit
-goes through its instantiations, since GNATprove analyzes a generic only there.
-
-With --all, every unit of the core the same way, for the nightly run. With --shard k/n, the
-k-th of n groups of about equal source, counting a generic's source for its instantiation.
-With --shards, the number of groups a selection needs, six at most and each with a unit. A
-pull request gets one group for each 36th of core source in its selection, a sixth of a
-nightly group's share.
-
-A naming variant (a stem with a double underscore), which the core project takes in place of
-its default by a scenario variable, is left out. A file whose Ada text, comments and spacing
-aside, matches its fork point counts as unchanged.
-
+"""Print the core units a pull request has to prove: every unit whose specification or
+body changed against the base, and every unit that depends on a changed specification by a
+with clause or as its child, since a changed declaration can undo a proof in a unit the
+pull request leaves alone. A generic unit goes through its instantiations, since GNATprove
+analyzes a generic only there. With --all, every unit of the core the same way, for the
+nightly run; with --shard k/n, the k-th of n groups of about equal source, counting a
+generic's source for its instantiation; with --shards, the number of groups the selection
+needs for a group to cover no more source than one of the nightly run's six, each with a
+unit. A naming variant (a stem with a double underscore), which the core project takes in
+place of its default by a scenario variable, is left out. A file whose Ada text, comments
+and spacing aside, matches its fork point counts as unchanged.
 Usage: changed-units.py <base-ref> | --all [--shard k/n | --shards]."""
 import pathlib
 import re
@@ -26,8 +20,6 @@ base = sys.argv[1] if len(sys.argv) > 1 else "origin/main"
 shard = sys.argv[3] if len(sys.argv) > 3 and sys.argv[2] == "--shard" else None
 count_shards = len(sys.argv) > 2 and sys.argv[2] == "--shards"
 NIGHTLY_SHARDS = 6
-# A pull request's selection gets this many groups for each nightly group's share of source.
-GROUPS_PER_NIGHTLY_SHARE = 6
 src = pathlib.Path("core/src")
 
 
@@ -116,8 +108,6 @@ while pending:
             if is_generic(instance):
                 pending.append(instance)
 
-# A unit that the pull request deletes has no file to prove.
-selected = {name for name in selected if (src / (name + ".ads")).exists() or (src / (name + ".adb")).exists()}
 
 
 def generic_of(name):
@@ -145,8 +135,7 @@ def weight(name):
 if count_shards:
     everything = sum(f.stat().st_size for f in src.glob("*.ad[sb]") if "__" not in f.stem)
     load = sum(weight(name) for name in selected)
-    parts = NIGHTLY_SHARDS if base == "--all" else NIGHTLY_SHARDS * GROUPS_PER_NIGHTLY_SHARE
-    print(max(1, min(NIGHTLY_SHARDS, len(selected), -(-load * parts // everything))))
+    print(max(1, min(NIGHTLY_SHARDS, len(selected), -(-load * NIGHTLY_SHARDS // everything))))
     sys.exit(0)
 
 if shard:

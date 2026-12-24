@@ -95,6 +95,10 @@ package Adaflight.Dyn_Notch with SPARK_Mode, Pure is
    --  Inactive when the count is zero or the loop runs below 2 kHz.
    procedure Init (S : out State; C : Settings; Loop_Time_Us : PID_Config.Loop_Time_Us);
 
+   --  The highest center frequency starts again at each arming.
+   procedure Reset_Max_Center (S : in out State)
+     with Post => S.Max_Center = 0;
+
    --  One filtered rate joins the axis's accumulator.
    procedure Push (S : in out State; A : Axis; Sample : Signal);
 
