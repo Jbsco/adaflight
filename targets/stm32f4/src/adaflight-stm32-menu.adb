@@ -305,7 +305,6 @@ package body Adaflight.STM32.Menu is
       R.Gate_End := Asked.Gate_Ends /= Before.Gate_Ends;
       R.Elements := Asked.Element_Analyses /= Before.Element_Analyses;
       R.OSD_Profile := Asked.Profile_Changes /= Before.Profile_Changes;
-      R.OSD_Profile_Idx := Asked.Profile_Asked;
       R.PID_Profile := Asked.PID_Changes /= Before.PID_Changes;
       R.PID_Profile_Idx := Asked.PID_Asked;
       R.Rate_Profile := Asked.Rate_Changes /= Before.Rate_Changes;

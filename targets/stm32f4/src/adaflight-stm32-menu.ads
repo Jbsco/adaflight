@@ -30,10 +30,10 @@ package Adaflight.STM32.Menu is
    end record;
 
    --  The requests a pass made: the calibrations, the lap timer's gate
-   --  setting started and ended, the OSD's elements analyzed again, the OSD,
-   --  PID and rate profiles changed to the ones asked for, the PID
-   --  configuration set up again, the stored charge restored, the
-   --  configuration saved and the board reset.
+   --  setting started and ended, the OSD's elements analyzed again, its
+   --  profile changed in the configuration, the PID and rate profiles changed
+   --  to the ones asked for, the PID configuration set up again, the stored
+   --  charge restored, the configuration saved and the board reset.
    type Requests is record
       Acc_Calibration  : Boolean := False;
       Gyro_Calibration : Boolean := False;
@@ -41,7 +41,6 @@ package Adaflight.STM32.Menu is
       Gate_End         : Boolean := False;
       Elements         : Boolean := False;
       OSD_Profile      : Boolean := False;
-      OSD_Profile_Idx  : Interfaces.Unsigned_8 := 0;
       PID_Profile      : Boolean := False;
       PID_Profile_Idx  : Interfaces.Unsigned_8 := 0;
       Rate_Profile     : Boolean := False;
