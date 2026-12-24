@@ -16565,6 +16565,28 @@ procedure Vector_Check is
       Record_Int (Name & ".ops", Int (F), Integer_64 (Shown));
    end OT_Record_Ops;
 
+   --  A step with its times, from the clock's readings during the call and
+   --  after an element draw.
+   procedure OT_Step
+     (O : in out Adaflight.OSD_Task.OSD; C : in out Adaflight.OSD_Task.Context;
+      Now_Us, Clock_Us, Draw_End_Us : Interfaces.Unsigned_32; Answers : Adaflight.OSD_Task.Display_Answers;
+      Sched : in out Adaflight.Scheduler.State; Draw_List : in out Adaflight.OSD_Draw.Ops;
+      Result : in out Adaflight.OSD_Task.Ops)
+   is
+      use type Adaflight.OSD_Task.Task_State;
+      From    : constant Adaflight.OSD_Task.Task_State := O.State;
+      Element : constant Natural := O.Cycle.Active_Number;
+      Drawing : constant Boolean := From = Adaflight.OSD_Task.Draw_Element;
+      Timed   : Boolean;
+   begin
+      Adaflight.OSD_Task.Update (O, C, Now_Us, Clock_Us, Answers, Sched, Draw_List, Result, Timed);
+      if Timed then
+         Adaflight.OSD_Task.Record_Times
+           (O, From, Element, Draw_Us => Draw_End_Us - Clock_Us,
+            Step_Us => (if Drawing then Draw_End_Us else Clock_Us) - Now_Us, Sched => Sched);
+      end if;
+   end OT_Step;
+
    procedure Check_OSD_Task_Line is
       use Adaflight.OSD_Task;
       Name : constant String := Str (1);
@@ -16709,10 +16731,10 @@ procedure Vector_Check is
                Fresh_Draw : Adaflight.OSD_Draw.Ops;
             begin
                OT_Step (Twin, C, Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)),
-                       Interfaces.Unsigned_32 (Int (5)), Answers, Twin_Sched, Fresh_Draw, Fresh);
+                        Interfaces.Unsigned_32 (Int (5)), Answers, Twin_Sched, Fresh_Draw, Fresh);
             end;
             OT_Step (OT_OSD, C, Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)),
-                    Interfaces.Unsigned_32 (Int (5)), Answers, OT_Sched, D, O);
+                     Interfaces.Unsigned_32 (Int (5)), Answers, OT_Sched, D, O);
             Record_Int (Name & ".beepershown", Boolean'Pos (Fresh.Reported.Beeper_Shown),
                         Boolean'Pos (O.Reported.Beeper_Shown));
             Record_Int (Name & ".captureread", Boolean'Pos (Fresh.Reported.Capture_Read),
