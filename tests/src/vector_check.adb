@@ -4851,6 +4851,10 @@ procedure Vector_Check is
    Battery_Settings : Adaflight.Battery.Settings;
    Bat_Dbg          : Adaflight.Debug.State;
    Battery_Events   : Adaflight.Battery.Presence_Events;
+   --  The settings under each battery profile of a sequence, and the profile
+   --  in use.
+   Pack_Profiles    : array (0 .. 2) of Adaflight.Battery.Settings;
+   Pack_Profile     : Natural range 0 .. 2 := 0;
 
    procedure Check_Battery_Line is
       use Adaflight.Battery;
@@ -4882,7 +4886,26 @@ procedure Vector_Check is
             Current_Scale                  => Integer (Int (24)),
             Current_Offset                 => Integer (Int (25)),
             others                         => <>);
+         Pack_Profiles := (others => Battery_Settings);
+         Pack_Profile := 0;
          Init (Battery_State_V, Battery_Settings);
+      elsif Name = "batprofile" then
+         declare
+            P : Settings renames Pack_Profiles (Natural (Int (3)));
+         begin
+            P.Max_Cell_Voltage := Integer (Int (4));
+            P.Min_Cell_Voltage := Integer (Int (5));
+            P.Warning_Cell_Voltage := Integer (Int (6));
+            P.Full_Cell_Voltage := Integer (Int (7));
+            P.Capacity_mAh := Integer (Int (8));
+            P.Force_Cell_Count := Integer (Int (9));
+            P.Consumption_Warning_Percentage := Integer (Int (10));
+         end;
+         Battery_Settings := Pack_Profiles (Pack_Profile);
+      elsif Name = "batselect" then
+         Pack_Profile := Natural (Int (4));
+         Battery_Settings := Pack_Profiles (Pack_Profile);
+         Change_Profile (Battery_State_V, Battery_Settings);
       elsif Name = "batsaginit" then
          declare
             Profiles : Adaflight.Config_Groups.Pid_Profile_Record_List_4 :=
@@ -45680,6 +45703,8 @@ begin
    Run (Dir & "/batsag.csv", "battery");
    Run (Dir & "/batevent.csv", "battery");
    Run (Dir & "/batcont.csv", "battery");
+   Run (Dir & "/batprof.csv", "battery");
+   Run (Dir & "/batrun.csv", "battery");
    Run (Dir & "/cellprof.csv", "cellprof");
    Run (Dir & "/osdcanvas.csv", "osdcanvas");
    Run (Dir & "/arming.csv", "arming");

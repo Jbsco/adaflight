@@ -2821,6 +2821,113 @@ def optical_flow_velocity_checks(image, work):
     check("flow velocity reads the flow rates over the 150 cm height once armed", fused, repr(values))
 
 
+def battery_profile_checks(image, work):
+    """Battery profiles selected with a battery connected, over a configuration store of its own. An ESC sensor on UART6
+    sends 16.10 V as the battery's voltage, which reads as four cells. Profile 1 forces six cells, for which that
+    voltage is critical. Profile 2 forces five with a Li-ion pack's limits, and profile 0 detects four again. Each is
+    selected over MSP, with AUX2 and from the command line. The battery symbol on an MSP display on UART4 follows each
+    profile's limits. On an armed craft, profile 1 starts a throttle cutoff to 50 %, which profile 0 ends."""
+    store = os.path.join(work, "battery-profiles.bin")
+    proc, sock = start(image, store)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in ("feature ESC_SENSOR", "set esc_sensor_uart = UART6",
+                                                "set battery_meter = ESC", "set rx_uart = UART3",
+                                                "adjrange 0 0 1 900 2100 33 1 0 0",
+                                                "battery_profile 1", "set force_battery_cell_count = 6",
+                                                "battery_profile 2", "set force_battery_cell_count = 5",
+                                                "set vbat_min_cell_voltage = 250",
+                                                "set vbat_warning_cell_voltage = 260",
+                                                "battery_profile 0", "set vbat_cutoff_percent = 50",
+                                                "aux 0 0 0 1700 2100 0 0", "set osd_displayport_device = MSP",
+                                                "set osd_uart = UART4", "set osd_vbat_pos = 2122")]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("battery profiles 1 and 2 force six and five cells",
+          "force_battery_cell_count set to 6" in replies[6] and "force_battery_cell_count set to 5" in replies[8]
+          and "adjrange 0 0 1 900 2100 33 1 0 0" in replies[4], repr(replies))
+    check("battery profile checks have a cutoff, a Li-ion profile and the voltage on an MSP display",
+          "vbat_min_cell_voltage set to 250" in replies[9] and "vbat_cutoff_percent set to 50" in replies[12]
+          and "osd_vbat_pos set to 2122" in replies[16], repr(replies))
+    proc, sock = start(image, store)
+    esc = ESC()
+    esc.start()
+    receiver = Receiver()
+    receiver.channels[5] = 172
+    receiver.start()
+    display = None
+
+    def battery():
+        """Cell count and battery state, 0 while fine and 2 while critical, of the MSP battery reply."""
+        reply = msp(sock, 130)
+        return (reply[0], reply[8]) if reply and len(reply) >= 11 else None
+
+    def symbol():
+        """The character ahead of the voltage on the display."""
+        texts = [p[4:] for p in msp_pushes(read_all(display, 0.5), 182) if p and p[0] == 3 and b"16.1" in p]
+        return texts[-1][texts[-1].index(b"16.1") - 1] if texts and not texts[-1].startswith(b"16.1") else None
+
+    def thrust():
+        return sum(motor_values(sock)) // 4
+    order = ((1, 992, (6, 2), "(6S battery - CRITICAL)", 0x97), (2, 1811, (5, 0), "(5S battery - OK)", 0x93),
+             (0, 172, (4, 0), "(4S battery - OK)", 0x91))
+    try:
+        display = socket.create_connection(("127.0.0.1", GPS_PORT), timeout=1)
+        display.settimeout(0.3)
+        connected, found = until(battery, lambda b: b == (4, 0), wait=20.0)
+        written, drawn, switched, typed = [], [], [], []
+        for profile, _, want, _, code in order:
+            msp(sock, 210, bytes([64 + profile]))
+            written.append(until(battery, lambda b: b == want, wait=5.0))
+            drawn.append(until(symbol, lambda s: s == code, wait=5.0))
+        for _, channel, want, _, _ in order:
+            receiver.channels[5] = channel
+            switched.append(until(battery, lambda b: b == want, wait=5.0))
+        arming_free(sock)
+        receiver.channels[4] = 1811
+        time.sleep(1.0)
+        armed, status = arm_flag(sock)
+        receiver.channels[2] = 992
+        time.sleep(1.0)
+        full = thrust()
+        receiver.channels[5] = 992
+        limited, low = until(thrust, lambda t: t < full - 60, wait=15.0)
+        receiver.channels[5] = 172
+        time.sleep(0.6)
+        climbing = thrust()
+        free, back = until(thrust, lambda t: t >= full - 5, wait=20.0)
+        receiver.channels[2], receiver.channels[4] = 172, 172
+        time.sleep(1.0)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        for profile, _, _, want, _ in order:
+            cli(sock, f"battery_profile {profile}")
+            typed.append(until(lambda: cli(sock, "status", 1.5), lambda text: want in text, wait=8.0))
+    finally:
+        receiver.stop.set()
+        esc.stop.set()
+        stop(proc)
+        sock.close()
+        if display is not None:
+            display.close()
+    check("battery of 16.10 V reads as four cells", connected, repr(found))
+    check("battery profile selected over MSP changes cells and state", all(ok for ok, _ in written), repr(written))
+    check("battery symbol follows the selected profile's cell limits", all(ok for ok, _ in drawn), repr(drawn))
+    check("battery profile selected with a switch changes cells and state", all(ok for ok, _ in switched),
+          repr(switched))
+    check("battery profile that makes the battery critical in flight limits throttle", armed and limited,
+          repr((armed, status, full, low)))
+    check("battery profile that fits again brings throttle back step by step",
+          limited and free and climbing < full - 30, repr((full, low, climbing, back)))
+    check("battery profile selected from the command line changes cells and state", all(ok for ok, _ in typed),
+          repr(typed))
+
+
 def rangefinder_altitude_checks(image, work):
     """Rangefinder altitude in the position estimate, over a configuration store of its own: a TFmini on UART4 as
     the only altitude source with the altitude debug values reads 150 cm, then 250 cm. The relative rangefinder
@@ -7422,6 +7529,7 @@ class Checks:
         saved_settings_checks(image, work)
         rangefinder_altitude_checks(image, work)
         optical_flow_velocity_checks(image, work)
+        battery_profile_checks(image, work)
         sim_servo_checks(image, work)
         filter_order_checks(image, work)
         status_request_checks(image, work)

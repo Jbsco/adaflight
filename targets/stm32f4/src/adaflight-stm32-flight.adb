@@ -546,6 +546,7 @@ package body Adaflight.STM32.Flight is
    procedure Sync_Reasons;
    procedure Report_Battery;
    procedure Reload_Loop_Settings (Changed : Adaflight.STM32.Control.Loop_Parts) with No_Inline;
+   procedure Change_Battery_Profile;
    function Flight_Channels return Adaflight.RC_Command.Channel_Values;
    function Pos_Hold_Failure return Boolean;
    function Pos_Hold_Ready return Boolean;
@@ -1401,7 +1402,8 @@ package body Adaflight.STM32.Flight is
 
    --  The RC commands, the controller and the mixer take their settings from
    --  the configuration. Disarmed, every part starts over with them. Armed,
-   --  only the parts that a change names do.
+   --  only the parts that a change names do. The OSD takes the values that it
+   --  shows of the selected profiles.
    procedure Reload_Loop_Settings (Changed : Adaflight.STM32.Control.Loop_Parts) is
       Again : constant Adaflight.STM32.Control.Loop_Parts :=
         (if Adaflight.STM32.Pilot.Armed then Changed else Adaflight.STM32.Control.Every_Part);
@@ -1415,6 +1417,7 @@ package body Adaflight.STM32.Flight is
          Natural (Float'Truncation
            (Adaflight.STM32.Limits.Within (Adaflight.STM32.Pilot.Max_Rate (Adaflight.Axes.Yaw), 0.0, 10_000.0))));
       Adaflight.STM32.Control.Reload (Config, Runtime_Features, Again, Unsigned_16 (Bat.Voltage.Display_Filtered));
+      Adaflight.STM32.OSD.Take_Profiles (Config);
    end Reload_Loop_Settings;
 
    --  The scheduler with the tasks the image serves: the system load, the
@@ -1758,6 +1761,9 @@ package body Adaflight.STM32.Flight is
       end if;
       if Effects.Tuning.Gyro_Filters then
          Reload_Gyro_Filters;
+      end if;
+      if Effects.Profile.Battery_Profile then
+         Change_Battery_Profile;
       end if;
       if Effects.Control.Erase_Flash then
          Adaflight.STM32.Blackbox.Erase_All (Config, Loop_Time_Us);
@@ -2260,6 +2266,9 @@ package body Adaflight.STM32.Flight is
       if Changes.PID_Profile or else Changes.Rate_Profile then
          Reload_Loop_Settings ((RC_Commands => True, others => Changes.PID_Profile));
       end if;
+      if Changes.Battery_Profile then
+         Change_Battery_Profile;
+      end if;
       if Changes.Motor then
          if Changes.Every_Motor then
             Adaflight.STM32.Control.Set_Disarmed_All (Changes.Motor_Value);
@@ -2570,6 +2579,15 @@ package body Adaflight.STM32.Flight is
          Config.Voltage_Sensor_Adc_Config (0), Config.Current_Sensor_Adc_Config,
          Config.Current_Sensor_Virtual_Config, Config.Esc_Sensor_Config,
          Adaflight.Config_Runtime.Sag_Compensation_Of (Config.Pid_Profiles, Config.Mixer_Config)));
+
+   --  A selected battery profile takes effect on a connected battery, and on
+   --  the sag compensation and the OSD.
+   procedure Change_Battery_Profile is
+   begin
+      Bat_Settings := Battery_Settings;
+      Adaflight.Battery.Change_Profile (Bat, Bat_Settings);
+      Reload_Loop_Settings ((others => False));
+   end Change_Battery_Profile;
 
    --  The pin of a tag as the configuration stores it: the port from one in
    --  the high nibble and the pin number in the low one.
@@ -3775,7 +3793,7 @@ package body Adaflight.STM32.Flight is
              Chirp_Series => Result.PID_Reinit, others => False));
       end if;
       if Result.Battery_Reinit then
-         Bat_Settings := Battery_Settings;
+         Change_Battery_Profile;
       end if;
       if Result.Beep_Requests > 0 then
          Confirmation_Beeps (Result.Beeps);
@@ -3893,7 +3911,7 @@ package body Adaflight.STM32.Flight is
             Adaflight.STM32.Pilot.Update_Pass
               (Sense (Channels), Channels,
                (Box_3D => Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Three_D),
-                LVC_Enabled => Bat.LVC_Enabled, LVC_Percentage => Bat.LVC_Percentage,
+                LVC_Enabled => Bat.LVC_Percentage < 100, LVC_Percentage => Bat.LVC_Percentage,
                 Failsafe_Active => Adaflight.STM32.Radio.Failsafe_Active),
                Att_State, Before, Asked);
             --  The first LED with the arming status: on while armed, and

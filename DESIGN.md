@@ -19010,6 +19010,43 @@ A link that lacks main RAM gives no flash figure.
 We built one board of each set of drivers that STM32F722 boards have, and each image fits. CI builds
 HOBBYWING_XROTORF7CONV, which has least room of them, and MATEKF722SE, whose set has no flight log.
 
+## D1028. Battery profile change with a battery connected (2026-12-24)
+
+A battery profile contains a pack's cell voltages, its capacity and, where set, a forced cell count.
+`Adaflight.Battery` computed cell count, warning voltage and critical voltage when it detected a battery and never
+again. A profile selected later brought its settings, and those three stayed as they were until the battery was
+connected again. With a six cell LiPo profile of 3.3 V per cell selected after a Li-ion one of 2.8 V, a critical alarm
+came at 16.8 V, not at 19.8 V.
+
+`Battery.Change_Profile` now gives a connected battery what it would have had under the selected profile from its
+connection on. Its cell count is that profile's forced one, or the one detected from the voltage at that connection.
+Warning and critical voltages follow the count.
+
+Betaflight detects cells from the present voltage, and only in a good voltage state after a forced count (F391). A
+profile that forces six cells makes a four cell battery critical. Six cells then stay under a detecting profile, alarm
+included, until the battery is connected again.
+
+A profile that does not fit can make a good battery read as critical. With `vbat_cutoff_percent` below 100 that state
+starts a throttle limit, and Betaflight ends it only at a restart (F388). Here it ends with a new battery, or with a
+profile whose warning voltage this battery is above. Its limit then goes back up by one percent at each battery update,
+five a second, so that thrust does not jump. Where the battery is low under the new profile as well, the limit stays.
+
+Three other things follow a selection:
+
+- Sag compensation takes its range from the new warning voltage. Betaflight waits for a PID profile change or an
+  advanced PID write (F389).
+- OSD battery symbol and specification page take the new cell limits.
+- Consumption state is OK under a profile without a capacity. Betaflight keeps its last alarm there (F390).
+
+Without a battery nothing else happens, since a connection does the same work. Voltage, current and drawn capacity go
+on through a change.
+
+A selection over MSP, with a switch or from the command line has these effects. Vectors change three profiles in the
+middle of a sequence, with forced and detected counts, a cutoff that starts and ends, and capacities used up. In the
+host image, an ESC sensor sends 16.10 V. Three profiles read that as six critical cells, five good Li-ion cells and four
+good ones, in each of those ways, and the battery symbol follows. An armed craft loses throttle under the first of them
+and gets it back under the last.
+
 ## D1031. Host clock through paired simulator packets (2026-12-23)
 
 Host image time follows a linked simulator's rate, which is one packet's timestamp step over real time since its
@@ -19028,6 +19065,51 @@ image time waits for that packet at real time's rate.
 Betaflight's SITL applies a measured rate until its next packet too, so this is a divergence with an upstream note.
 Host smoke sends an image one pair of packets 0.3 ms apart and compares its uptime with real time, then sends one pair
 every 60 ms. With that feed, uptime grew by 173 s in 6.2 s before this change and grows by 6 s with it.
+
+## D1032. Cell count of a battery connected to a running board (2026-12-24)
+
+`Adaflight.Battery` counts cells once a battery's voltage is stable: ten of the last twelve 100 ms periods had no
+change above 0.1 V. A board that has run on USB power has twelve such periods at 0 V. When a battery is then
+connected, the display filter climbs from zero through a single cell's range of 3.0 to 4.3 V, often before a third
+period has seen a change. A presence check in that time took a whole pack for one cell. Its warning and critical
+voltages were then those of one cell, so no alarm came in flight.
+
+A divider that reads a USB supply as 3.0 to 4.3 V led to the same count. The board counted one cell before the battery
+came, and that count stayed unless a presence check met the voltage between 4.3 and 6.0 V. A pulled battery kept its
+count on such a board, since USB power still read as a battery, and the next pack got that count too.
+
+Betaflight has these faults (F393). Its battery code, compiled for a workstation, connected packs to a running board at
+every step between its voltage task and its presence check. With default settings it gave these shares of connections
+a wrong count, always one cell but for some of the six cell packs, which counted two:
+
+| Pack | 0 V before, 3 s | 3.5 V before, 10 s |
+| --- | --- | --- |
+| 1 cell, 3.1 to 4.2 V | none | none |
+| 2 cells, 7.4 and 8.4 V | none | 68 and 60 % |
+| 3 cells, 11.1 and 12.6 V | 12 and 20 % | 42 and 52 % |
+| 4 cells, 14.8 and 16.8 V | 24 and 28 % | 50 and 60 % |
+| 6 cells, 22.2 and 25.2 V | 32 and 30 % | 80 and 80 % |
+
+A voltage from ESC telemetry begins after a board's start as well. In host smoke, a pack of four cells on that
+telemetry was counted as one in three of six runs. D909 met this count too and laid it to a paused host image.
+
+Three rules replace that, and a forced count stays:
+
+- Stable periods count from when a rising voltage enters the range of one cell or of several, as they do from a
+  board's start. A falling voltage starts none again, so a pulled battery is noticed as early as before.
+- One counted cell is counted again at a stable voltage of several cells, which is above 6.0 V.
+- Several counted cells are counted again at one cell's voltage, after twelve periods without a change.
+
+The same connections then give no wrong count, nor do display filter periods from 0.1 to 3 s after 0, 3.5 and 4.2 V. A
+pack of six cells that takes the place of one with four after five seconds counts as six at each of these voltages.
+After three seconds it still gets the old count, as in Betaflight.
+
+Packs well above 3.0 or 6.0 V are counted as early as before, others up to one second later. With a display filter much
+shorter than its default of 3 s, a battery is now counted after one second and not within the first check.
+
+Vectors connect packs of four and six cells to a board that has run for three seconds, at ten steps between two
+presence checks. Others connect four cells after 3.5 V from USB, with display filter periods of 3 and 0.5 s, and swap
+them for six cells.
 
 ## D1035. RPM filter motors of custom mixes (2026-12-23)
 

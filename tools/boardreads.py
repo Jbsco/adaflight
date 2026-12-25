@@ -51,7 +51,6 @@ OPEN = {
     "Effects.OSD.Reboot": FOLDED,
     "Effects.Profile.PID_Profile": FOLDED,
     "Effects.Profile.Rate_Profile": FOLDED,
-    "Effects.Profile.Battery_Profile": "the battery task reads its profile from the configuration at every pass",
     "Effects.VTX.VTX_Ready": FOLDED,
     "Effects.Board.Save": FOLDED,
     "Effects.Board.Reboot": FOLDED,
