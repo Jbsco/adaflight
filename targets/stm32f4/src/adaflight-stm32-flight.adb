@@ -4332,11 +4332,17 @@ package body Adaflight.STM32.Flight is
       procedure Read_VTX (P : out Render.VTX_Inputs)
         with No_Inline;
       procedure Read_VTX (P : out Render.VTX_Inputs) is
+         Stored : Adaflight.Config_Groups.Vtx_Settings_Config_Record renames Config.Vtx_Settings_Config;
          Present, Status_OK, Power_OK : Boolean;
          Status, Power                : Unsigned_8;
       begin
          Adaflight.STM32.VTX.OSD_Readings (Present, Status_OK, Status, Power_OK, Power);
          P := (Table               => Adaflight.STM32.VTX.Table,
+               Band                => Stored.Band,
+               Channel             => Stored.Channel,
+               Frequency           => Stored.Freq,
+               Power               => Stored.Power,
+               Low_Power_Disarm    => Stored.Low_Power_Disarm,
                Present             => Present,
                Status_OK           => Status_OK,
                Status              => Status,

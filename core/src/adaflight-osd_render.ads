@@ -135,11 +135,6 @@ package Adaflight.OSD_Render with SPARK_Mode is
       RC_Channels          : RC_Channel_Settings := (others => -1);
       Camera_Frame_Width   : Unsigned_8 := 24;
       Camera_Frame_Height  : Unsigned_8 := 11;
-      VTX_Band             : Unsigned_8 := 0;
-      VTX_Channel          : Unsigned_8 := 0;
-      VTX_Frequency        : Unsigned_16 := 0;
-      VTX_Power            : Unsigned_8 := 0;
-      VTX_Low_Power_Disarm : Unsigned_8 := 0;
       Nav_Map              : Adaflight.OSD_Nav_Map.Settings;
    end record;
 
@@ -332,9 +327,14 @@ package Adaflight.OSD_Render with SPARK_Mode is
       Zone     : Adaflight.RTC.Settings;
    end record;
 
-   --  Video transmitter and its table.
+   --  Video transmitter, its table and its stored settings.
    type VTX_Inputs is record
       Table               : Adaflight.VTX_Table.Table;
+      Band                : Unsigned_8 := 0;
+      Channel             : Unsigned_8 := 0;
+      Frequency           : Unsigned_16 := 0;
+      Power               : Unsigned_8 := 0;
+      Low_Power_Disarm    : Unsigned_8 := 0;
       Present             : Boolean := False;
       Status_OK           : Boolean := False;
       Status              : Unsigned_8 := 0;

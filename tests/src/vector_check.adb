@@ -16215,11 +16215,11 @@ procedure Vector_Check is
             end loop;
             C.Camera_Frame_Width := Interfaces.Unsigned_8 (Int (16));
             C.Camera_Frame_Height := Interfaces.Unsigned_8 (Int (17));
-            C.VTX_Band := Interfaces.Unsigned_8 (Int (18));
-            C.VTX_Channel := Interfaces.Unsigned_8 (Int (19));
-            C.VTX_Frequency := Interfaces.Unsigned_16 (Int (20));
-            C.VTX_Power := Interfaces.Unsigned_8 (Int (21));
-            C.VTX_Low_Power_Disarm := Interfaces.Unsigned_8 (Int (22));
+            Inp.VTX.Band := Interfaces.Unsigned_8 (Int (18));
+            Inp.VTX.Channel := Interfaces.Unsigned_8 (Int (19));
+            Inp.VTX.Frequency := Interfaces.Unsigned_16 (Int (20));
+            Inp.VTX.Power := Interfaces.Unsigned_8 (Int (21));
+            Inp.VTX.Low_Power_Disarm := Interfaces.Unsigned_8 (Int (22));
             Inp.Attitude.Roll := Interfaces.Integer_16 (Int (23));
             Inp.Attitude.Pitch := Interfaces.Integer_16 (Int (24));
             Inp.Attitude.Yaw := Interfaces.Integer_16 (Int (25));
@@ -34079,7 +34079,7 @@ procedure Vector_Check is
          PG : constant Adaflight.OSD_Page.Settings :=
            Adaflight.Config_Runtime.OSD_Page_Settings_Of (C.Osd_Config, True);
          RN : constant Adaflight.OSD_Render.Settings :=
-           Adaflight.Config_Runtime.OSD_Render_Settings_Of (C.Osd_Config, C.Vtx_Settings_Config, C.Osd_Nav_Map_Config);
+           Adaflight.Config_Runtime.OSD_Render_Settings_Of (C.Osd_Config, C.Osd_Nav_Map_Config);
          SP : constant Adaflight.OSD_Spec.Settings :=
            Adaflight.Config_Runtime.OSD_Spec_Settings_Of
              (C.Mixer_Config, C.Motor_Config, C.Control_Rate_Profiles (Natural (C.System_Config.Active_Rate_Profile)),
