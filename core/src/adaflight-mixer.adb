@@ -810,7 +810,8 @@ package body Adaflight.Mixer with SPARK_Mode is
             end if;
          else
             declare
-               Sign : constant Float range -1.0 .. 1.0 := Float (S.Mix_Sign);
+               Sign   : constant Float range -1.0 .. 1.0 := Float (S.Mix_Sign);
+               Shapes : constant Boolean := R.Thrust_Linearization /= 0.0;
             begin
                for M in 0 .. C.Count - 1 loop
                   pragma Loop_Invariant
@@ -820,7 +821,8 @@ package body Adaflight.Mixer with SPARK_Mode is
                   declare
                      Command : constant PID_Controller.Motor_Command :=
                        Sign * S.Mix (M) + Throttle * Active (M).Throttle;
-                     Shaped  : constant Float := PID_Controller.Apply_Thrust_Linearization (R, Command);
+                     Shaped  : constant Float :=
+                       (if Shapes then PID_Controller.Apply_Thrust_Linearization (R, Command) else Command);
                      Output  : constant Float := Output_Min + Output_Range * Shaped;
                   begin
                      if Inp.Failsafe then
