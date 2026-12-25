@@ -90,6 +90,7 @@ with Adaflight.VTX_MSP;
 with Adaflight.Wing_Launch;
 with Adaflight.MSP_Processor;
 with Adaflight.PID_Config;
+with Adaflight.PID_Debug;
 with Adaflight.PID_Profile;
 with Adaflight.Rates;
 with Adaflight.Pins;
@@ -1405,6 +1406,8 @@ package body Adaflight.STM32.Flight is
       end if;
       Adaflight.Gyro_Filters.Init (Gyro_State, Gyro_Settings);
       Adaflight.Debug.Select_Mode (Adaflight.STM32.Debug_Values.State, Config.System_Config.Debug_Mode);
+      Adaflight.STM32.Control.Next.Recording :=
+        Adaflight.PID_Debug.Shows_Controller (Adaflight.Debug.Selected_Mode (Adaflight.STM32.Debug_Values.State));
       Adaflight.STM32.Debug_Values.Axis := Gyro_Settings.Debug_Axis;
       if Gyro_Report.Acc_Sample_Rate_Hz in 1 .. 10_000 then
          Acc_Hz := Gyro_Report.Acc_Sample_Rate_Hz;
