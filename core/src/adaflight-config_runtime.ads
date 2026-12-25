@@ -1128,7 +1128,7 @@ private
       Aux_Symbol           => O.Aux_Symbol,
       Link_Quality_Alarm   => O.Link_Quality_Alarm,
       Show_PDOP            => O.Gps_Sats_Show_Pdop /= 0,
-      OSD_Profile_Index    => Held (Integer (O.Osd_Profile_Index), 1, 3),
+      OSD_Profile_Index    => 1,
       OSD_Profile_Names    => Names_Of (O.Profile),
       Framerate_Hz         => Unsigned_16 (Held (Integer (O.Framerate_Hz), 1, 60)),
       AH_Max_Pitch         => O.Ah_Max_Pitch,
