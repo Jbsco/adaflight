@@ -20003,3 +20003,52 @@ Each of these three layers now paints LEDs of its own function alone. This repla
 LED strip vectors were recorded from the reference with that change. Sequence 16 is new. Its satellite bar has more LEDs
 than satellites in most steps, with LEDs of a battery bar between them. OMNIBUSF4's image grows from 763,676 to 763,796
 bytes. No board with LEDs has run this.
+
+## D1066. LED strip task in short steps (2026-12-25)
+
+An LED strip update ran in one call of its task (D70). That call read every stored strip setting and each input, painted
+all layers and converted every LED. Its driver then filled a whole transfer buffer. Every other task waited for that
+call.
+
+The task now takes an update in steps. One step paints an LED of the fixed layers, paints a timer layer or converts an
+LED for the driver. A run takes steps for 10 µs and comes back 10 µs later, until the update's colors are sent. The next
+look for a due layer comes one period after the update's start.
+
+Inputs are read once, when an update starts, so all its LEDs show the same moment. Settings are read in place from the
+stored LED strip and status mode groups, with a bound at each use. This replaces `LED_Strip_Settings_Of` (D187) and
+D511's read of all settings in each call.
+
+Two cases change on the strip:
+
+- After a change of the layout every LED is converted again. An LED taken out of the layout therefore goes dark. It had
+  kept its last color.
+- LED low turns a strip off at any step of an update, and every LED is then converted from the first one on. The
+  reference goes on from the LED that this update had reached. LEDs before that one stay lit there (F405).
+
+While it waits, the reference looks for a due layer 500 times a second. This task keeps its 60 looks, so a new color can
+show up to 17 ms late.
+
+Measured under Renode on OMNIBUSF4 with 16 LEDs in the default layout and a driver that is always ready, in instructions
+per run of the task:
+
+| Run | Before | After |
+| --- | --- | --- |
+| Longest | 14,221 | 1,175 |
+| No layer due | 2,925 | 154 |
+| Sum over 0.32 s | 93,623 | 55,060 |
+
+LED strip vectors run through the same steps. The vector checker also cuts updates off at varied steps, by LED low or by
+a layout without its last LED, and finds no LED still lit that should be dark. A host image check darkens a strip with
+LED low, lights it again and takes an LED out of its layout. OMNIBUSF4's image shrinks from 763,796 to 763,456 bytes.
+
+D1064's image and one with D1065 and this change ran by turns on a Mini Magnum 2 (OMNIBUSF4), three rounds each, with an
+8 kHz PID loop and no receiver:
+
+| Measured | Before | After |
+| --- | --- | --- |
+| LED strip task per run | 55.0 to 55.7 µs | 5.5 µs |
+| Late runs of that task | 69 to 71 % | 1 % |
+| Late runs of all tasks but the gyro loop's | 1.4 % | 0.94 to 0.96 % |
+
+Above 1 %, the CPU load flag keeps a craft from arming. It was set in all three rounds before this change and in one of
+three after it. No board with LEDs has run this.
