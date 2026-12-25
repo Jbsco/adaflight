@@ -144,4 +144,8 @@ package Adaflight.GHST with SPARK_Mode is
    function Read_Raw (S : State; Ch : Channel) return Float is
      (if Ch < 4 then 0.25 * Float (S.Data (Ch)) + 988.0 else Float (S.Data (Ch)) + 988.0);
 
+   --  Every channel's raw value up to the range's end, zero for those that a
+   --  frame lacks.
+   procedure Read_Raw_Values (S : State; Raw : out Receiver.Raw_Values);
+
 end Adaflight.GHST;

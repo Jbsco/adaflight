@@ -46,4 +46,8 @@ package Adaflight.SUMH with SPARK_Mode is
    function Read_Raw (S : State; Ch : Natural) return Float is
      (if Ch >= Channel_Count then 0.0 else Float (S.Data (Ch)));
 
+   --  Every channel's raw value up to the range's end, zero for those that a
+   --  frame lacks.
+   procedure Read_Raw_Values (S : State; Raw : out Receiver.Raw_Values);
+
 end Adaflight.SUMH;

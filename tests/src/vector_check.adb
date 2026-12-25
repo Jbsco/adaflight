@@ -3921,6 +3921,18 @@ procedure Vector_Check is
       end if;
       return Float (Int (I));
    end Raw_Field;
+
+   --  The raw channels that a protocol's last read gave.
+   Raw_Read : Adaflight.Receiver.Raw_Values := (others => 1.0);
+
+   --  Channels that a protocol's frames lack read zero.
+   procedure Check_Lacking (Name : String; Count : Natural) is
+   begin
+      for Ch in Count .. Raw_Read'Last loop
+         Record_Int (Name & ".raw_lacking", 0, Boolean'Pos (Raw_Read (Ch) /= 0.0));
+      end loop;
+   end Check_Lacking;
+
    --  The frame the driver holds until a frame check that is not skipped
    --  for a running task consumes it.
    Rx_Frame    : Adaflight.Receiver.Frame_Report;
@@ -4130,9 +4142,7 @@ procedure Vector_Check is
                      Set_Frame_Channels (Rx_State, Rx_Settings, Adaflight.UDP_Receiver.Count (Rx_Udp));
                   end if;
                end if;
-               for Ch in Channel loop
-                  Rx_Raw (Ch) := Adaflight.UDP_Receiver.Read_Raw (Rx_Udp, Ch);
-               end loop;
+               Adaflight.UDP_Receiver.Read_Raw_Values (Rx_Udp, Rx_Raw);
             end if;
             Rx_Frame.PWM_Received := Rx_PWM_Level;
             Frame_Check (Rx_State, Rx_Settings, Now_Us, Delta_Us, Task_In_Progress, Rx_Frame, Rx_Override);
@@ -4254,9 +4264,10 @@ procedure Vector_Check is
             Expect_Next ("start_at", Integer_64 (SBUS_State.Frame.Start_At_Us));
             K := K + 1;
             Expect_Next ("frame_time", Integer_64 (SBUS_State.Last_Frame_Time_Us));
+            Read_Raw_Values (SBUS_State, Raw_Read);
             for Ch in Channel loop
                Expect_Next ("data", Integer_64 (SBUS_State.Data (Ch)));
-               Record_Result (Name & ".raw", Bits (K), To_Bits (Read_Raw (SBUS_State, Ch)));
+               Record_Result (Name & ".raw", Bits (K), To_Bits (Raw_Read (Ch)));
                K := K + 1;
             end loop;
             Check_Fields;
@@ -6263,9 +6274,11 @@ procedure Vector_Check is
             Expect_Next ("rf_mode", Integer_64 (CRSF_Rx.RF_Mode));
             Expect_Next ("uplink_power", Integer_64 (CRSF_Rx.Uplink_Power_mW));
             Expect_Next ("antenna", Integer_64 (CRSF_Rx.Active_Antenna));
+            Read_Raw_Values (CRSF_State, Raw_Read);
+            Check_Lacking (Name, Channel'Last + 1);
             for Ch in Channel loop
                Expect_Next ("data", Integer_64 (CRSF_State.Data (Ch)));
-               Record_Result (Name & ".raw", Bits (K), To_Bits (Read_Raw (CRSF_State, Ch)));
+               Record_Result (Name & ".raw", Bits (K), To_Bits (Raw_Read (Ch)));
                K := K + 1;
             end loop;
             Expect_Next ("pings", Integer_64 (Pings));
@@ -6353,10 +6366,12 @@ procedure Vector_Check is
             end if;
             if SUMH then
                Expect_Next ("done", Boolean'Pos (SUMH_State.Done));
+               Adaflight.SUMH.Read_Raw_Values (SUMH_State, Raw_Read);
+               Check_Lacking (Name, Adaflight.SUMH.Channel_Count);
                for Ch in 0 .. Adaflight.SUMH.Channel_Count loop
                   Expect_Next ("data",
                                (if Ch < Adaflight.SUMH.Channel_Count then Integer_64 (SUMH_State.Data (Ch)) else 0));
-                  Record_Result (Name & ".raw", Bits (K), To_Bits (Adaflight.SUMH.Read_Raw (SUMH_State, Ch)));
+                  Record_Result (Name & ".raw", Bits (K), To_Bits (Raw_Read (Ch)));
                   K := K + 1;
                end loop;
             else
@@ -6364,9 +6379,10 @@ procedure Vector_Check is
                Expect_Next ("count", Integer_64 (SUMD_State.Channel_Count));
                Expect_Next ("crc", Integer_64 (SUMD_State.CRC));
                Expect_Next ("frame_time", Integer_64 (SUMD_State.Last_Frame_Us));
+               Adaflight.SUMD.Read_Raw_Values (SUMD_State, Raw_Read);
                for Ch in Adaflight.SUMD.Channel loop
                   Expect_Next ("data", Integer_64 (SUMD_State.Data (Ch)));
-                  Record_Result (Name & ".raw", Bits (K), To_Bits (Adaflight.SUMD.Read_Raw (SUMD_State, Ch)));
+                  Record_Result (Name & ".raw", Bits (K), To_Bits (Raw_Read (Ch)));
                   K := K + 1;
                end loop;
             end if;
@@ -6441,9 +6457,10 @@ procedure Vector_Check is
             Expect_Next ("done", Boolean'Pos (IBUS_State.Done));
             Expect_Next ("completed_at", Integer_64 (IBUS_State.Completed_At_Us));
             Expect_Next ("frame_time", Integer_64 (IBUS_State.Last_Frame_Time_Us));
+            Read_Raw_Values (IBUS_State, Raw_Read);
             for Ch in Channel loop
                Expect_Next ("data", Integer_64 (IBUS_State.Data (Ch)));
-               Record_Result (Name & ".raw", Bits (K), To_Bits (Read_Raw (IBUS_State, Ch)));
+               Record_Result (Name & ".raw", Bits (K), To_Bits (Raw_Read (Ch)));
                K := K + 1;
             end loop;
             Check_Fields;
@@ -6532,9 +6549,13 @@ procedure Vector_Check is
             Expect_Next ("fade_count", Integer_64 (Spek_State.Fade_Last_Sec_Count));
             Expect_Next ("telemetry_len", Integer_64 (Spek_State.Telemetry_Length));
             Expect_Next ("buffer_empty", Boolean'Pos (Telemetry_Buffer_Empty (Spek_State)));
+            Read_Raw_Values (Spek_State, Raw_Read);
+            Check_Lacking (Name, Channel'Last + 1);
             for Ch in Channel loop
                Expect_Next ("data", Integer_64 (Spek_State.Data (Ch)));
-               Record_Result (Name & ".raw", Bits (K), To_Bits (Read_Raw (Spek_State, Ch)));
+               Record_Result
+                 (Name & ".raw", To_Bits (Float'Min (Adaflight.Receiver.Raw_Value'Last, Flt (K))),
+                  To_Bits (Raw_Read (Ch)));
                K := K + 1;
             end loop;
             Check_Fields;
@@ -6600,9 +6621,11 @@ procedure Vector_Check is
             Expect_Next ("incoming", Boolean'Pos (XBUS_State.Data_Incoming));
             Expect_Next ("position", Integer_64 (XBUS_State.Position));
             Expect_Next ("length", Integer_64 (XBUS_State.Length));
+            Read_Raw_Values (XBUS_State, Raw_Read);
+            Check_Lacking (Name, Channel'Last + 1);
             for Ch in Channel loop
                Expect_Next ("data", Integer_64 (XBUS_State.Data (Ch)));
-               Record_Result (Name & ".raw", Bits (K), To_Bits (Read_Raw (XBUS_State, Ch)));
+               Record_Result (Name & ".raw", Bits (K), To_Bits (Raw_Read (Ch)));
                K := K + 1;
             end loop;
             Check_Fields;
@@ -6674,9 +6697,11 @@ procedure Vector_Check is
             Expect_Next ("frame_time", Integer_64 (Jeti_State.Last_Frame_Time_Us));
             Expect_Next ("channel_crc", Integer_64 (Frame_CRC16 (Jeti_State.Channel_Frame, Max_Channel_Frame)));
             Expect_Next ("request_crc", Integer_64 (Frame_CRC16 (Jeti_State.Request_Frame, Max_Request_Frame)));
+            Read_Raw_Values (Jeti_State, Raw_Read);
+            Check_Lacking (Name, Channel'Last + 1);
             for Ch in Channel loop
                Expect_Next ("data", Integer_64 (Jeti_State.Data (Ch)));
-               Record_Result (Name & ".raw", Bits (K), To_Bits (Read_Raw (Jeti_State, Ch)));
+               Record_Result (Name & ".raw", Bits (K), To_Bits (Raw_Read (Ch)));
                K := K + 1;
             end loop;
             Check_Fields;
@@ -6780,9 +6805,11 @@ procedure Vector_Check is
             Expect_Next ("rssi_dbm", Integer_64 (GHST_Rx.RSSI_Dbm));
             Expect_Next ("rssi_dbm_raw", Integer_64 (GHST_Rx.RSSI_Dbm_Raw));
             Expect_Next ("link_quality", Integer_64 (GHST_Rx.Link_Quality));
+            Read_Raw_Values (GHST_State, Raw_Read);
+            Check_Lacking (Name, Channel'Last + 1);
             for Ch in Channel loop
                Expect_Next ("data", Integer_64 (GHST_State.Data (Ch)));
-               Record_Result (Name & ".raw", Bits (K), To_Bits (Read_Raw (GHST_State, Ch)));
+               Record_Result (Name & ".raw", Bits (K), To_Bits (Raw_Read (Ch)));
                K := K + 1;
             end loop;
             Check_Fields;
@@ -6865,9 +6892,10 @@ procedure Vector_Check is
             for Ch in Channel loop
                Expect_Next ("fresh", Boolean'Pos (Is_Channel_Fresh (MSP_Rx_State, Ch, MSP_Rx_Clock / 1_000)));
             end loop;
+            Read_Raw_Values (MSP_Rx_State, Raw_Read);
             for Ch in Channel loop
                Expect_Next ("data", Integer_64 (MSP_Rx_State.Data (Ch)));
-               Record_Result (Name & ".raw", Bits (K), To_Bits (Read_Raw (MSP_Rx_State, Ch)));
+               Record_Result (Name & ".raw", Bits (K), To_Bits (Raw_Read (Ch)));
                K := K + 1;
             end loop;
             Check_Fields;
@@ -6991,9 +7019,12 @@ procedure Vector_Check is
             Expect_Next ("written", Boolean'Pos (Written));
             Expect_Next ("rssi", Integer_64 (SRXL2_Rx.RSSI));
             Expect_Next ("rssi_raw", Integer_64 (SRXL2_Rx.RSSI_Raw));
+            Read_Raw_Values (SRXL2_State, Raw_Read);
             for Ch in Channel loop
                Expect_Next ("data", Integer_64 (SRXL2_State.Data (Ch)));
-               Record_Result (Name & ".raw", Bits (K), To_Bits (Read_Raw (SRXL2_State, Ch)));
+               Record_Result
+                 (Name & ".raw", Bits (K),
+                  To_Bits (if Ch in Raw_Read'Range then Raw_Read (Ch) else Read_Raw (SRXL2_State, Ch)));
                K := K + 1;
             end loop;
             Check_Fields;
@@ -7088,9 +7119,10 @@ procedure Vector_Check is
             Expect_Next ("sent_empty", Boolean'Pos (Result.Sent_Empty_Reply));
             Expect_Next ("rssi", Integer_64 (FPORT_Rx.RSSI));
             Expect_Next ("rssi_raw", Integer_64 (FPORT_Rx.RSSI_Raw));
+            Read_Raw_Values (FPORT_State, Raw_Read);
             for Ch in Channel loop
                Expect_Next ("data", Integer_64 (FPORT_State.Data (Ch)));
-               Record_Result (Name & ".raw", Bits (K), To_Bits (Read_Raw (FPORT_State, Ch)));
+               Record_Result (Name & ".raw", Bits (K), To_Bits (Raw_Read (Ch)));
                K := K + 1;
             end loop;
             Check_Fields;
@@ -7207,9 +7239,10 @@ procedure Vector_Check is
             Expect_Next ("rsnr", Integer_64 (Mav_Rx.RSNR));
             Expect_Next ("rsnr_raw", Integer_64 (Mav_Rx.RSNR_Raw));
             Expect_Next ("link_quality", Integer_64 (Mav_Rx.Link_Quality));
+            Read_Raw_Values (Mav_State, Raw_Read);
             for Ch in Channel loop
                Expect_Next ("data", Integer_64 (Mav_State.Data (Ch)));
-               Record_Result (Name & ".raw", Bits (K), To_Bits (Read_Raw (Mav_State, Ch)));
+               Record_Result (Name & ".raw", Bits (K), To_Bits (Raw_Read (Ch)));
                K := K + 1;
             end loop;
             Check_Fields;

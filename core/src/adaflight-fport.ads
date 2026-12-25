@@ -164,4 +164,7 @@ package Adaflight.FPORT with SPARK_Mode is
 
    function Read_Raw (S : State; Ch : Channel) return Float is (SBUS.Raw_Us (S.Data (Ch)));
 
+   --  Every channel's raw value.
+   procedure Read_Raw_Values (S : State; Raw : out Receiver.Raw_Values);
+
 end Adaflight.FPORT;

@@ -69,4 +69,7 @@ package Adaflight.XBUS with SPARK_Mode is
    --  The channel value in microseconds.
    function Read_Raw (S : State; Ch : Channel) return Float is (Float (S.Data (Ch)));
 
+   --  Every channel's raw value, zero for those that a frame lacks.
+   procedure Read_Raw_Values (S : State; Raw : out Receiver.Raw_Values);
+
 end Adaflight.XBUS;

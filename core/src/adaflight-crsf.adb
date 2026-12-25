@@ -309,4 +309,17 @@ package body Adaflight.CRSF with SPARK_Mode is
       S.Event_Telemetry := Rate > Baudrate;
    end Update_Baudrate;
 
+   ---------------------
+   -- Read_Raw_Values --
+   ---------------------
+
+   procedure Read_Raw_Values (S : State; Raw : out Receiver.Raw_Values) is
+      Scale  : constant Float range 0.0 .. 1.0 := S.Scale;
+      Offset : constant Float range 881.0 .. 988.0 := Raw_Offset (S);
+   begin
+      for Ch in Raw'Range loop
+         Raw (Ch) := (if Ch in Channel then Scale * Float (S.Data (Ch)) + Offset else 0.0);
+      end loop;
+   end Read_Raw_Values;
+
 end Adaflight.CRSF;
