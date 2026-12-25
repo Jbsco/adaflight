@@ -19885,3 +19885,44 @@ New sequences draw both, with and without a fix, along with the three EZ landing
 recorded ones in every step. Debug values match in the sequences that select the EZ landing debug mode.
 
 No board has run this.
+
+## D1062. Control loop inputs filled in place (2026-12-25)
+
+Each PID pass built its inputs three times. The PID task filled one record. `Control` then filled a second one for the
+controller and a third for the mixer, both starting from their defaults. Fifteen values went into both, among them
+arming, deflections, rates, attitude and autopilot modes.
+
+`PID_Controller.Inputs` is now one loop's record for controller and mixer. `Mixer.Inputs` keeps what only the mixer
+reads, and `Mixer.Update` takes both. A board keeps these records between passes and writes each value once, in its
+place. A value that only one build or one setting uses is written only there: motor flags in a wing build, GPS speed for
+an EZ landing mixer.
+
+This replaces the record of D981 and the locals of D983. D983 measured 32 more instructions per PID run with separate
+library-level records for controller and mixer. With one shared record, no value is copied into a second one.
+
+Within a pass, only a disarm changes pilot inputs. They are read before the controller, and again before the mixer only
+when that pass disarmed.
+
+Settings stored by an image with GPS could start GPS rescue mode in a build without it. That took a stored GPS feature,
+arming allowed without a fix, and either a rescue switch or failsafe's GPS rescue procedure. The mixer then took an
+autopilot throttle of zero in place of the pilot's. That mode no longer starts there.
+
+A build without GPS now also clears that feature, procedure and switch when it loads its settings (D167). Its command
+line answers `feature GPS` with "Unavailable". If that procedure stayed, failsafe would skip its immediate disarm at
+low throttle. A save there stores the cleared settings, so a later image with GPS does not find the old ones. A rescue
+switch added after a load does not raise a GPS or rescue arming flag.
+
+Configuration fix vectors now include a build without GPS. A host check runs an image with GPS and one without it over
+the same stored settings.
+
+`Run_Controller` and `Run_Mixer` run from instruction memory on STM32F7 and STM32H7 (D655, D978). With this change
+link-time optimization inlined both in packed STM32F722 images, into a caller that runs from flash.
+HOBBYWING_XROTORF7CONV's image then overflowed its flash by 1,105 bytes. Both procedures are now `No_Inline`.
+`Read_Pilot`, which both call, runs from instruction memory with them. Code there shrinks from 13,232 to 12,784 bytes.
+`target.do` fails an image whose instruction memory lacks one of the two.
+
+In D1056's benchmark a PID task run takes 4,045 instructions, compared to 4,158 before. A gyro sample takes 4,161,
+compared to 4,218 before. OMNIBUSF4's image shrinks from 763,540 to 762,884 bytes. KAKUTEF7's grows from 708,312 to
+708,400.
+
+No board has run this change alone.
