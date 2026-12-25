@@ -19955,6 +19955,38 @@ over all its runs. D1056's benchmark image takes 1,995 (2,717 before), and that 
 
 No board has run this.
 
+## D1059. Raw receiver channels read in one pass (2026-12-25)
+
+A check step of the receiver task reads raw channels from its protocol unit, checks each pulse and maps it to a
+flight channel. Three parts of that step did more than a frame needs:
+
+- Raw channels were read one by one, each with two limits. With CRSF each read also took its frame type's scale and
+  offset again. `Read_Raw_Values` in fourteen protocol units now fills the whole table, with zero for channels that a
+  protocol lacks. Only the Ghost, Spektrum and SUMH units still limit a value, since their stored types allow more than
+  the raw range. `Radio.Read_Source` selects that unit once for each step.
+- Each step cleared a report for the MSP override (D122) and checked twice whether an override is configured, even with
+  no channel set for it. `Override_Report` is now a variant record that has MSP channels only where a board has read
+  them. Preconditions require those channels when one is set for the override. GNATprove proves that the core reads them
+  only from a report marked as read. `Channel_Set` is packed, so one comparison tells whether any channel is set.
+- Every pulse passed all failsafe branches. A good frame's pulse within receiver limits now keeps its value at once.
+  `Check_Channel` contains all other cases: failsafe settings, a bad channel's hold of 300 ms, and averages for PPM and
+  PWM.
+
+Channel values, hold times and failsafe settings are as before.
+
+An OMNIBUSF4 image of D1058 and one with this change ran under Renode with a CRSF receiver on UART1. A check step takes
+1,597 instructions in a disarmed craft, 2,585 before, and 1,701 in an armed one, 2,689 before (median of 24 runs). Of
+the 988 instructions saved, 644 are in `Run_Receiver` itself, 186 in two calls that check whether an override is
+configured, and 158 in clearing two tables. Each other step changes by three instructions at most.
+
+In D1058's benchmark the receiver task takes 1,664 instructions per run on average, 1,995 before. Its budget is now
+1,715.
+
+HOBBYWING_XROTORF7CONV's image grows by 11 bytes, from 489,065 to 489,076. OMNIBUSF4's shrinks by 672, from
+763,604 to 762,932.
+
+No board with a receiver has run this.
+
 ## D1061. GPS speed for the EZ landing mixer (2026-12-25)
 
 An EZ landing mixer limits how far motors may go while throttle is low, so that a craft does not bounce as it lands.
