@@ -266,6 +266,20 @@ package body Adaflight.STM32.VTX is
       Store (C, S);
    end Switches;
 
+   procedure Step
+     (C : in out Adaflight.Config_Groups.Configuration; Command : Adaflight.Arming.VTX_Command; Armed : Boolean)
+   is
+      S : Core.Settings := Adaflight.Config_Runtime.VTX_Settings_Of (C.Vtx_Settings_Config);
+   begin
+      case Command is
+         when Adaflight.Arming.VTX_Band_Up => Core.Increment_Band (V, S, T, Armed);
+         when Adaflight.Arming.VTX_Band_Down => Core.Decrement_Band (V, S, T, Armed);
+         when Adaflight.Arming.VTX_Channel_Up => Core.Increment_Channel (V, S, T, Armed);
+         when Adaflight.Arming.VTX_Channel_Down => Core.Decrement_Channel (V, S, T, Armed);
+      end case;
+      Store (C, S);
+   end Step;
+
    procedure Set_Pit_Mode (Value : Interfaces.Unsigned_8) is
    begin
       Core.Common_Set_Pit_Mode (V, T, Value);

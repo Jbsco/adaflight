@@ -3243,11 +3243,13 @@ package body Adaflight.STM32.Flight is
    end Check_Telemetry;
 
    --  What the arming logic asked of the board after a step: the GPS home
-   --  resets, the flight statistics at arming and disarming, the stick
-   --  commands the board can serve, the saves, the trims, the beeper, the
-   --  first arming calibration, the headfree offset, the failsafe's
-   --  monitoring, the attitude task's rate, the telemetry ports' state and
-   --  the DShot commands queued for the motors.
+   --  resets, the trust in the GPS course, the resets of the RPM limiter, the
+   --  I terms and the modelled airspeed, the OSD's statistics page, the flight
+   --  statistics at arming and disarming, the stick commands the board can
+   --  serve, the saves, the trims, the beeper, the first arming calibration,
+   --  the headfree offset, the failsafe's monitoring, the attitude task's
+   --  rate, the telemetry ports' state and the DShot commands queued for the
+   --  motors.
    procedure Apply (Step : Adaflight.Arming.Outputs) is
       Trims : Adaflight.Config_Groups.Integer_16_List_2 renames Config.Accelerometer_Config.Accelerometer_Trims;
       Set   : Boolean;
@@ -3255,6 +3257,23 @@ package body Adaflight.STM32.Flight is
       for I in 1 .. Step.GPS_Home_Resets loop
          Adaflight.STM32.GPS.Reset_Home;
       end loop;
+      if Step.GPS_Heading_Blocked then
+         Att_State.GPS_Heading := False;
+      end if;
+      if Step.RPM_Limiter_Resets > 0 then
+         Adaflight.STM32.Control.Reset_RPM_Limiter (Unsigned_16 (Bat.Voltage.Display_Filtered));
+      end if;
+      if Step.Iterm_Resets > 0 then
+         Adaflight.STM32.Control.Reset_Iterm;
+      end if;
+      if Adaflight.Build_Features.Wing and then Step.TPA_Speed_Resets > 0 then
+         Adaflight.STM32.Control.Reset_TPA_Speed;
+      end if;
+      case Step.OSD_Stats is
+         when Adaflight.Arming.Unchanged => null;
+         when Adaflight.Arming.Allow_Stats => Adaflight.STM32.OSD.Suppress_Stats (False);
+         when Adaflight.Arming.Suppress_Stats => Adaflight.STM32.OSD.Suppress_Stats (True);
+      end case;
       for I in 1 .. Step.Stats_Arms loop
          Adaflight.Flight_Stats.On_Arm
            (Stats_Tracker, Adaflight.STM32.Time.Millis, Adaflight.STM32.GPS.Current.Distance_Flown_Cm);
@@ -3313,6 +3332,11 @@ package body Adaflight.STM32.Flight is
       if Step.Commands (Adaflight.Arming.Dashboard_Cycling_On) then
          Adaflight.STM32.Dashboard.Enable_Cycling;
       end if;
+      for Command in Adaflight.Arming.VTX_Command loop
+         if Step.Commands (Command) then
+            Adaflight.STM32.VTX.Step (Config, Command, Adaflight.STM32.Pilot.Armed);
+         end if;
+      end loop;
       if Step.Trim_Roll /= 0 or else Step.Trim_Pitch /= 0 then
          Trims (0) := Integer_16 (Integer'Max (-300, Integer'Min (300, Integer (Trims (0)) + Step.Trim_Roll)));
          Trims (1) := Integer_16 (Integer'Max (-300, Integer'Min (300, Integer (Trims (1)) + Step.Trim_Pitch)));
@@ -3869,6 +3893,7 @@ package body Adaflight.STM32.Flight is
    end Run_Display_Command;
 
    procedure Run_Receiver (Before : Unsigned_32) is
+      use type Adaflight.RX_Task.Step;
       Step        : constant Adaflight.RX_Task.Step := Adaflight.RX_Task.Current_Step (RX_State);
       Ready       : Boolean := True;
       Anticipated : constant Scheduler.Time_Delta := Scheduler.Next_State_Time (Sched);
@@ -3918,7 +3943,6 @@ package body Adaflight.STM32.Flight is
             if Asked.Run_Adjustments then
                Run_Adjustments (Aux);
             end if;
-            Adaflight.STM32.VTX.Switches (Config, Aux, Adaflight.STM32.Pilot.Armed);
             Adaflight.STM32.Control.Set_Acro_Trainer
               (Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Acro_Trainer) and then Gyro_Report.Acc_Found);
             Adaflight.STM32.Control.Set_Anti_Gravity (Asked.Anti_Gravity);
@@ -3948,6 +3972,11 @@ package body Adaflight.STM32.Flight is
             end if;
       end case;
       Apply (Asked);
+      --  The transmitter's switch conditions have the last word over a stick
+      --  command that stepped its band or channel.
+      if Step = Adaflight.RX_Task.Modes then
+         Adaflight.STM32.VTX.Switches (Config, Aux, Adaflight.STM32.Pilot.Armed);
+      end if;
       --  A composite device's joystick report from the receiver's channels,
       --  after the arming status and while disarmed.
       if Config.Usb_Dev_Config.Type_Value = Composite_Type

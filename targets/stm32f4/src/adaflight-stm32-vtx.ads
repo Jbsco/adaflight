@@ -8,6 +8,7 @@
 --  the channel switches applied after the mode pass, and the readings the
 --  MSP replies take.
 with Interfaces;
+with Adaflight.Arming;
 with Adaflight.Config_Groups;
 with Adaflight.Modes;
 with Adaflight.MSP_VTX_In;
@@ -41,6 +42,9 @@ package Adaflight.STM32.VTX is
    --  The channel switches after the mode pass.
    procedure Switches
      (C : in out Adaflight.Config_Groups.Configuration; Aux : Adaflight.Modes.Aux_Values; Armed : Boolean);
+   --  A stick command's step of the band or the channel.
+   procedure Step
+     (C : in out Adaflight.Config_Groups.Configuration; Command : Adaflight.Arming.VTX_Command; Armed : Boolean);
    --  A pit mode an MSP write asks for.
    procedure Set_Pit_Mode (Value : Interfaces.Unsigned_8);
    --  A VTX control word a Spektrum or SRXL2 receiver reports, for the next

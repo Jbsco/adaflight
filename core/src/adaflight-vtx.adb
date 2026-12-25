@@ -663,17 +663,24 @@ package body Adaflight.VTX with SPARK_Mode is
 
    subtype Stick_Step is Integer range -1 .. 1;
 
-   --  A stick step holds the band and channel within the table's counts, zero
-   --  to the count, so a step past either end stays there.
+   --  A stick step keeps the band or channel that it steps within the table's
+   --  count, so a step past either end stays there. The other one stays as it
+   --  is.
    procedure Step_Band_Channel (V : in out State; S : in out Settings; T : VTX_Table.Table; Armed : Boolean;
-                                Band_Step, Channel_Step : Stick_Step) is
+                                Band_Step, Channel_Step : Stick_Step)
+     with Global => null
+   is
    begin
       if Armed then
          V.Locked := True;
       end if;
       if not V.Locked and then V.Device_Present then
-         S.Band := Unsigned_8 (Integer'Max (0, Integer'Min (T.Bands, Integer (S.Band) + Band_Step)));
-         S.Channel := Unsigned_8 (Integer'Max (0, Integer'Min (T.Channels, Integer (S.Channel) + Channel_Step)));
+         if Band_Step /= 0 then
+            S.Band := Unsigned_8 (Integer'Max (0, Integer'Min (T.Bands, Integer (S.Band) + Band_Step)));
+         end if;
+         if Channel_Step /= 0 then
+            S.Channel := Unsigned_8 (Integer'Max (0, Integer'Min (T.Channels, Integer (S.Channel) + Channel_Step)));
+         end if;
       end if;
    end Step_Band_Channel;
 

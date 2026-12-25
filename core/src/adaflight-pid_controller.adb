@@ -250,6 +250,18 @@ package body Adaflight.PID_Controller with SPARK_Mode is
       S.Wing_Speed := 0.0;
    end Reset_TPA_Speed;
 
+   -----------------
+   -- Reset_Iterm --
+   -----------------
+
+   procedure Reset_Iterm (S : in out State) is
+   begin
+      for A in Axis loop
+         S.Data (A).I := 0.0;
+         pragma Loop_Invariant (for all B in Axis'First .. A => S.Data (B).I = 0.0);
+      end loop;
+   end Reset_Iterm;
+
    --  A wing's setpoint outside the level modes, scaled by the S term's
    --  factor over the TPA factor. The S factor never exceeds the TPA
    --  factor, so the quotient stays within the setpoint and the holds are
