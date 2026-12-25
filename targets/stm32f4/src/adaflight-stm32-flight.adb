@@ -6449,7 +6449,7 @@ package body Adaflight.STM32.Flight is
       use type Adaflight.LED_Strip.Stage_Id;
       Period_Us     : constant := 16_666;
       Run_Us        : constant := 10;
-      Fast_Us       : constant := 100;
+      Fast_Us       : constant := 10;
       Began_Waiting : constant Boolean := Strip.Stage = Adaflight.LED_Strip.Waiting;
    begin
       if not Adaflight.Build_Features.LED_Strip or else not Adaflight.STM32.LED_Strip.Ready then
