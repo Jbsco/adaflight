@@ -12,6 +12,7 @@ with Adaflight.PID_Profile;
 
 package Adaflight.Adjustments with SPARK_Mode is
    use type Interfaces.Unsigned_32;
+   use type PID_Profile.Profile;
    subtype Unsigned_32 is Interfaces.Unsigned_32;
    subtype Time_Ms is Unsigned_32;
 
@@ -149,10 +150,21 @@ package Adaflight.Adjustments with SPARK_Mode is
       Battery_Reinit     : Boolean := False;
       OSD_Profile_Change : Boolean := False;
    end record;
+   No_Requests : constant Outputs := (others => <>);
 
    --  The ranges changed; the step and dial lists rebuild on the next pass.
    procedure Reset_List (S : in out State)
      with Post => not S.Listed;
+
+   --  True when lists are built and no range is set.
+   function Nothing_Listed (S : State) return Boolean is
+     (S.Listed and then S.Step_Count = 0 and then S.Dial_Count = 0);
+
+   --  Clears a shown name two seconds after its last change. A pass with
+   --  nothing listed does only this.
+   procedure Expire_Shown (S : in out State; Now_Ms : Time_Ms)
+     with Post => S.Listed = S.Listed'Old and then S.Step_Count = S.Step_Count'Old
+       and then S.Dial_Count = S.Dial_Count'Old and then S.Selected = S.Selected'Old;
 
    --  One pass of the adjustments task: the stepping functions whose range
    --  is active, then, while the receiver has a signal, the dials and the
@@ -165,6 +177,9 @@ package Adaflight.Adjustments with SPARK_Mode is
       P      : in out PID_Profile.Profile;
       Inp    : Inputs;
       Result : out Outputs
-   );
+   )
+     with Post =>
+       (if Nothing_Listed (S)'Old
+        then Rate = Rate'Old and then P = P'Old and then S.Selected = S.Selected'Old and then Result = No_Requests);
 
 end Adaflight.Adjustments;
