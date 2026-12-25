@@ -177,8 +177,13 @@ package Adaflight.Mixer with SPARK_Mode, Pure is
       Final_Throttle      : Float range -100.0 .. 100.0 := 0.0;
    end record;
 
+   subtype Mix_Value is Float range -64.0 .. 64.0;
+   type Mix_Values is array (Motor_Index) of Mix_Value;
+
    type State is record
       Motors                  : Motor_Outputs := (others => 0.0);
+      --  Each motor's share of the last loop's controller sums.
+      Mix                     : Mix_Values := (others => 0.0);
       Throttle                : Unit_Interval := 0.0;
       RC_Throttle             : Unit_Interval := 0.0;
       Mix_Range               : Signal := 0.0;

@@ -39,8 +39,6 @@ package body Adaflight.Mixer with SPARK_Mode is
       return R;
    end Round_Half_Even;
 
-   subtype Mix_Value is Float range -64.0 .. 64.0;
-   type Mix_Values is array (Motor_Index) of Mix_Value;
    subtype Mix_Span is Float range 0.0 .. 128.0;
 
    --  The throttle after an adjustment, which the clamps can carry beyond
@@ -689,7 +687,6 @@ package body Adaflight.Mixer with SPARK_Mode is
          Scaled_Pitch : constant Scaled_Sum := Scale_Sum (Ctl.Data (Pitch).Sum, Float (P.PID_Sum_Limit));
          Scaled_Yaw : Scaled_Sum :=
            Scale_Sum (Ctl.Data (Yaw).Sum, (if Ctl_Inp.Yaw_Spin_Detected then 1000.0 else Float (P.PID_Sum_Limit_Yaw)));
-         Mix : Mix_Values := (others => 0.0);
          Mix_Min : Mix_Value := 0.0;
          Mix_Max : Mix_Value := 0.0;
          Mix_Range : Mix_Span;
@@ -751,7 +748,7 @@ package body Adaflight.Mixer with SPARK_Mode is
                elsif Value < Mix_Min then
                   Mix_Min := Value;
                end if;
-               Mix (M) := Value;
+               S.Mix (M) := Value;
             end;
          end loop;
          if Ctl_Inp.Yaw_Spin_Detected and then not Airmode then
@@ -774,12 +771,12 @@ package body Adaflight.Mixer with SPARK_Mode is
          Range_Out := Mix_Range;
          case C.Kind is
             when Legacy =>
-               Adjust_Legacy (Mix, C, Mix_Min, Mix_Max, Mix_Range, Airmode, Throttle);
+               Adjust_Legacy (S.Mix, C, Mix_Min, Mix_Max, Mix_Range, Airmode, Throttle);
             when Linear | Dynamic =>
-               Adjust_Linear (Mix, C, Mix_Range, Airmode, Throttle);
+               Adjust_Linear (S.Mix, C, Mix_Range, Airmode, Throttle);
             when Ez_Landing =>
                Adjust_Ez_Landing
-                 (Mix, C, P, Mix_Min, Mix_Max, Mix_Range, Range_Out, Ctl_Inp.Max_Deflection, Inp.Speed, Throttle,
+                 (S.Mix, C, P, Mix_Min, Mix_Max, Mix_Range, Range_Out, Ctl_Inp.Max_Deflection, Inp.Speed, Throttle,
                   S.Taps);
          end case;
          S.Taps.Throttle_Set := True;
@@ -806,26 +803,30 @@ package body Adaflight.Mixer with SPARK_Mode is
                S.Motor_Output_RMS := 0.0;
             end if;
          else
-            for M in 0 .. C.Count - 1 loop
-               pragma Loop_Invariant
-                 (for all J in 0 .. M - 1 =>
-                    (if not C.Feature_3D
-                     then S.Motors (J) in Float'Min (C.Disarm_Output, C.Output_Low) .. C.Output_High));
-               declare
-                  Command : constant PID_Controller.Motor_Command :=
-                    Float (S.Mix_Sign) * Mix (M) + Throttle * Active (M).Throttle;
-                  Shaped  : constant Float := PID_Controller.Apply_Thrust_Linearization (R, Command);
-                  Output  : constant Float := Output_Min + Output_Range * Shaped;
-               begin
-                  if Inp.Failsafe then
-                     S.Motors (M) :=
-                       Clamp ((if C.DShot and then Output < Range_Min then C.Disarm_Output else Output),
-                              C.Disarm_Output, Range_Max);
-                  else
-                     S.Motors (M) := Clamp (Output, Range_Min, Range_Max);
-                  end if;
-               end;
-            end loop;
+            declare
+               Sign : constant Float range -1.0 .. 1.0 := Float (S.Mix_Sign);
+            begin
+               for M in 0 .. C.Count - 1 loop
+                  pragma Loop_Invariant
+                    (for all J in 0 .. M - 1 =>
+                       (if not C.Feature_3D
+                        then S.Motors (J) in Float'Min (C.Disarm_Output, C.Output_Low) .. C.Output_High));
+                  declare
+                     Command : constant PID_Controller.Motor_Command :=
+                       Sign * S.Mix (M) + Throttle * Active (M).Throttle;
+                     Shaped  : constant Float := PID_Controller.Apply_Thrust_Linearization (R, Command);
+                     Output  : constant Float := Output_Min + Output_Range * Shaped;
+                  begin
+                     if Inp.Failsafe then
+                        S.Motors (M) :=
+                          Clamp ((if C.DShot and then Output < Range_Min then C.Disarm_Output else Output),
+                                 C.Disarm_Output, Range_Max);
+                     else
+                        S.Motors (M) := Clamp (Output, Range_Min, Range_Max);
+                     end if;
+                  end;
+               end loop;
+            end;
             if not Ctl_Inp.Armed then
                for M in 0 .. C.Count - 1 loop
                   pragma Loop_Invariant
