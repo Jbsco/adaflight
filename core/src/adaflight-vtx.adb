@@ -704,35 +704,37 @@ package body Adaflight.VTX with SPARK_Mode is
       Step_Band_Channel (V, S, T, Armed, 0, -1);
    end Decrement_Channel;
 
-   ------------------------------
-   -- Update_Activated_Channel --
-   ------------------------------
+   ------------------
+   -- Lock_Channel --
+   ------------------
 
-   procedure Update_Activated_Channel (V : in out State; S : in out Settings; C : Conditions; Aux : Modes.Aux_Values;
-                                       Armed : Boolean) is
+   procedure Lock_Channel (V : in out State; Armed : Boolean) is
    begin
       if Armed then
          V.Locked := True;
       end if;
-      if not V.Device_Present then
-         return;
-      end if;
-      for I in Condition_Index loop
-         if Modes.Range_Active (Aux, C (I).Aux, C (I).Span) then
-            if not V.Locked then
-               if C (I).Band > 0 then
-                  S.Band := C (I).Band;
-               end if;
-               if C (I).Channel > 0 then
-                  S.Channel := C (I).Channel;
-               end if;
+   end Lock_Channel;
+
+   ---------------------
+   -- Apply_Condition --
+   ---------------------
+
+   procedure Apply_Condition (V : State; S : in out Settings; C : Condition; Aux : Modes.Aux_Values) is
+   begin
+      if V.Device_Present and then Modes.Range_Active (Aux, C.Aux, C.Span) then
+         if not V.Locked then
+            if C.Band > 0 then
+               S.Band := C.Band;
             end if;
-            if C (I).Power > 0 then
-               S.Power := C (I).Power;
+            if C.Channel > 0 then
+               S.Channel := C.Channel;
             end if;
          end if;
-      end loop;
-   end Update_Activated_Channel;
+         if C.Power > 0 then
+            S.Power := C.Power;
+         end if;
+      end if;
+   end Apply_Condition;
 
    ---------------------------
    -- Cycle_Band_Or_Channel --

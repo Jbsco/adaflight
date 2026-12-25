@@ -249,25 +249,34 @@ package body Adaflight.STM32.VTX is
    procedure Switches
      (C : in out Adaflight.Config_Groups.Configuration; Aux : Adaflight.Modes.Aux_Values; Armed : Boolean)
    is
-      S     : Core.Settings := Adaflight.Config_Runtime.VTX_Settings_Of (C.Vtx_Settings_Config);
-      Conds : Core.Conditions;
+      function Condition_Of
+        (R : Adaflight.Config_Groups.Vtx_Channel_Activation_Condition_Record) return Core.Condition is
+        (Aux     => Natural'Min (Adaflight.Modes.Aux_Channel'Last, Natural (R.Aux_Channel_Index)),
+         Band    => R.Band,
+         Channel => R.Channel,
+         Power   => R.Power,
+         Span    => (Start_Step => Natural'Min (Adaflight.Modes.Max_Range_Step, Natural (R.Range_Value.Start_Step)),
+                     End_Step   => Natural'Min (Adaflight.Modes.Max_Range_Step, Natural (R.Range_Value.End_Step))));
+      S    : Core.Settings;
+      Used : Boolean := False;
    begin
-      for I in Core.Condition_Index loop
-         declare
-            R : constant Adaflight.Config_Groups.Vtx_Channel_Activation_Condition_Record :=
-              C.Vtx_Config.Vtx_Channel_Activation_Conditions (I - 1);
-         begin
-            Conds (I) :=
-              (Aux     => Natural'Min (Adaflight.Modes.Aux_Channel'Last, Natural (R.Aux_Channel_Index)),
-               Band    => R.Band,
-               Channel => R.Channel,
-               Power   => R.Power,
-               Span    => (Start_Step => Natural'Min (Adaflight.Modes.Max_Range_Step, Natural (R.Range_Value.Start_Step)),
-                           End_Step   => Natural'Min (Adaflight.Modes.Max_Range_Step, Natural (R.Range_Value.End_Step))));
-         end;
+      Core.Lock_Channel (V, Armed);
+      if not V.Device_Present then
+         return;
+      end if;
+      for R of C.Vtx_Config.Vtx_Channel_Activation_Conditions loop
+         --  An empty range is never active.
+         if R.Range_Value.Start_Step < R.Range_Value.End_Step then
+            if not Used then
+               S := Adaflight.Config_Runtime.VTX_Settings_Of (C.Vtx_Settings_Config);
+               Used := True;
+            end if;
+            Core.Apply_Condition (V, S, Condition_Of (R), Aux);
+         end if;
       end loop;
-      Core.Update_Activated_Channel (V, S, Conds, Aux, Armed);
-      Store (C, S);
+      if Used then
+         Store (C, S);
+      end if;
    end Switches;
 
    procedure Step
