@@ -49,25 +49,25 @@ project Adaflight_Stm32f4 is
             case Speed_Units is
                when "on" =>
                   for Switches ("adaflight-stm32-dshot_output.adb") use
-                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-stm32-motors.adb") use
-                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-stm32-dma.adb") use
-                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-stm32-timers.adb") use
-                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-stm32-time.adb") use
-                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-stm32-control.adb") use
-                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-stm32-spi.adb") use
-                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-stm32-spi-streams.adb") use
-                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-stm32-gyro_chip.adb") use
-                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-stm32-exti_dispatch.adb") use
-                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Stm32f4_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                when "off" =>
                   null;
             end case;

@@ -299,40 +299,40 @@ project Adaflight_Core is
               Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-fno-lto");
             --  Dynamic notch builds for speed.
             for Switches ("adaflight-dyn_notch.adb") use
-              Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+              Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
             --  The flight loop's units build for speed where the board has room.
             case Speed_Units is
                when "on" =>
                   for Switches ("adaflight-scheduler.adb") use
-                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-pid_controller.adb") use
-                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-sdft.adb") use
-                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-attitude.adb") use
-                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-pid_filters.adb") use
-                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-modes.adb") use
-                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-clock.adb") use
-                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-maths.adb") use
-                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-filters.adb") use
-                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-gyro_filters.adb") use
-                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-rpm_filter.adb") use
-                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-mixer.adb") use
-                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-core_loop.adb") use
-                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-arming.adb") use
-                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                   for Switches ("adaflight-rc_command.adb") use
-                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2", "-falign-functions=16");
                when "off" =>
                   null;
             end case;
