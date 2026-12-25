@@ -195,6 +195,9 @@ package body Adaflight.STM32.Menu is
    T     : Adaflight.Menu_Content.Target with Linker_Section => ".bss.ccm";
    Asked : Adaflight.Menu_Content.Requests;
 
+   --  The page at the last pass, or -1 without a menu.
+   Last_Page : Integer range -1 .. Adaflight.Menu.Menu_Id'Last := -1;
+
    function Label (S : String) return Adaflight.Menu.Label_Text is
       L : Adaflight.Menu.Label_Text;
    begin
@@ -249,6 +252,7 @@ package body Adaflight.STM32.Menu is
       Keys     : Nav.Key_Settings;
       Sticks   : Nav.Stick_Inputs;
       Before   : constant Adaflight.Menu_Content.Requests := Asked;
+      Page     : Integer range -1 .. Adaflight.Menu.Menu_Id'Last;
    begin
       R := (others => <>);
       Armed_Now := F.Armed;
@@ -303,8 +307,9 @@ package body Adaflight.STM32.Menu is
       R.Gyro_Calibration := Asked.Gyro_Calibrations /= Before.Gyro_Calibrations;
       R.Gate_Start := Asked.Gate_Starts /= Before.Gate_Starts;
       R.Gate_End := Asked.Gate_Ends /= Before.Gate_Ends;
-      R.Elements := Asked.Element_Analyses /= Before.Element_Analyses;
-      R.OSD_Profile := Asked.Profile_Changes /= Before.Profile_Changes;
+      Page := (if State.In_Menu then State.Id else -1);
+      R.Page_Change := Page /= Last_Page;
+      Last_Page := Page;
       R.PID_Profile := Asked.PID_Changes /= Before.PID_Changes;
       R.PID_Profile_Idx := Asked.PID_Asked;
       R.Rate_Profile := Asked.Rate_Changes /= Before.Rate_Changes;

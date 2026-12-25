@@ -307,6 +307,7 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
          end;
       elsif MSP_CLI_Setting.Handles (Command) then
          Setting_Reply (Ctx, C, Request, Ports, B, S, R);
+         E.OSD_Settings := R = Ack and then MSP_CLI_Setting.Writes (Request);
       elsif MSP_CLI_Setting.Handles_Info (Command) then
          declare
             SR : MSP_CLI_Setting.Result;
@@ -418,6 +419,7 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
          begin
             MSP_Battery_In.Process (C, Command, Request, BR);
             R := (if BR = MSP_Battery_In.Ack then Ack else Error);
+            E.OSD_Settings := R = Ack;
          end;
       elsif MSP_OSD_In.Handles (Command) then
          declare
@@ -425,6 +427,7 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
          begin
             MSP_OSD_In.Process (C, Command, Request, Ctx.Out_Views.OSD.Elements, OR_Result, E.OSD);
             R := (if OR_Result = MSP_OSD_In.Ack then Ack else Error);
+            E.OSD_Settings := R = Ack;
             E.Text.OSD_Elements := E.OSD.OSD_Elements;
             E.Save := E.OSD.Save;
             E.Reboot := E.OSD.Reboot;
@@ -439,6 +442,7 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
       elsif MSP_Profile_In.Handles (Command) then
          MSP_Profile_In.Process (C, Command, Request, Ctx.Control.Armed, E.Profile);
          R := Ack;
+         E.OSD_Settings := True;
          E.Tuning.ESC_Endpoints := E.Profile.PID_Profile;
          E.Tuning.Mixer_Profile := E.Profile.PID_Profile;
          E.Tuning.RC_Init := E.Profile.Rate_Profile;
@@ -459,6 +463,7 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
             MSP_Tuning_In.Process
               (C, Command, Request, Ctx.Gyro_Sample_Rate_Hz, Ctx.Limits_DShot_Telemetry, TR, E.Tuning);
             R := (if TR = MSP_Tuning_In.Ack then Ack else Error);
+            E.OSD_Settings := R = Ack;
          end;
       elsif MSP_Receiver_In.Handles (Command) then
          declare
@@ -478,6 +483,7 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
          begin
             MSP_Hardware_In.Process (C, Command, Request, HR);
             R := (if HR = MSP_Hardware_In.Ack then Ack else Error);
+            E.OSD_Settings := R = Ack;
          end;
       elsif MSP_Motor_In.Handles (Command) then
          declare
@@ -528,6 +534,7 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
          begin
             MSP_Text_In.Process (C, Command, Request, TR, E.Text);
             R := (if TR = MSP_Text_In.Ack then Ack else Error);
+            E.OSD_Settings := R = Ack;
          end;
       elsif MSP_LED_In.Handles (Command) then
          --  A build without the LED strip knows none of these writes.
