@@ -103,6 +103,9 @@ package body Adaflight.Gyro_Filters with SPARK_Mode is
       S := (others => <>);
       S.Enabled := C.Enabled;
       for I in Gyro_Index loop
+         if S.Enabled (I) then
+            S.Last_Enabled := I;
+         end if;
          S.Sensors (I).Rotation := Sensor_Alignment.Rotation_Matrix (C.Sensors (I).Custom_Angles);
       end loop;
       S.Board_Rotation := Sensor_Alignment.Board_Rotation (C.Board);
@@ -206,11 +209,11 @@ package body Adaflight.Gyro_Filters with SPARK_Mode is
       Done   : Boolean;
    begin
       Finished := False;
-      for I in Gyro_Index loop
+      for I in Gyro_Index range 0 .. S.Last_Enabled loop
          pragma Loop_Invariant (Active <= I);
          pragma Loop_Invariant (for all A in Axis => abs Sum (A) <= Float (I) * 2.0 ** 22);
-         S.Sensors (I).Cal_Step := False;
          if S.Enabled (I) then
+            S.Sensors (I).Cal_Step := False;
             if Ready (I) then
                S.Sensors (I).Raw_Roll := Interfaces.Integer_16 (Samples (I) (Roll));
                S.Sensors (I).Raw_Pitch := Interfaces.Integer_16 (Samples (I) (Pitch));
