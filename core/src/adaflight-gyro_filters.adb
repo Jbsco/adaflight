@@ -242,7 +242,9 @@ package body Adaflight.Gyro_Filters with SPARK_Mode is
             end if;
          end if;
       end loop;
-      if Active /= 0 then
+      if Active = 1 then
+         S.Rate := Sum;
+      elsif Active > 1 then
          for A in Axis loop
             S.Rate (A) := Constrain_F (Sum (A) / Float (Active), -Signal_Bound, Signal_Bound);
          end loop;
