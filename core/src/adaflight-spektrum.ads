@@ -121,4 +121,8 @@ package Adaflight.Spektrum with SPARK_Mode is
       elsif S.Hi_Res then 0.5 * Float (S.Data (Ch)) + 988.0
       else Float (S.Data (Ch) + 988));
 
+   --  Every channel's raw value limited to Raw_Value, zero for those that the
+   --  protocol lacks.
+   procedure Read_Raw_Values (S : State; Raw : out Receiver.Raw_Values);
+
 end Adaflight.Spektrum;

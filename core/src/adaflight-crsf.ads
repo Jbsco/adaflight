@@ -133,9 +133,9 @@ package Adaflight.CRSF with SPARK_Mode is
       Status : out Receiver.Frame_Report
    );
 
-   --  The channel value in microseconds through the frame type's scale.
-   function Read_Raw (S : State; Ch : Channel) return Float is
-     (if S.Scale = Legacy_Scale then S.Scale * Float (S.Data (Ch)) + 881.0 else S.Scale * Float (S.Data (Ch)) + 988.0);
+   --  Every channel in microseconds by its frame type's scale and offset, zero
+   --  for those that the protocol lacks.
+   procedure Read_Raw_Values (S : State; Raw : out Receiver.Raw_Values);
 
    --  A negotiated baudrate changes the time a frame needs; above the
    --  default rate the inbound frames drive the telemetry.

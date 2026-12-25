@@ -353,4 +353,15 @@ package body Adaflight.SRXL2 with SPARK_Mode is
       S.Telemetry_Requested := False;
    end Finish_Telemetry_Frame;
 
+   ---------------------
+   -- Read_Raw_Values --
+   ---------------------
+
+   procedure Read_Raw_Values (S : State; Raw : out Receiver.Raw_Values) is
+   begin
+      for Ch in Raw'Range loop
+         Raw (Ch) := Read_Raw (S, Ch);
+      end loop;
+   end Read_Raw_Values;
+
 end Adaflight.SRXL2;

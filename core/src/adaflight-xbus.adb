@@ -124,4 +124,15 @@ package body Adaflight.XBUS with SPARK_Mode is
       Status.Complete := True;
    end Frame_Status;
 
+   ---------------------
+   -- Read_Raw_Values --
+   ---------------------
+
+   procedure Read_Raw_Values (S : State; Raw : out Receiver.Raw_Values) is
+   begin
+      for Ch in Raw'Range loop
+         Raw (Ch) := (if Ch in Channel then Read_Raw (S, Ch) else 0.0);
+      end loop;
+   end Read_Raw_Values;
+
 end Adaflight.XBUS;
