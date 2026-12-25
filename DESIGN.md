@@ -19815,3 +19815,24 @@ Two OMNIBUSF4 images, one without this change and one with it, ran under Renode 
 of its frames. The receiver check in each gyro loop takes 299 instructions, 786 before. A pass without a gyro sample
 takes 32 fewer. The receiver task's steps take as many as before. HOBBYWING_XROTORF7CONV's image shrinks by 112 bytes,
 from 489,849 to 489,737.
+
+## D1055. Queue scan without age divisions for tasks not due (2026-12-25)
+
+Each scheduler selection scans the task queue in `Consider_Unchecked`. It called `Consider_Task` for every task up to
+one whose check must run. For a timed task, that procedure divides the time since its last run by its period to get its
+age. A timed task that ran less than one period ago gets age zero from that division, and is not due unless it already
+waits to run.
+
+`Consider_Unchecked` uses a subtraction and a comparison to find a timed task that is not due, and sets its age to zero.
+A task that already waits to run goes through `Consider_Task`, because `Reschedule` can lengthen its period while it
+waits. A task whose last run is later than the pass's time goes through it too. Selection is unchanged. Under D995,
+`Consider` and `Consider_Unchecked` both ran `Consider_Task` for every task. `Consider_Unchecked` skips it for a timed
+task that is not due.
+
+A constant table lists how each task becomes due: by its period, by its check function, or neither for realtime tasks,
+which need no call. GNATprove proves an assertion that this table agrees with the task table.
+
+Two OMNIBUSF4 images, one without this change and one with it, ran under Renode with a CRSF receiver on UART1 and a PID
+divider of 2. Per gyro loop, `Consider_Unchecked` takes 3,995 instructions for 8.845 scans (before: 4,574 for 6.948
+scans). For a scan of 21 queued tasks that is 452 on average, 658 before. The image grows by 144 bytes, from 764,396 to
+764,540.
