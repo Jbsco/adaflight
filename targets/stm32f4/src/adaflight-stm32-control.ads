@@ -97,12 +97,17 @@ package Adaflight.STM32.Control is
    --  writes.
    Step : Adaflight.Arming.Outputs;
    Step_Written : Boolean := False;
+   --  Set after anything that can change what a pass reads from other tasks.
+   --  While it is False, a pass keeps its earlier values.
+   Inputs_Changed : Boolean := True;
+   --  Receiver channels and conditions of each pass from here on.
+   procedure Set_Conditions
+     (Channels : Adaflight.RC_Command.Channel_Values; Resets_Yaw, Log_Device, CLI_Open, PID_Audio : Boolean);
    --  One PID loop pass over Next: the yaw reset when the sticks ask for
    --  it, the RC command, the controller with the runaway check, the mix,
    --  and the servos when the mixer drives them, with the flight log and
    --  the PID audio as the pass's conditions name them.
-   procedure Pass
-     (Channels : Adaflight.RC_Command.Channel_Values; Resets_Yaw, Log_Device, CLI_Open, PID_Audio : Boolean);
+   procedure Pass;
    --  Whether the mixer's throttle step changed on the last pass, which
    --  moves the gyro's dynamic lowpass, and the throttle it moved to.
    function Throttle_Step_Changed return Boolean;

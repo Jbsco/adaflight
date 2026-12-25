@@ -180,11 +180,11 @@ package body Adaflight.STM32.Control is
 
    --  Reads what a pass takes from RC command, arming and wing launch. It
    --  runs once before the controller, and again before the mixer when that
-   --  pass disarmed.
+   --  pass disarmed. Setpoints, feedforward and throttle change in each pass,
+   --  as do smoothed deflections in horizon mode and a wing's launch.
    procedure Read_Pilot;
    pragma Linker_Section (Read_Pilot, ".itcm_text");
    procedure Read_Pilot is
-      Modes : constant Adaflight.Arming.Mode_Set := Adaflight.STM32.Pilot.Flight_Modes;
    begin
       for A in Adaflight.Axes.Axis loop
          Next.Setpoint (A) := Within
@@ -193,28 +193,40 @@ package body Adaflight.STM32.Control is
          Next.Feedforward (A) := Within
            (Adaflight.STM32.Pilot.Feedforward (A), -Adaflight.PID_Controller.Rate_Bound,
             Adaflight.PID_Controller.Rate_Bound);
-         Next.Max_RC_Rate (A) := Within (Adaflight.STM32.Pilot.Max_Rate (A), 0.5, 2_000.0);
-         Next.Deflection (A) := Adaflight.STM32.Pilot.Deflection (A);
-         Next_Mix.Deflection_Abs (A) := Adaflight.STM32.Pilot.Deflection_Abs (A);
       end loop;
-      Next.Max_Deflection := Adaflight.STM32.Pilot.Max_Deflection_Abs;
-      Next.Throttle_Raised := Adaflight.STM32.Pilot.Throttle_Raised;
-      Next.Angle_Mode := Modes (Adaflight.Arming.Angle_Mode);
-      Next.Horizon_Mode := Modes (Adaflight.Arming.Horizon_Mode);
-      Next.Chirp_Mode := Modes (Adaflight.Arming.Chirp_Mode);
-      Next.Passthru_Mode := Modes (Adaflight.Arming.Passthru_Mode);
-      Next.Alt_Hold_Mode := Modes (Adaflight.Arming.Alt_Hold_Mode);
-      Next.Pos_Hold_Mode := Modes (Adaflight.Arming.Pos_Hold_Mode);
-      Next.GPS_Rescue_Mode := Modes (Adaflight.Arming.GPS_Rescue_Mode);
-      Next.Launch_Mode := Modes (Adaflight.Arming.Launch_Mode);
-      Next.Launch_Handover := Adaflight.STM32.Pilot.Launch.Handover;
-      Next.Launch_Control_Active := Adaflight.STM32.Pilot.Launch_Control_Active;
       Next_Mix.RC_Throttle := Within (Adaflight.STM32.Pilot.Throttle_Command, 1_000.0, 2_000.0);
-      Next_Mix.Motors_Reversed := Adaflight.STM32.Pilot.Motors_Reversed;
-      Next_Mix.Airmode := Adaflight.STM32.Pilot.Airmode_Enabled;
-      Next_Mix.Crash_Flip_Active := Adaflight.STM32.Pilot.Crash_Flip_Active;
-      Next_Mix.Launch_Throttle_Valid := Adaflight.Wing_Launch.Throttle_Valid (Adaflight.STM32.Pilot.Launch);
-      Next_Mix.Launch_Throttle := Within (Adaflight.STM32.Pilot.Launch.Throttle, 0.0, 1.0);
+      if Inputs_Changed or else Adaflight.Build_Features.Wing then
+         declare
+            Modes : constant Adaflight.Arming.Mode_Set := Adaflight.STM32.Pilot.Flight_Modes;
+         begin
+            for A in Adaflight.Axes.Axis loop
+               Next.Max_RC_Rate (A) := Within (Adaflight.STM32.Pilot.Max_Rate (A), 0.5, 2_000.0);
+               Next.Deflection (A) := Adaflight.STM32.Pilot.Deflection (A);
+               Next_Mix.Deflection_Abs (A) := Adaflight.STM32.Pilot.Deflection_Abs (A);
+            end loop;
+            Next.Max_Deflection := Adaflight.STM32.Pilot.Max_Deflection_Abs;
+            Next.Throttle_Raised := Adaflight.STM32.Pilot.Throttle_Raised;
+            Next.Angle_Mode := Modes (Adaflight.Arming.Angle_Mode);
+            Next.Horizon_Mode := Modes (Adaflight.Arming.Horizon_Mode);
+            Next.Chirp_Mode := Modes (Adaflight.Arming.Chirp_Mode);
+            Next.Passthru_Mode := Modes (Adaflight.Arming.Passthru_Mode);
+            Next.Alt_Hold_Mode := Modes (Adaflight.Arming.Alt_Hold_Mode);
+            Next.Pos_Hold_Mode := Modes (Adaflight.Arming.Pos_Hold_Mode);
+            Next.GPS_Rescue_Mode := Modes (Adaflight.Arming.GPS_Rescue_Mode);
+            Next.Launch_Mode := Modes (Adaflight.Arming.Launch_Mode);
+            Next.Launch_Handover := Adaflight.STM32.Pilot.Launch.Handover;
+            Next.Launch_Control_Active := Adaflight.STM32.Pilot.Launch_Control_Active;
+            Next_Mix.Motors_Reversed := Adaflight.STM32.Pilot.Motors_Reversed;
+            Next_Mix.Airmode := Adaflight.STM32.Pilot.Airmode_Enabled;
+            Next_Mix.Crash_Flip_Active := Adaflight.STM32.Pilot.Crash_Flip_Active;
+            Next_Mix.Launch_Throttle_Valid := Adaflight.Wing_Launch.Throttle_Valid (Adaflight.STM32.Pilot.Launch);
+            Next_Mix.Launch_Throttle := Within (Adaflight.STM32.Pilot.Launch.Throttle, 0.0, 1.0);
+         end;
+      elsif Next.Horizon_Mode then
+         for A in Adaflight.PID_Controller.Level_Axis loop
+            Next.Deflection (A) := Adaflight.STM32.Pilot.Deflection (A);
+         end loop;
+      end if;
    end Read_Pilot;
 
    --  The controller's loop over the rates, the RC command's setpoints and
@@ -291,6 +303,7 @@ package body Adaflight.STM32.Control is
          Motor_Start_Us := Adaflight.STM32.Time.Micros;
       end if;
       if Step_Written then
+         Inputs_Changed := True;
          Read_Pilot;
       end if;
       if Mix_Config.Kind = Adaflight.Mixer.Ez_Landing then
@@ -400,20 +413,27 @@ package body Adaflight.STM32.Control is
       Write_Motors    => Write_Motors,
       Blackbox_Update => Run_Blackbox);
 
-   procedure Pass
+   Conditions : Loop_Pass.Pass_Inputs;
+
+   procedure Set_Conditions
      (Channels : Adaflight.RC_Command.Channel_Values; Resets_Yaw, Log_Device, CLI_Open, PID_Audio : Boolean) is
    begin
       Control.Channels := Channels;
+      Conditions :=
+        (Resets_Yaw => Resets_Yaw, Uses_Servos => Servo_State.Uses_Servos, Log_Device => Log_Device,
+         CLI_Open => CLI_Open, PID_Audio => PID_Audio);
+   end Set_Conditions;
+
+   procedure Pass is
+   begin
       if Step_Written then
          Step := (others => <>);
          Step_Written := False;
       end if;
       Step_Changed := False;
       Subprocess_Us_Last := 0;
-      Loop_Pass.PID_Loop
-        ((Wing_Launch => Adaflight.Build_Features.Wing),
-         (Resets_Yaw => Resets_Yaw, Uses_Servos => Servo_State.Uses_Servos, Log_Device => Log_Device,
-          CLI_Open => CLI_Open, PID_Audio => PID_Audio));
+      Loop_Pass.PID_Loop ((Wing_Launch => Adaflight.Build_Features.Wing), Conditions);
+      Inputs_Changed := Step_Written;
    end Pass;
 
    function Held (Value : Float) return Adaflight.Mixer.Motor_Value is
