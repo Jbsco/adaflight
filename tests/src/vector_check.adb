@@ -34076,6 +34076,9 @@ procedure Vector_Check is
          H.Default_RX_Feature := Fix.Feature_RX_SPI;
       end if;
       H.Servos := Str (1) /= "fixns";
+      if Str (1) = "fixng" then
+         H.Build_Features := Fix.Supported_Features and not Fix.Feature_GPS;
+      end if;
       --  "fixad" limits bidirectional DShot at every overclock level, "fixnd" never.
       H.Limits_DShot_Telemetry := Str (1) = "fixad" or else (Str (1) /= "fixnd" and then Below_Overclock (C));
       for T in H.Timers'Range loop

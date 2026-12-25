@@ -601,14 +601,15 @@ package body Adaflight.Config_Fix with SPARK_Mode is
       end if;
    end Fix_RSSI;
 
-   --  Without GPS, in 3D or on a fixed wing, the failsafe drops instead of
-   --  rescuing and the GPS rescue mode's conditions are taken out.
+   --  Without GPS in the build or in use, in 3D or on a fixed wing, failsafe
+   --  drops instead of rescuing and GPS rescue mode's conditions are taken
+   --  out.
    procedure Fix_GPS_Rescue
-     (Features : Unsigned_32; Mixer_Mode : Unsigned_8; Failsafe : in out Failsafe_Config_Record;
+     (GPS_Built : Boolean; Features : Unsigned_32; Mixer_Mode : Unsigned_8; Failsafe : in out Failsafe_Config_Record;
       Conditions : in out Mode_Activation_Condition_Record_List_20)
    is
    begin
-      if (Features and Feature_3D) /= 0 or else (Features and Feature_GPS) = 0
+      if not GPS_Built or else (Features and Feature_3D) /= 0 or else (Features and Feature_GPS) = 0
         or else Mixer_Mode in 8 | 14 | Mixer_Custom_Airplane
       then
          if Failsafe.Failsafe_Procedure = Failsafe_GPS_Rescue then
@@ -936,6 +937,7 @@ package body Adaflight.Config_Fix with SPARK_Mode is
       Runtime_Features : in out Unsigned_32; R : out Results)
      with SPARK_Mode => Off
    is
+      GPS_Built : constant Boolean := (H.Build_Features and Feature_GPS) /= 0;
    begin
       R := (others => <>);
       Fix_Mixer_Mode (C.Mixer_Config.Mixer_Mode, H.Servos);
@@ -944,7 +946,9 @@ package body Adaflight.Config_Fix with SPARK_Mode is
         (C.Msp_Config, C.Gps_Config, C.Rx_Config, C.Blackbox_Config, C.Esc_Sensor_Config, C.Rcdevice_Config,
          C.Gimbal_Track_Config, C.Vtx_Settings_Config, C.Rangefinder_Config, C.Opticalflow_Config, C.Osd_Config,
          C.Telemetry_Config, Ports);
-      Fix_GPS_Port (C.Gps_Config, C.Feature_Config.Enabled_Features, Runtime_Features, R.Removed_GPS_Port);
+      if GPS_Built then
+         Fix_GPS_Port (C.Gps_Config, C.Feature_Config.Enabled_Features, Runtime_Features, R.Removed_GPS_Port);
+      end if;
       Fix_PID_Profiles (C.Pid_Profiles, C.Battery_Config.Voltage_Meter_Source = 1);
       Fix_Motor_Output (C.Motor_Config, C.Feature_Config.Enabled_Features, Runtime_Features);
       Fix_Gyro (C, H.Gyro_Sample_Rate_Hz, H.Limits_DShot_Telemetry);
@@ -954,7 +958,8 @@ package body Adaflight.Config_Fix with SPARK_Mode is
       Fix_Receiver_Features (C.Feature_Config.Enabled_Features, Runtime_Features, H.UDP_Receiver, H.Default_RX_Feature);
       Fix_RSSI (C.Rx_Config, C.Feature_Config.Enabled_Features);
       Fix_GPS_Rescue
-        (C.Feature_Config.Enabled_Features, C.Mixer_Config.Mixer_Mode, C.Failsafe_Config, C.Mode_Activation_Conditions);
+        (GPS_Built, C.Feature_Config.Enabled_Features, C.Mixer_Config.Mixer_Mode, C.Failsafe_Config,
+         C.Mode_Activation_Conditions);
       Fix_ESC_Sensor (C.Esc_Sensor_Config.Esc_Sensor_Uart, C.Feature_Config.Enabled_Features, Runtime_Features);
       Cut_Linked_Chains (C.Mode_Activation_Conditions);
       Fix_ProShot_Bitbang (C.Motor_Config.Dev);
@@ -962,7 +967,7 @@ package body Adaflight.Config_Fix with SPARK_Mode is
       Fix_Hardware_LPF (C.Gyro_Config.Gyro_Hardware_Lpf);
       Fix_Features
         (C.Feature_Config.Enabled_Features, Runtime_Features, C.System_Config.Configuration_State,
-         C.Serial_Pin_Config, Supported_Features or (if H.UDP_Receiver then Feature_RX_UDP else 0));
+         C.Serial_Pin_Config, H.Build_Features or (if H.UDP_Receiver then Feature_RX_UDP else 0));
       Fix_Beeper (C.Beeper_Dev_Config, C.Beeper_Config, H.Timers);
       Fix_DShot (C.Motor_Config.Dev, H);
       Fix_OSD_Timers (C.Osd_Config.Timers);

@@ -10,6 +10,7 @@
 --  over.
 with Interfaces; use Interfaces;
 with Adaflight.Config_Groups; use Adaflight.Config_Groups;
+with Adaflight.GPS_Build;
 with Adaflight.Serial_Feature_Map;
 with Adaflight.Servo_Build;
 
@@ -35,8 +36,9 @@ package Adaflight.Config_Fix with SPARK_Mode is
    Feature_Anti_Gravity    : constant Unsigned_32 := 16#1000_0000#;
 
    --  The features this build offers: the settings oracle's and the parallel
-   --  PWM receiver (F366).
-   Supported_Features : constant Unsigned_32 := 16#1A77_F7FD#;
+   --  PWM receiver (F366), less the GPS in a build without it.
+   function Supported_Features return Unsigned_32 is
+     (16#1A77_F7FD# and not (if Adaflight.GPS_Build.Enabled then 0 else Feature_GPS));
 
    type Timer_Kind is (No_Timer, Normal_Channel, N_Channel);
    type Pin_Timers is array (Unsigned_8) of Timer_Kind;
@@ -51,8 +53,9 @@ package Adaflight.Config_Fix with SPARK_Mode is
 
    --  The hardware the fix reads: the gyro's sample rate, zero before the
    --  gyro starts, whether the processor limits bidirectional DShot, the
-   --  motors in use, the timer behind each pin, the receiver feature the fix
-   --  sets when none is, and whether the build has servos.
+   --  motors in use and the timer behind each pin. Also the receiver feature
+   --  the fix sets when none is, the build's features, and whether it has
+   --  servos.
    type Hardware is record
       Gyro_Sample_Rate_Hz    : Gyro_Rate := 0;
       Limits_DShot_Telemetry : Boolean := True;
@@ -60,6 +63,7 @@ package Adaflight.Config_Fix with SPARK_Mode is
       Timers                 : Pin_Timers := (others => No_Timer);
       UDP_Receiver           : Boolean := False;
       Default_RX_Feature     : Unsigned_32 := Feature_RX_Serial;
+      Build_Features         : Unsigned_32 := Supported_Features;
       Servos                 : Boolean := Adaflight.Servo_Build.Enabled;
    end record;
 
