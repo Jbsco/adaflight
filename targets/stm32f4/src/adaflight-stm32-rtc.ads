@@ -22,6 +22,8 @@ package Adaflight.STM32.RTC is
    --  The local time formatted for the log header, the default date without
    --  a time.
    function Start_Text return String;
+   --  The clock itself, whose local time the status command prints.
+   function Running return Adaflight.RTC.Clock;
    --  The MSP clock reply.
    function Clock_Values return Adaflight.MSP_Out.Clock_Values;
 end Adaflight.STM32.RTC;

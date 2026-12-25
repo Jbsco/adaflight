@@ -120,6 +120,8 @@ package body Adaflight.STM32.Rangefinder is
    UP_State   : Module.State;
    Sensor     : Core.Sensor;
    Found      : Boolean := False;
+   --  Whether a flow module's detection opened the port.
+   Flow_Open  : Boolean := False;
    Driver     : Adaflight.Rangefinder_Detect.Driver := Adaflight.Rangefinder_Detect.TF;
    Period     : Natural := 0;
 
@@ -131,6 +133,7 @@ package body Adaflight.STM32.Rangefinder is
       Cone     : Natural := 0;
    begin
       Found := False;
+      Flow_Open := False;
       if not Adaflight.Build_Features.Rangefinder then
          return;
       end if;
@@ -198,7 +201,8 @@ package body Adaflight.STM32.Rangefinder is
    function Period_Ms return Natural is (Period);
 
    function Holds (N : USART.Number) return Boolean is
-     (Adaflight.Build_Features.Rangefinder and then Found and then Port.Open and then N = Port.Which);
+     (Adaflight.Build_Features.Rangefinder and then (Found or else Flow_Open) and then Port.Open
+      and then N = Port.Which);
 
    procedure Record_Lidar is
    begin
@@ -300,6 +304,7 @@ package body Adaflight.STM32.Rangefinder is
          return;
       end if;
       Module.Detect_Flow (Port, UP_State, Uart, Found, Dev);
+      Flow_Open := Found;
       if Found then
          Module.Init (UP_State);
          Delay_Ms := Dev.Delay_Ms;

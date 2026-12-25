@@ -16,6 +16,8 @@ package Adaflight.STM32.I2C is
    procedure Read (B : Bus; Address : Byte; Register : Byte; Data : out Byte_Array; OK : out Boolean)
      with Pre => Data'Length in 1 .. 255;
    procedure Write (B : Bus; Address : Byte; Register : Byte; Value : Byte; OK : out Boolean);
+   --  The transfers failed since the start, on every bus together.
+   function Errors return Interfaces.Unsigned_16;
    --  The time a transfer may take before it counts as failed.
    Timeout_Us : constant Interfaces.Unsigned_32 := 25_000;
 end Adaflight.STM32.I2C;

@@ -672,23 +672,66 @@ package body Adaflight.STM32.Flight is
       return Integer_16 (Integer_32'Max (-32_768, Integer_32'Min (32_767, V)));
    end Estimated_Vario;
 
-   --  Whether a telemetry stream holds a UART.
-   function Telemetry_Holds (N : Adaflight.STM32.USART.Number) return Boolean is
-     (Adaflight.STM32.FrSky_Hub.Holds (N) or else Adaflight.STM32.SmartPort.Holds (N)
-      or else (Adaflight.Build_Features.HoTT_Telemetry and then Adaflight.STM32.HoTT.Holds (N))
-      or else (Adaflight.Build_Features.LTM_Telemetry and then Adaflight.STM32.LTM.Holds (N))
-      or else (Adaflight.Build_Features.MAVLink_Telemetry and then Adaflight.STM32.MAVLink.Holds (N))
-      or else (Adaflight.Build_Features.IBus_Telemetry and then Adaflight.STM32.IBus.Holds (N)));
+   --  The serial function of the telemetry stream that holds a UART, none
+   --  without one.
+   function Telemetry_Function (N : Adaflight.STM32.USART.Number) return Unsigned_32 is
+     (if Adaflight.STM32.FrSky_Hub.Holds (N) then Adaflight.Serial_Feature_Map.Function_FrSky_Hub
+      elsif Adaflight.STM32.SmartPort.Holds (N) then Adaflight.Serial_Feature_Map.Function_SmartPort
+      elsif Adaflight.Build_Features.HoTT_Telemetry and then Adaflight.STM32.HoTT.Holds (N)
+      then Adaflight.Serial_Feature_Map.Function_HoTT
+      elsif Adaflight.Build_Features.LTM_Telemetry and then Adaflight.STM32.LTM.Holds (N)
+      then Adaflight.Serial_Feature_Map.Function_LTM
+      elsif Adaflight.Build_Features.MAVLink_Telemetry and then Adaflight.STM32.MAVLink.Holds (N)
+      then Adaflight.Serial_Feature_Map.Function_MAVLink
+      elsif Adaflight.Build_Features.IBus_Telemetry and then Adaflight.STM32.IBus.Holds (N)
+      then Adaflight.Serial_Feature_Map.Function_IBus
+      else 0);
+   function Telemetry_Holds (N : Adaflight.STM32.USART.Number) return Boolean is (Telemetry_Function (N) /= 0);
 
-   --  Whether one of the functions that open their ports before the MSP holds
-   --  a UART.
-   function Held_Before_MSP (N : Adaflight.STM32.USART.Number) return Boolean is
-     (Adaflight.STM32.Rangefinder.Holds (N) or else Adaflight.STM32.Radio.Holds (N)
-      or else Adaflight.STM32.GPS.Holds (N) or else Adaflight.STM32.OSD_Custom_Text.Holds (N)
-      or else Adaflight.STM32.ESC_Sensor.Holds (N) or else Adaflight.STM32.Blackbox.Holds (N)
-      or else Adaflight.STM32.VTX.Holds (N)
-      or else (Adaflight.Build_Features.Gimbal and then Adaflight.STM32.Gimbal.Holds (N))
-      or else Adaflight.STM32.RunCam.Holds (N));
+   --  The serial function that opened a UART before the MSP, none without
+   --  one.
+   function Function_Before_MSP (N : Adaflight.STM32.USART.Number) return Unsigned_32 is
+     (if Adaflight.STM32.Rangefinder.Holds (N) then Adaflight.Serial_Feature_Map.Function_Lidar
+      elsif Adaflight.STM32.Radio.Holds (N) then Adaflight.Serial_Feature_Map.Function_RX_Serial
+      elsif Adaflight.STM32.GPS.Holds (N) then Adaflight.Serial_Feature_Map.Function_GPS
+      elsif Adaflight.STM32.OSD_Custom_Text.Holds (N) then Adaflight.Serial_Feature_Map.Function_OSD_Custom_Text
+      elsif Adaflight.STM32.ESC_Sensor.Holds (N) then Adaflight.Serial_Feature_Map.Function_ESC_Sensor
+      elsif Adaflight.STM32.Blackbox.Holds (N) then Adaflight.Serial_Feature_Map.Function_Blackbox
+      elsif Adaflight.STM32.VTX.Holds (N) then Adaflight.STM32.VTX.Port_Function
+      elsif Adaflight.Build_Features.Gimbal and then Adaflight.STM32.Gimbal.Holds (N)
+      then Adaflight.Serial_Feature_Map.Function_Gimbal
+      elsif Adaflight.STM32.RunCam.Holds (N) then Adaflight.Serial_Feature_Map.Function_RCDevice
+      else 0);
+   function Held_Before_MSP (N : Adaflight.STM32.USART.Number) return Boolean is (Function_Before_MSP (N) /= 0);
+
+   --  The serial function that one of the board's ports is open for: that of
+   --  the unit that holds it, the MSP where one of its lines serves it, none
+   --  for a closed port.
+   function Open_Function (Id : Adaflight.Serial_Feature_Map.Port_Id) return Unsigned_32 is
+      package Map renames Adaflight.Serial_Feature_Map;
+      Holder : Unsigned_32 := 0;
+   begin
+      if Id in 51 .. 56 | Map.Soft_Serial_1 .. Map.Soft_Serial_1 + 1 then
+         declare
+            N : constant Adaflight.STM32.USART.Number :=
+              Adaflight.STM32.USART.Number'Val
+                (if Id in 51 .. 56 then Id - 51
+                 else Adaflight.STM32.USART.Number'Pos (Adaflight.STM32.USART.Soft1) + Id - Map.Soft_Serial_1);
+         begin
+            Holder := Function_Before_MSP (N);
+            if Holder = 0 and then Adaflight.STM32.Blackbox.Logs_To (N) then
+               Holder := Map.Function_Blackbox;
+            end if;
+            if Holder = 0 then
+               Holder := Telemetry_Function (N);
+            end if;
+         end;
+      end if;
+      if Holder = 0 and then (for some L in 1 .. Line_Count => Line_Id (Line_Serial (L)) = Id) then
+         Holder := Map.Function_MSP;
+      end if;
+      return Holder;
+   end Open_Function;
 
    function Text (S : String) return Common.Text is
       T : Common.Text;
@@ -863,7 +906,7 @@ package body Adaflight.STM32.Flight is
       GPS             => <>,
       Status          => (MCU_Name      => CLI.To_Identity (Adaflight.Board.MCU_Name),
                           Core_Clock_Hz => Adaflight.STM32.Time.Core_Clock_Hz,
-                          Clock_Sources => True,
+                          Clock_Sources => Adaflight.STM32.Clocks.Selects_Source,
                           System_Source => 2,
                           PLL_Source    => 1,
                           Internal_ADC  => True,
@@ -1128,14 +1171,6 @@ package body Adaflight.STM32.Flight is
       Note_Config_Size;
    end Init_Configuration;
 
-   --  The gyro's interrupt mode as the status report names it.
-   function Gyro_Mode return CLI.Gyro_Mode is
-     (case Adaflight.STM32.Gyro.Mode is
-         when Adaflight.STM32.Gyro.Interrupt_Init => CLI.Interrupt_Init,
-         when Adaflight.STM32.Gyro.Interrupt_DMA  => CLI.Interrupt_DMA,
-         when Adaflight.STM32.Gyro.Interrupt      => CLI.Interrupt,
-         when Adaflight.STM32.Gyro.No_Interrupt   => CLI.No_Interrupt);
-
    --  The gyro's start: the bus, the detection and initialization, the
    --  selection over the one position, the configuration's gyro checks, and
    --  what the MSP replies and the status report say about the sensors. A
@@ -1247,7 +1282,6 @@ package body Adaflight.STM32.Flight is
    procedure Start_Gyro is
       Inputs  : Adaflight.Gyro_Selection.Inputs;
       Rate    : Adaflight.Config_Fix.Gyro_Rate;
-      Bus     : constant CLI.Device_Bus := (Kind => CLI.SPI_Bus, Number => 1, Address => 0);
       Reports : array (0 .. Gyro_Count - 1) of Adaflight.STM32.Gyro.Report;
       Scan    : Adaflight.Gyro_Selection.Mask;
    begin
@@ -1310,11 +1344,12 @@ package body Adaflight.STM32.Flight is
       Ctx.Out_Views.Hardware.Gyro_Count := Gyro_Count;
       for G in Reports'Range loop
          Ctx.Out_Views.Hardware.Detected_Gyros (G + 1) := Reports (G).Hardware;
-         Env.Gyros (G) := (Hardware => Natural (Reports (G).Hardware), Bus => Bus, Mode => CLI.Interrupt_Init,
-                           Bus_Devices => 1);
+         Env.Gyros (G).Hardware := Natural (Reports (G).Hardware);
       end loop;
       Env.Gyros_Enabled := Selection.Enabled;
-      Env.Acc := (Detected => Gyro_Report.Acc_Found, Hardware => Gyro_Report.Acc_Hardware, Bus => Bus);
+      Env.Acc.Detected := Gyro_Report.Acc_Found;
+      Env.Acc.Hardware := Gyro_Report.Acc_Hardware;
+      Env.Raw_Gyro_ICM456 := Gyro_Report.ICM456xx;
    end Start_Gyro;
 
    --  The loop units' settings from the configuration once the gyro is
@@ -1667,7 +1702,6 @@ package body Adaflight.STM32.Flight is
       Unused_Success : Boolean;
       Asked          : Adaflight.Arming.Outputs;
    begin
-      Env.Now_Us := Now_Ms * 1000;
       Adaflight.Stream_Buffers.Init (Stream, 0, Room);
       Ctx.OSD_Port := Adaflight.STM32.OSD.Port_Present;
       Ctx.Font_Write_Taken := Adaflight.STM32.OSD.Font_Write_Taken;
@@ -2104,8 +2138,8 @@ package body Adaflight.STM32.Flight is
       Env.Status.Uptime_Ms := Now_Ms;
       Ctx.Out_Views.State.Status.PID_Delta_Us := Scheduler.Task_Delta_Time (Sched, Scheduler.PID);
       Ctx.Out_Views.State.Status.Load_Percent := Unsigned_16 (Sched.Average_Load_Percent);
+      Ctx.Out_Views.State.Status.I2C_Errors := Adaflight.STM32.I2C.Errors;
       Ctx.Out_Views.State.Debug := Adaflight.MSP_Out.Debug_Values (Adaflight.STM32.Debug_Values.State.Data);
-      Env.Gyros (0).Mode := Gyro_Mode;
       Env.SD_Card := SD_Status;
       Env.Timer_Owners := Adaflight.STM32.Timers.Owners;
       Env.VTX_Present := Adaflight.STM32.VTX.Device.Present;
@@ -2261,6 +2295,40 @@ package body Adaflight.STM32.Flight is
          Throttle_Manual    => Config.Rx_Config.Rc_Smoothing_Throttle_Cutoff /= 0);
    end Report_Smoothing;
 
+   --  What the command line alone reads of the board, taken before each of
+   --  its passes.
+   procedure Report_Environment is
+      Changed : CLI.DShot_Status renames Env.DShot_Telemetry;
+   begin
+      Env.Now_Us := Adaflight.STM32.Time.Micros;
+      Env.Debug_Mode := Unsigned_8 (Adaflight.STM32.Debug_Values.State.Selected);
+      Env.Three_D := (Runtime_Features and Adaflight.Config_Fix.Feature_3D) /= 0;
+      Report_Smoothing;
+      Env.Status.Clock := Adaflight.STM32.RTC.Running;
+      Env.Status.I2C_Errors := Adaflight.STM32.I2C.Errors;
+      Adaflight.STM32.Motors.Direction_Change (Changed.Interrupt_Cycle, Changed.Direction_Cycle);
+      Changed.Clock_Rate := Adaflight.STM32.Time.Cycles_Per_Us;
+      for G in 0 .. Gyro_Count - 1 loop
+         declare
+            Link : constant Adaflight.STM32.Gyro.Link := Adaflight.STM32.Gyro.Link_Of (G);
+         begin
+            Env.Gyros (G).Bus :=
+              (Kind => (if Link.Bus = 0 then CLI.No_Bus else CLI.SPI_Bus), Number => Link.Bus, Address => 0);
+            Env.Gyros (G).Mode :=
+              (case Link.Mode is
+                  when Adaflight.STM32.Gyro.Interrupt_Init => CLI.Interrupt_Init,
+                  when Adaflight.STM32.Gyro.Interrupt_DMA  => CLI.Interrupt_DMA,
+                  when Adaflight.STM32.Gyro.Interrupt      => CLI.Interrupt,
+                  when Adaflight.STM32.Gyro.No_Interrupt   => CLI.No_Interrupt);
+            Env.Gyros (G).Bus_Devices := Unsigned_8 (Link.Devices);
+         end;
+      end loop;
+      Env.Acc.Bus := Env.Gyros (Active_Gyro).Bus;
+      for I in Ports'Range loop
+         Env.Serial_Ports (I).Open_Function := Open_Function (Ports (I));
+      end loop;
+   end Report_Environment;
+
    --  Before a restart that the command line asks for: its last text sent,
    --  then the motors stopped.
    procedure Finish_Line (L : MSP_Line) is
@@ -2332,7 +2400,7 @@ package body Adaflight.STM32.Flight is
          begin
             while Session.Open and then S.Waiting > 0 loop
                Refresh_Views;
-               Report_Smoothing;
+               Report_Environment;
                Terminal.Process (Session, Into, S.Pending (0 .. S.Waiting - 1), Consumed, Now_Ms, Config, Ports, Env,
                                  Board, Sched, Changes);
                Drop_Consumed (S);
@@ -6251,8 +6319,12 @@ package body Adaflight.STM32.Flight is
       Adaflight.STM32.RunCam.Init (Config, Adaflight.STM32.Time.Millis);
       Ctx.Out_Views.State.Status.Sensors (Adaflight.MSP_Out.GPS) := Adaflight.STM32.GPS.Current.Present;
       Ctx.Out_Views.State.Status.Sensors (Adaflight.MSP_Out.Rangefinder) := Adaflight.STM32.Rangefinder.Detected;
-      Ctx.Out_Views.Hardware.Detected (Adaflight.MSP_Hardware_Out.Rangefinder) :=
-        (if Adaflight.STM32.Rangefinder.Detected then Config.Rangefinder_Config.Rangefinder_Hardware else 0);
+      Env.Rangefinder :=
+        (Detected => Adaflight.STM32.Rangefinder.Detected,
+         Hardware => (if Adaflight.STM32.Rangefinder.Detected then Config.Rangefinder_Config.Rangefinder_Hardware
+                      else 0),
+         Bus      => (Kind => CLI.No_Bus, Number => 0, Address => 0));
+      Ctx.Out_Views.Hardware.Detected (Adaflight.MSP_Hardware_Out.Rangefinder) := Env.Rangefinder.Hardware;
       Pilot_Facts := (Sensors        => (Gyro => Selection.Found, Acc => Gyro_Report.Acc_Found,
                                          Baro => Adaflight.STM32.Baro.Detected,
                                          Mag  => Adaflight.STM32.Compass.Detected),
