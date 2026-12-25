@@ -1,6 +1,7 @@
 with Adaflight.PID_Filters;
 with Adaflight.DShot;
 with Adaflight.Clock;
+with Adaflight.Maths.Saturation;
 
 package body Adaflight.Mixer with SPARK_Mode is
    use Adaflight.Filters;
@@ -52,7 +53,7 @@ package body Adaflight.Mixer with SPARK_Mode is
      with Pre => Limit in 100.0 .. 1000.0
    is
    begin
-      return Constrain_F (Sum, -Limit, Limit) / PID_Mixer_Scaling;
+      return Adaflight.Maths.Saturation.Saturate_Within (Sum, Limit) / PID_Mixer_Scaling;
    end Scale_Sum;
 
    function Mix_Of (W : Motor_Weights; R : Scaled_Sum; P : Scaled_Sum; Y : Scaled_Sum) return Mix_Value
