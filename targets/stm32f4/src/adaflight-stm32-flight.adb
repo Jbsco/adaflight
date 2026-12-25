@@ -1685,6 +1685,14 @@ package body Adaflight.STM32.Flight is
         MSP_Reboot_Required or else (Adaflight.Build_Features.Menus and then Adaflight.STM32.Menu.Reboot_Required);
    end Report_Status;
 
+   --  Takes the OSD's settings again after a change over MSP or in the menu.
+   --  The scheduler ignores the time that this takes.
+   procedure Reload_OSD is
+   begin
+      Adaflight.STM32.OSD.Configure (Config, Version_Text);
+      Scheduler.Ignore_Task_Exec_Time (Sched);
+   end Reload_OSD;
+
    --  The flash read's reply, built in the reply buffer from reads of the
    --  flash chip.
    procedure Answer_Flash_Read (Request : Adaflight.Bytes.Byte_Array; Room : Positive) with No_Inline is
@@ -1817,9 +1825,8 @@ package body Adaflight.STM32.Flight is
       if Effects.Font.Write then
          Adaflight.STM32.OSD.Write_Font (Effects.Font.Address, Effects.Font.Data);
       end if;
-      if Effects.OSD.OSD_Elements or else Effects.Text.OSD_Elements or else Effects.OSD.Profile_Change then
-         Adaflight.STM32.OSD.Configure (Config, Version_Text);
-         Adaflight.STM32.OSD.Analyze_Again;
+      if Effects.OSD_Settings then
+         Reload_OSD;
       end if;
       if Effects.Receiver.Modes_Init then
          Reload_Modes;
@@ -3893,6 +3900,7 @@ package body Adaflight.STM32.Flight is
       end if;
       Sel.Rate_Profile := Natural'Min (3, Natural (Config.System_Config.Active_Rate_Profile));
       Sel.Battery_Profile := Natural'Min (2, Natural (Config.System_Config.Active_Battery_Profile));
+      Sel.OSD_Profile := Natural (Config.Osd_Config.Osd_Profile_Index);
       Sel.LED_Profile := Natural'Min (2, Natural (Config.Led_Strip_Config.Ledstrip_Profile));
       Sel.LED_Brightness := Natural (Config.Led_Strip_Config.Ledstrip_Brightness);
       Rate_Was := Sel.Rate_Profile;
@@ -3936,6 +3944,10 @@ package body Adaflight.STM32.Flight is
       end if;
       if Result.Battery_Reinit then
          Change_Battery_Profile;
+      end if;
+      if Result.OSD_Profile_Change then
+         Config.Osd_Config.Osd_Profile_Index := Unsigned_8 (Sel.OSD_Profile);
+         Adaflight.STM32.OSD.Change_Profile (Config.Osd_Config.Osd_Profile_Index);
       end if;
       if Result.Beep_Requests > 0 then
          Confirmation_Beeps (Result.Beeps);
@@ -4320,11 +4332,17 @@ package body Adaflight.STM32.Flight is
       procedure Read_VTX (P : out Render.VTX_Inputs)
         with No_Inline;
       procedure Read_VTX (P : out Render.VTX_Inputs) is
+         Stored : Adaflight.Config_Groups.Vtx_Settings_Config_Record renames Config.Vtx_Settings_Config;
          Present, Status_OK, Power_OK : Boolean;
          Status, Power                : Unsigned_8;
       begin
          Adaflight.STM32.VTX.OSD_Readings (Present, Status_OK, Status, Power_OK, Power);
          P := (Table               => Adaflight.STM32.VTX.Table,
+               Band                => Stored.Band,
+               Channel             => Stored.Channel,
+               Frequency           => Stored.Freq,
+               Power               => Stored.Power,
+               Low_Power_Disarm    => Stored.Low_Power_Disarm,
                Present             => Present,
                Status_OK           => Status_OK,
                Status              => Status,
@@ -4835,18 +4853,14 @@ package body Adaflight.STM32.Flight is
       if R.Rate_Profile then
          Config.System_Config.Active_Rate_Profile := Unsigned_8'Min (3, R.Rate_Profile_Idx);
       end if;
-      if R.OSD_Profile then
-         Config.Osd_Config.Osd_Profile_Index := Unsigned_8'Max (1, Unsigned_8'Min (3, R.OSD_Profile_Idx));
-      end if;
       if R.MAh_Restore then
          Adaflight.Battery.Set_mAh_Drawn (Bat, R.MAh_Restored);
       end if;
       if R.PID_Profile or else R.Rate_Profile or else R.PID_Init then
          Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
       end if;
-      if R.Elements or else R.OSD_Profile or else R.PID_Profile or else R.Rate_Profile then
-         Adaflight.STM32.OSD.Configure (Config, Version_Text);
-         Adaflight.STM32.OSD.Analyze_Again;
+      if R.Page_Change or else R.PID_Profile or else R.Rate_Profile then
+         Reload_OSD;
       end if;
       if R.Save then
          Save_And_Notify;

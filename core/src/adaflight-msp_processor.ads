@@ -148,10 +148,11 @@ package Adaflight.MSP_Processor with SPARK_Mode is
    --  armed or from the telemetry link is answered 0 and leaves nothing.
    type Passthrough_Kind is (No_Passthrough, Serial_Forward, Four_Way, ESC_Serial);
 
-   --  Handled says a unit answered. Save and Reboot gather the configuration
-   --  write and the restart the board, control and OSD messages ask for.
-   --  Passthrough carries what a passthrough request leaves to run, with its
-   --  mode and argument.
+   --  Handled says a unit answered. OSD_Settings follows an accepted message
+   --  that writes settings which a board's OSD copies. Save and Reboot gather
+   --  the configuration write and the restart the board, control and OSD
+   --  messages ask for. Passthrough carries what a passthrough request leaves
+   --  to run, with its mode and argument.
    type Effects is record
       Handled              : Boolean := False;
       Tuning               : MSP_Tuning_In.Effects;
@@ -169,6 +170,7 @@ package Adaflight.MSP_Processor with SPARK_Mode is
       Motor                : MSP_Motor_In.Effects;
       Font                 : MSP_Font_In.Effects;
       Bind                 : RX_Bind.Bind := RX_Bind.No_Bind;
+      OSD_Settings         : Boolean := False;
       Save                 : Boolean := False;
       Reboot               : Boolean := False;
       Passthrough          : Passthrough_Kind := No_Passthrough;
