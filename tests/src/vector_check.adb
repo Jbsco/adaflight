@@ -1673,6 +1673,8 @@ procedure Vector_Check is
       end if;
       Step_Chirp := (others => <>);
       Step_Curve := (others => <>);
+      --  As on a board, values are recorded only in a debug mode that shows the controller.
+      Inp.Recording := Adaflight.PID_Debug.Shows_Controller (Adaflight.Debug.Selected_Mode (PID_Debug));
       Update (Step_State, Step_Runtime, Step_Profile, Inp);
       Adaflight.PID_Debug.Record_Loop (PID_Debug, Step_State, Step_Runtime, Inp, PID_Debug_Axis);
       Expect_Float ("iterm_accelerator", Step_State.Iterm_Accelerator);
@@ -1959,6 +1961,7 @@ procedure Vector_Check is
             Inp.Deflection := Mix_Defl;
             Inp.Launch_Handover := Mix_Launch.Handover;
             Inp.Throttle_Raised := Mix_Raised;
+            Inp.Recording := Adaflight.PID_Debug.Shows_Controller (Adaflight.Debug.Selected_Mode (Mix_Debug));
             Update (Mix_Ctl, Mix_Runtime, Mix_Profile, Inp);
             Adaflight.PID_Debug.Record_Loop (Mix_Debug, Mix_Ctl, Mix_Runtime, Inp, Mix_Debug_Axis);
             --  Recorded sequences set the accelerometer and the launch mode for the mixer alone.

@@ -14,6 +14,7 @@ with Adaflight.PID_Profile; use Adaflight.PID_Profile;
 with Adaflight.PID_Config; use Adaflight.PID_Config;
 with Adaflight.PID_Filters;
 with Adaflight.Chirp;
+with Adaflight.Debug_Build;
 
 package Adaflight.PID_Controller with SPARK_Mode, Pure is
 
@@ -120,7 +121,12 @@ package Adaflight.PID_Controller with SPARK_Mode, Pure is
       Launch_Handover           : Unit_Interval := 0.0;
       --  The chirp mode, which runs the chirp excitation on its axis.
       Chirp_Mode                : Boolean := False;
+      --  Whether the selected debug mode shows this controller's values.
+      Recording                 : Boolean := False;
    end record;
+
+   --  Whether a loop keeps its debug values. Always False in a build without them.
+   function Recorded (Inp : Inputs) return Boolean is (Adaflight.Debug_Build.Values and then Inp.Recording);
 
    --  A wing's airspeed model reads the motors' RMS output over their range,
    --  the battery's latest voltage in hundredths of a volt, and the attitude.
@@ -137,10 +143,9 @@ package Adaflight.PID_Controller with SPARK_Mode, Pure is
 
    type Axis_Attenuations is array (Axis) of Unit_Interval;
 
-   --  What the debug values read of the last loop and throttle update: the
+   --  What debug values read of the last recorded loop and throttle update: the
    --  wing's attitude, throttle and TPA argument when its speed model ran,
-   --  the throttle derivative raw and smoothed, the I term accelerator before
-   --  yaw clears it, which level axes ran with
+   --  the throttle derivative raw and smoothed, which level axes ran with
    --  roll's feedforward and earth reference sine, the attenuated yaw
    --  setpoint, roll's I term relax values, the raw D deltas and the D before
    --  TPA on roll and pitch, each axis's D max factors, the S terms before
@@ -158,6 +163,7 @@ package Adaflight.PID_Controller with SPARK_Mode, Pure is
       Wing_Argument         : Unit_Interval := 0.0;
       Throttle_D_Raw        : Float := 0.0;
       Throttle_D_Smooth     : Signal := 0.0;
+      --  Before yaw clears it. Kept in every loop, since the OSD shows it too.
       Iterm_Accelerator     : Float := 0.0;
       Level_Ran             : Level_Flags := (others => False);
       Angle_Feedforward     : Signal := 0.0;
