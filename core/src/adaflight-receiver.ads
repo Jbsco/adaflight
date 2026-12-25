@@ -39,7 +39,8 @@ package Adaflight.Receiver with SPARK_Mode is
    subtype Pulse_Us is Natural range Pulse_Min .. Pulse_Max;
    subtype Raw_Value is Float range 0.0 .. 65_535.0;
    type Raw_Values is array (Channel) of Raw_Value;
-   type Channel_Set is array (Channel) of Boolean;
+   type Channel_Set is array (Channel) of Boolean with Pack;
+   No_Channels : constant Channel_Set := (others => False);
 
    --  A calibration range inverts the channel when its low end is above its
    --  high end; equal ends would scale by an infinite factor (DESIGN.md D40).
@@ -83,7 +84,7 @@ package Adaflight.Receiver with SPARK_Mode is
       Feature_3D        : Boolean := False;
       Switched_Mode_3D  : Boolean := False;
       Failsafe_Throttle : Pulse_Us := 1000;
-      Override_Channels : Channel_Set := (others => False);
+      Override_Channels : Channel_Set := No_Channels;
       Override_Failsafe : Boolean := False;
    end record;
 
@@ -193,16 +194,21 @@ package Adaflight.Receiver with SPARK_Mode is
    type Validity is (No_Report, Data_Received, Data_Failed);
 
    --  The MSP receiver as the override reads it: the override mode's box,
-   --  whether its override frame is complete, its channels, and which of
-   --  them are fresh.
-   type Override_Report is record
+   --  whether its override frame is complete, and, where channels are set
+   --  for the override, its channels and which of them are fresh.
+   type Override_Report (Read : Boolean := False) is record
       Box      : Boolean := False;
       Complete : Boolean := False;
-      Raw      : Raw_Values := (others => 0.0);
-      Fresh    : Channel_Set := (others => False);
+      case Read is
+         when True =>
+            Raw   : Raw_Values := (others => 0.0);
+            Fresh : Channel_Set := No_Channels;
+         when False =>
+            null;
+      end case;
    end record;
 
-   function Override_Configured (C : Settings) return Boolean is (for some Ch in Channel => C.Override_Channels (Ch));
+   function Override_Configured (C : Settings) return Boolean is (C.Override_Channels /= No_Channels);
 
    --  Whether the frame check reads the override frame status, which a read
    --  consumes on the MSP receiver.
@@ -281,7 +287,8 @@ package Adaflight.Receiver with SPARK_Mode is
       Processed       : out Boolean;
       Frame_Processed : out Boolean;
       Valid           : out Validity
-   );
+   )
+     with Pre => (if Override_Configured (C) then Override.Read);
 
    procedure Set_RSSI_Direct (S : in out State; Value : Unsigned_16; Source : RSSI_Source);
    procedure Set_RSSI (S : in out State; Value : Unsigned_16; Source : RSSI_Source);
