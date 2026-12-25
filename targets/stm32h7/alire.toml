@@ -45,7 +45,7 @@ command = ["sh", "-c", "python3 ../../tools/runtimegen.py ../../third_party/boar
 # board configuration repository.
 [[actions]]
 type = "pre-build"
-command = ["sh", "-c", "python3 ../../tools/boardgen.py ../../third_party/board-configs/configs \"${BOARD:-MATEKH743}\" gen/adaflight-board.ads"]
+command = ["sh", "-c", "python3 ../../tools/boardgen.py ../../third_party/board-configs/configs \"${BOARD:-MATEKH743}\" gen/adaflight-board.ads ${BOARD_DEFINES:-}"]
 
 [[actions]]
 type = "pre-build"
