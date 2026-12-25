@@ -1,41 +1,64 @@
 name: Vector Checks
+run-name: Proof of chosen units at ${{ inputs.head }}
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      head:
+        description: Commit to prove, full hash
+        required: true
+      groups:
+        description: JSON list, each item the units of one job
+        required: true
+
+permissions:
+  contents: read
 
 jobs:
-  test:
+  prove-units:
     runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        units: ${{ fromJSON(inputs.groups) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Cache Alire
-        uses: actions/cache@v4
+        with:
+          ref: ${{ inputs.head }}
+          fetch-depth: 0
+      - name: Restore Alire
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.config/alire
             ~/.cache/alire
             ~/.local/share/alire
-          key: alire-test-${{ runner.os }}-${{ hashFiles('core/alire.toml', 'tests/alire.toml') }}
-          restore-keys: alire-test-${{ runner.os }}-
-
+          key: alire-prove-${{ runner.os }}-${{ hashFiles('core/alire.toml') }}
+          restore-keys: alire-prove-${{ runner.os }}-
       - name: Install Alire
         uses: alire-project/setup-alire@v3
         with:
           version: 2.1.1
-
-      - name: Select GNAT toolchain
-        run: |
-          cd tests
-          alr -n toolchain --select gnat_native
-
-      - name: Run vector checks
+      - name: Prove the units
+        env:
+          PROVE_JOBS: 4
+          PROVE_SWITCHES: --timeout=900
+          PROVE_UNITS: ${{ matrix.units }}
         run: |
           set -o pipefail
-          bash test.do 2>&1 | tee test-output.log
-          grep -q "all cases within tolerance" test-output.log
+          cd core
+          alr -n toolchain --select gnat_native
+          alr -n build --stop-after=post-fetch || true
+          locked="$(sed -n 's|.*/gnatprove-\([0-9.]*\)-[0-9]*/.*|\1|p' alire/alire.lock | head -n 1)"
+          [ -n "$locked" ]
+          alr -n exec -- gnatprove --version | tee version.txt
+          grep -q "$locked" version.txt
+          cd ..
+          [ -n "$PROVE_UNITS" ]
+          while sleep 300; do free -m | sed -n 2p; done &
+          trap "kill $!" EXIT
+          bash prove.do 2>&1 | tee prove-output.log
+          grep -q "core 100% proved" prove-output.log
+          grep -q "(0 pragma Assume, 0 justified" prove-output.log
