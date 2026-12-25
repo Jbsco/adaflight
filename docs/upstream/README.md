@@ -180,3 +180,4 @@ Each document describes a Betaflight bug that adaflight fixes: the Betaflight ve
 - [Anti gravity element stays blank outside launch control](osd-anti-gravity-element.md)
 - [Date line of the statistics page has another element's format](osd-page-date-format.md)
 - [Time limit of the rescue warning depends on the OSD task](osd-rescue-warning-time.md)
+- [OSD profile 0 shows memory before the profile names](osd-profile-zero-name.md)
