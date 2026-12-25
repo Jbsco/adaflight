@@ -95,8 +95,12 @@ package Adaflight.STM32.Control is
    --  then a 50 ms wait for the timers and ESCs, which a reboot from the
    --  menus does first.
    procedure Stop_Motors;
-   --  The RPM limiter's reset when a battery connects.
+   --  The RPM limiter's reset when a battery connects and at arming.
    procedure Reset_RPM_Limiter (Battery_Voltage : Interfaces.Unsigned_16);
+   --  The I terms' reset at a launch control trigger, and the modelled
+   --  airspeed's when a wing arms.
+   procedure Reset_Iterm;
+   procedure Reset_TPA_Speed;
    --  The mixer's throttle, which the virtual current meter reads.
    function Throttle return Float;
    --  What the arming's receiver pass asked of the controller: the
@@ -105,6 +109,8 @@ package Adaflight.STM32.Control is
    procedure Set_Stabilisation (Enabled : Boolean; Iterm_Reset : Boolean);
    --  What the arming's modes pass asked: the anti-gravity state.
    procedure Set_Anti_Gravity (Enabled : Boolean);
+   --  Whether anti gravity raises the I term enough for the OSD to show it.
+   function Anti_Gravity_Active return Boolean;
 
    --  The acro trainer on or off, and its limits cleared at arming.
    procedure Set_Acro_Trainer (Enabled : Boolean);

@@ -524,10 +524,9 @@ the rate profile that was active when the pass began.
 
 The unit owns the selections that profiles and peripherals read, the display that names the
 on-screen element for two seconds after a change, and the sticky configuration-dirty flag. It
-reports the confirmation beeps and the PID, RC, and battery reinitializations a pass asks for, since
-other units own those. The master multiplier runs the simplified tuning of the PID gains, which has
-its own unit. The simplified filter sliders are in D152, and the OSD profiles come with the
-configuration phase.
+reports the confirmation beeps, an OSD profile change (D1050) and the PID, RC, and battery
+reinitializations a pass asks for, since other units own those. The master multiplier runs the
+simplified tuning of the PID gains, which has its own unit. The simplified filter sliders are in D152.
 
 Two guards cover undefined behavior in the reference. A range whose function is None is skipped,
 where the reference reads outside its function table (finding F27). A dial value is held within two
@@ -2450,7 +2449,8 @@ while the display transfers. Each update runs one state, in this order:
   between the first and second when due, and the second opening a transaction each time
 - the alarms, skipped while the menu holds the display
 - the canvas, which waits out the pause, clears for the OSD switch, clears or copies the background
-  layer, re-analyzes the elements when the GPS sensor appears or goes, and syncs the blink
+  layer, and syncs the blink. It analyzes the elements again after a profile change or new settings
+  (D1050, D1051) and when the GPS sensor appears or goes
 - the draw cycle's element draws and displays
 - the spec prearm screen after the elements while disarmed when the setting asks for it
 - the commit
@@ -4330,14 +4330,14 @@ settings from the stored optical flow and pitot groups. `Gimbal_Settings_Of` bui
 port has the gimbal function, and `RTC_Settings_Of` builds `RTC.Settings` from the stored time
 group.
 
-`OSD_Page_Settings_Of` builds `OSD_Page.Settings` from the stored OSD and OSD element groups, with
-whether the display supports a logo. An element is visible when its stored position shows it in the
-stored profile. `OSD_Render_Settings_Of` builds `OSD_Render.Settings` from the stored OSD and VTX
-settings groups, a profile name being the stored text up to its first NUL. `OSD_Spec_Settings_Of`
-builds `OSD_Spec.Settings` from the stored mixer and motor groups and the current rate, PID and
-battery profiles. `OSD_Warnings_Settings_Of` builds `OSD_Warnings.Settings` from the stored OSD
-group, each warning's flag from its bit, and `OSD_Alarm_Settings_Of` builds the elements' alarm
-settings from the stored OSD and GPS rescue groups.
+`OSD_Page_Settings_Of` builds `OSD_Page.Settings` from the stored OSD group, with whether the
+display supports a logo. Three of its flags follow the shown profile (D1050).
+`OSD_Render_Settings_Of` builds `OSD_Render.Settings` from the stored OSD groups, a profile name
+being the stored text up to its first NUL. `OSD_Spec_Settings_Of` builds `OSD_Spec.Settings` from
+the stored mixer and motor groups and the current rate, PID and battery profiles.
+`OSD_Warnings_Settings_Of` builds `OSD_Warnings.Settings` from the stored OSD group, each warning's
+flag from its bit, and `OSD_Alarm_Settings_Of` builds the elements' alarm settings from the stored
+OSD and GPS rescue groups.
 
 The telemetry constructors build the FrSky hub, GHST, CRSF, HoTT, iBus, Jeti, MAVLink and SRXL
 settings from the stored telemetry group, with what the protocols read from outside it: the sensors
@@ -4845,8 +4845,10 @@ and controller gains, under the same whole-request range check as D203. Each opt
 whole when the bytes remaining at its position cover it and skipped otherwise, so a later group can
 follow a skipped one at the same position. The mixer type has no setting and takes the command line
 mixer's bounds, one of the 27 named mixers. Gains and angles that arrive as 16-bit values for 8-bit
-fields are checked as they arrive. None of these messages asks the runtime for work. The mixer and
-the sensors take a new value at the next start.
+fields are checked as they arrive.
+
+None of these messages asks the runtime for work beyond a copy of OSD settings (D1051). The mixer
+and the sensors take a new value at the next start.
 
 The harness replays two sequences of 600 lines from the command line oracle, 1108 requests among
 resets and listings: 895 within their ranges, whose results and configuration hashes all match the
@@ -5069,9 +5071,11 @@ profile when its rate bit is clear, else a rate profile. An index past its list 
 PID profile is selected only while the board is disarmed. `Effects` asks the runtime to take the
 selected profile up: for a PID profile the PID settings, motor output endpoints, mixer profile and a
 confirmation beep per profile number, for a rate profile the stick processing, and for a battery
-profile its thresholds. The copy message copies a whole PID profile for kind 0 or rate profile for
-kind 1, name included, from a source onto a different destination, both within their list, and asks
-the runtime for nothing. Every request succeeds.
+profile its thresholds.
+
+The copy message copies a whole PID profile for kind 0 or rate profile for kind 1, name included,
+from a source onto a different destination, both within their list. It asks the runtime for nothing
+beyond a copy of OSD settings (D1051). Every request succeeds.
 
 The command line oracle links the reference's PID profile copy, which it had not linked, with the
 PID initializations the oracle stubs left weak in that object, and counts the profile changes
@@ -9710,10 +9714,12 @@ The OSD task runs on the STM32F4 image at the stored frame rate over the MAX7456
 (D398). The flight hands the task its readings before each state: the arming with its reasons, the
 failsafe, the arm, OSD and crash flip boxes, the flight modes, the attitude in decidegrees, the
 acceleration in g, the throttle and the sticks, the RSSI, the battery in centivolts, centiamps and
-milliamp hours with its state, the motors with their outputs, and the profile indexes. The task's
-settings come from the stored configuration at start and again after an OSD message changes the
-elements or the profile, which also analyzes the elements again. The craft name goes into the task's
-own buffer, which the draw reads.
+milliamp hours with its state, the motors with their outputs, and the profile indexes.
+
+The task's settings come from the stored configuration at start, after each write of OSD settings
+over MSP and after each change of the menu's page (D1051). The next frame then analyzes the elements
+again. A switch changes the OSD profile alone (D1050). The craft name goes into the task's own
+buffer, which the draw reads.
 
 The display's answers for a state come from the display port before the state runs: the readiness in
 the init state, the heartbeat before the heartbeat state, and a draw before the transfer state. The
@@ -9794,10 +9800,12 @@ holds arming while open.
 The menus edit the target's copy of the configuration: the live configuration goes into it on every
 pass while the menu is closed and comes back out while it is open, so an edit takes effect at once
 and a save writes it. After each pass the flight carries out the menu's requests: the accelerometer
-and gyro calibrations, the OSD's elements analyzed again, the OSD, PID and rate profiles changed to
-the ones asked for, the configuration written, and the reset. The requests for a flash erase, the
-mass storage, the LED strip, the gate, a charge restore and the motor endpoints have nothing to act
-on yet, and the VTX menus find no device. The OSD task waits while the menu holds the display.
+and gyro calibrations, the PID and rate profiles changed to the ones asked for, the configuration
+written, and the reset. It takes the OSD's settings again when the menu's page changes (D1051).
+
+The requests for a flash erase, the mass storage, the LED strip, the gate, a charge restore and the
+motor endpoints have nothing to act on yet, and the VTX menus find no device. The OSD task waits
+while the menu holds the display.
 
 The navigation's state and the target, 26440 bytes, live in the core coupled memory through a linker
 section, since the main RAM has no room for them. The image is 592496 bytes of text, 5276 of data,
@@ -10332,14 +10340,15 @@ smoke check asks for one over MSP and over the command line.
 
 The board runs the core's in-flight adjustments in the receiver task's modes step whenever the arming
 logic's modes pass asks for them, which it does outside the command line and outside the paralyze box
-while disarmed. Each pass rebuilds the step and dial lists when the stored adjustment ranges changed, takes
-the active rate profile, battery profile, LED profile and LED brightness from the configuration, runs over
-the four stored rate profiles and the current PID profile, and writes back each rate, expo, gain, D max,
-horizon strength, feedforward transition and master multiplier the pass changed, so a stored value the pass
-did not touch keeps its own even where the runtime profile holds it to a range. The selections go back to
-the configuration. A pass that changed a gain or a rate, or the rate profile, configures the pilot and the
-controller again from the configuration, a battery profile change rebuilds the battery settings, and the
-pass's confirmation beeps sound. The changes stay unsaved until a save.
+while disarmed. Each pass rebuilds the step and dial lists when the stored adjustment ranges changed. It takes
+the active rate profile, battery profile, OSD profile, LED profile and LED brightness from the configuration,
+and runs over the four stored rate profiles and the current PID profile.
+
+The pass writes back each rate, expo, gain, D max, horizon strength, feedforward transition and master
+multiplier that it changed. A stored value that it did not touch stays, even where the runtime profile limits
+it to a range. The selections go back to the configuration. A pass that changed a gain, a rate or the rate
+profile configures the pilot and the controller again from the configuration. A battery profile change rebuilds
+the battery settings, and the pass's confirmation beeps sound. The changes stay unsaved until a save.
 
 The OSD's adjustment element shows the function's name and value for two seconds after a change. The OSD
 name holds 16 characters, so the master multiplier's 24-character name shows its first 16, a difference
@@ -11030,6 +11039,8 @@ its status word when the device answers, its power index when the device knows i
 transmitter control disable box. The status word holds the pit mode in bit 0 and, for Tramp, the race lock in
 bit 1. It comes from the common status query, apart from Tramp, whose race lock only its driver reports. The
 board had left these inputs at their defaults, so the element showed question marks with any device.
+
+Band, channel, frequency and power come from the stored settings at each draw (D1051).
 
 The host smoke check stores a one-band VTX table with band 1, channel 1 and the first power level, runs the
 SmartAudio emulator, and finds A:1:25 on the screen. The previous image shows ?:?:?.
@@ -13748,7 +13759,8 @@ validate messages answered from defaults whatever was stored.
 
 Its in message had no route in the processor and answered with an error. `Adaflight.MSP_Tuning_In` now serves it: it
 checks the whole request (D153), stores sliders and cutoffs in the current PID profile and gyro settings, and
-applies every slider through `Adaflight.Simplified_Tuning.Stored`. This write asks for no runtime work.
+applies every slider through `Adaflight.Simplified_Tuning.Stored`. This write asks for no runtime work beyond a copy of
+OSD settings (D1051).
 
 Stored fields have no order rule, so a dynamic range stored with its lower end above its upper end reads back as
 stored. A request with that order stays an error (D153). `Simplified_Tuning.Stored` gains one procedure per slider
@@ -18696,14 +18708,13 @@ flag, and the update that sends the next frames turns the request off, stops tha
 write two sample sets in turn, and `DShot_Bitbang.Read_Replies` decodes replies from the set filled last, where a stream
 wrote it. While a group still sends a frame or takes samples, the set before that one is read.
 
-A Mini Magnum 2 (STM32F405) on USB power alone ran bidirectional DSHOT300 at an 8 kHz gyro rate and a 4 kHz PID loop,
+A Mini Magnum 2 (STM32F405) ran bidirectional DSHOT300 at an 8 kHz gyro rate and a 4 kHz PID loop with no ESC connected,
 twice with each image. CPU load went from 79 and 80 % to 74 % in both runs, and mean PID task time from 94 and 95 us to
 89 and 87 us.
 
-In a test image each motor pin answered frames with the levels of an ESC reply. Before and after this change, that board
-read the four speeds that were sent: 120,000, 150,000, 200,000 and 240,000 eRPM. It read about thirty replies for each
-motor after a start and none later. Over twelve starts, 58 of 1,494 replies failed their checksum before and 50 of 1,473
-after.
+In a test image each motor pin answered its own frames with the levels of an ESC reply. Before and after this change,
+that board read the four speeds that were sent: 120,000, 150,000, 200,000 and 240,000 eRPM. Of that image's replies,
+58 of 1,494 failed their checksum before and 50 of 1,473 after.
 
 ## D1017. Large temporary records off main stack (2026-12-24)
 
@@ -18768,8 +18779,8 @@ its recorders only then.
 
 On a Mini Magnum 2 (OMNIBUSF4, four motors at DSHOT600, PID loop at 8 kHz) a PID task's mean time goes from 52.8 to
 50.6 µs. Its motor stage, timed by cycle counter in images built with stage timers, goes from 22.9 to 21.7 µs. Under
-Renode (D1037), each gyro sample costs 4,209 instructions against 4,248. Code past sector 0 goes from 760,416 to
-760,736 bytes.
+Renode (D1037), each gyro sample costs 4,209 instructions against 4,248. Code past sector 0 goes from 760,392 to
+760,712 bytes.
 
 ## D1019. Servo reversals and timer pins in a replayed dump (2026-12-24)
 
@@ -18877,7 +18888,7 @@ pass unchanged.
 On a Mini Magnum 2 (OMNIBUSF4) at 8 kHz without telemetry, filter task mean time goes from 22.6 to 20.4 µs and PID
 task mean time from 50.6 to 50.4 µs. With bidirectional DShot at 4 kHz, where harmonic notches follow each motor,
 filter task mean time goes from 53.4 to 45.4 µs. Under Renode (D1037), each gyro sample costs 4,042 instructions
-against 4,209. Code past sector 0 goes from 760,936 to 761,072 bytes.
+against 4,209. Code past sector 0 goes from 760,912 to 761,048 bytes.
 
 ## D1024. Timer channel off before its direction changes (2026-12-24)
 
@@ -18892,7 +18903,7 @@ capture that register has an edge's time, and an output that went on with it cou
 A build with a probe timed edges on motor pins of a Mini Magnum 2 (OMNIBUSF4) at DSHOT300, on one write in eight and one
 motor in turn. Its motors are on TIM2 and TIM3. No pin had an edge before this change. Now each measured write sends a
 frame, with bit periods of 558 to 572 cycles against a nominal 560. Bit-banged frames (D535), timed the same way, have
-544 to 561. That board ran on USB power alone, and replies are not measured.
+544 to 561. No ESC was connected, so replies are not measured.
 
 In two runs each at a 4 kHz setting, PID task mean time was 327 and 336 µs at 1,732 and 1,992 passes per second, and is
 110 µs at 3,997 and 3,989 now. That difference fits four waits of 1,000 polls for streams that never ran out.
@@ -19010,6 +19021,105 @@ A link that lacks main RAM gives no flash figure.
 We built one board of each set of drivers that STM32F722 boards have, and each image fits. CI builds
 HOBBYWING_XROTORF7CONV, which has least room of them, and MATEKF722SE, whose set has no flight log.
 
+## D1028. Battery profile change with a battery connected (2026-12-24)
+
+A battery profile contains a pack's cell voltages, its capacity and, where set, a forced cell count.
+`Adaflight.Battery` computed cell count, warning voltage and critical voltage when it detected a battery and never
+again. A profile selected later brought its settings, and those three stayed as they were until the battery was
+connected again. With a six cell LiPo profile of 3.3 V per cell selected after a Li-ion one of 2.8 V, a critical alarm
+came at 16.8 V, not at 19.8 V.
+
+`Battery.Change_Profile` now gives a connected battery what it would have had under the selected profile from its
+connection on. Its cell count is that profile's forced one, or the one detected from the voltage at that connection.
+Warning and critical voltages follow the count.
+
+Betaflight detects cells from the present voltage, and only in a good voltage state after a forced count (F391). A
+profile that forces six cells makes a four cell battery critical. Six cells then stay under a detecting profile, alarm
+included, until the battery is connected again.
+
+A profile that does not fit can make a good battery read as critical. With `vbat_cutoff_percent` below 100 that state
+starts a throttle limit, and Betaflight ends it only at a restart (F388). Here it ends with a new battery, or with a
+profile whose warning voltage this battery is above. Its limit then goes back up by one percent at each battery update,
+five a second, so that thrust does not jump. Where the battery is low under the new profile as well, the limit stays.
+
+Three other things follow a selection:
+
+- Sag compensation takes its range from the new warning voltage. Betaflight waits for a PID profile change or an
+  advanced PID write (F389).
+- OSD battery symbol and specification page take the new cell limits.
+- Consumption state is OK under a profile without a capacity. Betaflight keeps its last alarm there (F390).
+
+Without a battery nothing else happens, since a connection does the same work. Voltage, current and drawn capacity go
+on through a change.
+
+A selection over MSP, with a switch or from the command line has these effects. Vectors change three profiles in the
+middle of a sequence, with forced and detected counts, a cutoff that starts and ends, and capacities used up. In the
+host image, an ESC sensor sends 16.10 V. Three profiles read that as six critical cells, five good Li-ion cells and four
+good ones, in each of those ways, and the battery symbol follows. An armed craft loses throttle under the first of them
+and gets it back under the last.
+
+## D1029. MAG mode's flag and heading hold task (2026-12-24)
+
+Boards with a detected compass offered MAG mode (D840), and its switch did nothing. No code set that flight mode, and
+no board ran the heading hold task. The yaw controller itself was there, since position hold and rescue use it.
+
+MAG mode now works with three additions:
+
+- Mode flag: set while its switch is on and a compass was detected, cleared otherwise.
+- Heading hold task, 100 times a second: it gives `Position_Control.Update_Heading_Hold` the attitude's heading, the
+  yaw stick and the time since its last run, and passes the yaw rate on to the RC commands.
+- Mode ranges: one that is written over MSP or typed on the command line starts or stops that task at once.
+
+An armed craft in MAG mode takes its present heading and turns back to it, and its yaw stick takes a new one. Without
+a trusted heading the controller stands down, as in position hold.
+
+Heading hold stands aside for position hold and rescue, which run the same yaw controller, but only where their tasks
+run. A POSHOLD switch or a landing failsafe sets the position hold mode without a GPS or an optical flow sensor too.
+Standing aside there would leave the last yaw rate in force: in host smoke such an image kept turning at 54 degrees
+per second with its heading back in place. A heading hold that stops with its mode range gives its yaw back as well.
+
+Betaflight's commit f5fb2717b of 2026-09-12 moved heading hold into the autopilot and removed the code that set this
+mode, so MAG mode has no effect there (F386). The removed code asked for an accelerometer or a compass. Our flag asks
+for a compass, as the box and the task of this mode do in both projects. Betaflight's wing build has a heading hold
+without content. A wing build here offers no MAG mode and never sets its flag.
+
+Default images of boards with 512 KB of flash leave the compass out, so MAG mode is not in them, but for boards whose
+configurations name one. NUCLEOF446's default image has MAG mode with any supported compass. ALIENFLIGHTNGF7's own
+compass, an AK8963, has no driver yet.
+
+Arming vectors turn a MAG switch on and off, with and without a compass. They come from Betaflight's mode code with
+this flag added. In the host image, a mode range written over MSP starts the task. The craft is then turned to either
+side by the simulator, and its motors steer back each time, under a POSHOLD switch without GPS too. A heading error to
+the right gives the same yaw as a stick to the left.
+
+## D1030. Requests at arming, disarming and launch (2026-12-24)
+
+Core `Arming` asks other units for work through its step record. `Apply` in the flight unit acts on that record. These
+requests set the start of a flight or follow a stick command:
+
+- **GPS course:** arming takes back trust that the heading matches the GPS course, until straight and fast flight
+  earns it again. Without a compass, position hold and GPS rescue need that trust.
+- **RPM limiter:** arming sets its throttle scale back to an estimate from battery voltage and motor KV, and clears its
+  integral term. That scale would otherwise start from where the last flight left it.
+- **I terms:** a launch control trigger clears them, as D36 asks. A correction built up on the launch stand would
+  otherwise act in flight.
+- **Modelled airspeed:** arming a wing build starts it from rest (D284), so TPA does not begin with gains for fast
+  flight.
+- **Statistics page:** a disarm on the launch stand or in crash flip leaves it out (D278).
+- **VTX band and channel:** four stick commands step them up and down until the first arming after power-up. A switch
+  condition that is on has the last word, since the modes pass applies conditions after stick commands.
+
+`PID_Controller.Reset_Iterm` has a proof that it leaves every I term at zero. The other resets are procedures of core
+units.
+
+A stick step bounds only the field that it steps. With a band past the table's count, a step of the channel leaves
+that band as it is.
+
+Two requests have no reader. No board here has the VTX button, and switch conditions are read in every modes pass.
+
+Host smoke checks an effect of each request on a multirotor image, and of airspeed on a wing image. VTX control vectors include
+sequences without a table and with a small one.
+
 ## D1031. Host clock through paired simulator packets (2026-12-23)
 
 Host image time follows a linked simulator's rate, which is one packet's timestamp step over real time since its
@@ -19029,6 +19139,114 @@ Betaflight's SITL applies a measured rate until its next packet too, so this is 
 Host smoke sends an image one pair of packets 0.3 ms apart and compares its uptime with real time, then sends one pair
 every 60 ms. With that feed, uptime grew by 173 s in 6.2 s before this change and grows by 6 s with it.
 
+## D1032. Cell count of a battery connected to a running board (2026-12-24)
+
+`Adaflight.Battery` counts cells once a battery's voltage is stable: ten of the last twelve 100 ms periods had no
+change above 0.1 V. A board that has run on USB power has twelve such periods at 0 V. When a battery is then
+connected, the display filter climbs from zero through a single cell's range of 3.0 to 4.3 V, often before a third
+period has seen a change. A presence check in that time took a whole pack for one cell. Its warning and critical
+voltages were then those of one cell, so no alarm came in flight.
+
+A divider that reads a USB supply as 3.0 to 4.3 V led to the same count. The board counted one cell before the battery
+came, and that count stayed unless a presence check met the voltage between 4.3 and 6.0 V. A pulled battery kept its
+count on such a board, since USB power still read as a battery, and the next pack got that count too.
+
+Betaflight has these faults (F393). Its battery code, compiled for a workstation, connected packs to a running board at
+every step between its voltage task and its presence check. With default settings it gave these shares of connections
+a wrong count, always one cell but for some of the six cell packs, which counted two:
+
+| Pack | 0 V before, 3 s | 3.5 V before, 10 s |
+| --- | --- | --- |
+| 1 cell, 3.1 to 4.2 V | none | none |
+| 2 cells, 7.4 and 8.4 V | none | 68 and 60 % |
+| 3 cells, 11.1 and 12.6 V | 12 and 20 % | 42 and 52 % |
+| 4 cells, 14.8 and 16.8 V | 24 and 28 % | 50 and 60 % |
+| 6 cells, 22.2 and 25.2 V | 32 and 30 % | 80 and 80 % |
+
+A voltage from ESC telemetry begins after a board's start as well. In host smoke, a pack of four cells on that
+telemetry was counted as one in three of six runs. D909 met this count too and laid it to a paused host image.
+
+Three rules replace that, and a forced count stays:
+
+- Stable periods count from when a rising voltage enters the range of one cell or of several, as they do from a
+  board's start. A falling voltage starts none again, so a pulled battery is noticed as early as before.
+- One counted cell is counted again at a stable voltage of several cells, which is above 6.0 V.
+- Several counted cells are counted again at one cell's voltage, after twelve periods without a change.
+
+The same connections then give no wrong count, nor do display filter periods from 0.1 to 3 s after 0, 3.5 and 4.2 V. A
+pack of six cells that takes the place of one with four after five seconds counts as six at each of these voltages.
+After three seconds it still gets the old count, as in Betaflight.
+
+Packs well above 3.0 or 6.0 V are counted as early as before, others up to one second later. With a display filter much
+shorter than its default of 3 s, a battery is now counted after one second and not within the first check.
+
+Vectors connect packs of four and six cells to a board that has run for three seconds, at ten steps between two
+presence checks. Others connect four cells after 3.5 V from USB, with display filter periods of 3 and 0.5 s, and swap
+them for six cells.
+
+## D1033. Pin timers for configuration checks and beeper (2026-12-24)
+
+Two of `Config_Fix`'s rules need facts about a board's pins and motors. A beeper frequency needs a timer channel on
+the beeper's pin. Bidirectional DShot over timer DMA needs each motor on a normal channel, since a complementary one
+has no input. Board code passed neither fact, so each check took the board for one without timers and motors:
+
+- Each load set `beeper_frequency` to zero. A passive buzzer needs that square wave, and only clicked.
+- Bidirectional DShot stayed on with a motor on a complementary channel.
+
+`Fix_Configuration` now passes both. `Config_Fix.Timers_Of` gives each pin's channel by the timer pin map, where a
+pin's first entry counts. Motors are those of the mix that the start set up. The first check at a start has none, as
+in Betaflight. A save turns bidirectional DShot off for such a motor, and a start alone does not.
+
+The beeper driver knew one timer channel, TIM3's first on PB4. CLRACINGF4 has its buzzer there, but YUPIF7 has it on
+PB14, and a frequency would have made that one silent. The driver now takes the channel of the beeper pin's map entry,
+with the allocation and PWM setup that servos and camera control use.
+
+A timer has one period for all its channels, and the LED strip driver starts after the beeper. NBD_INFINITYF4 has its
+beeper on PB6 and its LED strip on PB8, both on TIM4. Its default image starts the LED strip, which sets TIM4 to a
+period of 53 counts for its 800 kHz carrier. The beeper's compare value of 500 is then above that period, so its pin
+stays high during a beep in place of a 1 kHz square wave. A Renode run of that image shows both writes.
+
+The beeper starts ahead of the motors. Where a motor of the mix has the beeper's channel through its own pin, the
+beeper is silent (D1034).
+
+The configuration check also names the port of a GPS provider that needs none, and board code leaves that port in its
+list. Betaflight takes it out at a save and lists it again from the next start (F394).
+
+Timer allocation vectors compare each pin's table entry and whether its channel is complementary. Host smoke changes
+both settings over saves and restarts, and reads the beeper's channel from the timer list for two pins.
+
+## D1034. Timer channels shared by two pins (2026-12-24)
+
+A timer channel can reach more than one pin, and an advanced timer's channel has a complementary output beside its
+normal one. All of them follow one compare register. `Adaflight.Timer_Allocation` refused a pin whose own table entry
+was taken, and gave a second pin of the same channel to another owner. Both then wrote that register and set the
+timer's rate.
+
+Betaflight does the same (F395). Boards have such pairs in their default timer maps:
+
+| Board | Channel | Pins |
+| --- | --- | --- |
+| AIRBOTSUPERF4 | TIM8 channel 3 | motors 2 and 6 |
+| DRONEERH743DUAL | TIM1 channel 1 | motors 1 and 6 |
+| STELLARF4 | TIM3 channel 4 | motor 6 and servo 2 |
+| WDIYF722 | TIM1 channel 3 | motor 3 and servo 2 |
+| DAKEFPVH743PRO | TIM3 channel 3 | motor 7 and LED strip |
+| HUMMINGBIRD_200RS | TIM5 channel 1 | motor 4 and gyro clock |
+
+On a hexacopter with the first of them, motors 2 and 6 would share a register wherever timers drive the motors. Pins
+that a user moves with `resource` and `timer` can meet in the same way.
+
+An allocation refuses a channel that is held through any pin, on either output, and its contract says so. A channel
+then belongs to its first owner. The beeper, a gyro clock and software serial ports of a receiver, GPS, ESC sensor or
+video transmitter start ahead of the motors. `Timers.Load` therefore keeps the channels of the motors in the mix, and
+gives none of them to another owner. With bit-banged DShot no motor needs a timer channel, and none is kept.
+
+A second motor on a held channel leaves no motor running, as for a motor pin without a timer. An ESC serial port asks
+whether a channel is free before it takes a motor's pin, and gets the same answer.
+
+Timer allocation vectors come from Betaflight's timer management with that rule. Host smoke puts motor 1 on one pin of
+a channel and, in turn, the beeper, LED strip and a software serial port on its other pin.
+
 ## D1035. RPM filter motors of custom mixes (2026-12-23)
 
 With `mixer CUSTOM` the RPM filter had notches for motor 1 alone. The flight unit took the number of motors from the
@@ -19042,6 +19260,56 @@ motor count from its caller, so a board has no count of its own to pass.
 
 The configuration check builds a custom mix of zero to eight motors for each configuration, and compares the filter's
 motor count with the mixer's. Vectors of mixer setup compare that count with Betaflight's.
+
+## D1036. Board facts in command line replies (2026-12-24)
+
+The command line prints what it knows of a board from a record that the board fills. Several fields of that record
+kept their start values on every board, so a reply showed a default in place of that board's own value. A host image
+gives these replies before and after:
+
+| Command | Before | After |
+| --- | --- | --- |
+| `tasks` in debug mode `SCHEDULER_DETERMINISM` | no cycle line | `Scheduler start cycles 957 guard cycles 504` |
+| `motor 0 1500` with feature `3D` | `motor 0: 1046` | `motor 0: 0` |
+| `motor 0 1300` with feature `3D` | `motor 0: 646` | `motor 0: 446` |
+| `status` after an MSP clock write | no time | `Current Time: 2026-12-23T21:25:10.740+00:00` |
+| `status`, failed I2C transfers of one host run | `I2C=1 (0 errors)` | `I2C=1 (2 errors)` |
+| `peripherals`, an open MSP port | `serial UART1: msp_2` | `serial UART1: msp_2*` |
+| `peripherals`, virtual gyro | `gyro 1: VIRTUAL* on SPI1` | `gyro 1: VIRTUAL*` |
+| `gyroregisters` with an ICM-45686 | `WHO_AM_I 0x0`, `CONFIG 0x0` | `WHO_AM_I 0xE9 (0x72)`, `PWR_MGMT0 0xF (0x10)` |
+
+`Report_Environment` in the flight unit runs before each pass of the command line. It takes what changes while a board
+runs: its clock in microseconds, the debug mode in use, feature `3D`, the real-time clock and failed I2C transfers. It
+also takes each gyro's bus with its read mode, each serial port's function and DShot direction change times. A
+rangefinder and an ICM-456xx register map are written once at start.
+
+- **Clock.** `tasks` divides the time that check functions took by the time since its last listing. That clock moved
+  only when an MSP command ran, so a listing with none since its last one read no time and printed 0.0 %. It follows
+  the processor's microsecond clock at each pass. On a Mini Magnum 2 with no receiver, check functions took about
+  1 ms in their first 21 s, so three listings one second apart print 0.0 % with either clock. A host image printed
+  0.0 % in eight listings, and host smoke does not check this value.
+- **Motor values.** `motor` converts its value as an MSP motor write does. With feature `3D`, 1500 stops a motor and a
+  value below it asks for reverse.
+- **I2C errors.** Each transfer that ends without an acknowledge or past its time limit counts, on all buses together.
+  `status` and MSP status print that count. STM32F4 boards have no I2C driver, and their count stays zero.
+- **Gyro bus.** Each gyro reports its own SPI bus, the devices on that bus and its own read mode. A virtual gyro is on
+  no bus. Before, every gyro was listed on SPI1 with that bus to itself, and only gyro 1 got its read mode.
+- **Serial ports.** `peripherals` stars the function that a port is open for. Each unit that opens a port names its
+  function, an MSP line counts for its port, and a flight log counts for a port of its own while a log is open. A
+  UP-T1 module set as optical flow hardware alone counts as its port's user as well. Before, that port read as free to
+  MSP allocation and to the OSD custom text and gimbal units.
+- **Rangefinder.** `status` lists a detected rangefinder with its hardware name.
+- **Clock source.** `status` and `env` name a clock source on STM32F4 processors only. STM32F7, STM32H7 and AT32
+  boards printed one as well.
+- **Direction change.** With bidirectional DShot on timers, `dshot_telemetry_info` prints the cycles between a frame's
+  end and its channel's change to input. On a Mini Magnum 2 it printed `cycles: 0, micros: 0` before and prints
+  `cycles: 359, micros: 2`. Bit-banged DShot does not time its change and prints zero.
+
+`tools/boardreads.py` reads the command line's record as well, and fails on a field that no board source names. It
+reads board sources once and skips their comments: a run takes 0.2 s, 42.1 s before. Accelerometer revision, build key
+and release name stay at their defaults, each with a row that says why. Host smoke checks that table's replies on a
+host image, with a star for a GPS port, a flow module's port and a flight log's port. Load of check functions and
+direction change times are read on a board.
 
 ## D1037. Flight loop bench counts (2026-12-23)
 
@@ -19098,161 +19366,266 @@ That largest process proved `Reset_Config` in the first row and proves `Store_In
 statement reads the record that it writes. With each call replaced by its procedure's statements, both bodies have
 the same statements, and those of one group keep their order.
 
-## D1039. Loop invariant in failsafe update (2026-12-24)
+## D1043. Gyro calibration end on boards (2026-12-24)
 
-`Update` in `Adaflight.Failsafe` runs its stages in a loop of at most eight passes: a pass that changes stage asks for
-another. That loop had static bounds and no invariant, and GNATprove's log of a nightly proof shard reports that it
-unrolled this loop. On that hosted runner with 15,983 MB, the prover process of `Update` ran for about 20 min and
-reached 12,368 MB. In readings 2 min apart, the next largest process was that of `Reset_Config` as one body (D1038), at
-4,281 MB.
+When a gyro calibration ended, a board asked for the calibration beep in every case and kept its gyro task's
+statistics. Those statistics included every calibration cycle. `Scheduler.Reset_Task_Statistics` had no caller on a
+board.
 
-That loop now has one invariant: `S.Monitoring` keeps its value from loop entry, which `Update`'s postcondition states
-for a whole call. GNATprove proves one pass from it and reports no unrolled loop. With that shard's settings (four
-jobs, 900 s per check) on a workstation, this unit's proof takes 51 s, and that process runs for about 10 s and reaches
-227 MB. Every check of this unit proves, as before. An OMNIBUSF4 image has the same bytes with and without that pragma.
+A board's gyro task now resets its own statistics when `Gyro_Filters.Accumulate` reports a calibration's end: its
+anticipated run time, moving sum of intervals, total run time and both peak run times. Core `Gyro_Calibration_End.Beeps`
+decides the beep. Every calibration beeps until a first arming calibration was started. After that, a calibration
+beeps only while no reason but `Calibrating` blocks arming.
 
-## D1040. Prover process groups in proof runs (2026-12-24)
+Gyro vectors start the boot calibration as a first arming calibration in every other sequence, with six sets of arming
+reasons, and compare beep and reset counts after that calibration and after each flight step. Half of the
+recalibrations in flight ask for a first arming calibration, which does not start after a boot calibration of that
+kind. In half of the sequences with a recalibration, samples stay still from its start, so that calibration ends in
+flight, and half of those ends beep. Scheduler vectors reset a running task's statistics in one run of thirty.
 
-With several jobs, GNATprove starts every prover on a goal and, once one of them proves it, asks its prover server to
-stop the others. The server stops a prover with a kill signal to the prover's process group. Each prover makes its own
-group after its fork, and a signal that arrives sooner fails with "no such process". The server does not read that
-result, so the prover runs on. GNATprove FSF 16.1.0 does this.
+Host smoke calibrates by sticks. Its gyro task's run time total falls at that calibration's end, and a beep follows
+before a first arming calibration. After one, no beep comes while an MSP link keeps arming off, and a beep comes again
+once that link allows arming.
 
-alt-ergo can then run to its time limit. For a prover with a step bound, Why3 sets that limit to twice the `--timeout`
-value plus one second: 1,801 s at CI's 900 s. With CI's settings (four jobs, 900 s per check) on a workstation, one
-proof of `Adaflight.Failsafe` took 51 s (D1039) and another took 31 min. In the second proof, three alt-ergo attempts
-on `Reset` goals ran for 30 min and ended at the time limit. D9's bound of 200,000 steps did not stop them earlier.
-CVC5 and Z3 prove those goals.
+## D1048. Record copies lost at link time (2026-12-24)
 
-`tools/gnatprove.sh` runs GNATprove with `tools/prover-group.c` preloaded. In a program named `why3server`, each new
-prover has a process group of its own when the library's `fork` returns, so the group exists before the server can
-signal it. `prove.do` and CI's proofs of `tools/dfu` and `tools/msp` run GNATprove through the script. If the library
-does not compile, or a crate's path has a space or a colon, the script prints a note on stderr and runs GNATprove
-without it. `test.do` runs `tools/prover-group-check.py`, which checks the library against a model of how the server
-starts and stops a prover.
+GNAT 15.2.1 and 16.1.0 drop stores into copies of small records when they optimize a program at link time at `-Os`,
+`-O2` or `-O3`. Board images are built that way, at `-Os` and `-O2`. A case expression with record arms reads its
+selected arm through such a copy. A trial program that packs four such records into words printed 0, 16777216,
+33554432 and 50331648 where 197121, 17171716, 34146311 and 51120906 were due. GNAT 14.2.1 printed the right values,
+and so did both later versions at `-O1` and without link-time optimization.
 
-We proved the unit 36 more times with those settings, each time from scratch with a new server, at load averages
-from 13 to 125 on a workstation with 16 logical processors. Some proofs were pinned to four or two of them. A watchdog
-stopped each alt-ergo process once it was 30 s old, or 60 s old in a proof on two processors. Proofs with the library
-used a build of `tools/prover-group.c` that was preloaded by hand.
+`Tuning_Word` in `Adaflight.SmartPort_Telemetry` selects PID gains or rates by such an expression. In an STM32F405
+image its code read that record from one of four stack slots. Two of those slots were never written, and the other
+two were buffers for other data. That word is SmartPort and FPORT value `0x0410`, sent when `pid_in_tlm` is on, no GPS
+is present and the GPS feature is off. `pid_in_tlm` is off by default. Vectors cover that value, but they ran only on
+a core with run-time checks and without link-time optimization.
 
-| Library | Processors | Under `strace` | Proofs | Proofs with a stopped alt-ergo process |
-| --- | --- | --- | --- | --- |
-| absent | 16 | no | 8 | 3 |
-| preloaded | 16 | no | 6 | 0 |
-| absent | 16 | yes | 7 | 4 |
-| preloaded | 16 | yes | 1 | 0 |
-| absent | 4 | no | 1 | 0 |
-| preloaded | 4 | no | 1 | 0 |
-| absent | 2 | no | 6 | 2 |
-| preloaded | 2 | no | 6 | 0 |
+Release builds of the core and of each board crate now compile with `-fno-strict-aliasing`, which turns type-based
+alias analysis off. The trial program prints the right values when it is compiled with that switch. Adding it only at
+the link does not help.
 
-In the seven traces without the library, 14 of 120 group signals failed with "no such process", each 0.2 to 2.8 ms
-after its prover's fork. The 14 include the signals to all 8 alt-ergo processes that the watchdog stopped in those
-proofs. The provers of the other six signals ended by themselves within 3 s. In the trace with the library, each
-prover had its group when `fork` returned, and all 17 group signals were delivered. One of them reached a prover
-0.27 ms after its fork, before that prover made a group itself.
+`CORE=release bash test.do` builds the core in its release profile, links it into the vector checker with link-time
+optimization and runs every vector. It does so for three release cores: with flight loop units built for size, with
+those units and `-fipa-pta` at the link (D1049), and with flight loop units built for speed (D978). CI runs it after
+the checked core, with GNAT 16.1.0 as its native compiler. Without `-fno-strict-aliasing` in the core, all three builds
+fail on `sportstep.tx` and `sportfpstep.tx` alone: 188 of 53,762 and 344 of 113,020 compared bytes differ, and four
+frames differ in length.
 
-In a proof run with `tools/gnatprove.sh`, the prover server's memory map listed the library.
+In GNAT's expanded sources of eight board images, `Tuning_Word` is the only place that reads a record through such a
+copy, and every other copy of that kind is a string. Its case expression stays, so a core build that loses this
+switch fails those vectors. No vector runs a board crate's own code, so `style.do` checks that release builds of the
+core and of each board crate have this switch.
 
-## D1041. DShot reply check with driven motor pins (2026-12-24)
+Unpacked images change by -80 to 2,048 bytes of code, and packed STM32F4 images have 198 to 634 bytes less flash
+left:
 
-D1016's test image answered each frame through a motor pin's pull resistors. On a Mini Magnum 2 (STM32F405) on USB
-power alone it gave about thirty decoded replies for each motor after a start and none later. An image that drives low
-levels and releases its pin for high ones gave that result too. Its samples of motors 1 and 3 show that a pin released
-after a low level stays low.
+| Board | Before | With `-fno-strict-aliasing` |
+| --- | --- | --- |
+| OMNIBUSF4, code | 762,724 bytes | 762,644 bytes |
+| LUXF4OSD, code | 760,392 bytes | 760,496 bytes |
+| CLRACINGF4, code | 747,428 bytes | 747,592 bytes |
+| KAKUTEF7, code | 708,780 bytes | 709,408 bytes |
+| BETAFPVF435, code | 751,784 bytes | 753,348 bytes |
+| MATEKH743, code | 622,236 bytes | 624,284 bytes |
+| GEPRCF411, flash left | 28,219 bytes | 27,981 bytes |
+| MATEKF411RX, flash left | 13,340 bytes | 12,706 bytes |
+| CRAZYBEEF4FS, flash left | 23,849 bytes | 23,365 bytes |
+| NUCLEOF446, flash left | 17,089 bytes | 16,891 bytes |
 
-In a further image of that kind, motor 3's pin did so from a point between 17.7 and 26.1 ms after the first frame, at
-two loop rates. When the first 3,000 frames got no reply, the first reply was not decoded either, so this does not
-follow the count of replies. The cause is not known. This board is part of a stack whose ESC had no power, and that
-ESC's connection to these pins during the runs was not checked.
+An OMNIBUSF4 image runs 4,054 instructions per gyro sample on the Renode bench (D1037), and ran 4,049 before. That
+bench runs the PID loop at half the gyro rate. Mean task times on a Mini Magnum 2 with both at 8 kHz, over three runs
+of each image:
 
-A second test image drives both levels from its motor pins, with bidirectional DSHOT300 at about 1,270 motor updates
-per second (5,053 to 5,112 decodes per second over four motors). A decode finds no reply when its samples have no low
-level, or give fewer than 18 or more than 21 bits. The image with the change also keeps decoder samples for display.
+| Task | Before | With `-fno-strict-aliasing` |
+| --- | --- | --- |
+| Gyro | 9.02 µs | 9.03 µs |
+| Filter | 20.53 µs | 21.13 µs |
+| PID | 50.41 µs | 50.67 µs |
 
-Counted from each start's first read, two starts of 240 s without D1016's change ran 2,427,100 decodes and two with the
-change ran 2,441,492. All found a reply. Before that read, the four decodes of the first update found none in each
-start with the change. No other decode did in either image.
+With both rates equal, as on that board, a filter task run on the bench is 1,767 instructions, and was 1,764. Its
+filter functions execute 275 loads and 127 stores per run, compared to 264 and 125 before. Those accesses likely
+explain part of its longer time. Code position in flash likely adds to it: over four images of each build, with
+functions moved by 0, 4, 8 and 12 bytes, that task averages 21.09 µs, compared to 20.73 µs before.
 
-In this test a reply ends while its group still takes samples: five kept readings from images with the same reply
-timing had 35 to 37 of 140 samples left at that point. With D1016's change the read that follows takes the set before,
-which contains replies to the update before. No frame has filled that set at a start, so the first update's four
-decodes find no reply. Without the change the read copies the stream's one buffer and decodes the reply just sent.
+## D1049. Points-to analysis in packed STM32F7 images (2026-12-24)
 
-Twelve shorter starts of each image read 1,632,996 replies in all. None failed its checksum, and each start read the
-four speeds that were sent: 120,000, 150,000, 200,000 and 240,000 eRPM. Four starts of 300 s followed for each image,
-two of them with debug mode `DSHOT_TELEMETRY_COUNTS`:
+Default images of three STM32F722 boards had 140 to 188 bytes of flash left, and D1048's switch costs a packed
+STM32F4 image 198 to 634 bytes. Packed STM32F7 images now link with `-fipa-pta`, GCC's points-to analysis across a
+whole program, which no `-O` level turns on. `tools/featuregen.py` writes that switch into a board's generated
+feature units when its image is packed and its processor is an STM32F7, and the STM32F7 project adds it to its link.
 
-| Image | Debug mode | Replies | Checksum failures |
+| Board, flash left | Before | With `-fipa-pta` | With D1048's switch too |
 | --- | --- | --- | --- |
-| without D1016's change | `NONE` | 3,212,574 | 0 |
-| without D1016's change | `DSHOT_TELEMETRY_COUNTS` | 3,208,140 | 4 |
-| with D1016's change | `NONE` | 3,223,388 | 4 |
-| with D1016's change | `DSHOT_TELEMETRY_COUNTS` | 3,221,632 | 0 |
+| HOBBYWING_XROTORF7CONV | 155 bytes | 3,276 bytes | 3,097 bytes |
+| JHEF722HD | 140 bytes | 3,157 bytes | 3,220 bytes |
+| SPEDIXF722 | 188 bytes | 3,219 bytes | 3,226 bytes |
+| ALIENFLIGHTNGF7_RX | 22,659 bytes | 24,183 bytes | 24,081 bytes |
+| MATEKF722SE | 33,112 bytes | 35,020 bytes | 34,970 bytes |
 
-Three of those eight starts had failures, each within one interval of 100 s between two reads: 2, 2 and 4. One more
-start with D1016's change had 1 failure in 104,751 replies. Their cause is not known.
+The Renode bench (D1037) runs no STM32F7 image. An OMNIBUSF4 test image linked with that switch ran 4,063 instructions
+per gyro sample, compared to 4,054 without it. Its code was 761,136 bytes, compared to 762,644. Other images have room
+without that switch and link as before.
 
-This check reads levels that test code drives at the sampler's own clock, and that code turns each pin to output and
-back. Each motor's replies are equal from frame to frame, so a decode of one set twice, or one frame late, would give
-these counts. With D1016's change the check covers a decode of the set before while a group takes samples.
+## D1045. Board inputs of display elements (2026-12-24)
 
-A build without that test code reads right after it starts its frames, while each group still sends. No run of this
-check read replies in that way. This check does not cover a decode of the set filled last, an ESC's clock and jitter,
-or a PID loop at 4 kHz either. Images that release their pins for a high level lost their replies on this board, so an
-ESC that does so is not shown to decode there.
+Several OSD elements read inputs that no board filled. Each input kept its start value in flight. This table lists what
+a host image with an analog display showed before and after:
 
-## D1042. Smaller proof shards for pull requests (2026-12-24)
+| Element | Input | Before | After |
+| --- | --- | --- | --- |
+| Motor bars, DShot600 | motors' output range | level -6 at low and 0 to 1 at middle throttle | level 0 at low and 3 at middle throttle |
+| Altitude and climb rate without a GPS | barometer found | `-` | barometer's altitude and climb rate |
+| Stick overlay | receiver channels | cursor in its middle | cursor follows both sticks |
+| Channel values | receiver channels | `0` | value of each channel |
+| Satellite count below the rescue minimum | rescue configured | steady | blinks |
+| Launch warning | pitch trim, trigger throttle | blinks at any throttle, pitch without trim | blinks from ten percent below that throttle, pitch with trim |
+| RPM limit before arming | bidirectional DShot | `RPM LIMIT OFF` | `RPM LIMIT ON` |
+| Anti gravity | I term accelerator | never shown | `AG` during throttle steps |
 
-A pull request's units proved on one runner until their source passed a nightly shard's share, a sixth of core
-source (D914). One selection of eight units took 208 minutes that way (pull request proof run 51509335022). Its
-source was 877,123 bytes of 6,564,534, or 13.4%.
+`PID_Controller.Anti_Gravity_Active` compares the accelerator of roll and pitch with the level that the anti gravity
+gain sets. Yaw clears that accelerator in every loop outside launch control. Betaflight's OSD reads it after that, so
+its element shows nothing outside launch control (F397). `Anti_Gravity_Active` reads the value saved before the axis
+loop.
 
-`tools/changed-units.py --shards` now gives a pull request one shard for each 36th of core source in its selection,
-a sixth of a nightly shard's share. It gives no more shards than units, and six at most. That selection gets five:
-877,123 × 36 / 6,564,534 is 4.8. `--shard` fills shards as before, largest unit first into whichever shard has
-least source. In that selection the command line instance, menu contents and runtime configuration each get a
-runner alone, and its other five units share two runners.
+`OSD_Render` takes channel values from 750 to 2250, which are the receiver's own bounds, in place of 800 to 2200. A
+board copies channels only while an active element shows them.
 
-A shard proves each of its units whole, so a pull request's unit proofs take as long as its slowest shard. Each
-shard repeats job set-up and GNATprove's first two phases, which took 1.6 minutes in that run. Nightly shards do
-not change: `--all --shards` still prints 6.
+A host image writes the code of each character on its analog display to a second file, since bar and cursor symbols
+have no letter. Host smoke flies two configurations and reads each element above from that file. Element vectors draw
+channels at both bounds. Controller vectors compare the anti gravity rule just below, at and just above its level, and
+after each controller step.
 
-A unit that a pull request deletes counted in its selection with no source and no file to prove. With a second
-shard, such a unit could get that shard alone, and its job failed on an empty unit list. A selection now leaves
-deleted units out.
+## D1046. Statistics page after flight (2026-12-24)
 
-## D1044. Host smoke in five parts (2026-12-24)
+Boards gave the statistics page no timers, date, current meter setting, flown distance, log device or noise peak. A
+host image with an analog display showed `NO RTC`, `ON TIME : 00:00`, `TOTAL ARM : 00:00` and `FLIGHT DISTANCE : 0.`
+after a flight of 66 m. That page had no line for maximum current, used charge, used energy, flight log, log number or
+noise peak.
 
-D915 divided the host smoke into four parts, each on a runner of its own. In target run 51566935645 part 1 took
-26.3 minutes from its first check to its last, and parts 2 to 4 took 17.4, 8.7 and 14.7 minutes. Job `host (1)`
-took 29.3 minutes, the longest of that run's jobs.
+`OSD_Task` gives the page both timers and the date when it draws it. A board fills the other inputs, and reads the log
+device's storage only in the step that draws the page. A log device that reports no storage counts as not working.
 
-Check groups that start from stores of their own do not use part 1's first store. One set of them took 6.4
-minutes in that run and now runs in part 3, after its telemetry checks. Another set took 10.4 minutes and is part 5,
-on a fifth runner. `PARTS` in `tools/host-smoke.py` lists each moved group as a run beside the functions of class
-`Checks`, so a later move of one is an edit of that table.
+The dynamic notch keeps its highest center frequency only above 20 percent throttle. Boards passed it a throttle of
+zero, so that peak never moved. They now pass the throttle of the last receiver run, and reset the peak at each arming.
 
-By that run's check times, parts 1 to 5 would take 9.5, 17.4, 15.1, 14.7 and 10.4 minutes: 26.3 - 6.4 - 10.4 is 9.5,
-and 8.7 + 6.4 is 15.1. Part 2 would then be the longest, and its job took 20.8 minutes in that run. That run's four
-parts took 67.1 minutes of checks together, a mean of 16.8 minutes over four parts and 13.4 over five, so a fifth part
-leaves room for more checks.
+Boot screen and statistics page show a date in the date element's format. On Betaflight's page that date has the
+format of whichever element was drawn last, and its boot screen always uses the first format (F396).
 
-Part 3's FPORT check sends its MSP request up to five times, until a reply chunk arrives. An FPORT reply more than
-2 ms late is dropped, and a loaded host can take longer than that before it runs an image again. Beside 16 busy
-processes on two processors, 3 of 12 runs got no reply to a single request. Beside 24 of them all 42 runs got a whole
-reply with repeats, 12 of these after two to four requests.
+Display task vectors draw the page with every date format, and set a new date before each draw. Gyro vectors reset the
+noise peak. Host smoke flies with a flash chip and with an SD card, and reads the page's lines after landing.
 
-## D1052. Locked GNATprove release for hosted proofs (2026-12-24)
+## D1047. Display inputs read per step (2026-12-24)
 
-The proof workflow ran `alr update` before each proof. That command replaces the release in `core/alire/alire.lock`
-by the newest GNATprove in Alire's index that `^16.1.0` accepts. Runs still proved with 16.1.0, the locked release, as
-long as they restored an Alire cache whose index was older than 16.2.0 and failed to refresh.
+A step of a board's OSD task first read most of what any element, warning or statistic shows, then copied it into the
+task's own context. Most steps show one element or none. An OMNIBUSF4 image under Renode took these instructions per
+step, disarmed, with an MSP display:
 
-On 2026-12-24 that cache was gone, and later runs proved with 16.2.0. Unit proofs of pull request #1065 then failed
-on three float checks of statements that it had not changed: two divisions of the mixer's crash flip and the PID
-controller's feedforward term. A nightly run of that day had proved all three with 16.1.0 (run 51621670295).
+| Elements shown | Mean before | Mean after | Longest before | Longest after |
+| --- | --- | --- | --- | --- |
+| defaults | 5,961 | 854 | 7,813 | 2,846 |
+| sixteen | 6,833 | 872 | 8,843 | 2,909 |
 
-The workflow now fetches what the lock file names. A move to another GNATprove release is an edit of that file, so
-it gets a pull request and proofs of its own.
+`OSD_Render.Inputs` has one record for each source, such as attitude, battery or GPS. `Groups_Of` lists the records
+that an element reads. `OSD_Task.Records_Of` lists the records that a state of the task reads. Before a step, a board
+fills only these records, in place. OMNIBUSF4 code grew from 763,428 to 764,040 bytes.
+
+Nearly every fill assigns a whole record, so a new field with no value is a compile error. OSD vectors draw each
+element twice, once from all inputs and once from its listed records with start values elsewhere, and compare output
+and state. They also check that each listed record changes some draw. Task vectors do both for each state.
+
+A board recorded for each element how long the element before it had taken. `OSD_Task.Record_Times` takes the time that
+a step used, readings included, after that step. The scheduler sets the next step's expected time from these times. A
+state's clock is read right before its step, without that state's last run time added (D399).
+
+An MSP warnings reply showed what the last OSD step had read, so it described start values while no OSD task ran. A
+board takes fresh readings for each reply.
+
+`RESCUE N/A` shows for five seconds of armed time, which starts again when the arming screen ends. The OSD task counts
+that time. While it does not run, a board counts from its last arming, so `RESCUE N/A` ends in replies too. One minute
+after arming, that time stops, since a microsecond counter wraps after 71 minutes. Betaflight counts in its OSD task
+alone. With its OSD feature off, its reply stays `RESCUE N/A` until disarming (F398).
+
+Host smoke turns the OSD feature off, finds an arming reason in the reply and checks that `RESCUE N/A` ends. With a
+five-second arming screen, it checks that a display shows `RESCUE N/A` after that screen.
+
+## D1050. OSD profiles on boards (2026-12-24)
+
+An OSD element belongs to any of three profiles, and a display shows elements of one profile. A board's OSD task showed
+profile 1's elements whatever profile was stored. A profile set over MSP or in the menu was stored and shown by name
+only. A switch assigned to OSD profile selection did nothing.
+
+Vectors missed this, since both of their generators were built without `USE_OSD_PROFILES`, which board builds define.
+That build has one profile and ignores its switch. With that define, both have three profiles, and they start with
+stored profiles between 0 and 255.
+
+`OSD_Task` contains the shown profile, and `Change_Profile` sets it. This also sets the name to show and three flags of
+`OSD_Page`: whether to read an aux value, whether to read G force, and whether warnings replace the statistics page
+after a runaway takeoff or a crash. The next frame analyzes that profile's elements.
+
+Index 0 shows profile 1. An index past three changes nothing, so a display starts with profile 1 where such a value is
+stored. An MSP write of 0 is an error (D216). Betaflight stores 0, and its profile name element then reads memory
+before its names (F399).
+
+A board takes every OSD setting from its configuration at start and after a change over MSP or in the menu (D1051), then
+calls `Change_Profile` with the stored profile. After a switch it stores that profile and calls `Change_Profile` alone,
+since taking every setting costs about 3,500 instructions on OMNIBUSF4 and a switch runs in the receiver task. The
+scheduler leaves a change over MSP or in the menu out of its time estimates. A profile set on the command line shows
+after `save`, which restarts the board.
+
+The adjustment element showed a new value whenever a switch changed the OSD profile. It leaves this out, as it does
+for the rate profile, since each of the two has a name element.
+
+To have its elements analyzed again, a board stored its GPS sensor state inverted, so the next frame saw a change. A
+flag, `Analysis_Due`, replaces that.
+
+Betaflight analyzes elements during the change itself. Display vectors change profiles between frames, and the checker
+expects that analysis in the first step of a new frame. On a display with a background layer, that frame still has old
+backgrounds. No board has such a display.
+
+Host smoke gives each profile a text of its own. It reads that text and the profile's name from an analog display after
+a start, an MSP write, a menu change, three switch positions and a command line change. An aux value element belongs to
+the profile that MSP selects, and it has to show its channel.
+
+## D1051. OSD settings changed while running (2026-12-24)
+
+A board's OSD task draws from a copy of its stored settings. A board made that copy at start, after MSP wrote an
+element's position, a profile or a name, and after some menu changes. Most other settings written over MSP were stored,
+but they showed only after the next copy: a timer, a statistic's switch, a cell voltage limit, GPS rescue's satellite
+minimum or a reset PID profile's motor limit. A timer or an alarm from the menu showed only once the menu's OSD page was
+left too.
+
+`MSP_Processor` sets `OSD_Settings` after each accepted OSD, battery, hardware, text, profile or tuning message and
+after a setting is written by its name. A board then copies its settings again. Reading a setting by its name causes no
+copy. A menu page stores its changes when it is left, so a board also copies them whenever the menu's page changes.
+
+The transmitter element took band, channel and power from that copy, so it kept the old channel after a change by
+switch, sticks or MSP. `OSD_Render` takes stored transmitter settings with the transmitter's readings, in `VTX_Inputs`.
+A board reads both each time it draws that element.
+
+The arming screen, statistics page and pre-arm page were laid out for the stored canvas. A canvas size written over MSP
+moved them at the next copy, while a display keeps its size until its next start. The navigation map took its size from
+the analog display's port, which has none while an MSP display is in use, so no map showed there. At each step, a board
+lays out its pages and map for the display in use.
+
+Host smoke changes a transmitter's channel and a timer's source over MSP, and a timer's source in the menu. It writes
+cell voltage limits, a satellite minimum and a profile's name over MSP. It copies a PID profile onto the selected one,
+then resets that profile. It reads each change from a display. An MSP display in HD has to show all eight rows of the
+map. After MSP writes a canvas of 60 columns by 22 rows, its pages have to stay laid out for 53 by 20.
+
+## D1053. Sticks of the current receiver frame (2026-12-24)
+
+The receiver task runs one step per call: check, modes, then update. A board read its stick channels at the start of
+each call, before the check step took in a new frame. That step judges throttle status, airmode, runaway takeoff and
+launch control, so each of them used sticks of the frame before. Those are 20 ms old at 50 Hz.
+
+The check step reads channels after its frame check. The modes and update steps read them at their start. Auxiliary
+channels are read in the modes step alone, which is the only one that uses them.
+
+Host smoke sends an armed craft one frame with raised throttle and none after it. The runaway takeoff check has to
+count stable flight within 140 ms of that frame, as its debug value shows. In the old order it counted only after
+150 ms, when a signal counts as lost and that step runs again.
+
+Check and update steps each cost fewer instructions, since they read no auxiliary channels. Under Renode, an OMNIBUSF4
+image set up for a CRSF receiver runs its check step in 3,195 instructions (3,353 before) and its update step in 2,199
+(2,385 before). Its modes step takes 2,701 (2,703 before). Each figure is the shortest of 24 runs.

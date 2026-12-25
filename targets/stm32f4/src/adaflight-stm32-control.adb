@@ -142,6 +142,9 @@ package body Adaflight.STM32.Control is
       Anti_Gravity := Enabled;
    end Set_Anti_Gravity;
 
+   function Anti_Gravity_Active return Boolean is
+     (Adaflight.PID_Controller.Anti_Gravity_Active (Ctl, Adaflight.STM32.Pilot.Loop_Runtime.all));
+
    procedure Set_Acro_Trainer (Enabled : Boolean) is
    begin
       Adaflight.PID_Controller.Set_Acro_Trainer_State (Ctl, Enabled);
@@ -488,6 +491,16 @@ package body Adaflight.STM32.Control is
    begin
       Adaflight.Mixer.Reset_RPM_Limiter (Mix, Mix_Config, Battery_Voltage);
    end Reset_RPM_Limiter;
+
+   procedure Reset_Iterm is
+   begin
+      Adaflight.PID_Controller.Reset_Iterm (Ctl);
+   end Reset_Iterm;
+
+   procedure Reset_TPA_Speed is
+   begin
+      Adaflight.PID_Controller.Reset_TPA_Speed (Ctl);
+   end Reset_TPA_Speed;
 
    function Throttle return Float is (Mix.Throttle);
 

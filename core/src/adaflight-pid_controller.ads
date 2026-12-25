@@ -264,6 +264,10 @@ package Adaflight.PID_Controller with SPARK_Mode, Pure is
    --  The airspeed back to rest, as the wing launch arms.
    procedure Reset_TPA_Speed (S : in out State);
 
+   --  Every I term back to zero, as a launch control trigger asks.
+   procedure Reset_Iterm (S : in out State)
+     with Post => (for all A in Axis => S.Data (A).I = 0.0);
+
    procedure Set_Stabilisation (S : in out State; Enabled : Boolean);
 
    --  The acro trainer's limits cleared, as arming and the trainer's start
@@ -279,6 +283,13 @@ package Adaflight.PID_Controller with SPARK_Mode, Pure is
                             then S.Acro_Trainer_Axis_State = (Roll .. Pitch => 0));
 
    function Crash_Recovery_Active (S : State) return Boolean is (S.In_Crash_Recovery);
+
+   --  Whether anti gravity raises the I terms of roll and pitch above the
+   --  level from which the OSD shows it. Outside launch control yaw clears
+   --  the accelerator in every loop, so this reads the value saved before
+   --  the axis loop.
+   function Anti_Gravity_Active (S : State; R : Runtime) return Boolean is
+     (S.Taps.Iterm_Accelerator > R.Anti_Gravity_Osd_Cutoff);
 
    --  Motor output shaped so that thrust grows with the command, and the
    --  inverse applied to the base throttle so hover is preserved.
