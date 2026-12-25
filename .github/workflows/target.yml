@@ -112,6 +112,11 @@ jobs:
       - name: Build the AT32F435 bring-up image
         run: CRATE=at32f4 BOARD=BETAFPVF435 bash target.do
 
+      - name: Check UART1 of the STM32H7 and AT32F435 bring-up images under Renode
+        run: |
+          python3 tools/bench/echo.py --renode ~/renode/renode stm32h7 targets/stm32h7/bin/adaflight_stm32h7_bring_up
+          python3 tools/bench/echo.py --renode ~/renode/renode at32f4 targets/at32f4/bin/adaflight_at32f4_bring_up
+
   # The host smoke's five parts, each on a runner of its own.
   host:
     runs-on: ubuntu-latest
