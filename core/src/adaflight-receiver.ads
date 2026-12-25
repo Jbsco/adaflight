@@ -230,6 +230,10 @@ package Adaflight.Receiver with SPARK_Mode is
    procedure Init_Arm_Switch (S : in out State; Aux : Modes.Aux_Channel; Span : Modes.Channel_Range)
      with Pre => Modes.Usable (Span);
 
+   --  Channels after the flight channels, as mode conditions read them.
+   function Aux_Channels (S : State) return Modes.Aux_Values is
+     (Modes.Aux_Values (S.Data (Flight_Channel_Count .. Channel'Last)));
+
    function Receiving_Signal (S : State) return Boolean is (S.Signal_Received);
    function Flight_Channels_Valid (S : State) return Boolean is (S.Flight_Valid);
 

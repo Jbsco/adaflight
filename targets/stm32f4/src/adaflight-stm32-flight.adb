@@ -4061,9 +4061,7 @@ package body Adaflight.STM32.Flight is
             end if;
          when Adaflight.RX_Task.Modes =>
             Channels := Flight_Channels;
-            for A in Adaflight.Modes.Aux_Channel loop
-               Aux (A) := Adaflight.STM32.Radio.Channel (A + Adaflight.Receiver.Flight_Channel_Count);
-            end loop;
+            Aux := Adaflight.STM32.Radio.Aux_Channels;
             if Plan_Built then
                Run_Plan_Modes (Channels, Aux, Before, Delta_Us, Asked);
             else
