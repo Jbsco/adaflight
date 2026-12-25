@@ -733,18 +733,15 @@ package body Adaflight.STM32.Motors is
    end Update_Init;
 
    procedure Telemetry_Wait (Ports : in out BB.Port_Inputs) is
-      Start   : constant Unsigned_32 := Adaflight.STM32.Time.Micros;
-      Pending : Boolean;
+      function Pending return Boolean is (for some G in 0 .. BB_Setup.Used_Ports - 1 => BB_Pending (G));
+      Start   : Unsigned_32;
       Elapsed : Unsigned_32;
    begin
-      if not BB_On then
+      if not BB_On or else not Pending then
          return;
       end if;
+      Start := Adaflight.STM32.Time.Micros;
       loop
-         Pending := False;
-         for G in 0 .. BB_Setup.Used_Ports - 1 loop
-            Pending := Pending or else BB_Pending (G);
-         end loop;
          Elapsed := Adaflight.STM32.Time.Micros - Start;
          if Elapsed < 2 ** 31 and then Integer_32 (Elapsed) > BB_Setup.Timeout_Us then
             for G in 0 .. BB_Setup.Used_Ports - 1 loop
