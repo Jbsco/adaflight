@@ -11,7 +11,10 @@ package Adaflight.STM32.Time is
    --  Starts the cycle counter.
    procedure Init;
    function Millis return Interfaces.Unsigned_32;
-   function Micros return Interfaces.Unsigned_32;
+   function Micros return Interfaces.Unsigned_32 with No_Inline;
+   --  The same from Init on, by the cycle counter alone. An interrupt that
+   --  enters straight from the vector table reads this one.
+   function Counter_Micros return Interfaces.Unsigned_32 with No_Inline;
    --  The microsecond count set again from the runtime clock, after a wait
    --  in which the core slept and the cycle counter stood still.
    procedure Resync;

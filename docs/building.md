@@ -47,11 +47,15 @@ No board builds mass storage mode unless `FEATURES` names `Mass_Storage`. That m
     FEATURES="+Menus" FLASH_KB=512 bash target.do   # a 512 KB board with its menu system
     FLASH_KB=512 bash host.do                 # the host smoke on those features
 
+`BOARD_DEFINES` adds defines to a board's own, each as `NAME=VALUE`, for pins, ports and defaults. Features still follow that board's configuration and `FEATURES`:
+
+    BOARD=OMNIBUSF4 BOARD_DEFINES=SERIALRX_UART=SERIAL_PORT_USART1 bash target.do   # its serial receiver on UART1
+
 `tools/boardsurvey.py` builds one board from each set of boards that share an MCU and features, with a second from a set of ten or more. It prints each build's code size, its overflow or its failure, and `--list` prints those sets.
 
 `target.do` also checks each image's deepest call paths against its main stack. `tools/stackdepth.py` adds up function frames along each path from start-up and fails a build whose path leaves less than 1,024 bytes of stack. In a packed image, unpacking must fit above its model and elaboration above boot code. Run it by hand with `--paths N` to list further paths from start-up, each the deepest one that avoids the largest frame of those listed before it.
 
-It also checks interrupt handlers against the run-time library's interrupt stack, which nested handlers share: a context switch, one handler of each priority and an alarm, each with its exception frame, must leave 256 bytes. A gyro's interrupt line enters its handler straight from the vector table, so a build also fails where that handler can reach run-time library code.
+It also checks interrupt handlers against the run-time library's interrupt stack, which nested handlers share: a context switch, one handler of each priority and an alarm, each with its exception frame, must leave 256 bytes. Gyro interrupt lines and UARTs enter their handlers straight from the vector table, so a build also fails where one of those handlers can reach a routine of that library other than its last chance handler.
 
 An image is flashed through the STM32 bootloader over USB with the board in DFU mode. `target.do` writes two flash files beside the image. `sector0.bin` contains the vector table and the code placed beside it in sector 0. `code.bin` contains the code from sector 2: 0x08008000, or 0x08010000 on an F745 or F746. Sector 1 keeps the configuration, and neither file writes it. `target.do` also writes `adaflight_stm32f4.hex` or `adaflight_stm32f7.hex`, both files as one Intel HEX image with the configuration sector left out, for a configurator's local firmware flash.
 
@@ -78,7 +82,7 @@ The host image runs the board's flight software on Linux, with each UART as a TC
     cd targets/host && alr build
     while ./bin/adaflight_host; do :; done
 
-`BOARD` names the host image's board, CLRACINGF4 when unset. `BOARD_DEFINES` adds defines to that board's own, each as `NAME=VALUE`:
+`BOARD` names the host image's board, CLRACINGF4 when unset, and `BOARD_DEFINES` adds to its defines as in a board's image:
 
     BOARD=LUXF4OSD BOARD_DEFINES="DEFAULT_ALIGN_BOARD_YAW=90" alr build
 

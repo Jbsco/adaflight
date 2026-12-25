@@ -49,8 +49,8 @@ jobs:
       - name: Build the LUXF4OSD image
         run: BOARD=LUXF4OSD bash target.do
 
-      - name: Build the OMNIBUSF4 image
-        run: BOARD=OMNIBUSF4 bash target.do
+      - name: Build the OMNIBUSF4 image with a receiver on UART1
+        run: BOARD=OMNIBUSF4 BOARD_DEFINES=SERIALRX_UART=SERIAL_PORT_USART1 bash target.do
 
       - name: Cache Renode
         uses: actions/cache@v4
@@ -66,7 +66,7 @@ jobs:
               | tar xz --strip-components=1 -C ~/renode
           fi
           cd targets/stm32f4 && alr -n exec -- python3 ../../tools/bench/bench.py --renode ~/renode/renode \
-            --budget 4380 bin/adaflight_stm32f4
+            --budget 4340 bin/adaflight_stm32f4
 
       - name: Build the STM32F411 image
         run: BOARD=GEPRCF411 bash target.do
@@ -111,6 +111,11 @@ jobs:
 
       - name: Build the AT32F435 bring-up image
         run: CRATE=at32f4 BOARD=BETAFPVF435 bash target.do
+
+      - name: Check UART1 of the STM32H7 and AT32F435 bring-up images under Renode
+        run: |
+          python3 tools/bench/echo.py --renode ~/renode/renode stm32h7 targets/stm32h7/bin/adaflight_stm32h7_bring_up
+          python3 tools/bench/echo.py --renode ~/renode/renode at32f4 targets/at32f4/bin/adaflight_at32f4_bring_up
 
   # The host smoke's five parts, each on a runner of its own.
   host:

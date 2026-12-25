@@ -59,6 +59,7 @@ package body Adaflight.STM32.USART is
    RCC_APB2ENR : Unsigned_32
      with Volatile, Import, Address => System'To_Address (Adaflight.STM32.Memory.RCC_APB2_Enable);
 
+   Overrun           : constant Unsigned_32 := 2 ** 3;
    Receive_Not_Empty : constant Unsigned_32 := 2 ** 5;
    Register_Empty    : constant Unsigned_32 := 2 ** 7;
    Receiver_Enable   : constant Unsigned_32 := 2 ** 2;
@@ -72,129 +73,173 @@ package body Adaflight.STM32.USART is
    Half_Duplex_Select : constant Unsigned_32 := 2 ** 3;
 
    Ring_Size : constant := 256;
-   subtype Ring_Index is Natural range 0 .. Ring_Size - 1;
+   type Ring_Index is mod Ring_Size;
+   type Ring_Bytes is array (Ring_Index) of Byte;
+   type Ring_Times is array (Ring_Index) of Unsigned_32;
    --  The received bytes: the interrupt appends while the ring has room and
    --  drops the rest, the take removes from the head.
    type Ring is record
-      Bytes : Byte_Array (Ring_Index) := (others => 0);
+      Bytes : Ring_Bytes := (others => 0);
       Head  : Ring_Index := 0;
    end record;
-   --  The bytes in each port's ring. The protected object alone changes a
-   --  count. Take reads it first and ends on zero.
+   --  The bytes in each port's ring. Interrupts add to a count, and takes in
+   --  the protected object subtract. Take reads it first and ends on zero.
    type Counts is array (Hardware) of Natural range 0 .. Ring_Size with Atomic_Components;
    Waiting : Counts := (others => 0);
    --  Each port the board has takes a ring, numbered in port order; a port it lacks takes none.
-   Slots : constant := Boolean'Pos (Adaflight.Board.Has_UART1) + Boolean'Pos (Adaflight.Board.Has_UART2)
-     + Boolean'Pos (Adaflight.Board.Has_UART3) + Boolean'Pos (Adaflight.Board.Has_UART4)
-     + Boolean'Pos (Adaflight.Board.Has_UART5) + Boolean'Pos (Adaflight.Board.Has_UART6);
-   function Slot_Of (N : Hardware) return Natural is
-     (if not Present (N) then 0
-      else 1 + Boolean'Pos (N > UART1 and then Present (UART1)) + Boolean'Pos (N > UART2 and then Present (UART2))
-        + Boolean'Pos (N > UART3 and then Present (UART3)) + Boolean'Pos (N > UART4 and then Present (UART4))
-        + Boolean'Pos (N > UART5 and then Present (UART5)));
+   Through_1 : constant := Boolean'Pos (Adaflight.Board.Has_UART1);
+   Through_2 : constant := Through_1 + Boolean'Pos (Adaflight.Board.Has_UART2);
+   Through_3 : constant := Through_2 + Boolean'Pos (Adaflight.Board.Has_UART3);
+   Through_4 : constant := Through_3 + Boolean'Pos (Adaflight.Board.Has_UART4);
+   Through_5 : constant := Through_4 + Boolean'Pos (Adaflight.Board.Has_UART5);
+   Slots     : constant := Through_5 + Boolean'Pos (Adaflight.Board.Has_UART6);
+   subtype Slot_Number is Natural range 0 .. Slots;
+   Slot_Of : constant array (Hardware) of Slot_Number :=
+     (UART1 => Through_1,
+      UART2 => Through_2 * Boolean'Pos (Adaflight.Board.Has_UART2),
+      UART3 => Through_3 * Boolean'Pos (Adaflight.Board.Has_UART3),
+      UART4 => Through_4 * Boolean'Pos (Adaflight.Board.Has_UART4),
+      UART5 => Through_5 * Boolean'Pos (Adaflight.Board.Has_UART5),
+      UART6 => Slots * Boolean'Pos (Adaflight.Board.Has_UART6));
    type Rings is array (1 .. Slots) of Ring;
+   Queues : Rings;
 
    --  A transmit ring: the bytes queued, the next to send and the count.
    type Send_Ring is record
-      Bytes : Byte_Array (Ring_Index) := (others => 0);
+      Bytes : Ring_Bytes := (others => 0);
       Head  : Ring_Index := 0;
       Fill  : Natural range 0 .. Ring_Size := 0;
    end record;
    type Send_Rings is array (1 .. Slots) of Send_Ring;
+   Sends : Send_Rings;
 
-   --  The UART that keeps arrival times, once one does.
-   Timed_On   : Boolean := False with Atomic;
-   Timed_Port : Hardware := UART1 with Atomic;
-
+   --  The ring whose bytes keep their arrival times, zero for none.
+   Timed_Slot : Slot_Number := 0 with Atomic;
    --  The arrival times of the bytes in the timed UART's ring, in the serial
    --  side of the receiver storage, since only a serial receiver's port keeps
    --  them.
-   Stamps : Time_Array (Ring_Index) with Import, Address => Adaflight.STM32.Receiver_Storage.Shared.Serial_State.Stamps'Address;
+   Stamps : Ring_Times with Import, Address => Adaflight.STM32.Receiver_Storage.Shared.Serial_State.Stamps'Address;
 
+   --  A UART's interrupt: a received byte into its ring, then its next byte
+   --  to send. An empty transmit ring turns that interrupt off.
+   procedure Serve (N : Hardware) with No_Inline;
+   procedure Serve (N : Hardware) is
+      Regs   : Registers with Import, Address => Base (N);
+      S      : constant Slot_Number := Slot_Of (N);
+      Status : constant Unsigned_32 := Regs.SR;
+   begin
+      if S = 0 then
+         return;
+      end if;
+      if (Status and Receive_Not_Empty) /= 0 then
+         declare
+            Value : constant Unsigned_32 := Regs.DR and 16#FF#;
+            Fill  : constant Natural := Waiting (N);
+            Next  : Ring_Index;
+         begin
+            if Fill < Ring_Size then
+               Next := Queues (S).Head + Ring_Index'Mod (Unsigned_32 (Fill));
+               Queues (S).Bytes (Next) := Byte (Value);
+               if S = Timed_Slot then
+                  Stamps (Next) := Time.Counter_Micros;
+               end if;
+               Waiting (N) := Fill + 1;
+            end if;
+         end;
+      elsif (Status and Overrun) /= 0 then
+         --  An overrun can leave its flag with no byte to read. That flag
+         --  raises the interrupt too, and a data read clears it.
+         declare
+            Ignore : constant Unsigned_32 := Regs.DR;
+         begin
+            null;
+         end;
+      end if;
+      if (Status and Register_Empty) /= 0 and then (Regs.CR1 and Transmit_Interrupt) /= 0 then
+         declare
+            Q : Send_Ring renames Sends (S);
+         begin
+            if Q.Fill > 0 then
+               Regs.DR := Unsigned_32 (Q.Bytes (Q.Head));
+               Q.Head := Q.Head + 1;
+               Q.Fill := Q.Fill - 1;
+            end if;
+            if Q.Fill = 0 then
+               Regs.CR1 := Regs.CR1 and not Transmit_Interrupt;
+            end if;
+         end;
+      end if;
+   end Serve;
+
+   --  The entries that the vector table names for the UARTs. The run-time
+   --  library does not know that one runs, so Serve calls none of its
+   --  routines except the last chance handler.
+   procedure Enter_1 with Export, Convention => Asm, External_Name => "adaflight_uart1_trap";
+   procedure Enter_2 with Export, Convention => Asm, External_Name => "adaflight_uart2_trap";
+   procedure Enter_3 with Export, Convention => Asm, External_Name => "adaflight_uart3_trap";
+   procedure Enter_4 with Export, Convention => Asm, External_Name => "adaflight_uart4_trap";
+   procedure Enter_5 with Export, Convention => Asm, External_Name => "adaflight_uart5_trap";
+   procedure Enter_6 with Export, Convention => Asm, External_Name => "adaflight_uart6_trap";
+
+   procedure Enter_1 is
+   begin
+      Serve (UART1);
+   end Enter_1;
+
+   procedure Enter_2 is
+   begin
+      Serve (UART2);
+   end Enter_2;
+
+   procedure Enter_3 is
+   begin
+      Serve (UART3);
+   end Enter_3;
+
+   procedure Enter_4 is
+   begin
+      Serve (UART4);
+   end Enter_4;
+
+   procedure Enter_5 is
+   begin
+      Serve (UART5);
+   end Enter_5;
+
+   procedure Enter_6 is
+   begin
+      Serve (UART6);
+   end Enter_6;
+
+   --  The rings' lock. A task has it at the UART vectors' own priority, which
+   --  masks them. Its handlers never run: attaching one sets its vector's
+   --  priority and enables it.
    protected Receivers with Interrupt_Priority => System.Interrupt_Priority'First is
       procedure Take (N : Hardware; Into : out Byte_Array; Times : out Time_Array; Count : out Natural);
       procedure Queue (N : Hardware; Data : Byte_Array; Taken : out Natural);
       function Free (N : Hardware) return Natural;
       function Empty (N : Hardware) return Boolean;
    private
-      procedure Receive (N : Hardware);
-      procedure Send (N : Hardware);
-      procedure Handler_1 with Attach_Handler => Ada.Interrupts.Names.USART1_Interrupt;
-      procedure Handler_2 with Attach_Handler => Ada.Interrupts.Names.USART2_Interrupt;
-      procedure Handler_3 with Attach_Handler => Ada.Interrupts.Names.USART3_Interrupt;
-      procedure Handler_4 with Attach_Handler => Ada.Interrupts.Names.UART4_Interrupt;
-      procedure Handler_5 with Attach_Handler => Ada.Interrupts.Names.UART5_Interrupt;
-      procedure Handler_6 with Attach_Handler => Ada.Interrupts.Names.USART6_Interrupt;
-      Queues : Rings;
-      Sends  : Send_Rings;
+      procedure Vector_1 with Attach_Handler => Ada.Interrupts.Names.USART1_Interrupt;
+      procedure Vector_2 with Attach_Handler => Ada.Interrupts.Names.USART2_Interrupt;
+      procedure Vector_3 with Attach_Handler => Ada.Interrupts.Names.USART3_Interrupt;
+      procedure Vector_4 with Attach_Handler => Ada.Interrupts.Names.UART4_Interrupt;
+      procedure Vector_5 with Attach_Handler => Ada.Interrupts.Names.UART5_Interrupt;
+      procedure Vector_6 with Attach_Handler => Ada.Interrupts.Names.USART6_Interrupt;
    end Receivers;
 
    protected body Receivers is
-      procedure Receive (N : Hardware) is
-         Regs : Registers with Import, Address => Base (N);
-         S    : constant Natural := Slot_Of (N);
-         Timed : constant Boolean := Timed_On and then N = Timed_Port;
-         Now   : Interfaces.Unsigned_32 := 0;
-         Slot  : Ring_Index;
-      begin
-         if S = 0 then
-            return;
-         end if;
-         declare
-            Q : Ring renames Queues (S);
-         begin
-            while (Regs.SR and Receive_Not_Empty) /= 0 loop
-               if Timed then
-                  Now := Time.Micros;
-               end if;
-               declare
-                  Value : constant Unsigned_32 := Regs.DR and 16#FF#;
-                  Fill  : constant Natural := Waiting (N);
-               begin
-                  if Fill < Ring_Size then
-                     Slot := (Q.Head + Fill) mod Ring_Size;
-                     Q.Bytes (Slot) := Byte (Value);
-                     if Timed then
-                        Stamps (Slot) := Now;
-                     end if;
-                     Waiting (N) := Fill + 1;
-                  end if;
-               end;
-            end loop;
-         end;
-      end Receive;
-
-      --  The transmit register filled from the ring while the interrupt is
-      --  on; an empty ring turns the interrupt off.
-      procedure Send (N : Hardware) is
-         Regs : Registers with Import, Address => Base (N);
-         S    : constant Natural := Slot_Of (N);
-      begin
-         if S = 0 then
-            return;
-         end if;
-         declare
-            Q : Send_Ring renames Sends (S);
-         begin
-            if (Regs.CR1 and Transmit_Interrupt) = 0 or else (Regs.SR and Register_Empty) = 0 then
-               return;
-            end if;
-            if Q.Fill = 0 then
-               Regs.CR1 := Regs.CR1 and not Transmit_Interrupt;
-            else
-               Regs.DR := Unsigned_32 (Q.Bytes (Q.Head));
-               Q.Head := (Q.Head + 1) mod Ring_Size;
-               Q.Fill := Q.Fill - 1;
-               if Q.Fill = 0 then
-                  Regs.CR1 := Regs.CR1 and not Transmit_Interrupt;
-               end if;
-            end if;
-         end;
-      end Send;
+      procedure Vector_1 is null;
+      procedure Vector_2 is null;
+      procedure Vector_3 is null;
+      procedure Vector_4 is null;
+      procedure Vector_5 is null;
+      procedure Vector_6 is null;
 
       procedure Queue (N : Hardware; Data : Byte_Array; Taken : out Natural) is
          Regs : Registers with Import, Address => Base (N);
-         S    : constant Natural := Slot_Of (N);
+         S    : constant Slot_Number := Slot_Of (N);
+         Next : Ring_Index;
       begin
          Taken := 0;
          if S = 0 then
@@ -204,8 +249,10 @@ package body Adaflight.STM32.USART is
             Q : Send_Ring renames Sends (S);
          begin
             Taken := Natural'Min (Data'Length, Ring_Size - Q.Fill);
+            Next := Q.Head + Ring_Index'Mod (Unsigned_32 (Q.Fill));
             for K in 0 .. Taken - 1 loop
-               Q.Bytes ((Q.Head + Q.Fill + K) mod Ring_Size) := Data (Data'First + K);
+               Q.Bytes (Next) := Data (Data'First + K);
+               Next := Next + 1;
             end loop;
             Q.Fill := Q.Fill + Taken;
             if Q.Fill > 0 then
@@ -223,43 +270,9 @@ package body Adaflight.STM32.USART is
          return Slot_Of (N) = 0 or else (Sends (Slot_Of (N)).Fill = 0 and then (Regs.SR and Register_Empty) /= 0);
       end Empty;
 
-      procedure Handler_1 is
-      begin
-         Receive (UART1);
-         Send (UART1);
-      end Handler_1;
-      procedure Handler_2 is
-      begin
-         Receive (UART2);
-         Send (UART2);
-      end Handler_2;
-
-      procedure Handler_3 is
-      begin
-         Receive (UART3);
-         Send (UART3);
-      end Handler_3;
-
-      procedure Handler_4 is
-      begin
-         Receive (UART4);
-         Send (UART4);
-      end Handler_4;
-
-      procedure Handler_5 is
-      begin
-         Receive (UART5);
-         Send (UART5);
-      end Handler_5;
-      procedure Handler_6 is
-      begin
-         Receive (UART6);
-         Send (UART6);
-      end Handler_6;
-
       procedure Take (N : Hardware; Into : out Byte_Array; Times : out Time_Array; Count : out Natural) is
-         S     : constant Natural := Slot_Of (N);
-         Timed : constant Boolean := Timed_On and then N = Timed_Port;
+         S     : constant Slot_Number := Slot_Of (N);
+         Timed : constant Boolean := S = Timed_Slot;
          Now   : constant Interfaces.Unsigned_32 := (if Timed or else Times'Length = 0 then 0 else Time.Micros);
       begin
          Count := 0;
@@ -271,12 +284,12 @@ package body Adaflight.STM32.USART is
          begin
             Count := Natural'Min (Into'Length, Waiting (N));
             for K in 0 .. Count - 1 loop
-               Into (Into'First + K) := Q.Bytes ((Q.Head + K) mod Ring_Size);
+               Into (Into'First + K) := Q.Bytes (Q.Head);
                if Times'Length > 0 then
-                  Times (Times'First + K) := (if Timed then Stamps ((Q.Head + K) mod Ring_Size) else Now);
+                  Times (Times'First + K) := (if Timed then Stamps (Q.Head) else Now);
                end if;
+               Q.Head := Q.Head + 1;
             end loop;
-            Q.Head := (Q.Head + Count) mod Ring_Size;
             Waiting (N) := Waiting (N) - Count;
          end;
       end Take;
@@ -460,8 +473,7 @@ package body Adaflight.STM32.USART is
    procedure Keep_Times (N : Hardware) is
    begin
       Stamps := (others => 0);
-      Timed_Port := N;
-      Timed_On := True;
+      Timed_Slot := Slot_Of (N);
    end Keep_Times;
 
    function Set_Within (Last : Number) return Number_List is
