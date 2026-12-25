@@ -1,6 +1,5 @@
 with Adaflight.DShot_Bitbang;
 with Adaflight.PWM_Output;
-with Adaflight.Timer_Tables;
 with Adaflight.STM32.Memory;
 package body Adaflight.STM32.Timers is
 
@@ -31,9 +30,10 @@ package body Adaflight.STM32.Timers is
          when 14 => TIM14, when 15 => TIM15, when 16 => TIM16, when 17 => TIM17, when 20 => TIM20,
          when others => TIM1);
 
-   Number_Of : constant array (Timer_Name) of Adaflight.Timer_Tables.Timer_Number :=
+   Numbers : constant array (Timer_Name) of Adaflight.Timer_Tables.Timer_Number :=
      (TIM1 => 1, TIM2 => 2, TIM3 => 3, TIM4 => 4, TIM5 => 5, TIM8 => 8, TIM9 => 9, TIM10 => 10, TIM11 => 11,
       TIM12 => 12, TIM13 => 13, TIM14 => 14, TIM15 => 15, TIM16 => 16, TIM17 => 17, TIM20 => 20);
+   function Number_Of (T : Timer_Name) return Adaflight.Timer_Tables.Timer_Number is (Numbers (T));
 
    procedure Option_Stream (E : Timer_Entry; Option : Integer; Found : out Boolean; S : out DMA_Stream) is
       T : Adaflight.Timer_Tables.DMA_Stream;

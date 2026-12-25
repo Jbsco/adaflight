@@ -7011,7 +7011,10 @@ package body Adaflight.STM32.Flight is
       end if;
       for M in 0 .. Natural'Min (8, Adaflight.STM32.Motors.Count) - 1 loop
          if Adaflight.STM32.Motors.Stream_Of (M) > 0 then
-            Env.DMA_Owners (Adaflight.STM32.Motors.Stream_Of (M)) := (Kind => CLI.Motor, Index => M + 1);
+            Env.DMA_Owners (Adaflight.STM32.Motors.Stream_Of (M)) :=
+              (if Adaflight.STM32.Motors.Burst_Timer (M) > 0
+               then (Kind => CLI.Timer_Update, Index => Adaflight.STM32.Motors.Burst_Timer (M))
+               else (Kind => CLI.Motor, Index => M + 1));
          end if;
       end loop;
       if Adaflight.STM32.LED_Strip.Stream_Number > 0 then

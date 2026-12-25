@@ -12,6 +12,7 @@ package body Adaflight.STM32.DMA is
    TCIE    : constant Unsigned_32 := 2 ** 4;
    CIRC    : constant Unsigned_32 := 2 ** 8;
    DIR     : constant Unsigned_32 := 2#11# * 2 ** 6;
+   FTH_Full : constant Unsigned_32 := 2#11#;
    Shifts  : constant array (0 .. 3) of Natural := (0, 6, 16, 22);
 
    Vectors : constant array (1 .. 2, 0 .. 7) of Ada.Interrupts.Interrupt_ID :=
@@ -61,7 +62,7 @@ package body Adaflight.STM32.DMA is
      (Control    => Request_Bits (S) or PL (Form.Priority) or MSIZE (Form.Memory_Size) or PSIZE (Form.Peripheral_Size)
         or (if Form.Memory_Increment then MINC else 0) or (if Form.Circular then CIRC else 0)
         or (if Form.Toward = To_Peripheral then DIR_M2P else 0) or (if Form.Complete_IRQ then TCIE else 0),
-      FIFO       => (if Form.FIFO then DMDIS else 0),
+      FIFO       => (if Form.FIFO then DMDIS or (if Form.FIFO_Full then FTH_Full else 0) else 0),
       Count      => Unsigned_32 (Count),
       Peripheral => Peripheral);
 
