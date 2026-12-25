@@ -174,6 +174,7 @@ package Adaflight.Gyro_Filters with SPARK_Mode, Pure is
       Samples           : Sample_Count := 0;
       Board_Rotation    : Vectors.Matrix33 := Vectors.Identity;
       Enabled           : Gyro_Flags := (0 => True, others => False);
+      Last_Enabled      : Gyro_Index := 0;
       Sensors           : Sensor_States;
       First_Arm_Started : Boolean := False;
       Overflow_Detected : Boolean := False;
@@ -216,9 +217,10 @@ package Adaflight.Gyro_Filters with SPARK_Mode, Pure is
    function First_Arm_Calibration_Running (S : State) return Boolean is
      (S.First_Arm_Started and then not Calibration_Complete (S));
 
-   --  One sample from each sensor. Each enabled sensor with new data runs a
-   --  calibration cycle while its calibration runs, else takes its zeroed
-   --  and aligned counts; a sensor without new data keeps its last counts.
+   --  One sample from each sensor, read only where its Ready flag is set. Each
+   --  enabled sensor with new data runs a calibration cycle while its
+   --  calibration runs, else takes its zeroed and aligned counts; a sensor
+   --  without new data keeps its last counts.
    --  The rate is then the average of the scaled counts of the enabled
    --  sensors that finished calibrating, and keeps its last value while none
    --  has, followed by the downsampling accumulation of the rate. Finished
