@@ -5452,6 +5452,7 @@ procedure Vector_Check is
             Rescue_Min_Sats            => 0,
             Altitude_Control           => False,
             Position_Control           => False,
+            Heading_Control            => True,
             Plane_Mixer                => Int (153) = 8 or else Int (153) = 14,
             Telemetry_Feature          => False,
             Launch_Wing                => False,
@@ -45717,6 +45718,7 @@ begin
    Run (Dir & "/armplan.csv", "arming");
    Run (Dir & "/arminfl.csv", "arming");
    Run (Dir & "/armjoy.csv", "arming");
+   Run (Dir & "/armmag.csv", "arming");
    Run (Dir & "/compass.csv", "compass");
    Run (Dir & "/compread.csv", "compass");
    Run (Dir & "/position.csv", "position");

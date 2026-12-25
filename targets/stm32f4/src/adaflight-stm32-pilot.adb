@@ -70,6 +70,7 @@ package body Adaflight.STM32.Pilot is
          Arm_Settings.Launch_Wing := True;
          Arm_Settings.Altitude_Control := False;
          Arm_Settings.Position_Control := False;
+         Arm_Settings.Heading_Control := False;
          Arm_Settings.Rescue_Available := False;
       end if;
       declare
@@ -304,6 +305,9 @@ package body Adaflight.STM32.Pilot is
    function Box_Active (B : Adaflight.Modes.Box) return Boolean is (Adaflight.Modes.Is_Active (M, B));
 
    function Box_Configured (B : Adaflight.Modes.Box) return Boolean is (Adaflight.Modes.Condition_Present (Conds, B));
+
+   function Heading_Hold_Configured return Boolean is
+     (Arm_Settings.Heading_Control and then Box_Configured (Adaflight.Modes.Mag));
 
    function Command (Ch : Adaflight.RC_Command.Channel) return Float is (RC.Command (Ch));
 

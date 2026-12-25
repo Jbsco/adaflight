@@ -170,6 +170,7 @@ Each document describes a Betaflight bug that adaflight fixes: the Betaflight ve
 - [Low voltage cutoff stays on for the next battery and after a battery profile change](low-voltage-cutoff-stays-on.md)
 - [Battery profile change leaves sag compensation on the previous warning voltage](battery-profile-sag-compensation.md)
 - [Consumption alarm goes on under a battery profile without a capacity](consumption-alarm-without-capacity.md)
+- [MAG mode has no effect since heading hold moved into the autopilot](mag-mode-flag.md)
 - [A rescue's maximum altitude can take the altitude from before arming](rescue-max-altitude-arming.md)
 - [Chirp shaping filter with a zero lag or lead](chirp-shaping-zero-cutoff.md)
 - [LPUART1 DMA options on STM32H7 select another peripheral's request](h7-lpuart1-dma-request.md)

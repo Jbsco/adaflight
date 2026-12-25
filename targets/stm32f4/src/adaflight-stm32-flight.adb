@@ -965,12 +965,12 @@ package body Adaflight.STM32.Flight is
    end Write_Configuration;
 
    --  The mode boxes the image offers: those always offered, those of the
-   --  features running, of the accelerometer, of the GPS feature, of the
-   --  mixer and of a DShot motor protocol, the user boxes a PINIO output
-   --  watches, and the MSP override when it names channels. The build holds
-   --  the acro trainer, the camera control, the video transmitter control,
-   --  PID audio, launch control, the lap timer and the chirp, the flight
-   --  plan's boxes when it has the flight plan, and no magnetometer.
+   --  features running, of the accelerometer, of a detected compass, of the
+   --  GPS feature, of the mixer and of a DShot motor protocol, the user boxes
+   --  a PINIO output watches, and the MSP override when it names channels. The
+   --  build holds the acro trainer, the camera control, the video transmitter
+   --  control, PID audio, launch control, the lap timer and the chirp, and the
+   --  flight plan's boxes when it has the flight plan.
    function Available_Boxes return Adaflight.Modes.Mask is
       use type Adaflight.Mixer_Init.Mixer_Mode;
       Servo_Tilt : constant Unsigned_32 := 16#0000_0020#;
@@ -1004,7 +1004,7 @@ package body Adaflight.STM32.Flight is
          M (Adaflight.Modes.Calib) := On (Adaflight.Config_Fix.Feature_Inflight_Acc_Cal);
          M (Adaflight.Modes.Acro_Trainer) := True;
       end if;
-      M (Adaflight.Modes.Mag) := Adaflight.STM32.Compass.Detected;
+      M (Adaflight.Modes.Mag) := Adaflight.STM32.Compass.Detected and then not Adaflight.Build_Features.Wing;
       if Adaflight.Build_Features.GPS and then On (Adaflight.Config_Fix.Feature_GPS) then
          M (Adaflight.Modes.GPS_Rescue) :=
            not On (Adaflight.Config_Fix.Feature_3D)
@@ -1420,6 +1420,23 @@ package body Adaflight.STM32.Flight is
       Adaflight.STM32.OSD.Take_Profiles (Config);
    end Reload_Loop_Settings;
 
+   --  The pilot takes its mode ranges from the configuration, and the tasks
+   --  that wait for a range start or stop with it. A heading hold that stops
+   --  gives its yaw back.
+   procedure Reload_Modes is
+      Held : constant Boolean := Scheduler.Enabled (Sched, Scheduler.Mag_Hold);
+   begin
+      Adaflight.STM32.Pilot.Reload_Modes (Config);
+      Scheduler.Set_Task_Enabled (Sched, Scheduler.PINIO_Box, Adaflight.STM32.PINIO.Task_Enabled);
+      Adaflight.Task_Init.Update_Mode_Gated_Enables
+        (Sched, (Mag => Adaflight.Build_Features.Compass, others => False), Adaflight.STM32.Compass.Detected,
+         Adaflight.STM32.Pilot.Heading_Hold_Configured);
+      if Held and then not Scheduler.Enabled (Sched, Scheduler.Mag_Hold) then
+         Adaflight.Position_Control.Disable_Yaw_Control (Pos_Hold_State.Control);
+         Adaflight.STM32.Pilot.Set_Autopilot_Yaw (False, 0.0);
+      end if;
+   end Reload_Modes;
+
    --  The scheduler with the tasks the image serves: the system load, the
    --  main and serial tasks, the realtime gyro, filter and PID tasks, the
    --  accelerometer and attitude tasks, and the receiver task whose check
@@ -1496,7 +1513,7 @@ package body Adaflight.STM32.Flight is
       Inputs.Optical_Flow_Detected := Adaflight.STM32.Optical_Flow.Detected;
       Inputs.Feature_Optical_Flow := (Runtime_Features and Feature_Optical_Flow) /= 0;
       Inputs.Mag_Detected := Adaflight.STM32.Compass.Detected;
-      Inputs.Mag_Mode_Present := Adaflight.STM32.Pilot.Box_Configured (Adaflight.Modes.Mag);
+      Inputs.Mag_Mode_Present := Adaflight.STM32.Pilot.Heading_Hold_Configured;
       Inputs.Feature_Rangefinder := (Runtime_Features and Feature_Rangefinder) /= 0;
       Inputs.Feature_LED_Strip := (Runtime_Features and Adaflight.Config_Fix.Feature_LED_Strip) /= 0;
       Inputs.OSD_Framerate_Hz :=
@@ -1747,8 +1764,7 @@ package body Adaflight.STM32.Flight is
          Adaflight.STM32.OSD.Analyze_Again;
       end if;
       if Effects.Receiver.Modes_Init then
-         Adaflight.STM32.Pilot.Reload_Modes (Config);
-         Scheduler.Set_Task_Enabled (Sched, Scheduler.PINIO_Box, Adaflight.STM32.PINIO.Task_Enabled);
+         Reload_Modes;
       end if;
       if Effects.Tuning.PID_Init or else Effects.Tuning.RC_Init or else Effects.Tuning.PID_Filters
         or else Effects.Tuning.ESC_Endpoints or else Effects.Tuning.Mixer_Profile or else Effects.Peripheral.PID_Init
@@ -2260,8 +2276,7 @@ package body Adaflight.STM32.Flight is
          Strip_Layout := Adaflight.LED_Strip.Evaluate (Strip_Settings);
       end if;
       if Changes.Modes then
-         Adaflight.STM32.Pilot.Reload_Modes (Config);
-         Scheduler.Set_Task_Enabled (Sched, Scheduler.PINIO_Box, Adaflight.STM32.PINIO.Task_Enabled);
+         Reload_Modes;
       end if;
       if Changes.PID_Profile or else Changes.Rate_Profile then
          Reload_Loop_Settings ((RC_Commands => True, others => Changes.PID_Profile));
@@ -4444,11 +4459,13 @@ package body Adaflight.STM32.Flight is
      (Adaflight.Attitude.Heading_Valid
         (Att_State, Compass_Calibrated => Adaflight.STM32.Compass.Enabled_And_Calibrated));
 
-   --  What the position hold reads: the arming, the failsafe and the modes,
-   --  the interval the scheduler measured since its last run, the estimate's
+   --  What a hold reads in the task that runs it: the arming, the failsafe
+   --  and the modes, with position hold and rescue only where their tasks run,
+   --  the interval the scheduler measured since the task's last run, the
+   --  attitude's heading and the yaw stick. With a position estimate also its
    --  horizontal state, height and validity, whether its source needs a
-   --  heading, the attitude's heading, and the sticks.
-   function Hold_Inputs return Adaflight.Position_Control.Inputs is
+   --  heading, and the other sticks.
+   function Hold_Inputs (Id : Scheduler.Task_Id) return Adaflight.Position_Control.Inputs is
       M     : constant Adaflight.Arming.Mode_Set := Adaflight.STM32.Pilot.Flight_Modes;
       Bound : constant := Adaflight.Position_Control.Estimate_Bound;
       function Held (V : Float) return Float is (Float'Max (-Bound, Float'Min (Bound, V)));
@@ -4458,40 +4475,46 @@ package body Adaflight.STM32.Flight is
         (Float'Max (1.0, Float'Min (5_000.0, Adaflight.STM32.Pilot.Max_Rate (A))));
       function Stick (A : Adaflight.Axes.Axis) return Float is (Adaflight.STM32.Pilot.Deflection_Abs (A));
       Yaw   : constant Adaflight.RC_Command.Channel := Adaflight.Axes.Axis'Pos (Adaflight.Axes.Yaw);
+      Inp   : Adaflight.Position_Control.Inputs :=
+        (Armed           => Adaflight.STM32.Pilot.Armed,
+         Failsafe_Active => Adaflight.STM32.Radio.Failsafe_Active,
+         Pos_Hold_Mode   => M (Adaflight.Arming.Pos_Hold_Mode)
+                            and then Scheduler.Enabled (Sched, Scheduler.Pos_Hold),
+         Rescue_Mode     => M (Adaflight.Arming.GPS_Rescue_Mode)
+                            and then Scheduler.Enabled (Sched, Scheduler.GPS_Rescue),
+         Autopilot_Mode  => M (Adaflight.Arming.Autopilot_Mode),
+         Mag_Mode        => M (Adaflight.Arming.Mag_Mode),
+         Interval_Us     => Scheduler.Task_Delta_Time (Sched, Id),
+         Yaw             => Att_State.Euler.Yaw,
+         Heading_Valid   => Heading_Valid,
+         Yaw_Command     => Float'Max (-500.0, Float'Min (500.0, Adaflight.STM32.Pilot.Command (Yaw))),
+         others          => <>);
    begin
-      return
-        (Armed            => Adaflight.STM32.Pilot.Armed,
-         Failsafe_Active  => Adaflight.STM32.Radio.Failsafe_Active,
-         Pos_Hold_Mode    => M (Adaflight.Arming.Pos_Hold_Mode),
-         Rescue_Mode      => M (Adaflight.Arming.GPS_Rescue_Mode),
-         Autopilot_Mode   => M (Adaflight.Arming.Autopilot_Mode),
-         Mag_Mode         => M (Adaflight.Arming.Mag_Mode),
-         Interval_Us      => Scheduler.Task_Delta_Time (Sched, Scheduler.Pos_Hold),
-         Position         => (Held (Pos_State.Position_East), Held (Pos_State.Position_North)),
-         Velocity         => (Held (Pos_State.Velocity_East), Held (Pos_State.Velocity_North)),
-         Acceleration     => (Held (Pos_State.Acceleration_East), Held (Pos_State.Acceleration_North)),
-         Position_Up      => Pos_State.Position_Up,
-         Velocity_Up      => Pos_State.Velocity_Up,
-         Valid_XY         => Pos_State.Valid_XY,
-         Heading_Required =>
+      if Adaflight.Build_Features.GPS then
+         Inp.Position := (Held (Pos_State.Position_East), Held (Pos_State.Position_North));
+         Inp.Velocity := (Held (Pos_State.Velocity_East), Held (Pos_State.Velocity_North));
+         Inp.Acceleration := (Held (Pos_State.Acceleration_East), Held (Pos_State.Acceleration_North));
+         Inp.Position_Up := Pos_State.Position_Up;
+         Inp.Velocity_Up := Pos_State.Velocity_Up;
+         Inp.Valid_XY := Pos_State.Valid_XY;
+         Inp.Heading_Required :=
            Adaflight.Position_Estimator.Heading_Required
-             (Pos_State, Pos_Settings, Position_Inputs (Adaflight.STM32.Time.Micros)),
-         Yaw              => Att_State.Euler.Yaw,
-         Heading_Valid    => Heading_Valid,
-         Setpoint_Pitch   => Rate (Adaflight.Axes.Pitch),
-         Setpoint_Roll    => Rate (Adaflight.Axes.Roll),
-         Max_Rate_Pitch   => Max_Rate (Adaflight.Axes.Pitch),
-         Max_Rate_Roll    => Max_Rate (Adaflight.Axes.Roll),
-         Yaw_Command      => Float'Max (-500.0, Float'Min (500.0, Adaflight.STM32.Pilot.Command (Yaw))),
-         Deflection_Pitch => Stick (Adaflight.Axes.Pitch),
-         Deflection_Roll  => Stick (Adaflight.Axes.Roll));
+             (Pos_State, Pos_Settings, Position_Inputs (Adaflight.STM32.Time.Micros));
+         Inp.Setpoint_Pitch := Rate (Adaflight.Axes.Pitch);
+         Inp.Setpoint_Roll := Rate (Adaflight.Axes.Roll);
+         Inp.Max_Rate_Pitch := Max_Rate (Adaflight.Axes.Pitch);
+         Inp.Max_Rate_Roll := Max_Rate (Adaflight.Axes.Roll);
+         Inp.Deflection_Pitch := Stick (Adaflight.Axes.Pitch);
+         Inp.Deflection_Roll := Stick (Adaflight.Axes.Roll);
+      end if;
+      return Inp;
    end Hold_Inputs;
 
    --  The position hold task: the hold over an idle navigator, the
    --  estimator's horizontal axes started when the controller starts, and
    --  the autopilot's yaw handed to the pilot's RC processing.
    procedure Run_Position_Hold is
-      Inp       : constant Adaflight.Position_Control.Inputs := Hold_Inputs;
+      Inp       : constant Adaflight.Position_Control.Inputs := Hold_Inputs (Scheduler.Pos_Hold);
       Enable_XY : Boolean;
    begin
       if Adaflight.Build_Features.Wing then
@@ -4513,6 +4536,20 @@ package body Adaflight.STM32.Flight is
         (Pos_Hold_State.Control.Yaw_Active, Pos_Hold_State.Control.Yaw_Rate_Dps);
    end Run_Position_Hold;
 
+   --  The heading hold task: the yaw controller the position hold and the
+   --  rescue share, run for the MAG mode switch alone and handed to the
+   --  pilot's RC processing.
+   procedure Run_Heading_Hold with No_Inline;
+
+   procedure Run_Heading_Hold is
+   begin
+      Adaflight.Position_Control.Update_Heading_Hold
+        (Pos_Hold_State.Control, Control_Settings, Hold_Inputs (Scheduler.Mag_Hold), Navigator);
+      Adaflight.Autopilot_Debug.Record_Heading (Adaflight.STM32.Debug_Values.State, Pos_Hold_State.Control);
+      Adaflight.STM32.Pilot.Set_Autopilot_Yaw
+        (Pos_Hold_State.Control.Yaw_Active, Pos_Hold_State.Control.Yaw_Rate_Dps);
+   end Run_Heading_Hold;
+
    --  Whether the position hold is engaged and failing, and whether it could
    --  engage now.
    function Pos_Hold_Failure return Boolean is
@@ -4525,7 +4562,7 @@ package body Adaflight.STM32.Flight is
    procedure Run_Rescue_Step is
       M     : constant Adaflight.Arming.Mode_Set := Adaflight.STM32.Pilot.Flight_Modes;
       G     : constant Adaflight.STM32.GPS.Readings := Adaflight.STM32.GPS.Current;
-      P_Inp : constant Adaflight.Position_Control.Inputs := Hold_Inputs;
+      P_Inp : constant Adaflight.Position_Control.Inputs := Hold_Inputs (Scheduler.GPS_Rescue);
       Bound : constant := Adaflight.GPS_Rescue.Estimate_Bound;
       function Held (V : Float) return Float is (Float'Max (-Bound, Float'Min (Bound, V)));
       Inp   : constant Adaflight.GPS_Rescue.Inputs :=
@@ -5886,6 +5923,10 @@ package body Adaflight.STM32.Flight is
          when Scheduler.Pos_Hold =>
             if Adaflight.Build_Features.GPS then
                Run_Position_Hold;
+            end if;
+         when Scheduler.Mag_Hold =>
+            if Adaflight.Build_Features.Compass and then not Adaflight.Build_Features.Wing then
+               Run_Heading_Hold;
             end if;
          when Scheduler.GPS_Rescue =>
             if Adaflight.Build_Features.GPS then

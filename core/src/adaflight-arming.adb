@@ -1084,6 +1084,8 @@ package body Adaflight.Arming with SPARK_Mode is
       if not Modes.Is_Active (M, Modes.Prearm) and then S.Armed_With_Prearm then
          S.Armed_With_Prearm := False;
       end if;
+      Set_Mode
+        (S, Mag_Mode, C.Sensors.Mag and then C.Heading_Control and then Modes.Is_Active (M, Modes.Mag), Out_Step);
       if C.Sensors.Acc or else C.Sensors.Mag then
          Set_Mode (S, Headfree_Mode,
                    Modes.Is_Active (M, Modes.Headfree) and then not S.Flight_Modes (GPS_Rescue_Mode), Out_Step);
