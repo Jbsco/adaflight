@@ -3366,6 +3366,63 @@ package body Adaflight.STM32.Flight is
       end loop;
    end Check_Telemetry;
 
+   --  Stick commands that this board can serve.
+   procedure Run_Commands (Commands : Adaflight.Arming.Command_Set) is
+   begin
+      if Commands (Adaflight.Arming.Gyro_Calibration) then
+         Adaflight.Gyro_Filters.Start_Calibration (Gyro_State, Gyro_Settings, First_Arm => False);
+      end if;
+      if Commands (Adaflight.Arming.Baro_Ground_Level) then
+         Adaflight.STM32.Baro.Set_Ground_Level;
+      end if;
+      if Commands (Adaflight.Arming.Acc_Calibration) then
+         Adaflight.Accelerometer.Start_Calibration (Acc_State);
+      end if;
+      if Commands (Adaflight.Arming.Mag_Calibration) then
+         Adaflight.STM32.Compass.Start_Calibration;
+      end if;
+      if Commands (Adaflight.Arming.Camera_Enter) then
+         Press_Camera_Key (0, 0);
+      elsif Commands (Adaflight.Arming.Camera_Left) then
+         Press_Camera_Key (1, 0);
+      elsif Commands (Adaflight.Arming.Camera_Up) then
+         Press_Camera_Key (2, 0);
+      elsif Commands (Adaflight.Arming.Camera_Right) then
+         Press_Camera_Key (3, 0);
+      elsif Commands (Adaflight.Arming.Camera_Down) then
+         Press_Camera_Key (4, 0);
+      elsif Commands (Adaflight.Arming.Camera_Up_Hold) then
+         Press_Camera_Key (2, 2_000);
+      end if;
+      for Profile in Adaflight.Arming.PID_Profile_1 .. Adaflight.Arming.PID_Profile_3 loop
+         if Commands (Profile) then
+            Config.System_Config.Pid_Profile_Index :=
+              Unsigned_8 (Adaflight.Arming.Stick_Command'Pos (Profile)
+                          - Adaflight.Arming.Stick_Command'Pos (Adaflight.Arming.PID_Profile_1));
+            Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
+         end if;
+      end loop;
+      for Profile in Adaflight.Arming.Rate_Profile_1 .. Adaflight.Arming.Rate_Profile_4 loop
+         if Commands (Profile) then
+            Config.System_Config.Active_Rate_Profile :=
+              Unsigned_8 (Adaflight.Arming.Stick_Command'Pos (Profile)
+                          - Adaflight.Arming.Stick_Command'Pos (Adaflight.Arming.Rate_Profile_1));
+            Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
+         end if;
+      end loop;
+      if Commands (Adaflight.Arming.Dashboard_Cycling_Off) then
+         Adaflight.STM32.Dashboard.Disable_Cycling;
+      end if;
+      if Commands (Adaflight.Arming.Dashboard_Cycling_On) then
+         Adaflight.STM32.Dashboard.Enable_Cycling;
+      end if;
+      for Command in Adaflight.Arming.VTX_Command loop
+         if Commands (Command) then
+            Adaflight.STM32.VTX.Step (Config, Command, Adaflight.STM32.Pilot.Armed);
+         end if;
+      end loop;
+   end Run_Commands;
+
    --  What the arming logic asked of the board after a step: the GPS home
    --  resets, the trust in the GPS course, the resets of the RPM limiter, the
    --  I terms and the modelled airspeed, the OSD's statistics page, the flight
@@ -3375,6 +3432,7 @@ package body Adaflight.STM32.Flight is
    --  rate, the telemetry ports' state and the DShot commands queued for the
    --  motors.
    procedure Apply (Step : Adaflight.Arming.Outputs) is
+      use type Adaflight.Arming.Command_Set;
       Trims : Adaflight.Config_Groups.Integer_16_List_2 renames Config.Accelerometer_Config.Accelerometer_Trims;
       Set   : Boolean;
    begin
@@ -3410,58 +3468,9 @@ package body Adaflight.STM32.Flight is
          Adaflight.Dyn_Notch.Reset_Max_Center (Gyro_State.Dyn);
          Adaflight.STM32.Control.Acro_Trainer_Init;
       end loop;
-      if Step.Commands (Adaflight.Arming.Gyro_Calibration) then
-         Adaflight.Gyro_Filters.Start_Calibration (Gyro_State, Gyro_Settings, First_Arm => False);
+      if Step.Commands /= Adaflight.Arming.No_Commands then
+         Run_Commands (Step.Commands);
       end if;
-      if Step.Commands (Adaflight.Arming.Baro_Ground_Level) then
-         Adaflight.STM32.Baro.Set_Ground_Level;
-      end if;
-      if Step.Commands (Adaflight.Arming.Acc_Calibration) then
-         Adaflight.Accelerometer.Start_Calibration (Acc_State);
-      end if;
-      if Step.Commands (Adaflight.Arming.Mag_Calibration) then
-         Adaflight.STM32.Compass.Start_Calibration;
-      end if;
-      if Step.Commands (Adaflight.Arming.Camera_Enter) then
-         Press_Camera_Key (0, 0);
-      elsif Step.Commands (Adaflight.Arming.Camera_Left) then
-         Press_Camera_Key (1, 0);
-      elsif Step.Commands (Adaflight.Arming.Camera_Up) then
-         Press_Camera_Key (2, 0);
-      elsif Step.Commands (Adaflight.Arming.Camera_Right) then
-         Press_Camera_Key (3, 0);
-      elsif Step.Commands (Adaflight.Arming.Camera_Down) then
-         Press_Camera_Key (4, 0);
-      elsif Step.Commands (Adaflight.Arming.Camera_Up_Hold) then
-         Press_Camera_Key (2, 2_000);
-      end if;
-      for Profile in Adaflight.Arming.PID_Profile_1 .. Adaflight.Arming.PID_Profile_3 loop
-         if Step.Commands (Profile) then
-            Config.System_Config.Pid_Profile_Index :=
-              Unsigned_8 (Adaflight.Arming.Stick_Command'Pos (Profile)
-                          - Adaflight.Arming.Stick_Command'Pos (Adaflight.Arming.PID_Profile_1));
-            Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
-         end if;
-      end loop;
-      for Profile in Adaflight.Arming.Rate_Profile_1 .. Adaflight.Arming.Rate_Profile_4 loop
-         if Step.Commands (Profile) then
-            Config.System_Config.Active_Rate_Profile :=
-              Unsigned_8 (Adaflight.Arming.Stick_Command'Pos (Profile)
-                          - Adaflight.Arming.Stick_Command'Pos (Adaflight.Arming.Rate_Profile_1));
-            Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
-         end if;
-      end loop;
-      if Step.Commands (Adaflight.Arming.Dashboard_Cycling_Off) then
-         Adaflight.STM32.Dashboard.Disable_Cycling;
-      end if;
-      if Step.Commands (Adaflight.Arming.Dashboard_Cycling_On) then
-         Adaflight.STM32.Dashboard.Enable_Cycling;
-      end if;
-      for Command in Adaflight.Arming.VTX_Command loop
-         if Step.Commands (Command) then
-            Adaflight.STM32.VTX.Step (Config, Command, Adaflight.STM32.Pilot.Armed);
-         end if;
-      end loop;
       if Step.Trim_Roll /= 0 or else Step.Trim_Pitch /= 0 then
          Trims (0) := Integer_16 (Integer'Max (-300, Integer'Min (300, Integer (Trims (0)) + Step.Trim_Roll)));
          Trims (1) := Integer_16 (Integer'Max (-300, Integer'Min (300, Integer (Trims (1)) + Step.Trim_Pitch)));
