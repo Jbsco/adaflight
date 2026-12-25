@@ -20373,6 +20373,50 @@ receiver's bind, or inputs that change when a pass disarms.
 
 No board has run this change.
 
+## D1071. Direct vector entry for motor interrupts (2026-12-26)
+
+A motor stream's interrupt went through GNAT's run-time library, as a gyro's did before D1011 and a UART's before
+D1057. With bidirectional bit-banged DShot, each port group raises one per motor update, at its frame's end (D1016).
+Its handler turns that group's pins to input and starts its reply samples.
+
+Vectors of all DMA streams that a motor can use now point to one entry in the image itself, `adaflight_motor_trap`. It
+ends the frame of each group whose stream has completed and whose pins still send. With timer DShot it does the same
+for each motor. `tools/runtimegen.py` writes that entry into 16 vectors of an STM32 and 14 of an AT32F435.
+
+Motor start now enables each used stream's interrupt in the interrupt controller. D952's slot table attached handlers
+to 14 streams. On STM32H7 it left out DMA2 streams 0 and 5, which timer DShot can use there as DMA options 8 and 13
+(D926). A motor on one of them would never have turned to input for its reply.
+
+The interrupt and tasks no longer share state through a protected object, so a task reads it without a lock. This
+interrupt alone marks a group as input. A task marks it as output again once it has stopped that stream and cleared its
+flags. With bit-banged DShot, tasks start frames and turn groups back inside a protected object whose priority masks
+these interrupts. With timer DShot, tasks write stream and timer registers without that lock, as they did before.
+
+A group's register addresses and DMA control words are now worked out once, at motor start. The driver worked them out
+for each frame before. A wait for replies reads the clock only while a group still samples.
+
+`tools/stackdepth.py` counts this entry as a handler of its own, at that protected object's priority. It fails a build
+where the entry can reach a routine of the run-time library other than its last chance handler. Bring-up images of
+STM32H7 and AT32F435 drive no motor, so their motor vectors keep that library's entry.
+
+A Mini Magnum 2 (OMNIBUSF4) ran bidirectional DSHOT300 at an 8 kHz gyro rate and a 4 kHz PID loop, with both drivers
+and no ESC reply. Its bit-banged driver uses two port groups. Both images also sampled their program counter for a
+profile. Task times are averages since start-up, read after 57 to 77 s. CPU load is the value read at that time:
+
+| Reading | Bit-banged, before | Bit-banged, after | Timer, before | Timer, after |
+|---|---|---|---|---|
+| Gyro task per run | 21.8 us | 16.1 us | 9.1 us | 8.9 us |
+| Filter task per run | 46.8 us | 46.8 us | 76.4 us | 61.6 us |
+| PID task per run | 91.9 us | 82.8 us | 113.4 us | 90.2 us |
+| CPU load | 72 % | 65 % | 82 % | 69 % |
+
+With DSHOT600 and an 8 kHz PID loop, without telemetry, a PID task run takes 52.1 us, and 51.6 us before. An earlier
+build of this change took 51.4 us with equal code in that task's functions, so their places in flash are a likely cause.
+
+OMNIBUSF4's image goes from 779,240 to 778,204 bytes and HOBBYWING_XROTORF7CONV's from 505,556 to 505,142, both flash
+parts together. Renode's timers make no DMA requests, so the flight loop benchmark does not run this entry. No
+STM32F7, STM32H7 or AT32F435 board has run it either.
+
 ## D1072. Bit-banged DShot set up per MCU family (2026-12-25)
 
 D533 and D535 set up bit-banged DShot from one list of pacer channels, with STM32F4's DMA streams and requests, on
