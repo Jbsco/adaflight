@@ -19990,3 +19990,16 @@ runs are late:
 
 At more than 1 % of all, the CPU load flag keeps a craft from arming. This board ran D1064 only together with those
 other entries.
+
+## D1065. LED strip layers by function (2026-12-25)
+
+An LED strip's battery, signal and GPS layers repaint LEDs of their function. They selected these LEDs by a bit mask,
+which also matches each function whose number contains the same bits (D70). A satellite bar therefore flashed like a GPS
+LED and never showed a bar. A weak signal also blanked GPS, ring and satellite bar LEDs, and a low battery blanked
+satellite bars.
+
+Each of these three layers now paints LEDs of its own function alone. This replaces D70's rule on function masks.
+
+LED strip vectors were recorded from the reference with that change. Sequence 16 is new. Its satellite bar has more LEDs
+than satellites in most steps, with LEDs of a battery bar between them. OMNIBUSF4's image grows from 763,676 to 763,796
+bytes. No board with LEDs has run this.
