@@ -592,7 +592,7 @@ package body Adaflight.STM32.Motors is
 
    --  The setup over the configuration's pins and settings, the timer map's
    --  owners and the streams owned before it, with no pin held before the
-   --  motors.
+   --  motors. A tag without a port counts as no pin.
    procedure Configure_Bitbang
      (C : Adaflight.Config_Groups.Configuration; Total : Natural; Busy : BB.Stream_Flags; S : out BB.Setup)
    is
@@ -601,13 +601,16 @@ package body Adaflight.STM32.Motors is
    begin
       for M in Tags'Range loop
          Tags (M) := C.Motor_Config.Dev.Io_Tags (M);
+         if Tags (M) / 16 not in 1 .. Port_Name'Pos (Port_Name'Last) + 1 then
+            Tags (M) := 0;
+         end if;
          Order (M) := Natural (C.Motor_Config.Dev.Motor_Output_Reordering (M)) mod 8;
       end loop;
       BB.Configure
         (S, Adaflight.STM32.Timers.Allocation, Busy, (others => False), Total, Tags, Order,
          C.Motor_Config.Dev.Use_Dshot_Bitbanged_Timer, Bidir, C.Motor_Config.Dev.Motor_Inversion /= 0,
          C.Motor_Config.Dev.Motor_Protocol, Adaflight.STM32.Platform.APB2_Timer_Hz,
-         Adaflight.STM32.Clocks.Has_TIM8);
+         Adaflight.STM32.Clocks.Has_TIM8, Adaflight.STM32.Platform.Bitbang_Needs_Channel);
    end Configure_Bitbang;
 
    --  A bit-banged motor's pin: a push-pull output pulled toward its idle
