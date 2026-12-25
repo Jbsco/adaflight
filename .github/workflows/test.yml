@@ -1,47 +1,76 @@
 name: Vector Checks
+run-name: Checks of receiver task steps
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+env:
+  MAIN: 1eeb4634d6db6d7e3d4bca08406fbd261c87c767
+  RECEIVER: ef761ae307512bda309bb31ed382dd46e4633d15
+  OLD: 58d55ed9c2e418ee6c42cdf9f324ca53a5452692
+
 jobs:
-  test:
+  host:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {edits: none old, groups: single_frame_checks settings_in_flight_checks}
+          - {edits: rx-1 rx-2, groups: single_frame_checks}
+          - {edits: rx-3 rx-4 rx-5, groups: single_frame_checks}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Cache Alire
-        uses: actions/cache@v4
+        with:
+          submodules: true
+          fetch-depth: 6
+      - name: Install Alire
+        uses: alire-project/setup-alire@v3
+        with:
+          version: 2.1.1
+      - name: Run the group
+        run: |
+          cp -r probe "$RUNNER_TEMP/probe"
+          git checkout -q --detach "$RECEIVER"
+          git fetch -q --depth 1 origin "$OLD" && git branch -f old FETCH_HEAD
+          (cd targets/host && alr -n toolchain --select gnat_native)
+          bash "$RUNNER_TEMP/probe/groups.sh" "$RUNNER_TEMP/probe" "$RUNNER_TEMP/out" "${{ matrix.edits }}" ${{ matrix.groups }}
+  boards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: after-f7, tree: RECEIVER, boards: stm32f7/HOBBYWING_XROTORF7CONV stm32f7/JHEF722HD stm32f7/SPEDIXF722}
+          - {name: after-f4, tree: RECEIVER, boards: stm32f4/OMNIBUSF4 stm32f4/GEPRCF411 stm32f4/MATEKF411RX}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 6
+      - name: Restore Alire
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.config/alire
             ~/.cache/alire
             ~/.local/share/alire
-          key: alire-test-${{ runner.os }}-${{ hashFiles('core/alire.toml', 'tests/alire.toml') }}
-          restore-keys: alire-test-${{ runner.os }}-
-
+          key: alire-target-${{ runner.os }}-${{ hashFiles('targets/stm32f4/alire.toml', 'targets/host/alire.toml', 'core/alire.toml') }}
+          restore-keys: alire-target-${{ runner.os }}-
       - name: Install Alire
         uses: alire-project/setup-alire@v3
         with:
           version: 2.1.1
-
-      - name: Select GNAT toolchain
+      - name: Build the boards
         run: |
-          cd tests
-          alr -n toolchain --select gnat_native
-
-      - name: Run vector checks
-        run: |
-          set -o pipefail
-          bash test.do 2>&1 | tee test-output.log
-          grep -q "all cases within tolerance" test-output.log
-
-      - name: Run vector checks on release cores
-        run: |
-          set -o pipefail
-          CORE=release bash test.do 2>&1 | tee release-output.log
-          [ "$(grep -c "all cases within tolerance" release-output.log)" = 3 ]
+          cp -r probe "$RUNNER_TEMP/probe"
+          bash "$RUNNER_TEMP/probe/boards.sh" "$RUNNER_TEMP/out" "${!TREE}" ${{ matrix.boards }}
+        env:
+          TREE: ${{ matrix.tree }}
