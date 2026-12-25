@@ -105,7 +105,6 @@ package body Adaflight.Timer_Tables with SPARK_Mode is
       return Seen;
    end Occurrences;
 
-
    procedure Timer_Option
      (Timer : Timer_Number; Channel : Channel_Number; Option : Integer; Found : out Boolean; Stream : out DMA_Stream)
    is
