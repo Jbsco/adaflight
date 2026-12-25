@@ -112,11 +112,14 @@ package body Adaflight.STM32.DMA is
       R.MADDR := 0;
    end Reset;
 
+   --  These channels have no FIFO setting. With a FIFO selected, memory is
+   --  written at the peripheral's size.
    procedure Configure (S : Stream; Form : Setup; Count : Natural; Peripheral : Unsigned_32; Memory : Unsigned_32)
    is
-      R : Channel_Registers with Import, Address => Channel_Address (S);
+      R    : Channel_Registers with Import, Address => Channel_Address (S);
+      Size : constant Data_Size := (if Form.FIFO then Form.Peripheral_Size else Form.Memory_Size);
    begin
-      R.CTRL := CHPL (Form.Priority) or MWIDTH (Form.Memory_Size) or PWIDTH (Form.Peripheral_Size)
+      R.CTRL := CHPL (Form.Priority) or MWIDTH (Size) or PWIDTH (Form.Peripheral_Size)
         or (if Form.Memory_Increment then MINCM else 0) or (if Form.Circular then LM else 0)
         or (if Form.Toward = To_Peripheral then DTD else 0) or (if Form.Complete_IRQ then FDTIEN else 0);
       R.DTCNT := Unsigned_32 (Count);
