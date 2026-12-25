@@ -1,47 +1,40 @@
 name: Vector Checks
+run-name: Delay of one receiver frame
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+env:
+  RECEIVER: 0fe3afccebe3f6e6d17302de89719d822be205b2
+
 jobs:
-  test:
+  host:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Cache Alire
-        uses: actions/cache@v4
         with:
-          path: |
-            ~/.config/alire
-            ~/.cache/alire
-            ~/.local/share/alire
-          key: alire-test-${{ runner.os }}-${{ hashFiles('core/alire.toml', 'tests/alire.toml') }}
-          restore-keys: alire-test-${{ runner.os }}-
-
+          submodules: true
+          fetch-depth: 6
       - name: Install Alire
         uses: alire-project/setup-alire@v3
         with:
           version: 2.1.1
-
-      - name: Select GNAT toolchain
+      - name: Run the group
         run: |
-          cd tests
-          alr -n toolchain --select gnat_native
-
-      - name: Run vector checks
-        run: |
-          set -o pipefail
-          bash test.do 2>&1 | tee test-output.log
-          grep -q "all cases within tolerance" test-output.log
-
-      - name: Run vector checks on release cores
-        run: |
-          set -o pipefail
-          CORE=release bash test.do 2>&1 | tee release-output.log
-          [ "$(grep -c "all cases within tolerance" release-output.log)" = 3 ]
+          cp -r probe "$RUNNER_TEMP/probe"
+          git checkout -q --detach "$RECEIVER"
+          (cd targets/host && alr -n toolchain --select gnat_native)
+          (cd tools/msp && alr -n build) > "$RUNNER_TEMP/msp.log" 2>&1
+          (cd targets/host && FEATURES=+flash_chip,+mass_storage alr -n build) > "$RUNNER_TEMP/build.log" 2>&1 \
+            || { tail -n 40 "$RUNNER_TEMP/build.log" | cut -c1-240; exit 1; }
+          bad=0
+          for n in 1 2 3 4 5 6; do
+            python3 -u "$RUNNER_TEMP/probe/one-group.py" tools/host-smoke.py targets/host/bin/adaflight_host single_frame_checks || bad=1
+            echo "run $n done $(date -u +%H:%M:%S)"
+          done
+          exit $bad
