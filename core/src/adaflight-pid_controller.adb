@@ -1062,7 +1062,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
             if R.Wing_Build and then P.SPA_Mode (A) /= Off then
                Iterm_Change := Iterm_Change * S.SPA (A);
             end if;
-            S.Data (A).I := Constrain_F (Previous_Iterm + Iterm_Change, -Iterm_Limit, Iterm_Limit);
+            S.Data (A).I := Adaflight.Maths.Saturation.Saturate_Within (Previous_Iterm + Iterm_Change, Iterm_Limit);
             S.Previous_PID_Setpoint (A) := Setpoint;
             if R.Coefficient (A).Kd > 0.0 and then not Inp.Launch_Control_Active then
                declare
