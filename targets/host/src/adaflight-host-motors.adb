@@ -180,6 +180,12 @@ package body Adaflight.STM32.Motors is
       return 0;
    end Stream_Of;
 
+   function Burst_Timer (Index : Natural) return Natural is
+      pragma Unreferenced (Index);
+   begin
+      return 0;
+   end Burst_Timer;
+
    function Count return Natural is (Driven);
 
    function Device return Adaflight.MSP_Motor_In.Device_Kind is (Kind);

@@ -6,6 +6,7 @@ with System.Storage_Elements;
 with Adaflight.Board;
 with Adaflight.DShot;
 with Adaflight.DShot_Debug;
+with Adaflight.DShot_Streams;
 with Adaflight.STM32.Clocks;
 with Adaflight.STM32.Debug_Values;
 with Adaflight.STM32.DMA;
@@ -62,6 +63,10 @@ package body Adaflight.STM32.Motors is
    Buffers : array (Motor_Slot) of aliased Frame_Buffer := (others => (others => 0))
      with Linker_Section => Adaflight.STM32.Platform.DMA_Section;
 
+   --  A timer with burst output, in the order that motors take them: TIM1 to
+   --  TIM5 and TIM8 have both channels and an update stream.
+   type Burst_Slot is range 0 .. 5;
+
    type Output is record
       Configured : Boolean := False;
       Where      : Pin := (Port => Port_A, Number => 0);
@@ -73,11 +78,17 @@ package body Adaflight.STM32.Motors is
       N          : Boolean := False;
       Low        : Boolean := False;
       AF         : GPIO.Alternate_Function := 1;
+      Lead       : Motor_Slot := 0;
+      Burst      : Burst_Slot := 0;
    end record;
    Outputs : array (Motor_Slot) of Output;
    Driven  : Natural range 0 .. 8 := 0;
-   --  The motors whose frame waits for the next transfers.
+   --  The motors whose stream waits for the next transfers: each motor with a
+   --  loaded frame, or its timer's first motor with burst output.
    Loaded  : array (Motor_Slot) of Boolean := (others => False);
+   --  Burst output: each timer has one stream, which writes all four compare
+   --  registers at each update.
+   Bursts  : Boolean := False;
 
    --  Bidirectional DShot: the frames' signal and checksum inverted, and each
    --  channel in input capture from the end of its frame until the read of
@@ -146,10 +157,18 @@ package body Adaflight.STM32.Motors is
    BB_Frames : array (BB.Port_Index) of aliased BB.Port_Buffer := (others => (others => 0))
      with Linker_Section => Adaflight.STM32.Platform.DMA_Section;
    --  Two sets of samples: the streams fill one while the last replies are
-   --  read from the other. Nothing here writes them.
+   --  read from the other. Burst frames, below, use the same memory.
    type Sample_Set is mod 2;
    BB_Samples : array (Sample_Set) of BB.Port_Samples := (others => (others => (others => 0)))
      with Alignment => 4, Linker_Section => Adaflight.STM32.Platform.DMA_Section;
+
+   --  Each burst timer's frames: a word per channel for each bit. Bit-banged
+   --  output never runs with bursts, so they share its sample buffer.
+   type Burst_Bit is array (Channel_Number) of Unsigned_32;
+   type Burst_Frame is array (0 .. Buffer_Size - 1) of Burst_Bit;
+   Burst_Length : constant := 4 * Buffer_Size;
+   Burst_Frames : array (Burst_Slot) of Burst_Frame with Import, Address => BB_Samples'Address;
+   pragma Compile_Time_Error (Burst_Frames'Size > BB_Samples'Size, "burst frames need more room than samples have");
 
    function Address_Of (A : System.Address) return Unsigned_32 is
      (Unsigned_32 (System.Storage_Elements.To_Integer (A)));
@@ -454,6 +473,8 @@ package body Adaflight.STM32.Motors is
 
    --  A motor's stream reset, then from its buffer to its channel's compare
    --  register, with its transfer complete interrupt for bidirectional DShot.
+   --  A burst timer's stream goes from that timer's frames to its burst
+   --  register instead.
    procedure Stream_Output (Slot : Motor_Slot) is
       O      : Output renames Outputs (Slot);
    begin
@@ -462,18 +483,19 @@ package body Adaflight.STM32.Motors is
       DMA.Clear_Flags (O.Stream);
       DMA.Configure
         (O.Stream, (Toward => DMA.To_Peripheral, Peripheral_Size => DMA.Bits_32, Memory_Size => DMA.Bits_32,
-                    Complete_IRQ => Bidir, FIFO => True, others => <>),
-         0, CCR_Value (O.Timer, O.Channel), Unsigned_32 (System.Storage_Elements.To_Integer (Buffers (Slot)'Address)));
+                    Complete_IRQ => Bidir, FIFO => True, FIFO_Full => Bursts, others => <>),
+         0, (if Bursts then DMAR_Value (O.Timer) else CCR_Value (O.Timer, O.Channel)),
+         Address_Of (if Bursts then Burst_Frames (O.Burst)'Address else Buffers (Slot)'Address));
    end Stream_Output;
 
    --  One motor's output as the reference configures it: the pin on the
    --  timer's alternate function, the timer at the protocol's bit clock when
    --  it is the timer just added, the channel in PWM mode 1 with its
    --  preload, the stream from memory to the compare register, and the
-   --  outputs on.
+   --  outputs on. Lead is the motor that sets up and restarts this stream.
    procedure Configure
      (Slot : Motor_Slot; E : Timer_Entry; S : DMA_Stream; Hz : Unsigned_32; Inverted : Boolean;
-      New_Timer : Boolean)
+      New_Timer : Boolean; Lead : Motor_Slot; Burst : Burst_Slot)
    is
       Regs   : Timer_Registers with Import, Address => Timer_Base (E.Timer);
    begin
@@ -496,13 +518,15 @@ package body Adaflight.STM32.Motors is
       end if;
       Outputs (Slot) :=
         (Configured => True, Where => E.Where, Timer => E.Timer, Channel => E.Channel,
-         Source => Shift_Left (1, 8 + E.Channel), Stream => S, Handle => DMA.Handle_Of (S),
-         N => E.N, Low => Inverted /= Bidir, AF => E.AF);
+         Source => (if Bursts then UDE else Shift_Left (1, 8 + E.Channel)), Stream => S, Handle => DMA.Handle_Of (S),
+         N => E.N, Low => Inverted /= Bidir, AF => E.AF, Lead => Lead, Burst => Burst);
       Output_Compare (Outputs (Slot));
-      DMA.Stop (S, 100_000);
-      DMA.Enable (S);
-      Stream_Output (Slot);
-      DMA.Enable_Interrupt (S);
+      if Lead = Slot then
+         DMA.Stop (S, 100_000);
+         DMA.Enable (S);
+         Stream_Output (Slot);
+         DMA.Enable_Interrupt (S);
+      end if;
       Regs.CR1 := Regs.CR1 or CEN;
       if New_Timer then
          Regs.CR1 := Regs.CR1 or ARPE;
@@ -781,10 +805,17 @@ package body Adaflight.STM32.Motors is
    end Read_Replies;
 
    procedure Start_Outputs (C : Adaflight.Config_Groups.Configuration; Count : Natural; Three_D : Boolean) is
-      Hz    : constant Unsigned_32 := Protocol_Hz (C.Motor_Config.Dev.Motor_Protocol);
-      Total : constant Natural := Natural'Min (Count, 8);
-      Last  : Timer_Name := TIM1;
-      Added : Boolean := False;
+      Hz      : constant Unsigned_32 := Protocol_Hz (C.Motor_Config.Dev.Motor_Protocol);
+      Total   : constant Natural := Natural'Min (Count, 8);
+      Last    : Timer_Name := TIM1;
+      Added   : Boolean := False;
+      Entries : array (Motor_Slot) of Timer_Entry;
+      Plan    : Adaflight.DShot_Streams.Output_List := (others => <>);
+      Streams : Adaflight.DShot_Streams.Stream_List;
+      Found   : Boolean;
+      Leads   : array (Timer_Name) of Motor_Slot := (others => 0);
+      Slots   : array (Timer_Name) of Burst_Slot := (others => 0);
+      Next    : Natural := 0;
    begin
       Driven := 0;
       Kind := Adaflight.MSP_Motor_In.No_Device;
@@ -793,6 +824,7 @@ package body Adaflight.STM32.Motors is
       Bidir := Telemetry_Configured (C);
       BB_On := False;
       BB_Status := BB.OK;
+      Bursts := False;
       if Configured_Protocol in Adaflight.PWM_Output.Protocol then
          Init_Analog (C, Count, Three_D);
          return;
@@ -805,31 +837,48 @@ package body Adaflight.STM32.Motors is
          return;
       end if;
       Deadtime_Us := 35 + Integer_32 (320_000_000 / Hz);
+      Bursts := Adaflight.DShot_Streams.Burst_Active (C.Motor_Config.Dev.Use_Burst_Dshot, Telemetry => Bidir);
+      Outputs := (others => (others => <>));
       for M in 0 .. Total - 1 loop
          declare
-            Order    : constant Natural := Natural (C.Motor_Config.Dev.Motor_Output_Reordering (M)) mod 8;
-            Tag      : constant Unsigned_8 := C.Motor_Config.Dev.Io_Tags (Order);
-            Found    : Boolean;
-            E        : Timer_Entry;
-            Index    : Natural;
-            S        : DMA_Stream;
-            Inverted : constant Boolean := C.Motor_Config.Dev.Motor_Inversion /= 0;
+            Order : constant Natural := Natural (C.Motor_Config.Dev.Motor_Output_Reordering (M)) mod 8;
+            Index : Natural;
          begin
-            Allocate (Tag, Adaflight.CLI_Resources.Motor, E, Index, Found, Ordinal => Order + 1);
-            if Found then
-               Option_Stream (E, Option_Of (Index), Found, S);
-            end if;
+            Allocate
+              (C.Motor_Config.Dev.Io_Tags (Order), Adaflight.CLI_Resources.Motor, Entries (M), Index, Found,
+               Ordinal => Order + 1);
             if not Found then
-               Driven := 0;
-               Outputs := (others => (others => <>));
                return;
             end if;
+            Plan (M) :=
+              (Timer => Number_Of (Entries (M).Timer), Channel => Entries (M).Channel, Option => Option_Of (Index));
+         end;
+      end loop;
+      Adaflight.DShot_Streams.Assign (Plan, Total, Bursts, Streams, Found);
+      if not Found then
+         return;
+      end if;
+      if Bursts then
+         Burst_Frames := (others => (others => (others => 0)));
+      end if;
+      for M in 0 .. Total - 1 loop
+         declare
+            E : Timer_Entry renames Entries (M);
+         begin
             Added := not Used (E.Timer);
             if Added then
                Used (E.Timer) := True;
                Last := E.Timer;
+               Leads (E.Timer) := M;
+               if Bursts then
+                  Slots (E.Timer) := Burst_Slot (Next);
+                  Next := Next + 1;
+               end if;
             end if;
-            Configure (M, E, S, Hz, Inverted, New_Timer => E.Timer = Last);
+            Configure
+              (M, E, (Streams (M).Controller, Streams (M).Stream, Streams (M).Channel), Hz,
+               Inverted => C.Motor_Config.Dev.Motor_Inversion /= 0, New_Timer => E.Timer = Last,
+               Lead => (if Bursts then Leads (E.Timer) else M), Burst => Slots (E.Timer));
             Driven := M + 1;
          end;
       end loop;
@@ -937,12 +986,16 @@ package body Adaflight.STM32.Motors is
       then (Outputs (Index).Stream.Controller - 1) * 8 + Outputs (Index).Stream.Stream + 1
       else 0);
 
+   function Burst_Timer (Index : Natural) return Natural is
+     (if Bursts and then Stream_Of (Index) > 0 then Number_Of (Outputs (Index).Timer) else 0);
+
    function Count return Natural is (Driven);
 
    function Device return Adaflight.MSP_Motor_In.Device_Kind is (Kind);
 
    --  Each motor's frame into its buffer, most significant bit first, then
-   --  two zero slots, or into its group's buffer with the bit-banged driver.
+   --  two zero slots, into its channel's words of its timer's buffer with
+   --  burst output, or into its group's buffer with the bit-banged driver.
    procedure Load_Frames
      (Values : Frame_Values; Requests : Frame_Requests; First : Adaflight.DShot.Motor_Index;
       Count  : Adaflight.DShot.Motor_Total)
@@ -960,6 +1013,32 @@ package body Adaflight.STM32.Motors is
          for M in First .. Last loop
             if Enabled_Motors (M) then
                BB.Set (BB_Frames (BB_Setup.Motors (M).Group), BB_Setup.Motors (M).Pin, Packet (M), Inverted);
+            end if;
+         end loop;
+         return;
+      end if;
+      if Bursts then
+         for M in First .. Last loop
+            if Enabled_Motors (M) then
+               declare
+                  Bits : constant Unsigned_16 := Packet (M);
+                  O    : Output renames Outputs (M);
+                  --  The timer's frame from this channel's first word on: its
+                  --  words are the first of each four.
+                  View : Burst_Frame with Import, Address => Burst_Frames (O.Burst) (0) (O.Channel)'Address;
+               begin
+                  for N in 0 .. 3 loop
+                     declare
+                        Times : Nibble_Times renames Nibble_Bits (Shift_Right (Bits, 12 - 4 * N) and 15);
+                     begin
+                        View (4 * N) (1) := Times (0);
+                        View (4 * N + 1) (1) := Times (1);
+                        View (4 * N + 2) (1) := Times (2);
+                        View (4 * N + 3) (1) := Times (3);
+                     end;
+                  end loop;
+                  Loaded (O.Lead) := True;
+               end;
             end if;
          end loop;
          return;
@@ -1064,7 +1143,7 @@ package body Adaflight.STM32.Motors is
       end loop;
       for M in 0 .. Driven - 1 loop
          if Loaded (M) then
-            DMA.Restart (Outputs (M).Handle, Buffer_Size, Spins => 1_000);
+            DMA.Restart (Outputs (M).Handle, (if Bursts then Burst_Length else Buffer_Size), Spins => 1_000);
             Loaded (M) := False;
          end if;
       end loop;
@@ -1076,6 +1155,11 @@ package body Adaflight.STM32.Motors is
                Regs.CR1 := Regs.CR1 and not ARPE;
                Regs.ARR := Bit_Length - 1;
                Regs.CR1 := Regs.CR1 or ARPE;
+            end if;
+            --  This write starts the next burst at the first compare register,
+            --  after a frame that was cut within a burst as well.
+            if Bursts then
+               Regs.DCR := Compare_Burst;
             end if;
             Regs.CNT := 0;
             Regs.DIER := Regs.DIER or Used_Timers (K).Requests;

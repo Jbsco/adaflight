@@ -9,6 +9,7 @@ with Adaflight.Pins; use Adaflight.Pins;
 with Adaflight.CLI_Resources;
 with Adaflight.Config_Groups;
 with Adaflight.Timer_Allocation;
+with Adaflight.Timer_Tables;
 with Adaflight.STM32.GPIO;
 with Adaflight.STM32.Platform;
 with Adaflight.STM32.Memory;
@@ -59,7 +60,7 @@ package Adaflight.STM32.Timers is
    type Timer_Registers is record
       CR1, CR2, SMCR, DIER, SR, EGR, CCMR1, CCMR2, CCER, CNT, PSC, ARR, RCR : Unsigned_32;
       CCR                                                                : Unsigned_32;
-      CCR2, CCR3, CCR4, BDTR                                             : Unsigned_32;
+      CCR2, CCR3, CCR4, BDTR, DCR                                        : Unsigned_32;
    end record with Volatile;
    for Timer_Registers use record
       CR1   at 16#00# range 0 .. 31;
@@ -80,16 +81,26 @@ package Adaflight.STM32.Timers is
       CCR3  at 16#3C# range 0 .. 31;
       CCR4  at 16#40# range 0 .. 31;
       BDTR  at 16#44# range 0 .. 31;
+      DCR   at 16#48# range 0 .. 31;
    end record;
 
    CEN  : constant Unsigned_32 := 2 ** 0;
    ARPE : constant Unsigned_32 := 2 ** 7;
    UG   : constant Unsigned_32 := 2 ** 0;
    MOE  : constant Unsigned_32 := 2 ** 15;
+   UDE  : constant Unsigned_32 := 2 ** 8;
+   --  A burst of four transfers from the first compare register on.
+   Compare_Burst : constant Unsigned_32 := 3 * 2 ** 8 or 13;
 
    --  The channel's compare register.
    function CCR_Value (T : Timer_Name; C : Channel_Number) return Unsigned_32 is
      (Timer_Base_Value (T) + 16#34# + 4 * Unsigned_32 (C - 1));
+
+   --  The register that a burst's transfers go through.
+   function DMAR_Value (T : Timer_Name) return Unsigned_32 is (Timer_Base_Value (T) + 16#4C#);
+
+   --  A timer's number.
+   function Number_Of (T : Timer_Name) return Adaflight.Timer_Tables.Timer_Number;
 
    --  A DMA stream: its controller, its number and its channel, or the DMA
    --  multiplexer's request on a family that has one.
