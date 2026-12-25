@@ -191,6 +191,8 @@ package Adaflight.STM32.Clocks is
    Limits_DShot_Telemetry : constant Boolean := {mcu.startswith(("STM32F4", "STM32F7", "STM32G4"))};
    --  Whether the processor selects the source of its clock, which the status reports then.
    Selects_Source : constant Boolean := {mcu.startswith(("STM32F4", "STM32G4"))};
+   --  Whether the MCU has timer 8, which can pace bit-banged DShot ports.
+   Has_TIM8 : constant Boolean := {mcu != "STM32F411"};
 end Adaflight.STM32.Clocks;
 """
     if not clocks.exists() or clocks.read_text() != text_clocks:
