@@ -524,10 +524,9 @@ the rate profile that was active when the pass began.
 
 The unit owns the selections that profiles and peripherals read, the display that names the
 on-screen element for two seconds after a change, and the sticky configuration-dirty flag. It
-reports the confirmation beeps and the PID, RC, and battery reinitializations a pass asks for, since
-other units own those. The master multiplier runs the simplified tuning of the PID gains, which has
-its own unit. The simplified filter sliders are in D152, and the OSD profiles come with the
-configuration phase.
+reports the confirmation beeps, an OSD profile change (D1050) and the PID, RC, and battery
+reinitializations a pass asks for, since other units own those. The master multiplier runs the
+simplified tuning of the PID gains, which has its own unit. The simplified filter sliders are in D152.
 
 Two guards cover undefined behavior in the reference. A range whose function is None is skipped,
 where the reference reads outside its function table (finding F27). A dial value is held within two
@@ -2450,7 +2449,8 @@ while the display transfers. Each update runs one state, in this order:
   between the first and second when due, and the second opening a transaction each time
 - the alarms, skipped while the menu holds the display
 - the canvas, which waits out the pause, clears for the OSD switch, clears or copies the background
-  layer, re-analyzes the elements when the GPS sensor appears or goes, and syncs the blink
+  layer, and syncs the blink. It analyzes the elements again after a profile change or new settings
+  (D1050, D1051) and when the GPS sensor appears or goes
 - the draw cycle's element draws and displays
 - the spec prearm screen after the elements while disarmed when the setting asks for it
 - the commit
@@ -4330,14 +4330,14 @@ settings from the stored optical flow and pitot groups. `Gimbal_Settings_Of` bui
 port has the gimbal function, and `RTC_Settings_Of` builds `RTC.Settings` from the stored time
 group.
 
-`OSD_Page_Settings_Of` builds `OSD_Page.Settings` from the stored OSD and OSD element groups, with
-whether the display supports a logo. An element is visible when its stored position shows it in the
-stored profile. `OSD_Render_Settings_Of` builds `OSD_Render.Settings` from the stored OSD and VTX
-settings groups, a profile name being the stored text up to its first NUL. `OSD_Spec_Settings_Of`
-builds `OSD_Spec.Settings` from the stored mixer and motor groups and the current rate, PID and
-battery profiles. `OSD_Warnings_Settings_Of` builds `OSD_Warnings.Settings` from the stored OSD
-group, each warning's flag from its bit, and `OSD_Alarm_Settings_Of` builds the elements' alarm
-settings from the stored OSD and GPS rescue groups.
+`OSD_Page_Settings_Of` builds `OSD_Page.Settings` from the stored OSD group, with whether the
+display supports a logo. Three of its flags follow the shown profile (D1050).
+`OSD_Render_Settings_Of` builds `OSD_Render.Settings` from the stored OSD groups, a profile name
+being the stored text up to its first NUL. `OSD_Spec_Settings_Of` builds `OSD_Spec.Settings` from
+the stored mixer and motor groups and the current rate, PID and battery profiles.
+`OSD_Warnings_Settings_Of` builds `OSD_Warnings.Settings` from the stored OSD group, each warning's
+flag from its bit, and `OSD_Alarm_Settings_Of` builds the elements' alarm settings from the stored
+OSD and GPS rescue groups.
 
 The telemetry constructors build the FrSky hub, GHST, CRSF, HoTT, iBus, Jeti, MAVLink and SRXL
 settings from the stored telemetry group, with what the protocols read from outside it: the sensors
@@ -4845,8 +4845,10 @@ and controller gains, under the same whole-request range check as D203. Each opt
 whole when the bytes remaining at its position cover it and skipped otherwise, so a later group can
 follow a skipped one at the same position. The mixer type has no setting and takes the command line
 mixer's bounds, one of the 27 named mixers. Gains and angles that arrive as 16-bit values for 8-bit
-fields are checked as they arrive. None of these messages asks the runtime for work. The mixer and
-the sensors take a new value at the next start.
+fields are checked as they arrive.
+
+None of these messages asks the runtime for work beyond a copy of OSD settings (D1051). The mixer
+and the sensors take a new value at the next start.
 
 The harness replays two sequences of 600 lines from the command line oracle, 1108 requests among
 resets and listings: 895 within their ranges, whose results and configuration hashes all match the
@@ -5069,9 +5071,11 @@ profile when its rate bit is clear, else a rate profile. An index past its list 
 PID profile is selected only while the board is disarmed. `Effects` asks the runtime to take the
 selected profile up: for a PID profile the PID settings, motor output endpoints, mixer profile and a
 confirmation beep per profile number, for a rate profile the stick processing, and for a battery
-profile its thresholds. The copy message copies a whole PID profile for kind 0 or rate profile for
-kind 1, name included, from a source onto a different destination, both within their list, and asks
-the runtime for nothing. Every request succeeds.
+profile its thresholds.
+
+The copy message copies a whole PID profile for kind 0 or rate profile for kind 1, name included,
+from a source onto a different destination, both within their list. It asks the runtime for nothing
+beyond a copy of OSD settings (D1051). Every request succeeds.
 
 The command line oracle links the reference's PID profile copy, which it had not linked, with the
 PID initializations the oracle stubs left weak in that object, and counts the profile changes
@@ -9710,10 +9714,12 @@ The OSD task runs on the STM32F4 image at the stored frame rate over the MAX7456
 (D398). The flight hands the task its readings before each state: the arming with its reasons, the
 failsafe, the arm, OSD and crash flip boxes, the flight modes, the attitude in decidegrees, the
 acceleration in g, the throttle and the sticks, the RSSI, the battery in centivolts, centiamps and
-milliamp hours with its state, the motors with their outputs, and the profile indexes. The task's
-settings come from the stored configuration at start and again after an OSD message changes the
-elements or the profile, which also analyzes the elements again. The craft name goes into the task's
-own buffer, which the draw reads.
+milliamp hours with its state, the motors with their outputs, and the profile indexes.
+
+The task's settings come from the stored configuration at start, after each write of OSD settings
+over MSP and after each change of the menu's page (D1051). The next frame then analyzes the elements
+again. A switch changes the OSD profile alone (D1050). The craft name goes into the task's own
+buffer, which the draw reads.
 
 The display's answers for a state come from the display port before the state runs: the readiness in
 the init state, the heartbeat before the heartbeat state, and a draw before the transfer state. The
@@ -9794,10 +9800,12 @@ holds arming while open.
 The menus edit the target's copy of the configuration: the live configuration goes into it on every
 pass while the menu is closed and comes back out while it is open, so an edit takes effect at once
 and a save writes it. After each pass the flight carries out the menu's requests: the accelerometer
-and gyro calibrations, the OSD's elements analyzed again, the OSD, PID and rate profiles changed to
-the ones asked for, the configuration written, and the reset. The requests for a flash erase, the
-mass storage, the LED strip, the gate, a charge restore and the motor endpoints have nothing to act
-on yet, and the VTX menus find no device. The OSD task waits while the menu holds the display.
+and gyro calibrations, the PID and rate profiles changed to the ones asked for, the configuration
+written, and the reset. It takes the OSD's settings again when the menu's page changes (D1051).
+
+The requests for a flash erase, the mass storage, the LED strip, the gate, a charge restore and the
+motor endpoints have nothing to act on yet, and the VTX menus find no device. The OSD task waits
+while the menu holds the display.
 
 The navigation's state and the target, 26440 bytes, live in the core coupled memory through a linker
 section, since the main RAM has no room for them. The image is 592496 bytes of text, 5276 of data,
@@ -10332,14 +10340,15 @@ smoke check asks for one over MSP and over the command line.
 
 The board runs the core's in-flight adjustments in the receiver task's modes step whenever the arming
 logic's modes pass asks for them, which it does outside the command line and outside the paralyze box
-while disarmed. Each pass rebuilds the step and dial lists when the stored adjustment ranges changed, takes
-the active rate profile, battery profile, LED profile and LED brightness from the configuration, runs over
-the four stored rate profiles and the current PID profile, and writes back each rate, expo, gain, D max,
-horizon strength, feedforward transition and master multiplier the pass changed, so a stored value the pass
-did not touch keeps its own even where the runtime profile holds it to a range. The selections go back to
-the configuration. A pass that changed a gain or a rate, or the rate profile, configures the pilot and the
-controller again from the configuration, a battery profile change rebuilds the battery settings, and the
-pass's confirmation beeps sound. The changes stay unsaved until a save.
+while disarmed. Each pass rebuilds the step and dial lists when the stored adjustment ranges changed. It takes
+the active rate profile, battery profile, OSD profile, LED profile and LED brightness from the configuration,
+and runs over the four stored rate profiles and the current PID profile.
+
+The pass writes back each rate, expo, gain, D max, horizon strength, feedforward transition and master
+multiplier that it changed. A stored value that it did not touch stays, even where the runtime profile limits
+it to a range. The selections go back to the configuration. A pass that changed a gain, a rate or the rate
+profile configures the pilot and the controller again from the configuration. A battery profile change rebuilds
+the battery settings, and the pass's confirmation beeps sound. The changes stay unsaved until a save.
 
 The OSD's adjustment element shows the function's name and value for two seconds after a change. The OSD
 name holds 16 characters, so the master multiplier's 24-character name shows its first 16, a difference
@@ -11030,6 +11039,8 @@ its status word when the device answers, its power index when the device knows i
 transmitter control disable box. The status word holds the pit mode in bit 0 and, for Tramp, the race lock in
 bit 1. It comes from the common status query, apart from Tramp, whose race lock only its driver reports. The
 board had left these inputs at their defaults, so the element showed question marks with any device.
+
+Band, channel, frequency and power come from the stored settings at each draw (D1051).
 
 The host smoke check stores a one-band VTX table with band 1, channel 1 and the first power level, runs the
 SmartAudio emulator, and finds A:1:25 on the screen. The previous image shows ?:?:?.
@@ -13748,7 +13759,8 @@ validate messages answered from defaults whatever was stored.
 
 Its in message had no route in the processor and answered with an error. `Adaflight.MSP_Tuning_In` now serves it: it
 checks the whole request (D153), stores sliders and cutoffs in the current PID profile and gyro settings, and
-applies every slider through `Adaflight.Simplified_Tuning.Stored`. This write asks for no runtime work.
+applies every slider through `Adaflight.Simplified_Tuning.Stored`. This write asks for no runtime work beyond a copy of
+OSD settings (D1051).
 
 Stored fields have no order rule, so a dynamic range stored with its lower end above its upper end reads back as
 stored. A request with that order stays an error (D153). `Simplified_Tuning.Stored` gains one procedure per slider
@@ -19683,6 +19695,70 @@ feature units when its image is packed and its processor is an STM32F7, and the 
 The Renode bench (D1037) runs no STM32F7 image. An OMNIBUSF4 test image linked with that switch ran 4,063 instructions
 per gyro sample, compared to 4,054 without it. Its code was 761,136 bytes, compared to 762,644. Other images have room
 without that switch and link as before.
+
+## D1050. OSD profiles on boards (2026-12-25)
+
+An OSD element belongs to any of three profiles, and a display shows elements of one profile. A board's OSD task showed
+profile 1's elements whatever profile was stored. A profile set over MSP or in the menu was stored and shown by name
+only. A switch assigned to OSD profile selection did nothing.
+
+Vectors missed this, since both of their generators were built without `USE_OSD_PROFILES`, which board builds define.
+That build has one profile and ignores its switch. With that define, both have three profiles, and they start with
+stored profiles between 0 and 255.
+
+`OSD_Task` contains the shown profile, and `Change_Profile` sets it. This also sets the name to show and three flags of
+`OSD_Page`: whether to read an aux value, whether to read G force, and whether warnings replace the statistics page
+after a runaway takeoff or a crash. The next frame analyzes that profile's elements.
+
+Index 0 shows profile 1. An index past three changes nothing, so a display starts with profile 1 where such a value is
+stored. An MSP write of 0 is an error (D216). Betaflight stores 0, and its profile name element then reads memory
+before its names (F399).
+
+A board takes every OSD setting from its configuration at start and after a change over MSP or in the menu (D1051), then
+calls `Change_Profile` with the stored profile. After a switch it stores that profile and calls `Change_Profile` alone,
+since taking every setting costs about 3,500 instructions on OMNIBUSF4 and a switch runs in the receiver task. The
+scheduler leaves a change over MSP or in the menu out of its time estimates. A profile set on the command line shows
+after `save`, which restarts the board.
+
+The adjustment element showed a new value whenever a switch changed the OSD profile. It leaves this out, as it does
+for the rate profile, since each of the two has a name element.
+
+To have its elements analyzed again, a board stored its GPS sensor state inverted, so the next frame saw a change. A
+flag, `Analysis_Due`, replaces that.
+
+Betaflight analyzes elements during the change itself. Display vectors change profiles between frames, and the checker
+expects that analysis in the first step of a new frame. On a display with a background layer, that frame still has old
+backgrounds. No board has such a display.
+
+Host smoke gives each profile a text of its own. It reads that text and the profile's name from an analog display after
+a start, an MSP write, a menu change, three switch positions and a command line change. An aux value element belongs to
+the profile that MSP selects, and it has to show its channel.
+
+## D1051. OSD settings changed while running (2026-12-25)
+
+A board's OSD task draws from a copy of its stored settings. A board made that copy at start, after MSP wrote an
+element's position, a profile or a name, and after some menu changes. Most other settings written over MSP were stored,
+but they showed only after the next copy: a timer, a statistic's switch, a cell voltage limit, GPS rescue's satellite
+minimum or a reset PID profile's motor limit. A timer or an alarm from the menu showed only once the menu's OSD page was
+left too.
+
+`MSP_Processor` sets `OSD_Settings` after each accepted OSD, battery, hardware, text, profile or tuning message and
+after a setting is written by its name. A board then copies its settings again. Reading a setting by its name causes no
+copy. A menu page stores its changes when it is left, so a board also copies them whenever the menu's page changes.
+
+The transmitter element took band, channel and power from that copy, so it kept the old channel after a change by
+switch, sticks or MSP. `OSD_Render` takes stored transmitter settings with the transmitter's readings, in `VTX_Inputs`.
+A board reads both each time it draws that element.
+
+The arming screen, statistics page and pre-arm page were laid out for the stored canvas. A canvas size written over MSP
+moved them at the next copy, while a display keeps its size until its next start. The navigation map took its size from
+the analog display's port, which has none while an MSP display is in use, so no map showed there. At each step, a board
+lays out its pages and map for the display in use.
+
+Host smoke changes a transmitter's channel and a timer's source over MSP, and a timer's source in the menu. It writes
+cell voltage limits, a satellite minimum and a profile's name over MSP. It copies a PID profile onto the selected one,
+then resets that profile. It reads each change from a display. An MSP display in HD has to show all eight rows of the
+map. After MSP writes a canvas of 60 columns by 22 rows, its pages have to stay laid out for 53 by 20.
 
 ## D1052. Locked GNATprove release for hosted proofs (2026-12-24)
 
