@@ -48,6 +48,7 @@ adaflight keeps the operation order of Betaflight's code, so a host build of eac
 
     cd core && alr build                      # build the core
     cd tests && alr build && ./bin/vector_check vectors
+    CORE=release bash test.do                 # vectors on release cores
     bash target.do                            # STM32F4 image, BOARD names the board (CLRACINGF4 when unset)
     CRATE=stm32f7 bash target.do              # STM32F7 image, KAKUTEF7 when BOARD is unset
     CRATE=stm32h7 bash target.do              # STM32H743 flight image and bring-up image, MATEKH743 when BOARD is unset
@@ -70,6 +71,7 @@ Host image simulator link (flight dynamics in, sticks in, motors out, clock rate
 - Continuous integration runs an OMNIBUSF4 image under Renode (`tools/bench/bench.py`) and fails when its gyro, filter and PID tasks and its interrupt handlers together exceed their instruction budget per gyro sample.
 - Ported functions keep the operation order of their Betaflight originals, so the host build reproduces their results bit for bit. The vector checker reports the distance in representable values for every case, and each deliberate difference has a declared tolerance and a line in `DIVERGENCES.md`.
 - Vectors under `tests/vectors` were recorded from a host build of Betaflight at commit af0638839 by a tool outside this repository.
+- Continuous integration runs vectors on a core with run-time checks and assertions, and on release cores with link-time optimization. Both are native builds.
 
 ## Repository layout
 
