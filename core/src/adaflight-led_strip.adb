@@ -328,6 +328,85 @@ package body Adaflight.LED_Strip with SPARK_Mode is
    -- Overlay layers --
    --------------------
 
+   --  A transmitter's frequency as a color: black below 5000 MHz, white
+   --  below the low band, else a hue that starts at red with a band's first
+   --  channel. The low band has the colors of the race band 296 MHz above.
+   function Frequency_Color (Frequency : Unsigned_16) return HSV is
+      Hue_First  : constant := 5658;
+      Hue_Last   : constant := 5900;
+      Band_Width : constant := 296;
+      Step       : Natural range 0 .. Hue_Last - Hue_First;
+      Hue        : Natural range 0 .. 355;
+   begin
+      if Frequency < 5000 then
+         return Black;
+      elsif Frequency < Hue_First - Band_Width then
+         return White;
+      end if;
+      Step := Natural'Min (Hue_Last - Hue_First,
+                           Natural (Frequency) - (if Frequency < Hue_First then Hue_First - Band_Width else Hue_First));
+      Hue := 355 * Step / (Hue_Last - Hue_First);
+      return ((if Hue < 165 then Hue * 9 / 10 else Hue), 0, 255);
+   end Frequency_Color;
+
+   --  A transmitter's LEDs: for about three seconds after a change its
+   --  settings, a green LED, then an orange one per power step outside pit
+   --  mode, all blinking. Else the color of its frequency, which blinks in
+   --  pit mode. Until its first report it is shown as in pit mode. One that
+   --  reports power but no pit mode, such as SmartAudio 1.0, is shown as out
+   --  of pit mode. An unknown power shows no step. The timer stands still
+   --  without a transmitter.
+   procedure VTX_Layer (S : in out Strip; C : Settings; L : Layout; VTX : Transmitter; Now : Boolean) is
+      Settings_Leds : constant := 6;
+      State         : Unsigned_16;
+      Shown         : Natural range 0 .. Settings_Leds := 0;
+      Lit           : Unsigned_8;
+      Col           : HSV;
+   begin
+      if not VTX.Present then
+         return;
+      end if;
+      if Now then
+         S.VTX_Power := (if VTX.Power_Known then VTX.Power else 0);
+         if VTX.Pit_Known then
+            S.VTX_Pit := VTX.Pit;
+         elsif VTX.Power_Known then
+            S.VTX_Pit := False;
+         end if;
+         S.VTX_Frequency := VTX.Frequency;
+         State := Boolean'Pos (S.VTX_Pit) + 2 * Unsigned_16 (S.VTX_Power) + 16 * Unsigned_16 (VTX.Band)
+           + 256 * Unsigned_16 (VTX.Channel);
+         if S.VTX_Shows = 0 and then State /= S.VTX_State then
+            S.VTX_Shows := VTX_Show_Count'Last;
+         end if;
+         S.VTX_State := State;
+         if S.VTX_Shows > 0 then
+            S.VTX_Shows := S.VTX_Shows - 1;
+         end if;
+         S.VTX_Blink := not S.VTX_Blink;
+         Add_Us (S.Timer (Tim_Vtx), Hz_To_Us (5));
+      end if;
+      if S.VTX_Shows = 0 then
+         Col := Frequency_Color (S.VTX_Frequency);
+         if S.VTX_Pit and then not S.VTX_Blink then
+            Col.V := 15;
+         end if;
+         Apply_Masked (S, C, L, Overlay_Mask (Ov_Vtx), Col);
+         return;
+      end if;
+      Lit := (if S.VTX_Blink then 15 else 0);
+      for I in 0 .. L.Count - 1 loop
+         exit when Shown = Settings_Leds;
+         if Has_Overlay (C.Leds (I), Ov_Vtx) then
+            S.Buffer (I) :=
+              (if Shown = 0 then (Green.H, Green.S, Lit)
+               elsif not S.VTX_Pit and then Natural (S.VTX_Power) >= Shown then (Orange.H, Orange.S, Lit)
+               else Black);
+            Shown := Shown + 1;
+         end if;
+      end loop;
+   end VTX_Layer;
+
    procedure Warning_Layer (S : in out Strip; C : Settings; L : Layout; Inp : Inputs; Now : Boolean) is
       Col   : HSV;
       Found : Boolean := False;
@@ -606,8 +685,7 @@ package body Adaflight.LED_Strip with SPARK_Mode is
    end Blink_Layer;
 
    --  The status profile: every layer whose time came, the fixed layers
-   --  first; nothing when no timer fired. The video transmitter layer
-   --  waits for the VTX branch and leaves its timer alone.
+   --  first; nothing when no timer fired.
    procedure Apply_Status (S : in out Strip; C : Settings; L : Layout; Inp : Inputs; Advance : out Boolean) is
       Active : Timer_Set := (others => False);
       Any    : Boolean := False;
@@ -637,6 +715,7 @@ package body Adaflight.LED_Strip with SPARK_Mode is
       Larson_Layer (S, C, L, Active (Tim_Larson));
       Thrust_Ring_Layer (S, C, L, Inp, Active (Tim_Ring));
       Indicator_Layer (S, C, L, Inp, Active (Tim_Indicator));
+      VTX_Layer (S, C, L, Inp.VTX, Active (Tim_Vtx));
       GPS_Layer (S, C, L, Inp, Active (Tim_Gps));
       Battery_Layer (S, C, L, Inp, Active (Tim_Battery));
       Rssi_Layer (S, C, L, Inp, Active (Tim_Rssi));
@@ -646,8 +725,8 @@ package body Adaflight.LED_Strip with SPARK_Mode is
    --  The race and beacon profiles: one color for the strip, the race
    --  color flashing white for the beeper switch or failsafe, the beacon
    --  flashing on its period; the strip repainted on a change or every
-   --  second. A black race color would follow the video transmitter
-   --  frequency and waits for the VTX branch.
+   --  second. A black race color is replaced by the color of the stored
+   --  frequency.
    procedure Apply_Simple (S : in out Strip; C : Settings; L : Layout; Inp : Inputs; Advance : out Boolean) is
       Current : HSV := Black;
       Period  : Unsigned_32;
@@ -656,6 +735,8 @@ package body Adaflight.LED_Strip with SPARK_Mode is
       if C.Prof = Race then
          if C.Race_Color /= 0 then
             Current := C.Colors (C.Race_Color);
+         elsif Inp.VTX.Present then
+            Current := Frequency_Color (Inp.VTX.Selected);
          end if;
          if Inp.Beeper_Box or else Inp.Failsafe then
             if Inp.Now_Ms mod 250 < 125 then
