@@ -108,26 +108,24 @@ package body Adaflight.STM32.LED_Strip is
    function Stream_Number return Natural is
      (if Configured then (Stream.Controller - 1) * 8 + Stream.Stream + 1 else 0);
 
-   procedure Send (Colors : Adaflight.LED_Strip.Led_Output) is
-      Bits : constant Natural := W.Bits (Strip_Format);
+   procedure Put (Led : Adaflight.LED_Strip.Led_Index; Color : Adaflight.LED_Strip.RGB) is
+      Bits  : constant Natural := W.Bits (Strip_Format);
+      First : constant Natural := Led * Bits;
+      Rest  : Unsigned_32 := Shift_Left (W.Packed (Strip_Format, Color.R, Color.G, Color.B), Bits_Max - Bits);
+   begin
+      for K in First .. First + Bits - 1 loop
+         Buffer (K) := (if (Rest and 16#8000_0000#) /= 0 then One else Zero);
+         Rest := Shift_Left (Rest, 1);
+      end loop;
+   end Put;
+
+   procedure Start_Transfer is
       Regs : Timer_Registers with Import, Address => Timer_Base (Channel.Timer);
    begin
-      if not Ready then
-         return;
-      end if;
-      for L in Colors'Range loop
-         declare
-            P : constant Unsigned_32 := W.Packed (Strip_Format, Colors (L).R, Colors (L).G, Colors (L).B);
-         begin
-            for K in 0 .. Bits - 1 loop
-               Buffer (L * Bits + K) := (if (Shift_Right (P, Bits - 1 - K) and 1) /= 0 then One else Zero);
-            end loop;
-         end;
-      end loop;
       DMA.Clear_Flags (Stream);
       DMA.Set_Count (Stream, Buffer_Size);
       Regs.CNT := 0;
       Regs.CR1 := Regs.CR1 or CEN;
       DMA.Start (Stream);
-   end Send;
+   end Start_Transfer;
 end Adaflight.STM32.LED_Strip;

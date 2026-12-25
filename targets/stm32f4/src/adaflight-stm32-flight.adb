@@ -639,12 +639,12 @@ package body Adaflight.STM32.Flight is
    Lap               : Adaflight.GPS_Lap_Timer.Timer;
    Lap_Stamp         : Unsigned_16 := 0;
    --  The LED strip and its layout, evaluated again when a command or a
-   --  message changes the LEDs; its settings come from the configuration on
-   --  each task call.
+   --  message changes the LEDs, the readings that an update started with, and
+   --  its start.
    Strip             : Adaflight.LED_Strip.Strip;
    Strip_Layout      : Adaflight.LED_Strip.Layout;
-   function Strip_Settings return Adaflight.LED_Strip.Settings is
-     (Adaflight.Config_Runtime.LED_Strip_Settings_Of (Config.Led_Strip_Config, Config.Led_Strip_Status_Mode_Config));
+   Strip_Inputs      : Adaflight.LED_Strip.Inputs;
+   Strip_Start_Us    : Unsigned_32 := 0;
    function Lap_Clock_Ms (G : Adaflight.STM32.GPS.Readings) return Unsigned_32 is
      (if Config.Gps_Config.Provider = Adaflight.GPS_Link.Provider'Pos (Adaflight.GPS_Link.NMEA) then G.Solution_Ms
       else G.Time_Ms);
@@ -1868,7 +1868,7 @@ package body Adaflight.STM32.Flight is
          Adaflight.STM32.Control.Load_Servo_Rules (Config.Custom_Servo_Mixers);
       end if;
       if Effects.LED.Layout then
-         Strip_Layout := Adaflight.LED_Strip.Evaluate (Strip_Settings);
+         Adaflight.LED_Strip.Evaluate (Strip, Strip_Layout, Config.Led_Strip_Status_Mode_Config);
       end if;
       if Effects.Control.DShot then
          Send_DShot_Commands (Effects.Control);
@@ -2375,7 +2375,7 @@ package body Adaflight.STM32.Flight is
    begin
       Adj_Config_Checked := False;
       if Changes.LEDs then
-         Strip_Layout := Adaflight.LED_Strip.Evaluate (Strip_Settings);
+         Adaflight.LED_Strip.Evaluate (Strip, Strip_Layout, Config.Led_Strip_Status_Mode_Config);
       end if;
       if Changes.Modes then
          Reload_Modes;
@@ -6350,27 +6350,30 @@ package body Adaflight.STM32.Flight is
       end if;
    end Run_Telemetry;
 
-   --  What the LED strip reads: the clock, the LED low and beeper switches,
-   --  the arming, the failsafe, the crash flip, the beeper, the flight modes,
-   --  the battery with its meter, the signal, the GPS with the rescue's
-   --  satellite minimum, the altitude, the roll and pitch commands, the
-   --  receiver's aux and throttle channels, and the video transmitter.
-   function LED_Inputs return Adaflight.LED_Strip.Inputs is
+   --  What race and beacon profiles read: clock, beeper switch, failsafe,
+   --  beeper and video transmitter.
+   procedure Read_Simple_Inputs (I : in out Adaflight.LED_Strip.Inputs) is
+   begin
+      I.Now_Ms := Adaflight.STM32.Time.Millis;
+      I.Beeper_Box := Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Beeper_On);
+      I.Failsafe := Adaflight.STM32.Radio.Failsafe_Active;
+      I.Beeper_On := Adaflight.Beeper.Is_On (Beep);
+      I.VTX := Adaflight.STM32.VTX.Strip_Readings (Config);
+   end Read_Simple_Inputs;
+
+   --  What the status profile also reads: arming, crash flip, flight modes,
+   --  battery and its meter, signal, GPS with the rescue's satellite minimum,
+   --  altitude, roll and pitch commands, aux and throttle channels.
+   procedure Read_Status_Inputs (I : in out Adaflight.LED_Strip.Inputs) is
       use type Adaflight.Battery.Voltage_Source;
       Modes : constant Adaflight.Arming.Mode_Set := Adaflight.STM32.Pilot.Flight_Modes;
       G     : constant Adaflight.STM32.GPS.Readings := Adaflight.STM32.GPS.Current;
-      Aux   : constant Natural := Strip_Settings.Aux_Channel;
-      I     : Adaflight.LED_Strip.Inputs;
+      Aux   : constant Natural := Adaflight.LED_Strip.Aux_Channel_Of (Config.Led_Strip_Status_Mode_Config);
    begin
-      I.Now_Us := Adaflight.STM32.Time.Micros;
-      I.Now_Ms := Adaflight.STM32.Time.Millis;
-      I.Led_Low := Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.LED_Low);
-      I.Beeper_Box := Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Beeper_On);
+      Read_Simple_Inputs (I);
       I.Armed := Adaflight.STM32.Pilot.Armed;
       I.Arming_Disabled := Adaflight.STM32.Pilot.Arming_Disabled;
-      I.Failsafe := Adaflight.STM32.Radio.Failsafe_Active;
       I.Crash_Flip := Adaflight.STM32.Pilot.Crash_Flip_Active;
-      I.Beeper_On := Adaflight.Beeper.Is_On (Beep);
       I.Headfree := Modes (Adaflight.Arming.Headfree_Mode);
       I.Mag := Modes (Adaflight.Arming.Mag_Mode);
       I.Horizon := Modes (Adaflight.Arming.Horizon_Mode);
@@ -6395,20 +6398,89 @@ package body Adaflight.STM32.Flight is
       I.Pitch_Command := Float'Max (-2_000.0, Float'Min (2_000.0, Adaflight.STM32.Pilot.Command (1)));
       I.Aux := Float'Max (0.0, Float'Min (4_000.0, Adaflight.STM32.Radio.Channel (Aux)));
       I.Throttle := Float'Max (0.0, Float'Min (4_000.0, Adaflight.STM32.Radio.Channel (3)));
-      I.VTX := Adaflight.STM32.VTX.Strip_Readings (Config);
-      return I;
-   end LED_Inputs;
+   end Read_Status_Inputs;
 
-   --  The LED strip task: nothing while the strip sends, else the strip's
-   --  update with its colors sent when they changed.
-   procedure Run_LED_Strip is
-      Updated : Boolean;
+   --  A waiting strip's next update, if one is due, with the readings that
+   --  all of its steps take.
+   procedure Start_Strip_Update (Now_Us : Unsigned_32) with No_Inline is
+      use type Adaflight.LED_Strip.Profile;
+      use type Adaflight.LED_Strip.Stage_Id;
    begin
-      if Adaflight.Build_Features.LED_Strip and then Adaflight.STM32.LED_Strip.Ready then
-         Adaflight.LED_Strip.Update (Strip, Strip_Settings, Strip_Layout, LED_Inputs, Updated);
-         if Updated then
-            Adaflight.STM32.LED_Strip.Send (Strip.Output);
+      if Adaflight.LED_Strip.Profile_Of (Config.Led_Strip_Config) = Adaflight.LED_Strip.Status then
+         Adaflight.LED_Strip.Start_Status (Strip, Strip_Layout, Now_Us);
+         if Strip.Stage /= Adaflight.LED_Strip.Waiting then
+            Read_Status_Inputs (Strip_Inputs);
          end if;
+      else
+         Read_Simple_Inputs (Strip_Inputs);
+         Adaflight.LED_Strip.Paint_Simple
+           (Strip, Config.Led_Strip_Config, Config.Led_Strip_Status_Mode_Config, Strip_Layout, Strip_Inputs, Now_Us);
+      end if;
+   end Start_Strip_Update;
+
+   --  An update's next step: an LED or a layer painted, an LED converted for
+   --  the driver, or the colors sent.
+   procedure Step_Strip with No_Inline is
+      Led   : Adaflight.LED_Strip.Led_Index;
+      Color : Adaflight.LED_Strip.RGB;
+   begin
+      case Strip.Stage is
+         when Adaflight.LED_Strip.Waiting =>
+            null;
+         when Adaflight.LED_Strip.Fixed_Layers | Adaflight.LED_Strip.Timer_Layers =>
+            Adaflight.LED_Strip.Paint_Status
+              (Strip, Config.Led_Strip_Config, Config.Led_Strip_Status_Mode_Config, Strip_Layout, Strip_Inputs);
+         when Adaflight.LED_Strip.Conversion =>
+            if Adaflight.LED_Strip.Has_Unconverted (Strip, Strip_Layout) then
+               Adaflight.LED_Strip.Convert (Strip, Config.Led_Strip_Config, Strip_Layout, Led, Color);
+               Adaflight.STM32.LED_Strip.Put (Led, Color);
+            else
+               Adaflight.LED_Strip.End_Update (Strip);
+               Adaflight.STM32.LED_Strip.Start_Transfer;
+            end if;
+      end case;
+   end Step_Strip;
+
+   --  The LED strip task. A run takes steps of an update until Run_Us have
+   --  passed, and further runs follow until its colors are sent. Fast_Us keeps
+   --  their age low, so they wait for tasks of higher priority. The next look
+   --  for an update comes one period after its start.
+   procedure Run_LED_Strip (Before : Unsigned_32) with No_Inline is
+      use type Adaflight.LED_Strip.Stage_Id;
+      Period_Us     : constant := 16_666;
+      Run_Us        : constant := 10;
+      Fast_Us       : constant := 100;
+      Began_Waiting : constant Boolean := Strip.Stage = Adaflight.LED_Strip.Waiting;
+   begin
+      if not Adaflight.Build_Features.LED_Strip or else not Adaflight.STM32.LED_Strip.Ready then
+         Scheduler.Ignore_Task_Exec_Time (Sched);
+         return;
+      end if;
+      Adaflight.LED_Strip.Switch
+        (Strip, Led_Low => Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.LED_Low));
+      if Strip.Enabled and then Strip.Stage = Adaflight.LED_Strip.Waiting then
+         Start_Strip_Update (Before);
+      end if;
+      if Strip.Stage = Adaflight.LED_Strip.Waiting then
+         Scheduler.Ignore_Task_Exec_Time (Sched);
+         Scheduler.Reschedule (Sched, Sched_Settings, Scheduler.LED_Strip, Period_Us);
+         return;
+      end if;
+      if Began_Waiting then
+         Strip_Start_Us := Before;
+      end if;
+      loop
+         Step_Strip;
+         exit when Strip.Stage = Adaflight.LED_Strip.Waiting
+           or else Adaflight.STM32.Time.Micros - Before >= Run_Us;
+      end loop;
+      if Strip.Stage = Adaflight.LED_Strip.Waiting then
+         Scheduler.Reschedule
+           (Sched, Sched_Settings, Scheduler.LED_Strip,
+            Period_Us - Scheduler.Time_Delta ((Before - Strip_Start_Us) mod Period_Us));
+      else
+         Scheduler.Ignore_Task_Exec_Rate (Sched);
+         Scheduler.Reschedule (Sched, Sched_Settings, Scheduler.LED_Strip, Fast_Us);
       end if;
    end Run_LED_Strip;
 
@@ -6625,7 +6697,7 @@ package body Adaflight.STM32.Flight is
             Tasks.Telemetry (Inputs, Before);
             Run_Late_Telemetry;
          when Scheduler.LED_Strip =>
-            Run_LED_Strip;
+            Run_LED_Strip (Before);
          when Scheduler.Transponder =>
             if Adaflight.Build_Features.Transponder then
                Adaflight.STM32.Transponder.Run (Config, Before);
@@ -6911,11 +6983,10 @@ package body Adaflight.STM32.Flight is
         (Config, Runtime_Features, Adaflight.STM32.Radio.Channel_Count, Natural (Sample_Us) * Positive (Loop_Ratio));
       Show_Servos;
       if Adaflight.Build_Features.LED_Strip then
-         Strip_Layout := Adaflight.LED_Strip.Evaluate (Strip_Settings);
+         Adaflight.LED_Strip.Evaluate (Strip, Strip_Layout, Config.Led_Strip_Status_Mode_Config);
          if (Runtime_Features and Adaflight.Config_Fix.Feature_LED_Strip) /= 0 then
             Adaflight.STM32.LED_Strip.Init (Config);
-            Adaflight.LED_Strip.Init (Strip, Strip_Settings, Strip_Layout);
-            Adaflight.STM32.LED_Strip.Send (Strip.Output);
+            Adaflight.LED_Strip.Init (Strip);
          end if;
       end if;
       for M in 0 .. Natural'Min (8, Adaflight.STM32.Motors.Count) - 1 loop

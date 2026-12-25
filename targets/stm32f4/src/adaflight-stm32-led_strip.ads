@@ -15,6 +15,9 @@ package Adaflight.STM32.LED_Strip is
    --  The strip's DMA stream, numbered from 1 for the first controller's
    --  stream 0, or 0 without a strip.
    function Stream_Number return Natural;
-   --  The LEDs' colors written to the strip.
-   procedure Send (Colors : Adaflight.LED_Strip.Led_Output);
+   --  An LED's color for the next transfer. Call it only while Ready.
+   procedure Put (Led : Adaflight.LED_Strip.Led_Index; Color : Adaflight.LED_Strip.RGB);
+   --  Sends every LED the last color that Put gave it. Call it only while
+   --  Ready.
+   procedure Start_Transfer;
 end Adaflight.STM32.LED_Strip;

@@ -48,6 +48,21 @@ package body Adaflight.LED_Strip with SPARK_Mode is
      (Black, White, Red, Orange, Yellow, (100, 0, 255), Green, (125, 0, 255), (180, 0, 255), (210, 0, 255), Blue,
       (270, 0, 255), Magenta, (330, 0, 255));
 
+   function Named_Of (Stored : Unsigned_8) return HSV is (Named (Natural'Min (Natural (Stored), Named_Color'Last)));
+
+   function Palette (M : Status_Config; Id : Color_Index) return HSV is
+     ((H => Natural'Min (Natural (M.Colors (Id).H), Adaflight.Color.Hue'Last),
+       S => M.Colors (Id).S, V => M.Colors (Id).V));
+
+   function Stored_Color (M : Status_Config; Id : Unsigned_8) return HSV is
+     (Palette (M, Natural'Min (Natural (Id), Color_Index'Last)));
+
+   function Mode_Color (M : Status_Config; Mode : Mode_Id; D : Direction_Id) return HSV is
+     (Stored_Color (M, M.Mode_Colors (Mode_Id'Pos (Mode)).Color (Direction_Id'Pos (D))));
+
+   function Special_Color (M : Status_Config; Id : Special_Id) return HSV is
+     (Stored_Color (M, M.Special_Colors.Color (Special_Id'Pos (Id))));
+
    function X_Of (Cfg : Unsigned_32) return Natural is (Natural (Interfaces.Shift_Right (Cfg, 4) and 15));
    function Y_Of (Cfg : Unsigned_32) return Natural is (Natural (Cfg and 15));
    function Function_Of (Cfg : Unsigned_32) return Unsigned_32 is
@@ -83,8 +98,7 @@ package body Adaflight.LED_Strip with SPARK_Mode is
    function Scale (Value, From, To, Dest_From, Dest_To : Integer_32) return Integer_32
      renames Adaflight.Maths.Scale_Range;
 
-   --  A hue offset from a scaled value, floored at zero as the reference
-   --  floors it.
+   --  A hue offset from a scaled value, at least zero.
    function Hue_Shift (V : Integer_32) return Natural is (Natural (Integer_32'Max (0, Integer_32'Min (V, 20_000_000))));
 
    --  A bounded value from a scaled one, where the bounds hold for every
@@ -99,8 +113,7 @@ package body Adaflight.LED_Strip with SPARK_Mode is
    -- Evaluate --
    --------------
 
-   function Evaluate (C : Settings) return Layout is
-      L     : Layout;
+   procedure Evaluate (S : in out Strip; L : out Layout; M : Status_Config) is
       Max_X : Integer := 0;
       Min_X : Integer := 15;
       Max_Y : Integer := 0;
@@ -108,29 +121,35 @@ package body Adaflight.LED_Strip with SPARK_Mode is
       Seq   : Positive;
       Used  : array (0 .. Ov_Warning) of Boolean := (others => False);
    begin
+      S.Needs_Full := True;
+      S.Converted := 0;
+      if S.Stage in Fixed_Layers | Timer_Layers then
+         S.Stage := Waiting;
+      end if;
+      L := (others => <>);
       for I in Led_Index loop
          pragma Loop_Invariant (L.Count = I and then L.Ring <= I and then L.Larson <= I);
-         exit when C.Leds (I) = 0;
+         exit when M.Led_Configs (I) = 0;
          L.Count := I + 1;
-         if Function_Of (C.Leds (I)) = Fn_Thrust_Ring then
+         if Function_Of (M.Led_Configs (I)) = Fn_Thrust_Ring then
             L.Ring := L.Ring + 1;
          end if;
-         if Has_Overlay (C.Leds (I), Ov_Larson) then
+         if Has_Overlay (M.Led_Configs (I), Ov_Larson) then
             L.Larson := L.Larson + 1;
          end if;
       end loop;
       for I in 0 .. L.Count - 1 loop
-         Max_X := Integer'Max (X_Of (C.Leds (I)), Max_X);
-         Min_X := Integer'Min (X_Of (C.Leds (I)), Min_X);
-         Max_Y := Integer'Max (Y_Of (C.Leds (I)), Max_Y);
-         Min_Y := Integer'Min (Y_Of (C.Leds (I)), Min_Y);
-         if Function_Of (C.Leds (I)) = Fn_GPS_Bar then
+         Max_X := Integer'Max (X_Of (M.Led_Configs (I)), Max_X);
+         Min_X := Integer'Min (X_Of (M.Led_Configs (I)), Min_X);
+         Max_Y := Integer'Max (Y_Of (M.Led_Configs (I)), Max_Y);
+         Min_Y := Integer'Min (Y_Of (M.Led_Configs (I)), Min_Y);
+         if Function_Of (M.Led_Configs (I)) = Fn_GPS_Bar then
             L.GPS_Bars := L.GPS_Bars + 1;
-         elsif Function_Of (C.Leds (I)) = Fn_Battery_Bar then
+         elsif Function_Of (M.Led_Configs (I)) = Fn_Battery_Bar then
             L.Battery_Bars := L.Battery_Bars + 1;
          end if;
          for O in Used'Range loop
-            if Has_Overlay (C.Leds (I), O) then
+            if Has_Overlay (M.Led_Configs (I), O) then
                Used (O) := True;
             end if;
          end loop;
@@ -166,50 +185,48 @@ package body Adaflight.LED_Strip with SPARK_Mode is
       L.Disabled := (Tim_Rainbow => not Used (Ov_Rainbow), Tim_Blink => not Used (Ov_Blink),
                      Tim_Larson => not Used (Ov_Larson), Tim_Warning => not Used (Ov_Warning),
                      Tim_Vtx => not Used (Ov_Vtx), Tim_Indicator => not Used (Ov_Indicator), others => False);
-      return L;
    end Evaluate;
 
-   ------------------
-   -- Strip update --
-   ------------------
+   ----------------
+   -- Conversion --
+   ----------------
 
-   --  Every LED in use, or all of them after a change of count, scaled by
-   --  the brightness and converted for the driver.
-   procedure Strip_Update (S : in out Strip; L : Layout; Brightness : Brightness_Percent) is
-      Last : constant Integer := (if S.Needs_Full then Max_Leds - 1 else L.Count - 1);
-      C    : HSV;
+   procedure Convert (S : in out Strip; C : Strip_Config; L : Layout; Led : out Led_Index; Col : out RGB) is
+      Shown : HSV;
    begin
-      for I in 0 .. Last loop
-         C := (if I < L.Count then S.Buffer (I) else Black);
-         C.V := Unsigned_8 (Natural (C.V) * Natural (Brightness) / 100);
-         S.Output (I) := Adaflight.Color.To_RGB (C);
-      end loop;
+      Led := S.Converted;
+      if Led = 0 then
+         S.Brightness := Brightness_Of (C);
+      end if;
+      Shown := (if Led < L.Count then S.Buffer (Led) else Black);
+      Shown.V := Unsigned_8 (Natural (Shown.V) * Natural (S.Brightness) / 100);
+      Col := Adaflight.Color.To_RGB (Shown);
+      S.Converted := S.Converted + 1;
+   end Convert;
+
+   procedure End_Update (S : in out Strip) is
+   begin
+      S.Stage := Waiting;
       S.Needs_Full := False;
-   end Strip_Update;
-
-   procedure Set_All (S : in out Strip; L : Layout; C : HSV) is
-   begin
-      for I in 0 .. L.Count - 1 loop
-         S.Buffer (I) := C;
-      end loop;
-   end Set_All;
+      S.Converted := 0;
+   end End_Update;
 
    --  A color onto every LED whose configuration has every bit of an
    --  overlay's mask.
-   procedure Apply_Masked (S : in out Strip; C : Settings; L : Layout; Mask : Unsigned_32; Col : HSV) is
+   procedure Apply_Masked (S : in out Strip; M : Status_Config; L : Layout; Mask : Unsigned_32; Col : HSV) is
    begin
       for I in 0 .. L.Count - 1 loop
-         if (C.Leds (I) and Mask) = Mask then
+         if (M.Led_Configs (I) and Mask) = Mask then
             S.Buffer (I) := Col;
          end if;
       end loop;
    end Apply_Masked;
 
    --  A color onto every LED of a function.
-   procedure Apply_Function (S : in out Strip; C : Settings; L : Layout; Fn : Unsigned_32; Col : HSV) is
+   procedure Apply_Function (S : in out Strip; M : Status_Config; L : Layout; Fn : Unsigned_32; Col : HSV) is
    begin
       for I in 0 .. L.Count - 1 loop
-         if Function_Of (C.Leds (I)) = Fn then
+         if Function_Of (M.Led_Configs (I)) = Fn then
             S.Buffer (I) := Col;
          end if;
       end loop;
@@ -224,12 +241,12 @@ package body Adaflight.LED_Strip with SPARK_Mode is
    ------------------
 
    --  The first direction bit of a LED picks its mode color.
-   function Directional (C : Settings; Cfg : Unsigned_32; M : Mode_Id; Fallback : HSV) return HSV is
+   function Directional (M : Status_Config; Cfg : Unsigned_32; Mode : Mode_Id; Fallback : HSV) return HSV is
       Dir : constant Unsigned_32 := Direction_Of (Cfg);
    begin
       for D in Direction_Id loop
          if (Dir and Interfaces.Shift_Left (1, Direction_Id'Pos (D))) /= 0 then
-            return C.Colors (C.Modes (M) (D));
+            return Mode_Color (M, Mode, D);
          end if;
       end loop;
       return Fallback;
@@ -239,98 +256,96 @@ package body Adaflight.LED_Strip with SPARK_Mode is
      (if Inp.Headfree then Headfree_Mode elsif Inp.Mag then Mag_Mode elsif Inp.Horizon then Horizon_Mode
       elsif Inp.Angle then Angle_Mode else Orientation);
 
-   --  Every LED from its function: the color, the mode color, the arm
-   --  state, the battery, GPS, signal and altitude hues, the bars.
-   procedure Apply_Fixed_Layers (S : in out Strip; C : Settings; L : Layout; Inp : Inputs) is
-      GPS_Counter     : Natural := 0;
-      Battery_Counter : Natural := 0;
-      Aux             : constant Integer_32 range 0 .. 4000 := Truncated (Inp.Aux);
+   --  One LED from its function: the color, the mode color, the arm state,
+   --  the battery, GPS, signal and altitude hues, the bars.
+   procedure Paint_Fixed (S : in out Strip; M : Status_Config; L : Layout; Inp : Inputs)
+     with Pre => S.Fixed.Led < L.Count
+   is
+      Led         : constant Led_Index := S.Fixed.Led;
+      GPS_Lit     : Led_Count := S.Fixed.GPS_Lit;
+      Battery_Lit : Led_Count := S.Fixed.Battery_Lit;
+      Aux         : constant Integer_32 range 0 .. 4000 := Truncated (Inp.Aux);
+      Cfg         : constant Unsigned_32 := M.Led_Configs (Led);
+      Fn          : constant Unsigned_32 := Function_Of (Cfg);
+      Col         : HSV := Special_Color (M, Background);
+      H           : Hue_Word := Col.H;
+      H_Offset    : Natural range 0 .. 30_000_000 := 360;
+      Total       : Natural;
+      Apply       : Boolean := True;
    begin
-      for I in 0 .. L.Count - 1 loop
-         pragma Loop_Invariant (GPS_Counter <= I and then Battery_Counter <= I);
-         declare
-            Cfg      : constant Unsigned_32 := C.Leds (I);
-            Fn       : constant Unsigned_32 := Function_Of (Cfg);
-            Col      : HSV := C.Colors (C.Specials (Background));
-            H        : Hue_Word := Col.H;
-            H_Offset : Natural range 0 .. 30_000_000 := 360;
-            Total    : Natural;
-            Apply    : Boolean := True;
-         begin
-            if Fn = Fn_Color then
-               Col := C.Colors (Color_Of (Cfg));
-               H := Col.H;
-               if Has_Overlay (Cfg, Ov_Throttle) then
-                  declare
-                     Next : constant HSV := C.Colors ((Color_Of (Cfg) + 1) mod Color_Count);
-                     Prev : constant HSV := C.Colors ((Color_Of (Cfg) + Color_Count - 1) mod Color_Count);
-                  begin
-                     if Aux < 1500 then
-                        H := Natural (Scale (Aux, 1000, 1500, Integer_32 (Prev.H), Integer_32 (Col.H)) mod 65536);
-                        Col.S := Unsigned_8 (Scale (Aux, 1000, 1500, Integer_32 (Prev.S), Integer_32 (Col.S)) mod 256);
-                        Col.V := Unsigned_8 (Scale (Aux, 1000, 1500, Integer_32 (Prev.V), Integer_32 (Col.V)) mod 256);
-                     else
-                        H := Natural (Scale (Aux, 1500, 2000, Integer_32 (Col.H), Integer_32 (Next.H)) mod 65536);
-                        Col.S := Unsigned_8 (Scale (Aux, 1500, 2000, Integer_32 (Col.S), Integer_32 (Next.S)) mod 256);
-                        Col.V := Unsigned_8 (Scale (Aux, 1500, 2000, Integer_32 (Col.V), Integer_32 (Next.V)) mod 256);
-                     end if;
-                  end;
-               end if;
-            elsif Fn = Fn_Flight_Mode then
-               Col := Directional (C, Cfg, Flight_Led_Mode (Inp), Col);
-               H := Col.H;
-            elsif Fn = Fn_Arm_State then
-               Col := C.Colors (C.Specials (if Inp.Armed then Armed_Color else Disarmed));
-               H := Col.H;
-            elsif Fn = Fn_Battery or else Fn = Fn_Battery_Bar then
-               Col := Red;
-               H := Col.H;
-               H_Offset := H_Offset + Hue_Shift (Scale (Integer_32 (Inp.Battery_Percent), 0, 100, -30, 120));
-            elsif Fn = Fn_GPS_Bar then
-               if Inp.Num_Sat = 0 or else not Inp.GPS_Present then
-                  Col := Red;
-               elsif Inp.Num_Sat >= Inp.Min_Sats then
-                  Col := Green;
+      if Fn = Fn_Color then
+         Col := Palette (M, Color_Of (Cfg));
+         H := Col.H;
+         if Has_Overlay (Cfg, Ov_Throttle) then
+            declare
+               Next : constant HSV := Palette (M, (Color_Of (Cfg) + 1) mod Color_Count);
+               Prev : constant HSV := Palette (M, (Color_Of (Cfg) + Color_Count - 1) mod Color_Count);
+            begin
+               if Aux < 1500 then
+                  H := Natural (Scale (Aux, 1000, 1500, Integer_32 (Prev.H), Integer_32 (Col.H)) mod 65536);
+                  Col.S := Unsigned_8 (Scale (Aux, 1000, 1500, Integer_32 (Prev.S), Integer_32 (Col.S)) mod 256);
+                  Col.V := Unsigned_8 (Scale (Aux, 1000, 1500, Integer_32 (Prev.V), Integer_32 (Col.V)) mod 256);
                else
-                  Col := Red;
-                  H_Offset := H_Offset
-                    + Hue_Shift (Scale (Integer_32 (Inp.Num_Sat), 0, Integer_32 (Inp.Min_Sats), -30, 120));
+                  H := Natural (Scale (Aux, 1500, 2000, Integer_32 (Col.H), Integer_32 (Next.H)) mod 65536);
+                  Col.S := Unsigned_8 (Scale (Aux, 1500, 2000, Integer_32 (Col.S), Integer_32 (Next.S)) mod 256);
+                  Col.V := Unsigned_8 (Scale (Aux, 1500, 2000, Integer_32 (Col.V), Integer_32 (Next.V)) mod 256);
                end if;
-               H := Col.H;
-            elsif Fn = Fn_Altitude then
-               Col := C.Colors (Color_Of (Cfg));
-               H := Col.H;
-               H_Offset := H_Offset + Hue_Shift (Scale (Inp.Altitude_Cm, 0, 500, -30, 120));
-            elsif Fn = Fn_Rssi then
-               Col := Red;
-               H := Col.H;
-               H_Offset := H_Offset + Hue_Shift (Scale (Integer_32 (Inp.Rssi_Percent), 0, 100, -30, 120));
-            end if;
-            if Fn /= Fn_Color and then Has_Overlay (Cfg, Ov_Throttle) then
-               Total := Integer'Max (0, H_Offset + Integer (Bounded (Scale (Aux, 1000, 2000, 0, 360), -360, 720)));
-            else
-               Total := H_Offset;
-            end if;
-            Col.H := (H + Total) mod 360;
-            if Fn = Fn_GPS_Bar then
-               if GPS_Counter < Natural (Inp.Num_Sat) or else GPS_Counter = 0 then
-                  GPS_Counter := GPS_Counter + 1;
-               else
-                  Apply := False;
-               end if;
-            elsif Fn = Fn_Battery_Bar then
-               if Battery_Counter < Natural (Inp.Battery_Percent) * L.Battery_Bars / 100
-                 or else Battery_Counter = 0
-               then
-                  Battery_Counter := Battery_Counter + 1;
-               else
-                  Apply := False;
-               end if;
-            end if;
-            S.Buffer (I) := (if Apply then Col else C.Colors (C.Specials (Background)));
-         end;
-      end loop;
-   end Apply_Fixed_Layers;
+            end;
+         end if;
+      elsif Fn = Fn_Flight_Mode then
+         Col := Directional (M, Cfg, Flight_Led_Mode (Inp), Col);
+         H := Col.H;
+      elsif Fn = Fn_Arm_State then
+         Col := Special_Color (M, (if Inp.Armed then Armed_Color else Disarmed));
+         H := Col.H;
+      elsif Fn = Fn_Battery or else Fn = Fn_Battery_Bar then
+         Col := Red;
+         H := Col.H;
+         H_Offset := H_Offset + Hue_Shift (Scale (Integer_32 (Inp.Battery_Percent), 0, 100, -30, 120));
+      elsif Fn = Fn_GPS_Bar then
+         if Inp.Num_Sat = 0 or else not Inp.GPS_Present then
+            Col := Red;
+         elsif Inp.Num_Sat >= Inp.Min_Sats then
+            Col := Green;
+         else
+            Col := Red;
+            H_Offset := H_Offset
+              + Hue_Shift (Scale (Integer_32 (Inp.Num_Sat), 0, Integer_32 (Inp.Min_Sats), -30, 120));
+         end if;
+         H := Col.H;
+      elsif Fn = Fn_Altitude then
+         Col := Palette (M, Color_Of (Cfg));
+         H := Col.H;
+         H_Offset := H_Offset + Hue_Shift (Scale (Inp.Altitude_Cm, 0, 500, -30, 120));
+      elsif Fn = Fn_Rssi then
+         Col := Red;
+         H := Col.H;
+         H_Offset := H_Offset + Hue_Shift (Scale (Integer_32 (Inp.Rssi_Percent), 0, 100, -30, 120));
+      end if;
+      if Fn /= Fn_Color and then Has_Overlay (Cfg, Ov_Throttle) then
+         Total := Integer'Max (0, H_Offset + Integer (Bounded (Scale (Aux, 1000, 2000, 0, 360), -360, 720)));
+      else
+         Total := H_Offset;
+      end if;
+      Col.H := (H + Total) mod 360;
+      if Fn = Fn_GPS_Bar then
+         if GPS_Lit < Natural (Inp.Num_Sat) or else GPS_Lit = 0 then
+            GPS_Lit := GPS_Lit + 1;
+         else
+            Apply := False;
+         end if;
+      elsif Fn = Fn_Battery_Bar then
+         if Battery_Lit < Natural (Inp.Battery_Percent) * L.Battery_Bars / 100
+           or else Battery_Lit = 0
+         then
+            Battery_Lit := Battery_Lit + 1;
+         else
+            Apply := False;
+         end if;
+      end if;
+      S.Buffer (Led) := (if Apply then Col else Special_Color (M, Background));
+      S.Fixed := (Led => Led + 1, GPS_Lit => GPS_Lit, Battery_Lit => Battery_Lit);
+   end Paint_Fixed;
 
    --------------------
    -- Overlay layers --
@@ -364,7 +379,7 @@ package body Adaflight.LED_Strip with SPARK_Mode is
    --  reports power but no pit mode, such as SmartAudio 1.0, is shown as out
    --  of pit mode. An unknown power shows no step. The timer stands still
    --  without a transmitter.
-   procedure VTX_Layer (S : in out Strip; C : Settings; L : Layout; VTX : Transmitter; Now : Boolean) is
+   procedure VTX_Layer (S : in out Strip; M : Status_Config; L : Layout; VTX : Transmitter; Now : Boolean) is
       Settings_Leds : constant := 6;
       State         : Unsigned_16;
       Shown         : Natural range 0 .. Settings_Leds := 0;
@@ -399,13 +414,13 @@ package body Adaflight.LED_Strip with SPARK_Mode is
          if S.VTX_Pit and then not S.VTX_Blink then
             Col.V := 15;
          end if;
-         Apply_Masked (S, C, L, Overlay_Mask (Ov_Vtx), Col);
+         Apply_Masked (S, M, L, Overlay_Mask (Ov_Vtx), Col);
          return;
       end if;
       Lit := (if S.VTX_Blink then 15 else 0);
       for I in 0 .. L.Count - 1 loop
          exit when Shown = Settings_Leds;
-         if Has_Overlay (C.Leds (I), Ov_Vtx) then
+         if Has_Overlay (M.Led_Configs (I), Ov_Vtx) then
             S.Buffer (I) :=
               (if Shown = 0 then (Green.H, Green.S, Lit)
                elsif not S.VTX_Pit and then Natural (S.VTX_Power) >= Shown then (Orange.H, Orange.S, Lit)
@@ -415,7 +430,8 @@ package body Adaflight.LED_Strip with SPARK_Mode is
       end loop;
    end VTX_Layer;
 
-   procedure Warning_Layer (S : in out Strip; C : Settings; L : Layout; Inp : Inputs; Now : Boolean) is
+   procedure Warning_Layer
+     (S : in out Strip; C : Strip_Config; M : Status_Config; L : Layout; Inp : Inputs; Now : Boolean) is
       Col   : HSV;
       Found : Boolean := False;
    begin
@@ -456,14 +472,14 @@ package body Adaflight.LED_Strip with SPARK_Mode is
          end;
       elsif Inp.Beeper_On then
          Found := True;
-         Col := Named (C.Visual_Beeper_Color);
+         Col := Named_Of (C.Ledstrip_Visual_Beeper_Color);
       end if;
       if Found then
-         Apply_Masked (S, C, L, Overlay_Mask (Ov_Warning), Col);
+         Apply_Masked (S, M, L, Overlay_Mask (Ov_Warning), Col);
       end if;
    end Warning_Layer;
 
-   procedure Battery_Layer (S : in out Strip; C : Settings; L : Layout; Inp : Inputs; Now : Boolean) is
+   procedure Battery_Layer (S : in out Strip; M : Status_Config; L : Layout; Inp : Inputs; Now : Boolean) is
       Delay_Us : Integer_32;
    begin
       if Now then
@@ -481,11 +497,11 @@ package body Adaflight.LED_Strip with SPARK_Mode is
          Add_Us (S.Timer (Tim_Battery), Delay_Us);
       end if;
       if not S.Battery_Flash then
-         Apply_Function (S, C, L, Fn_Battery, C.Colors (C.Specials (Background)));
+         Apply_Function (S, M, L, Fn_Battery, Special_Color (M, Background));
       end if;
    end Battery_Layer;
 
-   procedure Rssi_Layer (S : in out Strip; C : Settings; L : Layout; Inp : Inputs; Now : Boolean) is
+   procedure Rssi_Layer (S : in out Strip; M : Status_Config; L : Layout; Inp : Inputs; Now : Boolean) is
       Delay_Us : Integer_32;
    begin
       if Now then
@@ -502,12 +518,12 @@ package body Adaflight.LED_Strip with SPARK_Mode is
          Add_Us (S.Timer (Tim_Rssi), Delay_Us);
       end if;
       if not S.Rssi_Flash then
-         Apply_Function (S, C, L, Fn_Rssi, C.Colors (C.Specials (Background)));
+         Apply_Function (S, M, L, Fn_Rssi, Special_Color (M, Background));
       end if;
    end Rssi_Layer;
 
    --  The GPS LEDs flash the satellite count, then pause.
-   procedure GPS_Layer (S : in out Strip; C : Settings; L : Layout; Inp : Inputs; Now : Boolean) is
+   procedure GPS_Layer (S : in out Strip; M : Status_Config; L : Layout; Inp : Inputs; Now : Boolean) is
       Col : HSV;
    begin
       if Now then
@@ -523,13 +539,13 @@ package body Adaflight.LED_Strip with SPARK_Mode is
          Add_Us (S.Timer (Tim_Gps), 400_000);
       end if;
       if Inp.Num_Sat = 0 or else not Inp.GPS_Present then
-         Col := C.Colors (C.Specials (GPS_No_Sats));
+         Col := Special_Color (M, GPS_No_Sats);
       elsif Inp.Fix then
-         Col := C.Colors (C.Specials (if S.GPS_Pause = 0 then GPS_Locked else Background));
+         Col := Special_Color (M, (if S.GPS_Pause = 0 then GPS_Locked else Background));
       else
-         Col := C.Colors (C.Specials (if S.GPS_Pause = 0 then GPS_No_Lock else GPS_No_Sats));
+         Col := Special_Color (M, (if S.GPS_Pause = 0 then GPS_No_Lock else GPS_No_Sats));
       end if;
-      Apply_Function (S, C, L, Fn_GPS, Col);
+      Apply_Function (S, M, L, Fn_GPS, Col);
    end GPS_Layer;
 
    function Quadrant (L : Layout; Cfg : Unsigned_32) return Unsigned_32 is
@@ -552,7 +568,7 @@ package body Adaflight.LED_Strip with SPARK_Mode is
 
    --  The indicator LEDs flash orange toward the sticks, faster with the
    --  deflection.
-   procedure Indicator_Layer (S : in out Strip; C : Settings; L : Layout; Inp : Inputs; Now : Boolean) is
+   procedure Indicator_Layer (S : in out Strip; M : Status_Config; L : Layout; Inp : Inputs; Now : Boolean) is
       Quadrants : Unsigned_32 := 0;
    begin
       if Now then
@@ -582,16 +598,18 @@ package body Adaflight.LED_Strip with SPARK_Mode is
          Quadrants := Quadrants or 2;
       end if;
       for I in 0 .. L.Count - 1 loop
-         if Has_Overlay (C.Leds (I), Ov_Indicator) and then (Quadrant (L, C.Leds (I)) and Quadrants) /= 0 then
+         if Has_Overlay (M.Led_Configs (I), Ov_Indicator)
+           and then (Quadrant (L, M.Led_Configs (I)) and Quadrants) /= 0
+         then
             S.Buffer (I) := Orange;
          end if;
       end loop;
    end Indicator_Layer;
 
    --  The ring LEDs run two lit of each sequence around, faster with the
-   --  throttle while armed, and alternate at rest; the reference divides
-   --  by a rate that reaches zero below a throttle of 880 (finding F89).
-   procedure Thrust_Ring_Layer (S : in out Strip; C : Settings; L : Layout; Inp : Inputs; Now : Boolean) is
+   --  throttle while armed, and alternate at rest. Below a throttle of 880
+   --  that rate reaches zero.
+   procedure Thrust_Ring_Layer (S : in out Strip; M : Status_Config; L : Layout; Inp : Inputs; Now : Boolean) is
       Ring_Index : Natural := 0;
       Apply      : Boolean;
    begin
@@ -608,38 +626,39 @@ package body Adaflight.LED_Strip with SPARK_Mode is
       end if;
       for I in 0 .. L.Count - 1 loop
          pragma Loop_Invariant (Ring_Index <= I);
-         if Function_Of (C.Leds (I)) = Fn_Thrust_Ring then
+         if Function_Of (M.Led_Configs (I)) = Fn_Thrust_Ring then
             if Inp.Armed then
                Apply := (Ring_Index + Natural (S.Rotation_Phase)) mod L.Ring_Seq_Len < Sequence_Width;
             else
                Apply := Ring_Index mod 2 = 0;
             end if;
             if Apply then
-               S.Buffer (I) := C.Colors (Color_Of (C.Leds (I)));
+               S.Buffer (I) := Palette (M, Color_Of (M.Led_Configs (I)));
             end if;
             Ring_Index := Ring_Index + 1;
          end if;
       end loop;
    end Thrust_Ring_Layer;
 
-   procedure Rainbow_Layer (S : in out Strip; C : Settings; L : Layout; Now : Boolean) is
+   procedure Rainbow_Layer (S : in out Strip; C : Strip_Config; M : Status_Config; L : Layout; Now : Boolean) is
       Index : Natural := 0;
    begin
       if Now then
-         S.Rainbow_Offset := S.Rainbow_Offset + Unsigned_32 (C.Rainbow_Freq);
+         S.Rainbow_Offset := S.Rainbow_Offset + Unsigned_32 (C.Ledstrip_Rainbow_Freq);
          Add_Us (S.Timer (Tim_Rainbow), Hz_To_Us (60));
       end if;
       for I in 0 .. L.Count - 1 loop
          pragma Loop_Invariant (Index <= I);
-         if Has_Overlay (C.Leds (I), Ov_Rainbow) then
-            S.Buffer (I) := ((Natural (S.Rainbow_Offset / 60) + Index * Natural (C.Rainbow_Delta)) mod 360, 0, 255);
+         if Has_Overlay (M.Led_Configs (I), Ov_Rainbow) then
+            S.Buffer (I) :=
+              ((Natural (S.Rainbow_Offset / 60) + Index * Natural (C.Ledstrip_Rainbow_Delta)) mod 360, 0, 255);
             Index := Index + 1;
          end if;
       end loop;
    end Rainbow_Layer;
 
    --  The scanner's eye brightens then moves on, dimming its neighbours.
-   procedure Larson_Layer (S : in out Strip; C : Settings; L : Layout; Now : Boolean) is
+   procedure Larson_Layer (S : in out Strip; M : Status_Config; L : Layout; Now : Boolean) is
       Index : Natural := 0;
       Level : Integer;
    begin
@@ -658,7 +677,7 @@ package body Adaflight.LED_Strip with SPARK_Mode is
       end if;
       for I in 0 .. L.Count - 1 loop
          pragma Loop_Invariant (Index <= I);
-         if Has_Overlay (C.Leds (I), Ov_Larson) then
+         if Has_Overlay (M.Led_Configs (I), Ov_Larson) then
             declare
                Offset : constant Integer := Index - S.Larson_Index;
             begin
@@ -678,7 +697,7 @@ package body Adaflight.LED_Strip with SPARK_Mode is
       end loop;
    end Larson_Layer;
 
-   procedure Blink_Layer (S : in out Strip; C : Settings; L : Layout; Now : Boolean) is
+   procedure Blink_Layer (S : in out Strip; M : Status_Config; L : Layout; Now : Boolean) is
    begin
       if Now then
          S.Blink_Mask := Interfaces.Shift_Right (S.Blink_Mask, 1);
@@ -688,128 +707,130 @@ package body Adaflight.LED_Strip with SPARK_Mode is
          Add_Us (S.Timer (Tim_Blink), Hz_To_Us (10));
       end if;
       if (S.Blink_Mask and 1) = 0 then
-         Apply_Masked (S, C, L, Overlay_Mask (Ov_Blink), C.Colors (C.Specials (Blink_Background)));
+         Apply_Masked (S, M, L, Overlay_Mask (Ov_Blink), Special_Color (M, Blink_Background));
       end if;
    end Blink_Layer;
 
-   --  The status profile: every layer whose time came, the fixed layers
-   --  first; nothing when no timer fired.
-   procedure Apply_Status (S : in out Strip; C : Settings; L : Layout; Inp : Inputs; Advance : out Boolean) is
-      Active : Timer_Set := (others => False);
-      Any    : Boolean := False;
+   procedure Start_Status (S : in out Strip; L : Layout; Now_Us : Unsigned_32) is
+      Due : Boolean := False;
    begin
+      S.Active := (others => False);
       for T in Timer_Id loop
          if not L.Disabled (T) then
             declare
-               Elapsed : constant Integer_32 := To_Signed (Inp.Now_Us - S.Timer (T));
+               Elapsed : constant Integer_32 := To_Signed (Now_Us - S.Timer (T));
             begin
                if Elapsed > Max_Timer_Delay_Us then
-                  S.Timer (T) := Inp.Now_Us;
+                  S.Timer (T) := Now_Us;
                end if;
                if Elapsed >= 0 then
-                  Active (T) := True;
-                  Any := True;
+                  S.Active (T) := True;
+                  Due := True;
                end if;
             end;
          end if;
       end loop;
-      Advance := Any;
-      if not Any then
+      if Due then
+         S.Fixed := (Led => 0, GPS_Lit => 0, Battery_Lit => 0);
+         S.Stage := Fixed_Layers;
+      end if;
+   end Start_Status;
+
+   procedure Paint_Status (S : in out Strip; C : Strip_Config; M : Status_Config; L : Layout; Inp : Inputs) is
+      Now : Boolean;
+   begin
+      if S.Stage = Fixed_Layers then
+         if S.Fixed.Led < L.Count then
+            Paint_Fixed (S, M, L, Inp);
+         end if;
+         if S.Fixed.Led >= L.Count then
+            S.Layer := Timer_Id'First;
+            S.Stage := Timer_Layers;
+         end if;
          return;
       end if;
-      Apply_Fixed_Layers (S, C, L, Inp);
-      Rainbow_Layer (S, C, L, Active (Tim_Rainbow));
-      Blink_Layer (S, C, L, Active (Tim_Blink));
-      Larson_Layer (S, C, L, Active (Tim_Larson));
-      Thrust_Ring_Layer (S, C, L, Inp, Active (Tim_Ring));
-      Indicator_Layer (S, C, L, Inp, Active (Tim_Indicator));
-      VTX_Layer (S, C, L, Inp.VTX, Active (Tim_Vtx));
-      GPS_Layer (S, C, L, Inp, Active (Tim_Gps));
-      Battery_Layer (S, C, L, Inp, Active (Tim_Battery));
-      Rssi_Layer (S, C, L, Inp, Active (Tim_Rssi));
-      Warning_Layer (S, C, L, Inp, Active (Tim_Warning));
-   end Apply_Status;
+      Now := S.Active (S.Layer);
+      case S.Layer is
+         when Tim_Rainbow   => Rainbow_Layer (S, C, M, L, Now);
+         when Tim_Blink     => Blink_Layer (S, M, L, Now);
+         when Tim_Larson    => Larson_Layer (S, M, L, Now);
+         when Tim_Ring      => Thrust_Ring_Layer (S, M, L, Inp, Now);
+         when Tim_Indicator => Indicator_Layer (S, M, L, Inp, Now);
+         when Tim_Vtx       => VTX_Layer (S, M, L, Inp.VTX, Now);
+         when Tim_Gps       => GPS_Layer (S, M, L, Inp, Now);
+         when Tim_Battery   => Battery_Layer (S, M, L, Inp, Now);
+         when Tim_Rssi      => Rssi_Layer (S, M, L, Inp, Now);
+         when Tim_Warning   => Warning_Layer (S, C, M, L, Inp, Now);
+      end case;
+      if S.Layer = Timer_Id'Last then
+         S.Stage := Conversion;
+      else
+         S.Layer := Timer_Id'Succ (S.Layer);
+      end if;
+   end Paint_Status;
 
    --  The race and beacon profiles: one color for the strip, the race
    --  color flashing white for the beeper switch or failsafe, the beacon
    --  flashing on its period; the strip repainted on a change or every
    --  second. A black race color is replaced by the color of the stored
    --  frequency.
-   procedure Apply_Simple (S : in out Strip; C : Settings; L : Layout; Inp : Inputs; Advance : out Boolean) is
+   procedure Paint_Simple
+     (S : in out Strip; C : Strip_Config; M : Status_Config; L : Layout; Inp : Inputs; Now_Us : Unsigned_32)
+   is
       Current : HSV := Black;
       Period  : Unsigned_32;
       On_For  : Unsigned_32;
    begin
-      if C.Prof = Race then
-         if C.Race_Color /= 0 then
-            Current := C.Colors (C.Race_Color);
-         elsif Inp.VTX.Present then
-            Current := Frequency_Color (Inp.VTX.Selected);
-         end if;
-         if Inp.Beeper_Box or else Inp.Failsafe then
-            if Inp.Now_Ms mod 250 < 125 then
-               Current := Named (C.Visual_Beeper_Color);
+      case Profile_Of (C) is
+         when Race =>
+            if C.Ledstrip_Race_Color /= 0 then
+               Current := Palette (M, Natural'Min (Natural (C.Ledstrip_Race_Color), Named_Color'Last));
+            elsif Inp.VTX.Present then
+               Current := Frequency_Color (Inp.VTX.Selected);
             end if;
-         elsif C.Visual_Beeper and then Inp.Beeper_On then
-            Current := Named (C.Visual_Beeper_Color);
-         end if;
-      elsif C.Prof = Beacon then
-         Period := Unsigned_32 (C.Beacon_Period);
-         On_For := Period * Unsigned_32 (C.Beacon_Percent) / 100;
-         if Inp.Now_Ms mod Period < On_For then
-            Current := Named (C.Beacon_Color);
-         end if;
-      end if;
-      Advance := Current /= S.Previous_Simple or else To_Signed (Inp.Now_Us - S.Color_Update_Us) >= 0;
-      if Advance then
-         Set_All (S, L, Current);
+            if Inp.Beeper_Box or else Inp.Failsafe then
+               if Inp.Now_Ms mod 250 < 125 then
+                  Current := Named_Of (C.Ledstrip_Visual_Beeper_Color);
+               end if;
+            elsif C.Ledstrip_Visual_Beeper /= 0 and then Inp.Beeper_On then
+               Current := Named_Of (C.Ledstrip_Visual_Beeper_Color);
+            end if;
+         when Beacon =>
+            Period := Unsigned_32 (Unsigned_16'Max (C.Ledstrip_Beacon_Period_Ms, 1));
+            On_For := Period * Unsigned_32 (C.Ledstrip_Beacon_Percent) / 100;
+            if Inp.Now_Ms mod Period < On_For then
+               Current := Named_Of (C.Ledstrip_Beacon_Color);
+            end if;
+         when Status => null;
+      end case;
+      if Current /= S.Previous_Simple or else To_Signed (Now_Us - S.Color_Update_Us) >= 0 then
+         for I in 0 .. L.Count - 1 loop
+            S.Buffer (I) := Current;
+         end loop;
          S.Previous_Simple := Current;
-         S.Color_Update_Us :=
-           Unsigned_32 (Float'Truncation (Float'Min (Float (Inp.Now_Us) + Color_Interval_Us, 4.29e9)));
+         S.Color_Update_Us := Unsigned_32 (Float'Truncation (Float'Min (Float (Now_Us) + Color_Interval_Us, 4.29e9)));
+         S.Stage := Conversion;
       end if;
-   end Apply_Simple;
+   end Paint_Simple;
 
-   ----------
-   -- Init --
-   ----------
+   ----------------------
+   -- Start and switch --
+   ----------------------
 
-   procedure Init (S : out Strip; C : Settings; L : Layout) is
+   procedure Init (S : out Strip) is
    begin
-      S := (others => <>);
-      S.Enabled := True;
-      Set_All (S, L, Black);
-      Strip_Update (S, L, 100);
-      pragma Unreferenced (C);
+      S := (Enabled => True, Stage => Conversion, others => <>);
    end Init;
 
-   ------------
-   -- Update --
-   ------------
-
-   procedure Update (S : in out Strip; C : Settings; L : Layout; Inp : Inputs; Updated : out Boolean) is
-      Advance : Boolean;
+   procedure Switch (S : in out Strip; Led_Low : Boolean) is
    begin
-      Updated := False;
-      if S.Enabled and then Inp.Led_Low then
-         S.Enabled := False;
-         Set_All (S, L, Black);
-         Strip_Update (S, L, C.Brightness);
-         Updated := True;
-      elsif not Inp.Led_Low then
-         S.Enabled := True;
+      if S.Enabled and then Led_Low then
+         S.Buffer := (others => Black);
+         S.Converted := 0;
+         S.Stage := Conversion;
       end if;
-      if S.Enabled then
-         if C.Prof = Status then
-            Apply_Status (S, C, L, Inp, Advance);
-         else
-            Apply_Simple (S, C, L, Inp, Advance);
-         end if;
-         if Advance then
-            Strip_Update (S, L, C.Brightness);
-            Updated := True;
-         end if;
-      end if;
-   end Update;
+      S.Enabled := not Led_Low;
+   end Switch;
 
    -------------
    -- Parsing --
