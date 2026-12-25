@@ -231,6 +231,7 @@ package body Adaflight.STM32.Control is
       Next.Zero_Throttle_Iterm_Reset := Iterm_Reset;
       Next.Motor_Mix_Range := Mix.Mix_Range;
       Next.RC_Throttle := Mix.RC_Throttle;
+      Next.Recording := Adaflight.STM32.Debug_Values.Recording;
       Adaflight.PID_Controller.Update
         (Ctl, Adaflight.STM32.Pilot.Loop_Runtime.all, Adaflight.STM32.Pilot.Profile.all, Next);
       if Ctl.Crash_Disarm_Requested then

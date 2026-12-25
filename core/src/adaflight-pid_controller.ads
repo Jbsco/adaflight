@@ -121,6 +121,8 @@ package Adaflight.PID_Controller with SPARK_Mode, Pure is
       Launch_Handover           : Unit_Interval := 0.0;
       --  The chirp mode, which runs the chirp excitation on its axis.
       Chirp_Mode                : Boolean := False;
+      --  Whether a debug recorder reads this loop's debug values.
+      Recording                 : Boolean := False;
    end record;
 
    --  A wing's airspeed model reads the motors' RMS output over their range,
@@ -138,7 +140,7 @@ package Adaflight.PID_Controller with SPARK_Mode, Pure is
 
    type Axis_Attenuations is array (Axis) of Unit_Interval;
 
-   --  What the debug values read of the last loop and throttle update: the
+   --  What the debug values read of the last recorded loop and throttle update: the
    --  wing's attitude, throttle and TPA argument when its speed model ran,
    --  the throttle derivative raw and smoothed, the I term accelerator before
    --  yaw clears it, which level axes ran with
