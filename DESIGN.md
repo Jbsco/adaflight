@@ -20002,3 +20002,65 @@ Each of these layers now paints only LEDs that have its function. This replaces 
 LED strip vectors were recorded from the reference with this change and those of D1060. Sequence 16 is new. Its
 satellite bar has more LEDs than satellites in most steps, with battery bar LEDs between them. OMNIBUSF4's image grows
 from 763,676 to 763,796 bytes. No board with LEDs has run this.
+
+## D1066. LED strip task in short steps (2026-12-25)
+
+An LED strip update ran in one call of its task (D70). That call read every stored strip setting and each input, painted
+all layers and converted every LED. Its driver then filled a whole transfer buffer. Every other task waited for that
+call.
+
+The task now takes an update in steps. One step paints an LED of the fixed layers, paints a timer layer or converts an
+LED for the driver. A run takes steps until 10 µs have passed. Further runs follow 100 µs apart until the update's
+colors are sent. The next look for a due layer comes one period after the update's start.
+
+Inputs are read once, when an update starts, and brightness when its conversion starts. All LEDs of an update therefore
+show the same moment. Settings are read in place from the stored LED strip and status mode groups, with a bound at each
+use. This replaces `LED_Strip_Settings_Of` (D187) and D511's read of all settings in each call. A color record
+(`Color.HSV`) now takes 32 bits. It took 64 before.
+
+Two cases change on the strip:
+
+- After a change of the layout every LED is converted again, as D70 describes. The board had asked for that only at its
+  start, so an LED taken out of the layout kept its last color. It now goes dark.
+- LED low turns a strip off at any step of an update, and every LED is then converted from the first one on. The
+  reference goes on from the LED that this update had reached. LEDs before that one stay lit there (F405).
+
+While it waits, the reference looks for a due layer 500 times a second. This task still looks 60 times a second, so a new
+color can appear up to 17 ms late.
+
+A layout of 16 LEDs was measured under Renode on OMNIBUSF4 with a driver that is always ready. Its LEDs show arm state
+and flight mode, with warning and indicator overlays. In instructions per run of the task:
+
+| Run | Before | After |
+| --- | --- | --- |
+| Longest | 14,221 | 1,111 |
+| No layer due | 2,925 | 154 |
+| Sum over 0.32 s | 93,623 | 54,951 |
+
+LED strip vectors run through the same steps. The vector checker also cuts updates off at varied steps in each profile,
+by LED low or by a layout without its last LED, and finds no LED still lit that should be dark. A host image check
+darkens a strip with LED low, lights it again and takes an LED out of its layout. OMNIBUSF4's image shrinks from 763,796
+to 763,368 bytes.
+
+D1064's image and one with D1065 and this change ran alternately on a Mini Magnum 2 (OMNIBUSF4), three rounds each, with
+an 8 kHz PID loop, no receiver and that layout of 16 LEDs. No LEDs were connected.
+
+| Measured | Before | After |
+| --- | --- | --- |
+| LED strip task per run | 82.8 to 83.7 µs | 9.4 µs |
+| Its longest run | 143 to 145 µs | 28 µs |
+| Updates per second | 29 to 31 | 59 to 60 |
+| Its late runs | 82 to 83 % | 0.8 % |
+| Late display runs | 6.4 to 6.6 % | 9.1 to 9.3 % |
+| Late runs of all tasks except gyro loop | 1.38 to 1.40 % | 0.93 to 0.94 % |
+
+A run is late when it ends after its estimated time plus the scheduler's guard time. The `LOAD` flag blocks arming while
+that last share, taken over one second, is above `cpu_late_limit_permille`, by default 1 % (D202). It was set in all
+three rounds before this change and in none after it. An earlier run had no LED configured, and one of its three rounds
+after this change showed that flag.
+
+Display runs end late more often than before. An image with 10 µs between strip runs had 8.9 to 9.0 % late display
+runs, so this period does not cause it. We infer a shorter guard time as its cause. The scheduler lengthens that time
+after each late run of any task, and late strip runs are now rare.
+
+No board with LEDs has run this.
