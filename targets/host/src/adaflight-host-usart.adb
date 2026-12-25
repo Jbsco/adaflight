@@ -46,11 +46,14 @@ package body Adaflight.STM32.USART is
       procedure Take (Into : out Byte_Array; Times : out Time_Array; Count : out Natural) is
       begin
          Count := Natural'Min (Into'Length, Fill);
-         Into := (others => 0);
-         Times := (others => 0);
          for K in 0 .. Count - 1 loop
             Into (Into'First + K) := Bytes ((Head + K) mod Ring_Size);
             Times (Times'First + K) := Stamps ((Head + K) mod Ring_Size);
+         end loop;
+         --  A caller that reads past the count gets wrong bytes.
+         for K in Count .. Into'Length - 1 loop
+            Into (Into'First + K) := 16#A5#;
+            Times (Times'First + K) := 16#A5A5_A5A5#;
          end loop;
          Head := (Head + Count) mod Ring_Size;
          Fill := Fill - Count;

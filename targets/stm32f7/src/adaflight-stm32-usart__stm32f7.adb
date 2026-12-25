@@ -89,8 +89,11 @@ package body Adaflight.STM32.USART is
    type Ring is record
       Bytes : Byte_Array (Ring_Index) := (others => 0);
       Head  : Ring_Index := 0;
-      Fill  : Natural range 0 .. Ring_Size := 0;
    end record;
+   --  The bytes in each port's ring. The protected object alone changes a
+   --  count. Take reads it first and ends on zero.
+   type Counts is array (Hardware) of Natural range 0 .. Ring_Size with Atomic_Components;
+   Waiting : Counts := (others => 0);
    --  Each port the board has takes a ring, numbered in port order; a port it lacks takes none.
    Slots : constant := Boolean'Pos (Adaflight.Board.Has_UART1) + Boolean'Pos (Adaflight.Board.Has_UART2)
      + Boolean'Pos (Adaflight.Board.Has_UART3) + Boolean'Pos (Adaflight.Board.Has_UART4)
@@ -157,14 +160,15 @@ package body Adaflight.STM32.USART is
                end if;
                declare
                   Value : constant Unsigned_32 := Regs.RDR and 16#FF#;
+                  Fill  : constant Natural := Waiting (N);
                begin
-                  if Q.Fill < Ring_Size then
-                     Slot := (Q.Head + Q.Fill) mod Ring_Size;
+                  if Fill < Ring_Size then
+                     Slot := (Q.Head + Fill) mod Ring_Size;
                      Q.Bytes (Slot) := Byte (Value);
                      if Timed then
                         Stamps (Slot) := Now;
                      end if;
-                     Q.Fill := Q.Fill + 1;
+                     Waiting (N) := Fill + 1;
                   end if;
                end;
             end loop;
@@ -267,26 +271,24 @@ package body Adaflight.STM32.USART is
       procedure Take (N : Hardware; Into : out Byte_Array; Times : out Time_Array; Count : out Natural) is
          S     : constant Natural := Slot_Of (N);
          Timed : constant Boolean := Timed_On and then N = Timed_Port;
-         Now   : constant Interfaces.Unsigned_32 := (if Timed then 0 else Time.Micros);
+         Now   : constant Interfaces.Unsigned_32 := (if Timed or else Times'Length = 0 then 0 else Time.Micros);
       begin
+         Count := 0;
          if S = 0 then
-            Count := 0;
-            Into := (others => 0);
-            Times := (others => 0);
             return;
          end if;
          declare
             Q : Ring renames Queues (S);
          begin
-            Count := Natural'Min (Into'Length, Q.Fill);
-            Into := (others => 0);
-            Times := (others => 0);
+            Count := Natural'Min (Into'Length, Waiting (N));
             for K in 0 .. Count - 1 loop
                Into (Into'First + K) := Q.Bytes ((Q.Head + K) mod Ring_Size);
-               Times (Times'First + K) := (if Timed then Stamps ((Q.Head + K) mod Ring_Size) else Now);
+               if Times'Length > 0 then
+                  Times (Times'First + K) := (if Timed then Stamps ((Q.Head + K) mod Ring_Size) else Now);
+               end if;
             end loop;
             Q.Head := (Q.Head + Count) mod Ring_Size;
-            Q.Fill := Q.Fill - Count;
+            Waiting (N) := Waiting (N) - Count;
          end;
       end Take;
    end Receivers;
@@ -442,12 +444,14 @@ package body Adaflight.STM32.USART is
      (if N in Software then Soft_Serial.Transmit_Empty (Soft_Port (N)) else Receivers.Empty (N));
 
    procedure Take (N : Number; Into : out Byte_Array; Count : out Natural) is
-      Times : Time_Array (0 .. Into'Length - 1);
+      Untimed : Time_Array (1 .. 0);
    begin
       if N in Software then
          Soft_Serial.Take (Soft_Port (N), Into, Count);
+      elsif Waiting (N) = 0 then
+         Count := 0;
       else
-         Receivers.Take (N, Into, Times, Count);
+         Receivers.Take (N, Into, Untimed, Count);
       end if;
    end Take;
 
@@ -457,6 +461,8 @@ package body Adaflight.STM32.USART is
       if N in Software then
          Soft_Serial.Take (Soft_Port (N), Into, Count);
          Times := (others => Time.Micros);
+      elsif Waiting (N) = 0 then
+         Count := 0;
       else
          Receivers.Take (N, Into, Times, Count);
       end if;
