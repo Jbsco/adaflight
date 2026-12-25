@@ -127,7 +127,8 @@ package body Adaflight.DShot_Bitbang with SPARK_Mode is
    procedure Configure
      (S : out Setup; T : Adaflight.Timer_Allocation.Table; Busy : Stream_Flags; Taken : Pin_Flags;
       Count : Adaflight.DShot.Motor_Total; Tags : Tag_List; Order : Order_List; Choice : Unsigned_8;
-      Telemetry : Boolean; Inversion : Boolean; Protocol : Unsigned_8; Clock : Unsigned_32; Has_TIM8 : Boolean)
+      Telemetry : Boolean; Inversion : Boolean; Protocol : Unsigned_8; Clock : Unsigned_32; Has_TIM8 : Boolean;
+      Needs_Channel : Boolean)
    is
       Owned       : Pin_Flags := (others => False);
       Tag         : Unsigned_8;
@@ -147,11 +148,11 @@ package body Adaflight.DShot_Bitbang with SPARK_Mode is
       for M in 0 .. Count - 1 loop
          Tag := Tags (Order (M));
          K := Adaflight.Timer_Allocation.Configured_Channel (T, Tag);
-         if K = 0 then
+         if Tag = 0 or else (K = 0 and then Needs_Channel) then
             S.Status := Motor_Pin_Conflict;
             return;
          end if;
-         Flags := (if Adaflight.Timer_Tables.Channel (K).N then 2 else 0);
+         Flags := (if K > 0 and then Adaflight.Timer_Tables.Channel (K).N then 2 else 0);
          if Inversion then
             Flags := Flags xor 1;
          end if;

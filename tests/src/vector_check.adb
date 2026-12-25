@@ -43342,9 +43342,10 @@ procedure Vector_Check is
    --  The bit-banged DShot setup: the timer map, its owners, the streams and
    --  pins already taken and the motor settings, then the start's result,
    --  the status, the groups and pacers, the motors, the streams' owners, the
-   --  pacer channels' owners, the periods and the driver choice, on an MCU
-   --  with or without timer 8.
-   procedure Check_BB_Setup_Line (Has_TIM8 : Boolean) is
+   --  pacer channels' owners, the periods and the driver choice. Has_TIM8 says
+   --  whether the MCU has timer 8, and Needs_Channel whether a motor pin needs
+   --  a timer channel.
+   procedure Check_BB_Setup_Line (Has_TIM8 : Boolean; Needs_Channel : Boolean) is
       use type Interfaces.Unsigned_8;
       package B renames Adaflight.DShot_Bitbang;
       package TA renames Adaflight.Timer_Allocation;
@@ -43437,7 +43438,8 @@ procedure Vector_Check is
          Order (M) := Adaflight.DShot.Motor_Index (Values (1));
       end loop;
       B.Configure (S, T, Busy, Taken, Count, Tags, Order, Interfaces.Unsigned_8 (Int (72)), Int (73) /= 0,
-                   Int (75) /= 0, Interfaces.Unsigned_8 (Int (74)), Interfaces.Unsigned_32 (Int (76)), Has_TIM8);
+                   Int (75) /= 0, Interfaces.Unsigned_8 (Int (74)), Interfaces.Unsigned_32 (Int (76)), Has_TIM8,
+                   Needs_Channel);
       Record_Int ("bbsetup.init", Int (78), Boolean'Pos (S.Init_OK));
       Record_Int ("bbsetup.status", Int (80), B.Status_Kind'Pos (S.Status));
       Record_Int ("bbsetup.ports", Int (81), Integer_64 (S.Used_Ports));
@@ -46082,9 +46084,9 @@ procedure Vector_Check is
                elsif Kind = "bbread" then
                   Check_BB_Read_Line;
                elsif Kind = "bbsetup" then
-                  Check_BB_Setup_Line (Has_TIM8 => True);
+                  Check_BB_Setup_Line (Has_TIM8 => True, Needs_Channel => True);
                elsif Kind = "bbsetup-stm32f411" then
-                  Check_BB_Setup_Line (Has_TIM8 => False);
+                  Check_BB_Setup_Line (Has_TIM8 => False, Needs_Channel => True);
                else
                   Check_PID_Line;
                end if;

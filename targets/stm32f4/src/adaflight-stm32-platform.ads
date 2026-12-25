@@ -12,7 +12,9 @@ package Adaflight.STM32.Platform is
    APB2_Timer_Hz : constant := 2 * APB2_Hz;
    DMA_Section   : constant String := ".bss";
    --  Bit-banged DShot: whether the automatic choice takes it only with
-   --  telemetry, and its pins' output speed setting.
+   --  telemetry, whether a motor pin needs a timer channel, and its pins'
+   --  output speed setting.
    Bitbang_Needs_Telemetry : constant Boolean := True;
+   Bitbang_Needs_Channel   : constant Boolean := True;
    Bitbang_Pin_Speed       : constant := 2;
 end Adaflight.STM32.Platform;
