@@ -19836,3 +19836,76 @@ Two OMNIBUSF4 images, one without this change and one with it, ran under Renode 
 divider of 2. Per gyro loop, `Consider_Unchecked` takes 3,995 instructions for 8.845 scans (before: 4,574 for 6.948
 scans). For a scan of 21 queued tasks that is 452 on average, 658 before. The image grows by 144 bytes, from 764,396 to
 764,540.
+
+## D1056. UART overrun with no byte to read (2026-12-25)
+
+An STM32F4 UART raises its receive interrupt for a byte to read and for an overrun. A status read and then a data read
+clear both flags. The handler read data only while a byte waited. When a second byte arrives between those two reads,
+its overrun flag is set after the status read, and the data read takes the first byte. The flag then stays with no
+byte to read. The handler returned without a data read, its interrupt came again at once, and no task ran until that
+port's next byte.
+
+In a trace under Renode no gyro loop ran for 5 ms after one such overrun, until the next receiver frame. No board run
+has shown it.
+
+The handler now reads data for either flag, and keeps a byte only when there is one. AT32F435 boards use the same code.
+STM32F7 and H7 UARTs clear an overrun through a separate register, which their handler already wrote.
+
+The flight loop benchmark (D962) now runs with a serial receiver. `tools/bench/CRSFReceiver.cs` is a model of UART1
+with a CRSF receiver on its line, which sends a channel frame every 2 ms at 420,000 baud. OMNIBUSF4's configuration has
+no receiver port, so its default image opens no UART. The benchmark image names UART1 with `BOARD_DEFINES`, which only
+the host image took before and every board image takes now.
+
+The benchmark fails when a receiver byte is lost during its measurement, and when the receiver task does not take its
+three steps for each frame. After that the model sends two bytes, with the second one between a status read and its data
+read. The run fails unless the gyro task then keeps its rate for 5 ms. Before this change no gyro task ran in that time,
+and all 40 run now.
+
+Each gyro sample costs 4,763 instructions on that image (4,758 before), 849 of them in interrupts (843 before). The
+default image without a receiver costs 4,058, with 197 in interrupts. The budget rises from 4,380 to 4,900.
+
+## D1057. Direct vector entry for UART interrupts (2026-12-25)
+
+A UART's interrupt went through GNAT's run-time library, as a gyro's did before D1011. In a trace of a CRSF receiver
+under Renode, one such interrupt took 384 instructions on average. It takes 58 now. Per received byte, over 24 receiver
+frames, that is 431.8 instructions in 1.123 interrupts before and 64.7 in 1.117 after.
+
+Each UART's word in the vector table names an entry in the image itself, `adaflight_uart1_trap` to
+`adaflight_uart6_trap`, which `tools/runtimegen.py` writes there. The handler behind them reads its status register
+once, moves one received byte into that port's ring and sends one queued byte. A byte that arrives meanwhile raises the
+interrupt again.
+
+The rings are no longer inside the protected object. Tasks still take and queue bytes through it at the UART interrupts'
+priority, which masks them, so a take and a handler never change D1054's count of waiting bytes at the same time. That
+object's six handlers stay attached and never run: attaching one sets its vector's priority and enables it.
+
+A receiver port's bytes get their arrival times from `Counter_Micros`, a read of the cycle counter that never calls the
+run-time library. `Micros` calls it too once the clock is set. The slow path of each is a separate function, and the
+clock's anchor is one record. A read pushes one register onto the stack, compared to eight before. In a trial with the
+raw cycle count as arrival time, the receiver task ran 30 times over 250 frames and the benchmark failed.
+
+`tools/stackdepth.py` counts each entry as a handler of its own, and fails a build where one can reach a routine of the
+run-time library other than its last chance handler. `tools/bench/echo.py` runs bring-up images of STM32H7 and AT32F435
+under Renode, and fails unless UART1 sends its banner and returns each byte. Between them, those two images send and
+receive through both UART bodies, on UART1 only.
+
+A packed STM32F7 image places its rings in core coupled memory by object name (D627). `tools/featuregen.py` lists their
+new names, and now stops when no board source for that MCU declares a listed object with storage of its own. That check
+found five more stale names. One was for a 300-byte copy of the adjustment ranges, which moves there too. The other four
+were for objects that have shared one union in main RAM since D813. They are no longer listed, because that union stays
+in main RAM. HOBBYWING_XROTORF7CONV's image leaves 9,480 bytes of main RAM free (9,232 before D1056).
+
+A gyro sample on D1056's benchmark image costs 4,210 instructions, 296 of them in interrupts. It cost 4,763 before,
+with 849 in interrupts. The budget falls from 4,900 to 4,340.
+
+Sizes of `code.bin` in bytes, before D1056 and with this entry. MATEKH743's size is the sum of its image's two parts.
+
+| Image | Before | After |
+|---|---|---|
+| OMNIBUSF4 with a receiver on UART1 | 764,500 | 763,756 |
+| HOBBYWING_XROTORF7CONV | 489,801 | 489,298 |
+| GEPRCF411 | 465,292 | 464,924 |
+| MATEKH743 | 755,280 (127,652 + 627,628) | 754,792 (126,944 + 627,848) |
+| BETAFPVF435 | 754,256 | 753,768 |
+
+No board has run these entries.
