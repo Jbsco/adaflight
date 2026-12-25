@@ -194,9 +194,8 @@ package body Adaflight.LED_Strip with SPARK_Mode is
       end loop;
    end Set_All;
 
-   --  A color onto every LED whose configuration holds every bit of the
-   --  mask; a function mask also matches the functions whose numbers hold
-   --  its bits (finding F88).
+   --  A color onto every LED whose configuration has every bit of an
+   --  overlay's mask.
    procedure Apply_Masked (S : in out Strip; C : Settings; L : Layout; Mask : Unsigned_32; Col : HSV) is
    begin
       for I in 0 .. L.Count - 1 loop
@@ -206,7 +205,16 @@ package body Adaflight.LED_Strip with SPARK_Mode is
       end loop;
    end Apply_Masked;
 
-   function Function_Mask (Fn : Unsigned_32) return Unsigned_32 is (Interfaces.Shift_Left (Fn, Function_Offset));
+   --  A color onto every LED with this function.
+   procedure Apply_Function (S : in out Strip; C : Settings; L : Layout; Fn : Unsigned_32; Col : HSV) is
+   begin
+      for I in 0 .. L.Count - 1 loop
+         if Function_Of (C.Leds (I)) = Fn then
+            S.Buffer (I) := Col;
+         end if;
+      end loop;
+   end Apply_Function;
+
    function Overlay_Mask (Id : Natural) return Unsigned_32 is
      (Interfaces.Shift_Left (Interfaces.Shift_Left (1, Id), Overlay_Offset))
      with Pre => Id <= 9;
@@ -473,7 +481,7 @@ package body Adaflight.LED_Strip with SPARK_Mode is
          Add_Us (S.Timer (Tim_Battery), Delay_Us);
       end if;
       if not S.Battery_Flash then
-         Apply_Masked (S, C, L, Function_Mask (Fn_Battery), C.Colors (C.Specials (Background)));
+         Apply_Function (S, C, L, Fn_Battery, C.Colors (C.Specials (Background)));
       end if;
    end Battery_Layer;
 
@@ -494,7 +502,7 @@ package body Adaflight.LED_Strip with SPARK_Mode is
          Add_Us (S.Timer (Tim_Rssi), Delay_Us);
       end if;
       if not S.Rssi_Flash then
-         Apply_Masked (S, C, L, Function_Mask (Fn_Rssi), C.Colors (C.Specials (Background)));
+         Apply_Function (S, C, L, Fn_Rssi, C.Colors (C.Specials (Background)));
       end if;
    end Rssi_Layer;
 
@@ -521,7 +529,7 @@ package body Adaflight.LED_Strip with SPARK_Mode is
       else
          Col := C.Colors (C.Specials (if S.GPS_Pause = 0 then GPS_No_Lock else GPS_No_Sats));
       end if;
-      Apply_Masked (S, C, L, Function_Mask (Fn_GPS), Col);
+      Apply_Function (S, C, L, Fn_GPS, Col);
    end GPS_Layer;
 
    function Quadrant (L : Layout; Cfg : Unsigned_32) return Unsigned_32 is
