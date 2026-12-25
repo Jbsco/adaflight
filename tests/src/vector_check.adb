@@ -46288,6 +46288,7 @@ begin
    Run (Dir & "/arminfl.csv", "arming");
    Run (Dir & "/armjoy.csv", "arming");
    Run (Dir & "/armmag.csv", "arming");
+   Run (Dir & "/arm3d.csv", "arming");
    Run (Dir & "/compass.csv", "compass");
    Run (Dir & "/compread.csv", "compass");
    Run (Dir & "/position.csv", "position");
