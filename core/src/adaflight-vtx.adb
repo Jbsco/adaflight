@@ -667,7 +667,9 @@ package body Adaflight.VTX with SPARK_Mode is
    --  count, so a step past either end stays there. The other one stays as it
    --  is.
    procedure Step_Band_Channel (V : in out State; S : in out Settings; T : VTX_Table.Table; Armed : Boolean;
-                                Band_Step, Channel_Step : Stick_Step) is
+                                Band_Step, Channel_Step : Stick_Step)
+     with Global => null
+   is
    begin
       if Armed then
          V.Locked := True;
