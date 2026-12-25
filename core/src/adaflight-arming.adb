@@ -78,11 +78,12 @@ package body Adaflight.Arming with SPARK_Mode is
       return 0;
    end First_Reason;
 
-   function Is_Calibrating (C : Settings; Sensed : Inputs) return Boolean is
-     ((C.Sensors.Gyro and then not Sensed.Gyro_Calibrated)
-      or else (C.Sensors.Acc and then not Sensed.Acc_Calibrated)
-      or else (C.Sensors.Baro and then not Sensed.Baro_Calibrated)
-      or else (C.Sensors.Mag and then not Sensed.Mag_Calibrated));
+   function Is_Calibrating (C : Settings; Ready : Readiness) return Boolean is
+     ((C.Sensors.Gyro and then not Ready.Gyro_Calibrated)
+      or else (C.Sensors.Acc and then not Ready.Acc_Calibrated)
+      or else (C.Sensors.Baro and then not Ready.Baro_Calibrated)
+      or else (C.Sensors.Mag and then not Ready.Mag_Calibrated))
+     with Pre => Ready.Sensed;
 
    --  The boxes with a condition present, from one pass over the conditions.
    function Present_Boxes (Conds : Modes.Conditions) return Modes.Mask
@@ -106,8 +107,8 @@ package body Adaflight.Arming with SPARK_Mode is
 
    --  An accelerometer without a calibration blocks arming when a mode or
    --  the launch control angle limit would read it.
-   function Acc_Needs_Calibration (C : Settings; Present : Modes.Mask; Sensed : Inputs) return Boolean is
-     (C.Sensors.Acc and then not Sensed.Acc_Has_Calibration
+   function Acc_Needs_Calibration (C : Settings; Present : Modes.Mask; Ready : Readiness) return Boolean is
+     (C.Sensors.Acc and then not Ready.Acc_Has_Calibration
       and then (Present (Modes.Angle)
                 or else Present (Modes.Horizon)
                 or else Present (Modes.Alt_Hold)
@@ -118,8 +119,9 @@ package body Adaflight.Arming with SPARK_Mode is
                 or else Present (Modes.Calib)
                 or else Present (Modes.Acro_Trainer)
                 or else (Present (Modes.Launch_Control) and then C.Launch_Control_Angle_Limit /= 0)
-                or else (C.OSD_Feature and then Sensed.OSD_Needs_Acc)
-                or else (C.GPS_Rescue_Built and then C.Failsafe_GPS_Rescue)));
+                or else (C.OSD_Feature and then Ready.OSD_Needs_Acc)
+                or else (C.GPS_Rescue_Built and then C.Failsafe_GPS_Rescue)))
+     with Pre => Ready.Sensed;
 
    --  GPS rescue is configured as the failsafe procedure or by its box.
    function Rescue_Configured (C : Settings; Rescue_Box : Boolean) return Boolean is
@@ -235,14 +237,15 @@ package body Adaflight.Arming with SPARK_Mode is
    end Set_Spin_Direction;
 
    procedure Update_Status (
-      S        : in out State;
-      C        : Settings;
-      M        : Modes.State;
-      Conds    : Modes.Conditions;
-      Sensed   : Inputs;
-      Channels : RC_Command.Channel_Values;
-      Now_Us   : Time_Us;
-      Out_Step : in out Outputs
+      S               : in out State;
+      C               : Settings;
+      M               : Modes.State;
+      Conds           : Modes.Conditions;
+      Ready           : Readiness;
+      Channels        : RC_Command.Channel_Values;
+      Now_Us          : Time_Us;
+      Out_Step        : in out Outputs;
+      Gyro_Cal_Starts : Boolean := False
    ) is
       Three_D_Switch : constant Boolean := Modes.Is_Active (M, Modes.Three_D);
       Arm_Switch_On  : constant Boolean := Modes.Is_Active (M, Modes.Arm);
@@ -265,19 +268,19 @@ package body Adaflight.Arming with SPARK_Mode is
       end if;
       Present := Present_Boxes (Conds);
       if S.Disabled (Boot_Grace) and then Now_Us / 1_000 >= Time_Us (C.Boot_Grace_Time) * 1_000
-        and then (not C.DShot or else Sensed.DShot_Streaming)
+        and then (not C.DShot or else Ready.DShot_Streaming)
       then
          S.Disabled (Boot_Grace) := False;
       end if;
       --  An arm switch left on while the link was down must not arm when
       --  the link returns.
       if not S.Sticks_Arm then
-         if not S.Had_Rx and then Sensed.Rx_Signal and then Arm_Switch_On then
+         if not S.Had_Rx and then Ready.Rx_Signal and then Arm_Switch_On then
             S.Disabled (Not_Disarmed) := True;
-         elsif Sensed.Rx_Signal and then not Arm_Switch_On then
+         elsif Ready.Rx_Signal and then not Arm_Switch_On then
             S.Disabled (Not_Disarmed) := False;
          end if;
-         S.Had_Rx := Sensed.Rx_Signal;
+         S.Had_Rx := Ready.Rx_Signal;
       end if;
       if S.Disabled (Crash_Flip_Block) and then S.Disarm_Requested then
          S.Disabled (Crash_Flip_Block) := False;
@@ -289,9 +292,9 @@ package body Adaflight.Arming with SPARK_Mode is
          S.Disabled (Autopilot_Switch) := Modes.Is_Active (M, Modes.Autopilot);
       end if;
       S.Disabled (Throttle) := Throttle_Status (C, Channels, Three_D_Switch) /= Throttle_Low;
-      S.Disabled (Angle) := not Sensed.Upright and then not Modes.Is_Active (M, Modes.Crash_Flip);
-      S.Disabled (CPU_Load) := Sensed.Late_Permille > Interfaces.Unsigned_32 (C.CPU_Late_Limit);
-      S.Disabled (Calibrating) := Is_Calibrating (C, Sensed);
+      S.Disabled (Angle) := not Ready.Upright and then not Modes.Is_Active (M, Modes.Crash_Flip);
+      S.Disabled (CPU_Load) := Ready.Late_Permille > Interfaces.Unsigned_32 (C.CPU_Late_Limit);
+      S.Disabled (Calibrating) := (Gyro_Cal_Starts and then C.Sensors.Gyro) or else Is_Calibrating (C, Ready);
       if Present (Modes.Prearm) then
          S.Disabled (No_Prearm) :=
            not (Modes.Is_Active (M, Modes.Prearm) and then (not S.Armed_With_Prearm or else C.Prearm_Allow_Rearm));
@@ -301,17 +304,17 @@ package body Adaflight.Arming with SPARK_Mode is
       --  flipping, and is disabled while the rescue switch is on.
       if Rescue_Configured (C, Present (Modes.GPS_Rescue)) then
          S.Disabled (No_GPS_Fix) :=
-           not (C.Rescue_Arming_Without_Fix or else (Sensed.GPS_Fix and then Sensed.GPS_Sats >= C.Rescue_Min_Sats)
+           not (C.Rescue_Arming_Without_Fix or else (Ready.GPS_Fix and then Ready.GPS_Sats >= C.Rescue_Min_Sats)
                 or else S.Was_Ever_Armed or else Modes.Is_Active (M, Modes.Crash_Flip));
          S.Disabled (Rescue_Switch) := Modes.Is_Active (M, Modes.GPS_Rescue);
       end if;
-      S.Disabled (DShot_Telemetry) := Sensed.DShot_Telemetry and then not Sensed.DShot_Telemetry_Active;
-      S.Disabled (DShot_Bitbang) := Sensed.Bitbang_Active and then not Sensed.Bitbang_OK;
+      S.Disabled (DShot_Telemetry) := Ready.DShot_Telemetry and then not Ready.DShot_Telemetry_Active;
+      S.Disabled (DShot_Bitbang) := Ready.Bitbang_Active and then not Ready.Bitbang_OK;
       if Modes.Is_Active (M, Modes.Paralyze) then
          S.Disabled (Paralyzed) := True;
       end if;
-      S.Disabled (Acc_Uncalibrated) := Acc_Needs_Calibration (C, Present, Sensed);
-      if not Sensed.Motor_Protocol_Enabled then
+      S.Disabled (Acc_Uncalibrated) := Acc_Needs_Calibration (C, Present, Ready);
+      if not Ready.Motor_Protocol_Enabled then
          S.Disabled (Motor_Protocol) := True;
       end if;
       if not S.Sticks_Arm then
@@ -409,20 +412,21 @@ package body Adaflight.Arming with SPARK_Mode is
    Runaway_Gyro_Limit_Yaw     : constant := 50;
    Runaway_High_Throttle      : constant := 75;
 
-   function Sticks_Active (Sensed : Inputs; Limit : Float) return Boolean is
-     (for some A in Axes.Axis => Sensed.Deflection_Abs (A) * 100.0 >= Limit);
+   function Sticks_Active (Deflection_Abs : Axis_Deflections; Limit : Float) return Boolean is
+     (for some A in Axes.Axis => Deflection_Abs (A) * 100.0 >= Limit);
 
    procedure Try_Arm (
-      S        : in out State;
-      C        : Settings;
-      M        : Modes.State;
-      Conds    : Modes.Conditions;
-      Sensed   : Inputs;
-      Channels : RC_Command.Channel_Values;
-      Now_Us   : Time_Us;
-      Out_Step : in out Outputs
+      S                          : in out State;
+      C                          : Settings;
+      M                          : Modes.State;
+      Conds                      : Modes.Conditions;
+      First_Arm_Gyro_Cal_Running : Boolean;
+      Ready                      : Readiness;
+      Channels                   : RC_Command.Channel_Values;
+      Now_Us                     : Time_Us;
+      Out_Step                   : in out Outputs
    ) is
-      Seen : Inputs := Sensed;
+      Cal_Starts : Boolean := False;
    begin
       --  The first arming calibration starts once; the status check sees it
       --  running.
@@ -430,25 +434,24 @@ package body Adaflight.Arming with SPARK_Mode is
          Bump (Out_Step.First_Arm_Gyro_Cal);
          if not S.First_Arm_Cal_Started then
             S.First_Arm_Cal_Started := True;
-            Seen.Gyro_Calibrated := False;
-            Seen.First_Arm_Gyro_Cal_Running := True;
+            Cal_Starts := True;
          end if;
       end if;
-      Update_Status (S, C, M, Conds, Seen, Channels, Now_Us, Out_Step);
+      Update_Status (S, C, M, Conds, Ready, Channels, Now_Us, Out_Step, Gyro_Cal_Starts => Cal_Starts);
       if not Arming_Disabled (S) then
          if S.Armed then
             return;
          end if;
          --  A DShot beacon command in the last 1.2 s holds the arming back,
          --  and the attempt is kept for the next pass.
-         if Now_Us - Seen.Last_Beacon_Us < Beacon_Guard_Delay_Us then
+         if Now_Us - Ready.Last_Beacon_Us < Beacon_Guard_Delay_Us then
             if S.Trying = Not_Trying then
                S.Trying := (if Can_Use_Launch_Control (S, C, M) then Trying_Launch_Control else Trying_Normal);
             end if;
             return;
          end if;
          if C.DShot then
-            if not C.ESC_Sensor and then Seen.DShot_Telemetry then
+            if not C.ESC_Sensor and then Ready.DShot_Telemetry then
                Bump (Out_Step.Telemetry_Cleans);
                if C.DShot_EDT then
                   Log (Out_Step.DShot_Commands, Extended_Telemetry_Enable);
@@ -469,7 +472,7 @@ package body Adaflight.Arming with SPARK_Mode is
          if C.Launch_Wing then
             Wing_Launch.Arm
               (S.Wing, Switch_On => Modes.Is_Active (M, Modes.Launch), Fixed_Wing => C.Fixed_Wing,
-               Acc_Present => C.Sensors.Acc, Inp => Sensed.Launch_Sensed);
+               Acc_Present => C.Sensors.Acc, Inp => Ready.Launch_Sensed);
             Bump (Out_Step.TPA_Speed_Resets);
          end if;
          S.Armed := True;
@@ -489,7 +492,7 @@ package body Adaflight.Arming with SPARK_Mode is
             Out_Step.GPS_Heading_Blocked := True;
             Request
               (Out_Step.Beeper,
-               (if Seen.GPS_Fix and then Seen.GPS_Sats >= C.Rescue_Min_Sats then GPS_Fix_Arm_Tone
+               (if Ready.GPS_Fix and then Ready.GPS_Sats >= C.Rescue_Min_Sats then GPS_Fix_Arm_Tone
                 else GPS_No_Fix_Arm_Tone));
          else
             Request (Out_Step.Beeper, Arm_Tone);
@@ -497,7 +500,7 @@ package body Adaflight.Arming with SPARK_Mode is
          Bump (Out_Step.Stats_Arms);
       else
          S.Trying := Not_Trying;
-         if not Seen.First_Arm_Gyro_Cal_Running then
+         if not (First_Arm_Gyro_Cal_Running or else Cal_Starts) then
             declare
                Reason : constant Reason_Index := First_Reason (S.Disabled);
             begin
@@ -519,8 +522,8 @@ package body Adaflight.Arming with SPARK_Mode is
    --  sum under its limit for the delay, halved at high throttle, summed over
    --  the stable spells.
    procedure Deactivate_Runaway_Check
-     (S : in out State; C : Settings; M : Modes.State; Sensed : Inputs; Percent : Natural;
-      Throttle_Active : Boolean; Now_Us : Time_Us)
+     (S : in out State; C : Settings; M : Modes.State; PID_Sums : Axis_Sums; Deflection_Abs : Axis_Deflections;
+      Percent : Natural; Throttle_Active : Boolean; Now_Us : Time_Us)
      with Pre  => Percent <= 100,
           Post => S.Armed = S.Armed'Old and then S.Launch = S.Launch'Old and then S.Disabled = S.Disabled'Old
    is
@@ -531,10 +534,10 @@ package body Adaflight.Arming with SPARK_Mode is
             Low : constant Natural := C.Runaway_Deactivate_Throttle;
             Mid : constant Natural := Integer'Min (Low * 2, Runaway_High_Throttle);
          begin
-            if ((Percent >= Low and then Sticks_Active (Sensed, Runaway_Stick_Percent)) or else Percent >= Mid)
-              and then abs Sensed.PID_Sums (Axes.Pitch) < Runaway_Sum_Limit
-              and then abs Sensed.PID_Sums (Axes.Roll) < Runaway_Sum_Limit
-              and then abs Sensed.PID_Sums (Axes.Yaw) < Runaway_Sum_Limit
+            if ((Percent >= Low and then Sticks_Active (Deflection_Abs, Runaway_Stick_Percent)) or else Percent >= Mid)
+              and then abs PID_Sums (Axes.Pitch) < Runaway_Sum_Limit
+              and then abs PID_Sums (Axes.Roll) < Runaway_Sum_Limit
+              and then abs PID_Sums (Axes.Yaw) < Runaway_Sum_Limit
             then
                In_Stable_Flight := True;
                if S.Runaway_Deactivate_Us = 0 then
@@ -567,13 +570,15 @@ package body Adaflight.Arming with SPARK_Mode is
    end Deactivate_Runaway_Check;
 
    procedure Process_Rx (
-      S        : in out State;
-      C        : Settings;
-      M        : Modes.State;
-      Sensed   : Inputs;
-      Channels : RC_Command.Channel_Values;
-      Now_Us   : Time_Us;
-      Out_Step : in out Outputs
+      S                   : in out State;
+      C                   : Settings;
+      M                   : Modes.State;
+      Failsafe_Monitoring : Boolean;
+      PID_Sums            : Axis_Sums;
+      Deflection_Abs      : Axis_Deflections;
+      Channels            : RC_Command.Channel_Values;
+      Now_Us              : Time_Us;
+      Out_Step            : in out Outputs
    ) is
       Three_D_Switch  : constant Boolean := Modes.Is_Active (M, Modes.Three_D);
       Throttle_Active : constant Boolean := Throttle_Status (C, Channels, Three_D_Switch) /= Throttle_Low;
@@ -583,7 +588,7 @@ package body Adaflight.Arming with SPARK_Mode is
       if C.Three_D and then not Modes.Is_Active (M, Modes.Arm) then
          Disarm (S, C, M, Switch, Now_Us, Out_Step);
       end if;
-      if Now_Us > Failsafe_Power_On_Delay_Us and then not Sensed.Failsafe_Monitoring then
+      if Now_Us > Failsafe_Power_On_Delay_Us and then not Failsafe_Monitoring then
          Out_Step.Start_Failsafe_Monitoring := True;
       end if;
       if S.Armed then
@@ -607,7 +612,7 @@ package body Adaflight.Arming with SPARK_Mode is
       if S.Armed and then C.Runaway_Prevention and then not S.Runaway_Check_Disabled
         and then not S.Crash_Flip_Active and then not C.Fixed_Wing
       then
-         Deactivate_Runaway_Check (S, C, M, Sensed, Percent, Throttle_Active, Now_Us);
+         Deactivate_Runaway_Check (S, C, M, PID_Sums, Deflection_Abs, Percent, Throttle_Active, Now_Us);
          S.Runaway_Taps.Deactivating := S.Runaway_Deactivate_Us /= 0;
          S.Runaway_Taps.Deactivate_Ms :=
            (if S.Runaway_Deactivate_Us = 0 then S.Runaway_Accumulated_Us / 1_000
@@ -636,13 +641,14 @@ package body Adaflight.Arming with SPARK_Mode is
    ----------------------
 
    procedure Process_PID_Loop (
-      S        : in out State;
-      C        : Settings;
-      M        : Modes.State;
-      Sensed   : Inputs;
-      Channels : RC_Command.Channel_Values;
-      Now_Us   : Time_Us;
-      Out_Step : in out Outputs
+      S            : in out State;
+      C            : Settings;
+      M            : Modes.State;
+      PID_Sums     : Axis_Sums;
+      Gyro_Abs_Dps : Axis_Rates_Dps;
+      Channels     : RC_Command.Channel_Values;
+      Now_Us       : Time_Us;
+      Out_Step     : in out Outputs
    ) is
       Three_D_Switch  : constant Boolean := Modes.Is_Active (M, Modes.Three_D);
       Throttle_Active : constant Boolean := Throttle_Status (C, Channels, Three_D_Switch) /= Throttle_Low;
@@ -651,12 +657,12 @@ package body Adaflight.Arming with SPARK_Mode is
         and then not S.Crash_Flip_Active and then not S.Flight_Modes (GPS_Rescue_Mode)
         and then (not C.Motor_Stop or else M.Airmode_Enabled or else Throttle_Active)
       then
-         if (abs Sensed.PID_Sums (Axes.Pitch) >= Runaway_Sum_Threshold
-             or else abs Sensed.PID_Sums (Axes.Roll) >= Runaway_Sum_Threshold
-             or else abs Sensed.PID_Sums (Axes.Yaw) >= Runaway_Sum_Threshold)
-           and then (Sensed.Gyro_Abs_Dps (Axes.Pitch) > Runaway_Gyro_Limit_RP
-                     or else Sensed.Gyro_Abs_Dps (Axes.Roll) > Runaway_Gyro_Limit_RP
-                     or else Sensed.Gyro_Abs_Dps (Axes.Yaw) > Runaway_Gyro_Limit_Yaw)
+         if (abs PID_Sums (Axes.Pitch) >= Runaway_Sum_Threshold
+             or else abs PID_Sums (Axes.Roll) >= Runaway_Sum_Threshold
+             or else abs PID_Sums (Axes.Yaw) >= Runaway_Sum_Threshold)
+           and then (Gyro_Abs_Dps (Axes.Pitch) > Runaway_Gyro_Limit_RP
+                     or else Gyro_Abs_Dps (Axes.Roll) > Runaway_Gyro_Limit_RP
+                     or else Gyro_Abs_Dps (Axes.Yaw) > Runaway_Gyro_Limit_Yaw)
          then
             if S.Runaway_Trigger_Us = 0 then
                S.Runaway_Trigger_Us := Now_Us + Runaway_Activate_Delay_Us;
@@ -688,11 +694,13 @@ package body Adaflight.Arming with SPARK_Mode is
       M        : Modes.State;
       Conds    : Modes.Conditions;
       Sensed   : Inputs;
+      Ready    : Readiness;
       Channels : RC_Command.Channel_Values;
       Now_Us   : Time_Us;
       Delta_Us : Natural;
       Out_Step : in out Outputs
-   ) is
+   ) with Pre => S.Armed or else Ready.Sensed
+   is
       Min_Check : constant Float := Normalized (Float (C.Min_Check));
       Max_Check : constant Float := Normalized (Float (C.Max_Check));
       Held_Ms   : constant Natural := Delta_Us / 1_000;
@@ -721,7 +729,8 @@ package body Adaflight.Arming with SPARK_Mode is
       if not S.Sticks_Arm then
          if Modes.Is_Active (M, Modes.Arm) then
             S.Disarm_Ticks := 0;
-            Try_Arm (S, C, M, Conds, Sensed, Channels, Now_Us, Out_Step);
+            Try_Arm
+              (S, C, M, Conds, Sensed.First_Arm_Gyro_Cal_Running, Ready, Channels, Now_Us, Out_Step);
          else
             S.Trying := Not_Trying;
             S.Disarm_Requested := True;
@@ -757,7 +766,8 @@ package body Adaflight.Arming with SPARK_Mode is
          if S.Hold_Ms >= Arm_Delay_Ms and then not S.Do_Not_Repeat then
             S.Do_Not_Repeat := True;
             if not S.Armed then
-               Try_Arm (S, C, M, Conds, Sensed, Channels, Now_Us, Out_Step);
+               Try_Arm
+                 (S, C, M, Conds, Sensed.First_Arm_Gyro_Cal_Running, Ready, Channels, Now_Us, Out_Step);
                if Trying_To_Arm (S) or else (S.Disabled = Only_Calibrating and then C.Gyro_Cal_On_First_Arm) then
                   S.Do_Not_Repeat := False;
                end if;
@@ -1161,6 +1171,7 @@ package body Adaflight.Arming with SPARK_Mode is
       Conds    : Modes.Conditions;
       Aux      : Modes.Aux_Values;
       Sensed   : Inputs;
+      Ready    : Readiness;
       Channels : RC_Command.Channel_Values;
       Now_Us   : Time_Us;
       Delta_Us : Natural;
@@ -1203,7 +1214,7 @@ package body Adaflight.Arming with SPARK_Mode is
       end if;
 
       if not (Modes.Is_Active (M, Modes.Paralyze) and then not S.Armed) and then not Sensed.CMS_In_Menu then
-         Process_Sticks (S, C, M, Conds, Sensed, Channels, Now_Us, Delta_Us, Out_Step);
+         Process_Sticks (S, C, M, Conds, Sensed, Ready, Channels, Now_Us, Delta_Us, Out_Step);
       end if;
 
       if C.Inflight_Acc_Cal then
