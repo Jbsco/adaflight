@@ -10,6 +10,7 @@
 with Interfaces;
 with Adaflight.Arming;
 with Adaflight.Config_Groups;
+with Adaflight.LED_Strip;
 with Adaflight.Modes;
 with Adaflight.MSP_VTX_In;
 with Adaflight.MSP_VTX_Status_Out;
@@ -79,4 +80,7 @@ package Adaflight.STM32.VTX is
    procedure OSD_Readings
      (Present, Status_Known : out Boolean; Status : out Interfaces.Unsigned_8; Power_Known : out Boolean;
       Power_Index : out Interfaces.Unsigned_8);
+   --  Transmitter readings for the LED strip, with the stored settings'
+   --  frequency.
+   function Strip_Readings (C : Adaflight.Config_Groups.Configuration) return Adaflight.LED_Strip.Transmitter;
 end Adaflight.STM32.VTX;

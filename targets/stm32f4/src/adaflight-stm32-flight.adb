@@ -6354,8 +6354,8 @@ package body Adaflight.STM32.Flight is
    --  What the LED strip reads: the clock, the LED low and beeper switches,
    --  the arming, the failsafe, the crash flip, the beeper, the flight modes,
    --  the battery with its meter, the signal, the GPS with the rescue's
-   --  satellite minimum, the altitude, the roll and pitch commands, and the
-   --  receiver's aux and throttle channels.
+   --  satellite minimum, the altitude, the roll and pitch commands, the
+   --  receiver's aux and throttle channels, and the video transmitter.
    function LED_Inputs return Adaflight.LED_Strip.Inputs is
       use type Adaflight.Battery.Voltage_Source;
       Modes : constant Adaflight.Arming.Mode_Set := Adaflight.STM32.Pilot.Flight_Modes;
@@ -6396,6 +6396,7 @@ package body Adaflight.STM32.Flight is
       I.Pitch_Command := Float'Max (-2_000.0, Float'Min (2_000.0, Adaflight.STM32.Pilot.Command (1)));
       I.Aux := Float'Max (0.0, Float'Min (4_000.0, Adaflight.STM32.Radio.Channel (Aux)));
       I.Throttle := Float'Max (0.0, Float'Min (4_000.0, Adaflight.STM32.Radio.Channel (3)));
+      I.VTX := Adaflight.STM32.VTX.Strip_Readings (Config);
       return I;
    end LED_Inputs;
 

@@ -359,6 +359,26 @@ package body Adaflight.STM32.VTX is
       end if;
    end OSD_Readings;
 
+   function Strip_Readings (C : Adaflight.Config_Groups.Configuration) return Adaflight.LED_Strip.Transmitter is
+      Stored   : Adaflight.Config_Groups.Vtx_Settings_Config_Record renames C.Vtx_Settings_Config;
+      R        : Adaflight.LED_Strip.Transmitter;
+      Reported : Boolean;
+      pragma Unreferenced (Reported);
+   begin
+      if V.Device_Present then
+         R.Present := True;
+         Core.Common_Get_Band_Channel (V, T, R.Band, R.Channel, Reported);
+         Core.Common_Get_Frequency (V, T, R.Frequency, Reported);
+         Core.Common_Get_Power_Index (V, T, R.Power, R.Power_Known);
+         Core.Common_Get_Status (V, R.Pit, R.Pit_Known);
+         R.Selected :=
+           (if Stored.Band /= 0 and then Stored.Channel /= 0
+            then Adaflight.VTX_Table.Frequency_Of (T, Natural (Stored.Band), Natural (Stored.Channel))
+            else Stored.Freq);
+      end if;
+      return R;
+   end Strip_Readings;
+
    function Status return Adaflight.MSP_VTX_Status_Out.Snapshot is
      (VTX_Common => True,
       Kind       =>
