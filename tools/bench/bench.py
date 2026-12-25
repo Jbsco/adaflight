@@ -2,7 +2,7 @@
 """Runs an STM32F405 flight image under Renode with an MPU6000 model on SPI1 and a CRSF receiver model on UART1, and
 reports the flight loop's cost.
 
-usage: bench.py [--renode PATH] [--budget N] ELF
+usage: bench.py [--renode PATH] [--budget N] [--receiver-budget N] ELF
 
 The image starts on Renode's STM32F4 platform with SysTick at 168 MHz, the core coupled RAM mapped, Renode's DWT cycle
 counter, a USB core stub and SPI1's receive requests on DMA2 stream 0. That platform connects each port's pin 4 to
@@ -17,8 +17,9 @@ half an emulated second. The script then reports instructions per task run, thei
 task left out, flight loops per second, gyro samples that DMA read and the median of each of the PID loop's four stage
 times. Stage times run at 100 MIPS.
 
-With --budget the run fails when the sum per gyro sample exceeds it. A lost receiver byte fails it too, and so does a
-receiver task that does not take its three steps for each frame.
+With --budget the run fails when the sum per gyro sample exceeds it. --receiver-budget limits the receiver task's
+instructions per run, averaged over all its runs. A lost receiver byte fails the run too, and so does a receiver task
+that does not take its three steps for each frame.
 
 After that the receiver model raises an overrun that leaves its flag with no byte to read, and the run fails unless the
 gyro task keeps its rate.
@@ -184,6 +185,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--renode", default="renode")
     parser.add_argument("--budget", type=int)
+    parser.add_argument("--receiver-budget", type=int)
     parser.add_argument("elf")
     args = parser.parse_args()
     elf = os.path.abspath(args.elf)
@@ -224,13 +226,14 @@ def main():
     in_irqs, irq_runs = irqs[1][0] - irqs[0][0], irqs[1][1] - irqs[0][1]
     print("bench: interrupts  %6d instructions per run, %d runs" % (in_irqs // max(irq_runs, 1), irq_runs))
     receiver, steps = runs.pop("Rx", (0, 0))
+    per_step = receiver // max(steps, 1)
     per_sample = (sum(total for total, _ in runs.values()) + in_irqs) // gyro_runs
     print("bench: %d instructions per gyro sample, %d of them in interrupts, %d flight loops per second"
           % (per_sample, in_irqs // gyro_runs, gyro_runs / WINDOW_S))
     print("bench: %d gyro samples read by DMA over %d gyro task runs" % (frames, gyro_runs))
     print("bench: %d receiver bytes read on UART1, %d lost" % (taken, lost))
     print("bench: receiver task %d instructions per run, %d runs over %d frames"
-          % (receiver // max(steps, 1), steps, sent))
+          % (per_step, steps, sent))
     rows = [(signed(int(a, 16)), signed(int(a, 16) >> 16), signed(int(b, 16)), signed(int(b, 16) >> 16))
             for a, b in stages]
     for i, name in enumerate(STAGES):
@@ -246,6 +249,8 @@ def main():
         sys.exit("bench: an overrun on UART1 stops the gyro task")
     if args.budget is not None and per_sample > args.budget:
         sys.exit("bench: %d instructions per sample exceed the budget of %d" % (per_sample, args.budget))
+    if args.receiver_budget is not None and per_step > args.receiver_budget:
+        sys.exit("bench: %d instructions per receiver run exceed the budget of %d" % (per_step, args.receiver_budget))
 
 
 if __name__ == "__main__":
