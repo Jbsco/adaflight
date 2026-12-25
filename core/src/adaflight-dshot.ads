@@ -79,9 +79,10 @@ package Adaflight.DShot with SPARK_Mode, Pure is
    Min_Valid_Samples : constant := (21 - 2) * 3;
    Max_Valid_Samples : constant := (21 + 2) * 3;
    subtype Sample_Count is Natural range 0 .. Max_Samples;
-   subtype Sample_Index is Natural range 0 .. Max_Samples - 1;
    subtype Sample_Bit is Natural range 0 .. 15;
-   type Samples is array (Sample_Index range <>) of Unsigned_16;
+
+   --  A port's samples, two in a word with the earlier one in its low half.
+   type Samples is array (Natural range 0 .. Max_Samples / 2 - 1) of Unsigned_32;
 
    Margin_Check_Interval_Us : constant := 500_000;
    Start_Margin_Target      : constant := 5;
@@ -105,8 +106,7 @@ package Adaflight.DShot with SPARK_Mode, Pure is
    --  twelve bit value.
    procedure Decode_Samples (D : in out Edge_Decoder; Buffer : Samples; Count : Sample_Count; Bit : Sample_Bit;
                              Now : Time_Us; Result : out Unsigned_32)
-     with Pre  => Buffer'First = 0 and then Count <= Buffer'Length,
-          Post => Result = No_Edge or else Result = Invalid_Value or else Result <= 16#FFF#;
+     with Post => Result = No_Edge or else Result = Invalid_Value or else Result <= 16#FFF#;
 
    --  The reply as the timer DShot driver captures it: the times of the
    --  line's edges at sixteen counts per bit, the first edge falling. Each
