@@ -11253,7 +11253,20 @@ procedure Vector_Check is
    end Check_FrSky_OSD_Line;
 
    LS_Seq    : Integer_64 := -1;
-   LS_Set    : Adaflight.LED_Strip.Settings;
+   LS_No_Config : constant Adaflight.LED_Strip.Strip_Config :=
+     (Ledstrip_Beacon_Period_Ms | Ledstrip_Rainbow_Delta | Ledstrip_Rainbow_Freq => 0, others => 0);
+   LS_No_Status : constant Adaflight.LED_Strip.Status_Config :=
+     (Led_Configs          => (others => 0),
+      Colors               => (others => (0, 0, 0)),
+      Mode_Colors          => (others => (Color => (others => 0))),
+      Special_Colors       => (Color => (others => 0)),
+      Ledstrip_Aux_Channel => 0);
+   type LS_Colors is array (Adaflight.LED_Strip.Led_Index) of Adaflight.Color.RGB;
+   LS_Config : Adaflight.LED_Strip.Strip_Config := LS_No_Config;
+   LS_Status : Adaflight.LED_Strip.Status_Config := LS_No_Status;
+   LS_Output : LS_Colors := (others => (0, 0, 0));
+   LS_Full   : Boolean := True;
+   LS_Cut    : Natural := 0;
    LS_Layout : Adaflight.LED_Strip.Layout;
    LS_Strip  : Adaflight.LED_Strip.Strip;
    LS_VTX    : Adaflight.LED_Strip.Transmitter;
@@ -11277,14 +11290,134 @@ procedure Vector_Check is
       begin
          if Expected'Length = 3 * Max_Leds then
             for K in Led_Index loop
-               Record_Int (Name & ".r", Integer_64 (Expected (3 * K)), Integer_64 (LS_Strip.Output (K).R));
-               Record_Int (Name & ".g", Integer_64 (Expected (3 * K + 1)), Integer_64 (LS_Strip.Output (K).G));
-               Record_Int (Name & ".b", Integer_64 (Expected (3 * K + 2)), Integer_64 (LS_Strip.Output (K).B));
+               Record_Int (Name & ".r", Integer_64 (Expected (3 * K)), Integer_64 (LS_Output (K).R));
+               Record_Int (Name & ".g", Integer_64 (Expected (3 * K + 1)), Integer_64 (LS_Output (K).G));
+               Record_Int (Name & ".b", Integer_64 (Expected (3 * K + 2)), Integer_64 (LS_Output (K).B));
             end loop;
          else
             Record_Int (Name & ".rgblength", Integer_64 (Expected'Length), 3 * Max_Leds);
          end if;
       end Record_Output;
+
+      --  Steps of an update until it ends or Most of them are done, and how many
+      --  painted and how many converted an LED.
+      procedure Take_Steps
+        (T : in out Strip; C : Strip_Config; M : Status_Config; L : Layout; Inp : Inputs; Most : Natural;
+         Colors : in out LS_Colors; Painted, Converted : out Natural)
+      is
+         Led : Led_Index;
+         Col : RGB;
+      begin
+         Painted := 0;
+         Converted := 0;
+         while T.Stage /= Waiting and then Painted + Converted < Most loop
+            if T.Stage in Fixed_Layers | Timer_Layers then
+               Paint_Status (T, C, M, L, Inp);
+               Painted := Painted + 1;
+            elsif Has_Unconverted (T, L) then
+               Convert (T, C, L, Led, Col);
+               Colors (Led) := Col;
+               Converted := Converted + 1;
+            else
+               End_Update (T);
+            end if;
+         end loop;
+      end Take_Steps;
+
+      --  An update that was started, up to its end. In the status profile each
+      --  step paints one LED's fixed layers or one timer layer. The first update
+      --  of a layout converts every LED, later ones those in use.
+      procedure Finish_Update (Inp : Inputs; Updated : out Boolean) is
+         Painted, Converted : Natural;
+      begin
+         Updated := LS_Strip.Stage /= Waiting;
+         Take_Steps (LS_Strip, LS_Config, LS_Status, LS_Layout, Inp, Natural'Last, LS_Output, Painted, Converted);
+         if Painted > 0 then
+            Record_Int ("ledrule.painted", Integer_64 (Natural'Max (1, LS_Layout.Count) + 10), Integer_64 (Painted));
+         end if;
+         if Updated then
+            Record_Int ("ledrule.converted", Integer_64 (if LS_Full then Max_Leds else LS_Layout.Count),
+                        Integer_64 (Converted));
+            LS_Full := False;
+         end if;
+      end Finish_Update;
+
+      --  Cuts an update off after Most steps, on copies of the strip. The LED low
+      --  switch turns every LED black, once. A layout without the last LED drops
+      --  a painting update and turns that LED black with the next one. A new
+      --  brightness shows on all LEDs of a conversion or on none.
+      procedure Check_Cuts (Inp : Inputs; Now_Us : Interfaces.Unsigned_32; Most : Natural) is
+         use type Adaflight.Color.RGB;
+         T                  : Strip := LS_Strip;
+         Colors             : LS_Colors := LS_Output;
+         Whole              : LS_Colors := LS_Output;
+         Fewer              : Status_Config := LS_Status;
+         Dark               : Strip_Config := LS_Config;
+         L                  : Layout;
+         Painted, Converted : Natural;
+         Painting           : Boolean;
+
+         function Lit return Natural is
+            N : Natural := 0;
+         begin
+            for C of Colors loop
+               N := N + Boolean'Pos (C /= (0, 0, 0));
+            end loop;
+            return N;
+         end Lit;
+      begin
+         Take_Steps (T, LS_Config, LS_Status, LS_Layout, Inp, Natural'Last, Whole, Painted, Converted);
+
+         T := LS_Strip;
+         Dark.Ledstrip_Brightness := 0;
+         Take_Steps (T, LS_Config, LS_Status, LS_Layout, Inp, Most, Colors, Painted, Converted);
+         declare
+            Converting : constant Boolean := Converted > 0;
+         begin
+            Take_Steps (T, Dark, LS_Status, LS_Layout, Inp, Natural'Last, Colors, Painted, Converted);
+            Record_Int ("ledrule.brightness", 1, Boolean'Pos (if Converting then Colors = Whole else Lit = 0));
+         end;
+
+         T := LS_Strip;
+         Colors := LS_Output;
+         Take_Steps (T, LS_Config, LS_Status, LS_Layout, Inp, Most, Colors, Painted, Converted);
+         Switch (T, Led_Low => True);
+         Take_Steps (T, LS_Config, LS_Status, LS_Layout, Inp, Natural'Last, Colors, Painted, Converted);
+         Record_Int ("ledrule.low", 0, Integer_64 (Lit));
+         Switch (T, Led_Low => True);
+         Record_Int ("ledrule.lowonce", Stage_Id'Pos (Waiting), Stage_Id'Pos (T.Stage));
+
+         T := LS_Strip;
+         Colors := LS_Output;
+         Take_Steps (T, LS_Config, LS_Status, LS_Layout, Inp, Most, Colors, Painted, Converted);
+         Switch (T, Led_Low => True);
+         Take_Steps (T, LS_Config, LS_Status, LS_Layout, Inp, 1, Colors, Painted, Converted);
+         Evaluate (T, L, LS_Status);
+         Take_Steps (T, LS_Config, LS_Status, L, Inp, Natural'Last, Colors, Painted, Converted);
+         Record_Int ("ledrule.lowlayout", 0, Integer_64 (Lit));
+
+         if LS_Layout.Count > 0 then
+            T := LS_Strip;
+            Colors := LS_Output;
+            Take_Steps (T, LS_Config, LS_Status, LS_Layout, Inp, Most, Colors, Painted, Converted);
+            Painting := T.Stage in Fixed_Layers | Timer_Layers;
+            Fewer.Led_Configs (LS_Layout.Count - 1) := 0;
+            Evaluate (T, L, Fewer);
+            if Painting then
+               Record_Int ("ledrule.dropped", Stage_Id'Pos (Waiting), Stage_Id'Pos (T.Stage));
+            end if;
+            if T.Stage = Waiting then
+               if Profile_Of (LS_Config) = Status then
+                  Start_Status (T, L, Now_Us + 2_000_000);
+               else
+                  Paint_Simple (T, LS_Config, Fewer, L, Inp, Now_Us + 2_000_000);
+               end if;
+            end if;
+            Take_Steps (T, LS_Config, Fewer, L, Inp, Natural'Last, Colors, Painted, Converted);
+            Record_Int ("ledrule.refreshed", Max_Leds, Integer_64 (Converted));
+            Record_Int ("ledrule.removed", 0, Boolean'Pos (Colors (LS_Layout.Count - 1) /= (0, 0, 0)));
+         end if;
+      end Check_Cuts;
    begin
       if Name = "ledcfg" then
          declare
@@ -11293,9 +11426,10 @@ procedure Vector_Check is
          begin
             if Int (2) /= LS_Seq then
                LS_Seq := Int (2);
-               LS_Set := (others => <>);
+               LS_Config := LS_No_Config;
+               LS_Status := LS_No_Status;
                for I in Color_Index loop
-                  LS_Set.Colors (I) := (case I is
+                  LS_Status.Colors (I) := (case I is
                                           when 0 => (0, 0, 0), when 1 => (0, 255, 255), when 2 => (0, 0, 255),
                                           when 3 => (15, 0, 255), when 4 => (50, 0, 255), when 5 => (100, 0, 255),
                                           when 6 => (115, 0, 255), when 7 => (125, 0, 255), when 8 => (180, 0, 255),
@@ -11306,7 +11440,7 @@ procedure Vector_Check is
             Parse_Led (Text_Of (4), Cfg, OK);
             Record_Int (Name & ".ok", Int (5), (if OK then 1 else 0));
             Record_Int (Name & ".cfg", Int (6), Integer_64 (Cfg));
-            LS_Set.Leds (Led_Index (Int (3))) := Cfg;
+            LS_Status.Led_Configs (Led_Index (Int (3))) := Cfg;
          end;
       elsif Name = "ledcolor" then
          declare
@@ -11318,38 +11452,42 @@ procedure Vector_Check is
             Record_Int (Name & ".h", Int (6), Integer_64 (C.H));
             Record_Int (Name & ".s", Int (7), Integer_64 (C.S));
             Record_Int (Name & ".v", Int (8), Integer_64 (C.V));
-            LS_Set.Colors (Color_Index (Int (3))) := C;
+            LS_Status.Colors (Color_Index (Int (3))) := (Interfaces.Unsigned_16 (C.H), C.S, C.V);
          end;
       elsif Name = "ledinit" then
          declare
             Modes    : constant Byte_Array := Hex_Bytes (14);
             Specials : constant Byte_Array := Hex_Bytes (15);
+            Updated  : Boolean;
          begin
             if Int (2) /= LS_Seq then
                LS_Seq := Int (2);
-               LS_Set := (others => <>);
+               LS_Config := LS_No_Config;
+               LS_Status := LS_No_Status;
             end if;
-            LS_Set.Visual_Beeper := Int (3) = 1;
-            LS_Set.Prof := (case Int (4) is when 0 => Race, when 1 => Beacon, when others => Status);
-            LS_Set.Race_Color := Named_Color (Int (5));
-            LS_Set.Beacon_Color := Named_Color (Int (6));
-            LS_Set.Beacon_Period := Period_Ms (Int (7));
-            LS_Set.Beacon_Percent := Interfaces.Unsigned_8 (Int (8));
-            LS_Set.Visual_Beeper_Color := Named_Color (Int (9));
-            LS_Set.Brightness := Brightness_Percent (Int (10));
-            LS_Set.Rainbow_Delta := Interfaces.Unsigned_16 (Int (11));
-            LS_Set.Rainbow_Freq := Interfaces.Unsigned_16 (Int (12));
-            LS_Set.Aux_Channel := Channel_Index (Int (13));
+            LS_Config.Ledstrip_Visual_Beeper := Interfaces.Unsigned_8 (Int (3));
+            LS_Config.Ledstrip_Profile := Interfaces.Unsigned_8 (Int (4));
+            LS_Config.Ledstrip_Race_Color := Interfaces.Unsigned_8 (Int (5));
+            LS_Config.Ledstrip_Beacon_Color := Interfaces.Unsigned_8 (Int (6));
+            LS_Config.Ledstrip_Beacon_Period_Ms := Interfaces.Unsigned_16 (Int (7));
+            LS_Config.Ledstrip_Beacon_Percent := Interfaces.Unsigned_8 (Int (8));
+            LS_Config.Ledstrip_Visual_Beeper_Color := Interfaces.Unsigned_8 (Int (9));
+            LS_Config.Ledstrip_Brightness := Interfaces.Unsigned_8 (Int (10));
+            LS_Config.Ledstrip_Rainbow_Delta := Interfaces.Unsigned_16 (Int (11));
+            LS_Config.Ledstrip_Rainbow_Freq := Interfaces.Unsigned_16 (Int (12));
+            LS_Status.Ledstrip_Aux_Channel := Interfaces.Unsigned_8 (Int (13));
             for M in Mode_Id loop
                for D in Direction_Id loop
-                  LS_Set.Modes (M) (D) :=
-                    Color_Index (Modes (Mode_Id'Pos (M) * 6 + Direction_Id'Pos (D)));
+                  LS_Status.Mode_Colors (Mode_Id'Pos (M)).Color (Direction_Id'Pos (D)) :=
+                    Modes (Mode_Id'Pos (M) * 6 + Direction_Id'Pos (D));
                end loop;
             end loop;
             for Sp in Special_Id loop
-               LS_Set.Specials (Sp) := Color_Index (Specials (Special_Id'Pos (Sp)));
+               LS_Status.Special_Colors.Color (Special_Id'Pos (Sp)) := Specials (Special_Id'Pos (Sp));
             end loop;
-            LS_Layout := Evaluate (LS_Set);
+            Init (LS_Strip);
+            Evaluate (LS_Strip, LS_Layout, LS_Status);
+            LS_Full := True;
             Record_Int (Name & ".count", Int (16), Integer_64 (LS_Layout.Count));
             Record_Int (Name & ".ring", Int (17), Integer_64 (LS_Layout.Ring));
             Record_Int (Name & ".larson", Int (18), Integer_64 (LS_Layout.Larson));
@@ -11370,7 +11508,7 @@ procedure Vector_Check is
             end;
             Record_Int (Name & ".gpsbars", Int (25), Integer_64 (LS_Layout.GPS_Bars));
             Record_Int (Name & ".batterybars", Int (26), Integer_64 (LS_Layout.Battery_Bars));
-            Init (LS_Strip, LS_Set, LS_Layout);
+            Finish_Update ((others => <>), Updated);
             LS_VTX := (others => <>);
             Record_Output (27);
          end;
@@ -11394,11 +11532,10 @@ procedure Vector_Check is
          declare
             Inp     : Inputs;
             Flags   : constant Integer_64 := Int (13);
+            Now_Us  : constant Interfaces.Unsigned_32 := Interfaces.Unsigned_32 (Int (4));
             Updated : Boolean;
          begin
-            Inp.Now_Us := Interfaces.Unsigned_32 (Int (4));
             Inp.Now_Ms := Interfaces.Unsigned_32 (Int (5));
-            Inp.Led_Low := Int (6) = 1;
             Inp.Beeper_Box := Int (7) = 1;
             Inp.Armed := Int (8) = 1;
             Inp.Arming_Disabled := Int (9) = 1;
@@ -11425,7 +11562,19 @@ procedure Vector_Check is
             Inp.Aux := Flt (26);
             Inp.Throttle := Flt (27);
             Inp.VTX := LS_VTX;
-            Update (LS_Strip, LS_Set, LS_Layout, Inp, Updated);
+            Switch (LS_Strip, Led_Low => Int (6) = 1);
+            if LS_Strip.Stage = Waiting and then LS_Strip.Enabled then
+               if Profile_Of (LS_Config) = Status then
+                  Start_Status (LS_Strip, LS_Layout, Now_Us);
+               else
+                  Paint_Simple (LS_Strip, LS_Config, LS_Status, LS_Layout, Inp, Now_Us);
+               end if;
+            end if;
+            if LS_Strip.Stage /= Waiting then
+               LS_Cut := (LS_Cut + 7) mod (2 * LS_Layout.Count + 12);
+               Check_Cuts (Inp, Now_Us, Most => LS_Cut);
+            end if;
+            Finish_Update (Inp, Updated);
             Record_Int (Name & ".updated", Int (28), (if Updated then 1 else 0));
             Record_Output (29);
          end;
@@ -34181,8 +34330,6 @@ procedure Vector_Check is
          SC : constant Adaflight.Scheduler.Settings :=
            Adaflight.Config_Runtime.Scheduler_Settings_Of
              (C.Scheduler_Config, 168, 10, 125, C.System_Config.Debug_Mode);
-         LS : constant Adaflight.LED_Strip.Settings :=
-           Adaflight.Config_Runtime.LED_Strip_Settings_Of (C.Led_Strip_Config, C.Led_Strip_Status_Mode_Config);
          VX : constant Adaflight.VTX.Settings := Adaflight.Config_Runtime.VTX_Settings_Of (C.Vtx_Settings_Config);
          ST : constant Adaflight.Flight_Stats.Settings :=
            Adaflight.Config_Runtime.Flight_Stats_Settings_Of (C.Stats_Config);
@@ -34316,10 +34463,10 @@ procedure Vector_Check is
                      Integer_64 (SC.Debug_Mode));
          Record_Int ("conffix.led_brightness",
                      Integer_64 (Interfaces.Unsigned_8'Min (100, C.Led_Strip_Config.Ledstrip_Brightness)),
-                     Integer_64 (LS.Brightness));
+                     Integer_64 (Adaflight.LED_Strip.Brightness_Of (C.Led_Strip_Config)));
          Record_Int ("conffix.led_aux",
                      Integer_64 (Interfaces.Unsigned_8'Min (17, C.Led_Strip_Status_Mode_Config.Ledstrip_Aux_Channel)),
-                     Integer_64 (LS.Aux_Channel));
+                     Integer_64 (Adaflight.LED_Strip.Aux_Channel_Of (C.Led_Strip_Status_Mode_Config)));
          Record_Int ("conffix.vtx_band", Integer_64 (C.Vtx_Settings_Config.Band), Integer_64 (VX.Band));
          Record_Int ("conffix.stats_move_limit", Integer_64 (C.Stats_Config.Stats_Save_Move_Limit),
                      Integer_64 (ST.Save_Move_Limit));

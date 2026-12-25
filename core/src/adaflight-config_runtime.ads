@@ -40,7 +40,6 @@ with Adaflight.GPS_Rescue;
 with Adaflight.HoTT_Telemetry;
 with Adaflight.IBus_Telemetry;
 with Adaflight.Jeti_Telemetry;
-with Adaflight.LED_Strip;
 with Adaflight.MAVLink_Telemetry;
 with Adaflight.Gyro_Filters;
 with Adaflight.Mixer;
@@ -287,11 +286,6 @@ package Adaflight.Config_Runtime with SPARK_Mode is
      (S : Scheduler_Config_Record; Cycles_Per_Us : Positive; Delay_Limit_Us : Scheduler.Delay_Limit;
       Gyro_Period_Us : Scheduler.Period_Us; Debug_Mode : Interfaces.Unsigned_8) return Scheduler.Settings
      with Pre => Cycles_Per_Us <= 1_000;
-
-   --  The LED strip settings from the stored LED strip and status mode
-   --  groups; the first eight special colors are the strip's.
-   function LED_Strip_Settings_Of
-     (L : Led_Strip_Config_Record; M : Led_Strip_Status_Mode_Config_Record) return LED_Strip.Settings;
 
    --  The video transmitter settings from the stored VTX settings group.
    function VTX_Settings_Of (V : Vtx_Settings_Config_Record) return VTX.Settings;
@@ -1014,29 +1008,6 @@ private
       Gyro_Period_Us => Gyro_Period_Us,
       Debug_Mode     => Debug_Mode,
       Debug_Task     => S.Debug_Task);
-
-   function Palette_Of (Colors : Hsv_Color_Record_List_16) return LED_Strip.Palette;
-   function Mode_Colors_Of (Modes : Mode_Color_Indexes_Record_List_6) return LED_Strip.Mode_Colors;
-   function Special_Colors_Of (Specials : Special_Color_Indexes_Record) return LED_Strip.Special_Colors;
-
-   function LED_Strip_Settings_Of
-     (L : Led_Strip_Config_Record; M : Led_Strip_Status_Mode_Config_Record) return LED_Strip.Settings is
-     (Visual_Beeper       => L.Ledstrip_Visual_Beeper /= 0,
-      Prof                =>
-        LED_Strip.Profile'Val (Code (L.Ledstrip_Profile, LED_Strip.Profile'Pos (LED_Strip.Profile'Last))),
-      Race_Color          => Held (Integer (L.Ledstrip_Race_Color), 0, LED_Strip.Named_Color'Last),
-      Beacon_Color        => Held (Integer (L.Ledstrip_Beacon_Color), 0, LED_Strip.Named_Color'Last),
-      Beacon_Period       => Unsigned_16 (Held (Integer (L.Ledstrip_Beacon_Period_Ms), 1, 65_535)),
-      Beacon_Percent      => L.Ledstrip_Beacon_Percent,
-      Visual_Beeper_Color => Held (Integer (L.Ledstrip_Visual_Beeper_Color), 0, LED_Strip.Named_Color'Last),
-      Brightness          => Unsigned_8 (Held (Integer (L.Ledstrip_Brightness), 0, 100)),
-      Rainbow_Delta       => L.Ledstrip_Rainbow_Delta,
-      Rainbow_Freq        => L.Ledstrip_Rainbow_Freq,
-      Leds                => LED_Strip.Led_Configs (M.Led_Configs),
-      Colors              => Palette_Of (M.Colors),
-      Modes               => Mode_Colors_Of (M.Mode_Colors),
-      Specials            => Special_Colors_Of (M.Special_Colors),
-      Aux_Channel         => Held (Integer (M.Ledstrip_Aux_Channel), 0, LED_Strip.Channel_Index'Last));
 
    function VTX_Settings_Of (V : Vtx_Settings_Config_Record) return VTX.Settings is
      (Band           => V.Band,
