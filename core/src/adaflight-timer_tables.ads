@@ -45,6 +45,22 @@ package Adaflight.Timer_Tables with SPARK_Mode is
    function Request_Multiplexed return Boolean
      with Global => null;
 
+   --  A timer channel that can pace a bit-banged DShot port, and the DMA option
+   --  that its request takes.
+   type Pacer_Channel is record
+      Timer   : Timer_Number range 1 .. 8;
+      Channel : Channel_Number;
+      Option  : Natural range 0 .. Max_Timer_Options - 1;
+   end record;
+
+   --  How many pacer channels a family has, and the one at a place from one in
+   --  search order.
+   Max_Pacers : constant := 9;
+   function Pacer_Count return Natural
+     with Global => null, Post => Pacer_Count'Result <= Max_Pacers;
+   function Pacer (I : Positive) return Pacer_Channel
+     with Global => null, Pre => I <= Pacer_Count;
+
    --  The peripherals with DMA options, by the reference's device names.
    type Peripheral is (SPI_SDO, SPI_SDI, ADC, UART_TX, UART_RX);
 

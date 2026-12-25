@@ -6956,10 +6956,9 @@ package body Adaflight.STM32.Flight is
             end if;
          end loop;
          for G in 0 .. S.Used_Ports - 1 loop
-            if S.Ports (G).Allocated and then S.Ports (G).Pacer > 0 then
+            if S.Ports (G).Allocated then
                Env.Pacers (G) :=
-                 (Timer   => Adaflight.DShot_Bitbang.Pacers (S.Ports (G).Pacer).Timer,
-                  Channel => Adaflight.DShot_Bitbang.Pacers (S.Ports (G).Pacer).Channel,
+                 (Timer   => S.Ports (G).Pacer.Timer, Channel => S.Ports (G).Pacer.Channel,
                   Port    => Natural (S.Ports (G).Port));
             end if;
          end loop;

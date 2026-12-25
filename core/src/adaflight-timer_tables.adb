@@ -74,11 +74,17 @@ package body Adaflight.Timer_Tables with SPARK_Mode is
    type Timer_List is array (Positive range <>) of Timer_Number;
    Timers : constant Timer_List (1 .. 14) := (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14);
 
+   type Pacer_List is array (Positive range <>) of Pacer_Channel;
+   Pacers : constant Pacer_List (1 .. 9) :=
+     ((8, 1, 1), (8, 2, 1), (8, 3, 1), (8, 4, 0), (1, 1, 1), (1, 1, 2), (1, 2, 1), (1, 3, 1), (1, 4, 0));
+
    function Channel_Count return Natural is (Channels'Last);
    function Channel (K : Positive) return Timer_Channel is (Channels (K));
    function Timer_Count return Natural is (Timers'Last);
    function Timer_At (I : Positive) return Timer_Number is (Timers (I));
    function Request_Multiplexed return Boolean is (False);
+   function Pacer_Count return Natural is (Pacers'Last);
+   function Pacer (I : Positive) return Pacer_Channel is (Pacers (I));
 
    function By_Tag_And_Index (Tag : Unsigned_8; Index : Natural) return Natural is
       Seen : Natural := 0;

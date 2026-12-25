@@ -1,5 +1,3 @@
-with Adaflight.Timer_Tables;
-
 package body Adaflight.DShot_Bitbang with SPARK_Mode is
 
    procedure Init (B : in out Port_Buffer; Port_Mask : Unsigned_16; Inverted : Boolean) is
@@ -81,7 +79,7 @@ package body Adaflight.DShot_Bitbang with SPARK_Mode is
    end Read_Replies;
 
    --  Whether a map owner holds a channel of the timer.
-   function Timer_Held (T : Adaflight.Timer_Allocation.Table; Timer : Positive) return Boolean
+   function Timer_Held (T : Adaflight.Timer_Allocation.Table; Timer : Natural) return Boolean
      with Global => null
    is
       K : Natural;
@@ -94,6 +92,22 @@ package body Adaflight.DShot_Bitbang with SPARK_Mode is
       end loop;
       return False;
    end Timer_Held;
+
+   --  A row of the family's pacer list with its DMA option's stream and
+   --  request. A row without that option gives no pacer.
+   function Family_Pacer (Row : Positive) return Group_Pacer
+     with Global => null, Pre => Row <= Adaflight.Timer_Tables.Pacer_Count
+   is
+      C     : constant Adaflight.Timer_Tables.Pacer_Channel := Adaflight.Timer_Tables.Pacer (Row);
+      Found : Boolean;
+      DMA   : Adaflight.Timer_Tables.DMA_Stream;
+   begin
+      Adaflight.Timer_Tables.Timer_Option (C.Timer, C.Channel, C.Option, Found, DMA);
+      return (if Found
+              then (Row => Row, Timer => C.Timer, Channel => C.Channel,
+                    Stream => (DMA.Controller - 1) * 8 + DMA.Stream + 1, Request => DMA.Channel)
+              else (others => <>));
+   end Family_Pacer;
 
    --  The periods of the output states and the input samples in timer
    --  counts, the time the replies may take, and the frame's time.
@@ -123,7 +137,7 @@ package body Adaflight.DShot_Bitbang with SPARK_Mode is
       Found       : Boolean;
       Group       : Port_Index;
       Timer       : Port_Index;
-      Row         : Pacer_Row;
+      Pacer       : Group_Pacer;
       Ports_Used  : Port_Total := 0;
       Pacers_Used : Port_Total := 0;
    begin
@@ -157,20 +171,19 @@ package body Adaflight.DShot_Bitbang with SPARK_Mode is
       S.Init_OK := True;
 
       for Slot in Port_Index loop
-         for R in Pacers'Range loop
-            if not ((Choice = 1 and then Pacers (R).Timer /= 1) or else (Choice = 2 and then Pacers (R).Timer /= 8))
+         for Row in 1 .. Adaflight.Timer_Tables.Pacer_Count loop
+            Pacer := Family_Pacer (Row);
+            if Pacer.Stream > 0
+              and then not ((Choice = 1 and then Pacer.Timer /= 1) or else (Choice = 2 and then Pacer.Timer /= 8))
             then
-               Conflict := Timer_Held (T, Pacers (R).Timer);
+               Conflict := Timer_Held (T, Pacer.Timer);
                for E in 0 .. Slot - 1 loop
-                  Row := S.Ports (E).Pacer;
-                  if Row > 0 and then Pacers (Row).Timer = Pacers (R).Timer
-                    and then Pacers (Row).Channel = Pacers (R).Channel
-                  then
+                  if S.Ports (E).Pacer.Timer = Pacer.Timer and then S.Ports (E).Pacer.Channel = Pacer.Channel then
                      Conflict := True;
                   end if;
                end loop;
-               if not Conflict and then not Busy (Pacers (R).Stream) then
-                  S.Ports (Slot).Pacer := R;
+               if not Conflict and then not Busy (Pacer.Stream) then
+                  S.Ports (Slot).Pacer := Pacer;
                   exit;
                end if;
             end if;
@@ -196,22 +209,21 @@ package body Adaflight.DShot_Bitbang with SPARK_Mode is
                exit;
             end if;
             Group := Ports_Used;
-            Row := S.Ports (Group).Pacer;
-            if Row = 0 then
+            Pacer := S.Ports (Group).Pacer;
+            if Pacer.Stream = 0 then
                S.Status := No_Pacer;
                exit;
             end if;
             S.Ports (Group).Port := Tag / 16;
             S.Ports (Group).Allocated := True;
             Ports_Used := Ports_Used + 1;
-            S.Ports (Group).Stream := Pacers (Row).Stream;
-            exit when S.Streams (Pacers (Row).Stream) /= 0;
-            S.Streams (Pacers (Row).Stream) := Tag / 16;
+            exit when S.Streams (Pacer.Stream) /= 0;
+            S.Streams (Pacer.Stream) := Tag / 16;
             Set_Periods (S, Protocol, Clock);
             Found := False;
             Timer := 0;
             for I in 0 .. Pacers_Used - 1 loop
-               if S.Timers (I).Timer = Pacers (Row).Timer then
+               if S.Timers (I).Timer = Pacer.Timer then
                   Timer := I;
                   Found := True;
                   exit;
@@ -219,10 +231,10 @@ package body Adaflight.DShot_Bitbang with SPARK_Mode is
             end loop;
             if not Found then
                Timer := Pacers_Used;
-               S.Timers (Timer).Timer := Pacers (Row).Timer;
+               S.Timers (Timer).Timer := Pacer.Timer;
                Pacers_Used := Pacers_Used + 1;
             end if;
-            S.Timers (Timer).Requests := S.Timers (Timer).Requests or Shift_Left (16#0200#, Pacers (Row).Channel - 1);
+            S.Timers (Timer).Requests := S.Timers (Timer).Requests or Shift_Left (16#0100#, Pacer.Channel);
          end if;
          S.Motors (M).Group := Group;
          S.Motors (M).Configured := True;
@@ -233,12 +245,9 @@ package body Adaflight.DShot_Bitbang with SPARK_Mode is
    end Configure;
 
    function Pacer_Owner (S : Setup; Timer : Positive; Channel : Positive) return Unsigned_8 is
-      Row : Pacer_Row;
    begin
       for P in 0 .. S.Used_Ports - 1 loop
-         Row := S.Ports (P).Pacer;
-         if S.Ports (P).Allocated and then Row > 0 and then Pacers (Row).Timer = Timer
-           and then Pacers (Row).Channel = Channel
+         if S.Ports (P).Allocated and then S.Ports (P).Pacer.Timer = Timer and then S.Ports (P).Pacer.Channel = Channel
          then
             return S.Ports (P).Port;
          end if;
