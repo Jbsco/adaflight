@@ -127,7 +127,7 @@ package body Adaflight.DShot_Bitbang with SPARK_Mode is
    procedure Configure
      (S : out Setup; T : Adaflight.Timer_Allocation.Table; Busy : Stream_Flags; Taken : Pin_Flags;
       Count : Adaflight.DShot.Motor_Total; Tags : Tag_List; Order : Order_List; Choice : Unsigned_8;
-      Telemetry : Boolean; Inversion : Boolean; Protocol : Unsigned_8; Clock : Unsigned_32)
+      Telemetry : Boolean; Inversion : Boolean; Protocol : Unsigned_8; Clock : Unsigned_32; Has_TIM8 : Boolean)
    is
       Owned       : Pin_Flags := (others => False);
       Tag         : Unsigned_8;
@@ -173,7 +173,7 @@ package body Adaflight.DShot_Bitbang with SPARK_Mode is
       for Slot in Port_Index loop
          for Row in 1 .. Adaflight.Timer_Tables.Pacer_Count loop
             Pacer := Family_Pacer (Row);
-            if Pacer.Stream > 0
+            if Pacer.Stream > 0 and then (Has_TIM8 or else Pacer.Timer /= 8)
               and then not ((Choice = 1 and then Pacer.Timer /= 1) or else (Choice = 2 and then Pacer.Timer /= 8))
             then
                Conflict := Timer_Held (T, Pacer.Timer);

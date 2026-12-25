@@ -162,17 +162,17 @@ package Adaflight.DShot_Bitbang with SPARK_Mode is
    --  timers and streams. Each motor in order takes the pin of its place in
    --  the output order; a pin without a timer map channel, or one already
    --  held, stops the start with a pin conflict. Each port group slot then
-   --  takes the first pacer the setting allows whose timer no map owner holds
-   --  and no earlier slot shares and whose stream is free. Each motor in order
-   --  joins its port's group or starts the next, which stops the setup with
-   --  too many ports past four, without a pacer when the slot has none, or
-   --  quietly when the pacer's stream is taken; a started group owns its
-   --  stream, sets the periods from the timer clock, and adds its request to
-   --  its timer.
+   --  takes the first pacer the setting allows whose timer the MCU has and no
+   --  map owner holds, which no earlier slot shares and whose stream is free.
+   --  Each motor in order joins its port's group or starts the next, which
+   --  stops the setup with too many ports past four, without a pacer when the
+   --  slot has none, or quietly when the pacer's stream is taken; a started
+   --  group owns its stream, sets the periods from the timer clock, and adds
+   --  its request to its timer.
    procedure Configure
      (S : out Setup; T : Adaflight.Timer_Allocation.Table; Busy : Stream_Flags; Taken : Pin_Flags;
       Count : Adaflight.DShot.Motor_Total; Tags : Tag_List; Order : Order_List; Choice : Unsigned_8;
-      Telemetry : Boolean; Inversion : Boolean; Protocol : Unsigned_8; Clock : Unsigned_32)
+      Telemetry : Boolean; Inversion : Boolean; Protocol : Unsigned_8; Clock : Unsigned_32; Has_TIM8 : Boolean)
      with Global => null,
           Post   => S.Used_Pacers <= S.Used_Ports;
 

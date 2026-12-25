@@ -6,6 +6,7 @@ with System.Storage_Elements;
 with Adaflight.Board;
 with Adaflight.DShot;
 with Adaflight.DShot_Debug;
+with Adaflight.STM32.Clocks;
 with Adaflight.STM32.Debug_Values;
 with Adaflight.STM32.DMA;
 with Adaflight.Pins; use Adaflight.Pins;
@@ -605,7 +606,8 @@ package body Adaflight.STM32.Motors is
       BB.Configure
         (S, Adaflight.STM32.Timers.Allocation, Busy, (others => False), Total, Tags, Order,
          C.Motor_Config.Dev.Use_Dshot_Bitbanged_Timer, Bidir, C.Motor_Config.Dev.Motor_Inversion /= 0,
-         C.Motor_Config.Dev.Motor_Protocol, Adaflight.STM32.Platform.APB2_Timer_Hz);
+         C.Motor_Config.Dev.Motor_Protocol, Adaflight.STM32.Platform.APB2_Timer_Hz,
+         Adaflight.STM32.Clocks.Has_TIM8);
    end Configure_Bitbang;
 
    --  A bit-banged motor's pin: a push-pull output pulled toward its idle
