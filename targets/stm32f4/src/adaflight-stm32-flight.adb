@@ -3191,54 +3191,69 @@ package body Adaflight.STM32.Flight is
       end case;
    end Check;
 
-   --  What the arming logic senses on the board: the link and the failsafe,
-   --  the attitude within the small angle once established or no
-   --  accelerometer, the calibrations, the GPS and the altitude estimate, no
-   --  motor protocol yet, the scheduler's late share, the stick deflections,
-   --  the command line, and the DShot streaming commands, asked only where
-   --  the boot grace check asks for them.
-   function Sense (Channels : Adaflight.RC_Command.Channel_Values) return Adaflight.Arming.Inputs is
-      Sensed : Adaflight.Arming.Inputs;
+   --  Board inputs of each modes pass: failsafe, first arming gyro
+   --  calibration, headfree offset, altitude estimate, menu, command line and
+   --  joystick.
+   function Sense return Adaflight.Arming.Inputs is
+     (Failsafe_Receiving         => Adaflight.STM32.Radio.Failsafe_Receiving,
+      Failsafe_Active            => Adaflight.STM32.Radio.Failsafe_Active,
+      First_Arm_Gyro_Cal_Running => Adaflight.Gyro_Filters.First_Arm_Calibration_Running (Gyro_State),
+      Headfree_Offset_Set        => Adaflight.Attitude.Headfree_Offset_Allowed (Att_State),
+      Altitude_Available         => Pos_State.Valid_Z,
+      CMS_In_Menu                => Adaflight.STM32.Menu.Open,
+      CLI_Mode                   => Session.Open,
+      Joystick_Active            => Joystick_In_Use,
+      others                     => <>);
+
+   --  Readiness inputs of a disarmed craft. Its attitude counts as upright
+   --  within the small angle once established, or with no accelerometer. DShot
+   --  streaming commands are read only where the boot grace check needs them.
+   function Sense_Readiness (Channels : Adaflight.RC_Command.Channel_Values) return Adaflight.Arming.Readiness is
+      Ready : Adaflight.Arming.Readiness (Sensed => True);
    begin
-      Sensed.Rx_Signal := Adaflight.STM32.Radio.Receiving;
-      Sensed.Failsafe_Receiving := Adaflight.STM32.Radio.Failsafe_Receiving;
-      Sensed.Failsafe_Active := Adaflight.STM32.Radio.Failsafe_Active;
-      Sensed.Failsafe_Monitoring := Adaflight.STM32.Radio.Failsafe_Monitoring;
-      Sensed.Upright := Upright;
-      Sensed.Gyro_Calibrated := Adaflight.Gyro_Filters.Calibration_Complete (Gyro_State);
-      Sensed.GPS_Fix := Adaflight.STM32.GPS.Has_Fix;
-      Sensed.GPS_Sats := Natural (Adaflight.STM32.GPS.Satellites);
-      Sensed.Altitude_Available := Pos_State.Valid_Z;
-      Sensed.Acc_Calibrated := Adaflight.Accelerometer.Calibration_Complete (Acc_State);
-      Sensed.Acc_Has_Calibration := Acc_Has_Been_Calibrated;
-      Sensed.Baro_Calibrated := Adaflight.STM32.Baro.Calibrated;
-      Sensed.Mag_Calibrated := Adaflight.STM32.Compass.Calibration_Complete;
-      Sensed.Headfree_Offset_Set := Adaflight.Attitude.Headfree_Offset_Allowed (Att_State);
-      Sensed.Last_Beacon_Us := Beep.Last_Beacon_Us;
-      Sensed.OSD_Needs_Acc := Adaflight.STM32.OSD.Needs_Accelerometer;
-      Sensed.First_Arm_Gyro_Cal_Running := Adaflight.Gyro_Filters.First_Arm_Calibration_Running (Gyro_State);
+      Ready.Rx_Signal := Adaflight.STM32.Radio.Receiving;
+      Ready.Upright := Upright;
+      Ready.Gyro_Calibrated := Adaflight.Gyro_Filters.Calibration_Complete (Gyro_State);
+      Ready.GPS_Fix := Adaflight.STM32.GPS.Has_Fix;
+      Ready.GPS_Sats := Natural (Adaflight.STM32.GPS.Satellites);
+      Ready.Acc_Calibrated := Adaflight.Accelerometer.Calibration_Complete (Acc_State);
+      Ready.Acc_Has_Calibration := Acc_Has_Been_Calibrated;
+      Ready.Baro_Calibrated := Adaflight.STM32.Baro.Calibrated;
+      Ready.Mag_Calibrated := Adaflight.STM32.Compass.Calibration_Complete;
+      Ready.Last_Beacon_Us := Beep.Last_Beacon_Us;
+      Ready.OSD_Needs_Acc := Adaflight.STM32.OSD.Needs_Accelerometer;
       if Adaflight.Build_Features.Wing then
-         Sensed.Launch_Sensed := Launch_Inputs (Channels);
+         Ready.Launch_Sensed := Launch_Inputs (Channels);
       end if;
-      Sensed.Motor_Protocol_Enabled := Adaflight.STM32.Motors.Count > 0;
-      Sensed.DShot_Telemetry := Adaflight.STM32.Motors.Telemetry_On;
-      Sensed.DShot_Telemetry_Active := Adaflight.STM32.DShot_Output.Telemetry_Active;
-      Sensed.Bitbang_Active := Adaflight.STM32.Motors.Bitbang_Active (Config);
-      Sensed.Bitbang_OK := Adaflight.STM32.Motors.Bitbang_OK;
-      Sensed.Late_Permille := Scheduler.CPU_Percentage_Late (Sched);
-      Sensed.PID_Sums := Adaflight.STM32.Control.PID_Sums;
-      Sensed.Deflection_Abs := Adaflight.STM32.Pilot.Deflections;
-      Sensed.CMS_In_Menu := Adaflight.STM32.Menu.Open;
-      Sensed.CLI_Mode := Session.Open;
-      Sensed.Joystick_Active := Joystick_In_Use;
+      Ready.Motor_Protocol_Enabled := Adaflight.STM32.Motors.Count > 0;
+      Ready.DShot_Telemetry := Adaflight.STM32.Motors.Telemetry_On;
+      Ready.DShot_Telemetry_Active := Adaflight.STM32.DShot_Output.Telemetry_Active;
+      Ready.Bitbang_Active := Adaflight.STM32.Motors.Bitbang_Active (Config);
+      Ready.Bitbang_OK := Adaflight.STM32.Motors.Bitbang_OK;
+      Ready.Late_Permille := Scheduler.CPU_Percentage_Late (Sched);
       if Adaflight.STM32.Pilot.Disabled (Adaflight.Arming.Boot_Grace)
         and then Adaflight.STM32.Time.Millis >= Unsigned_32 (Config.System_Config.Power_On_Arming_Grace_Time) * 1_000
         and then Adaflight.STM32.DShot_Output.Protocol_Is_DShot
       then
-         Adaflight.STM32.DShot_Output.Streaming_Enabled (Sensed.DShot_Streaming);
+         Adaflight.STM32.DShot_Output.Streaming_Enabled (Ready.DShot_Streaming);
       end if;
-      return Sensed;
-   end Sense;
+      return Ready;
+   end Sense_Readiness;
+
+   --  One modes pass over board inputs, with readiness inputs where it may
+   --  arm.
+   procedure Run_Modes_Pass
+     (Sensed : Adaflight.Arming.Inputs; Channels : Adaflight.RC_Command.Channel_Values;
+      Aux : Adaflight.Modes.Aux_Values; Now_Us : Unsigned_32; Delta_Us : Natural;
+      Asked : in out Adaflight.Arming.Outputs) is
+   begin
+      if Adaflight.STM32.Pilot.May_Arm then
+         Adaflight.STM32.Pilot.Modes_Pass
+           (Sensed, Sense_Readiness (Channels), Channels, Aux, Now_Us, Delta_Us, Asked);
+      else
+         Adaflight.STM32.Pilot.Modes_Pass (Sensed, (Sensed => False), Channels, Aux, Now_Us, Delta_Us, Asked);
+      end if;
+   end Run_Modes_Pass;
 
    --  The statistics at a disarm: the totals in the configuration move on
    --  past the minimum armed time, and a save waits half a second, unless
@@ -4036,7 +4051,8 @@ package body Adaflight.STM32.Flight is
                Channels := Flight_Channels;
                Adaflight.STM32.Pilot.Update_Refresh_Rate
                  (Before, Adaflight.STM32.Radio.Receiving, Adaflight.STM32.Radio.Last_Frame_Us);
-               Adaflight.STM32.Pilot.Receiver_Pass (Sense (Channels), Channels, Before, Asked);
+               Adaflight.STM32.Pilot.Receiver_Pass
+                 (Adaflight.STM32.Radio.Failsafe_Monitoring, Adaflight.STM32.Control.PID_Sums, Channels, Before, Asked);
                Adaflight.STM32.Control.Set_Stabilisation (Asked.Stabilisation_On, Asked.Iterm_Reset);
             end if;
          when Adaflight.RX_Task.Modes =>
@@ -4047,7 +4063,7 @@ package body Adaflight.STM32.Flight is
             if Plan_Built then
                Run_Plan_Modes (Channels, Aux, Before, Delta_Us, Asked);
             else
-               Adaflight.STM32.Pilot.Modes_Pass (Sense (Channels), Channels, Aux, Before, Delta_Us, Asked);
+               Run_Modes_Pass (Sense, Channels, Aux, Before, Delta_Us, Asked);
             end if;
             if Asked.Attitude_Fast then
                Adaflight.STM32.Status_LED.Set (1, True);
@@ -4064,12 +4080,17 @@ package body Adaflight.STM32.Flight is
             Adaflight.STM32.Control.Set_Anti_Gravity (Asked.Anti_Gravity);
          when Adaflight.RX_Task.Update =>
             Channels := Flight_Channels;
-            Adaflight.STM32.Pilot.Update_Pass
-              (Sense (Channels), Channels,
+            Adaflight.STM32.Pilot.Update_Commands
+              (Channels,
                (Box_3D => Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Three_D),
                 LVC_Enabled => Bat.LVC_Percentage < 100, LVC_Percentage => Bat.LVC_Percentage,
                 Failsafe_Active => Adaflight.STM32.Radio.Failsafe_Active),
-               Att_State, Before, Asked);
+               Att_State);
+            if Adaflight.STM32.Pilot.Armed then
+               Adaflight.STM32.Pilot.Update_Status ((Sensed => False), Channels, Before, Asked);
+            else
+               Adaflight.STM32.Pilot.Update_Status (Sense_Readiness (Channels), Channels, Before, Asked);
+            end if;
             Notch_Throttle := abs Adaflight.STM32.Pilot.Throttle_Percent (Channels);
             --  The first LED with the arming status: on while armed, and
             --  otherwise flashing while a reason holds arming off.
@@ -5419,7 +5440,7 @@ package body Adaflight.STM32.Flight is
       GPS_Now       : constant Adaflight.STM32.GPS.Readings := Adaflight.STM32.GPS.Current;
       Set           : constant Nav.Settings := Plan_Settings;
       Legs          : constant Nav.Leg_Inputs := Plan_Leg_Inputs (Now_Us);
-      Sensed        : Adaflight.Arming.Inputs := Sense (Channels);
+      Sensed        : Adaflight.Arming.Inputs := Sense;
       Staged_Nav    : Nav.State := Plan_Nav;
       Staged_Target : Adaflight.Position_Nav.Navigator := Navigator;
       Staged_Calls  : Nav.Executor_Output;
@@ -5428,6 +5449,7 @@ package body Adaflight.STM32.Flight is
    begin
       Nav.Stage_Rescue_Plan (Staged_Nav, Staged_Target, Plan, Legs, Set, Staged_Calls, Staged);
       Sensed.GPS_Sensor := Adaflight.STM32.GPS.Current.Present;
+      Sensed.GPS_Fix := Adaflight.STM32.GPS.Has_Fix;
       Sensed.Channels_Valid := Adaflight.STM32.Radio.Flight_Channels_Valid;
       Sensed.Failsafe_Autopilot := Adaflight.STM32.Radio.Failsafe_Phase in Adaflight.Failsafe.Autopilot;
       Sensed.Rescue_Plan_Stages := Staged;
@@ -5435,7 +5457,7 @@ package body Adaflight.STM32.Flight is
       Sensed.Staged_Plan_Aborted := Staged_Nav.Mode = Nav.Aborted;
       Sensed.Rescue_Plan_Active := Nav.Is_Rescue_Plan_Active (Plan_Nav);
       Sensed.Rescue_Descent_Active := Nav.Is_Rescue_Descent_Active (Plan_Nav);
-      Adaflight.STM32.Pilot.Modes_Pass (Sensed, Channels, Aux, Now_Us, Delta_Us, Asked);
+      Run_Modes_Pass (Sensed, Channels, Aux, Now_Us, Delta_Us, Asked);
       Adaflight.STM32.OSD.Step_Capture
         (Plan, Now_Us, Switch_Active => Asked.Capture_Switch, Channels_Valid => Asked.Capture_Channels_Valid,
          Plan_Active => Plan_Nav.Active,

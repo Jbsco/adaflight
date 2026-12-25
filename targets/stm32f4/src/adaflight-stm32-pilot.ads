@@ -36,17 +36,22 @@ package Adaflight.STM32.Pilot is
    --  The receiver task's steps over what the board senses and the flight
    --  and auxiliary channels.
    procedure Receiver_Pass
-     (Sensed : Adaflight.Arming.Inputs; Channels : Adaflight.RC_Command.Channel_Values; Now_Us : Time_Us;
-      Step : in out Adaflight.Arming.Outputs);
+     (Failsafe_Monitoring : Boolean; PID_Sums : Adaflight.Arming.Axis_Sums;
+      Channels : Adaflight.RC_Command.Channel_Values; Now_Us : Time_Us; Step : in out Adaflight.Arming.Outputs);
+   --  True when a modes pass may try to arm, and so reads readiness inputs.
+   function May_Arm return Boolean;
    procedure Modes_Pass
-     (Sensed : Adaflight.Arming.Inputs; Channels : Adaflight.RC_Command.Channel_Values;
-      Aux : Adaflight.Modes.Aux_Values; Now_Us : Time_Us; Delta_Us : Natural;
-      Step : in out Adaflight.Arming.Outputs);
+     (Sensed : Adaflight.Arming.Inputs; Ready : Adaflight.Arming.Readiness;
+      Channels : Adaflight.RC_Command.Channel_Values; Aux : Adaflight.Modes.Aux_Values; Now_Us : Time_Us;
+      Delta_Us : Natural; Step : in out Adaflight.Arming.Outputs);
    --  The update step: the RC commands, turned into the headfree frame of the
-   --  attitude in headfree mode, then the arming status.
-   procedure Update_Pass
-     (Sensed : Adaflight.Arming.Inputs; Channels : Adaflight.RC_Command.Channel_Values;
-      Inp : Adaflight.RC_Command.Command_Inputs; Att : in out Adaflight.Attitude.State; Now_Us : Time_Us;
+   --  attitude in headfree mode, then arming status, which reads readiness
+   --  inputs only while disarmed.
+   procedure Update_Commands
+     (Channels : Adaflight.RC_Command.Channel_Values; Inp : Adaflight.RC_Command.Command_Inputs;
+      Att : in out Adaflight.Attitude.State);
+   procedure Update_Status
+     (Ready : Adaflight.Arming.Readiness; Channels : Adaflight.RC_Command.Channel_Values; Now_Us : Time_Us;
       Step : in out Adaflight.Arming.Outputs);
    --  The receiver's frame rate tracked for the RC command smoothing.
    procedure Update_Refresh_Rate (Now_Us : Time_Us; Receiving : Boolean; Frame_Time_Us : Time_Us);
@@ -64,8 +69,8 @@ package Adaflight.STM32.Pilot is
    procedure Set_Autopilot_Yaw (Held : Boolean; Rate_Dps : Float);
    procedure Reset_Yaw;
    procedure Runaway_Check
-     (Sensed : Adaflight.Arming.Inputs; Channels : Adaflight.RC_Command.Channel_Values; Now_Us : Time_Us;
-      Step : in out Adaflight.Arming.Outputs);
+     (PID_Sums : Adaflight.Arming.Axis_Sums; Gyro_Abs_Dps : Adaflight.Arming.Axis_Rates_Dps;
+      Channels : Adaflight.RC_Command.Channel_Values; Now_Us : Time_Us; Step : in out Adaflight.Arming.Outputs);
    type Runtime_View is access constant Adaflight.PID_Config.Runtime;
    type Profile_View is access constant Adaflight.PID_Profile.Profile;
    function Loop_Runtime return Runtime_View;

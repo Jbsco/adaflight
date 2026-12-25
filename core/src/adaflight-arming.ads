@@ -233,53 +233,25 @@ package Adaflight.Arming with SPARK_Mode is
    type Axis_Rates_Dps is array (Axes.Axis) of Natural range 0 .. 65_535;
    type Axis_Deflections is array (Axes.Axis) of Float range 0.0 .. 1.0;
 
-   --  What the other units report at each pass; Late_Permille is the
-   --  scheduler's share of tasks run late in its last timing window, in
-   --  tenths of a percent.
+   --  What other units report to each modes pass.
    type Inputs is record
-      Rx_Signal                  : Boolean := False;
       Failsafe_Receiving         : Boolean := True;
       Failsafe_Active            : Boolean := False;
-      Failsafe_Monitoring        : Boolean := False;
-      Upright                    : Boolean := False;
-      Gyro_Calibrated            : Boolean := False;
-      Acc_Calibrated             : Boolean := True;
-      Baro_Calibrated            : Boolean := True;
-      Mag_Calibrated             : Boolean := True;
-      Acc_Has_Calibration        : Boolean := True;
       First_Arm_Gyro_Cal_Running : Boolean := False;
-      Motor_Protocol_Enabled     : Boolean := True;
       Headfree_Offset_Set        : Boolean := True;
-      Late_Permille              : Interfaces.Unsigned_32 := 0;
-      PID_Sums                   : Axis_Sums := (others => 0.0);
-      Gyro_Abs_Dps               : Axis_Rates_Dps := (others => 0);
-      Deflection_Abs             : Axis_Deflections := (others => 0.0);
-      --  The DShot command stream's readiness, the time of the last beacon
-      --  command, the DShot telemetry setting with every motor reporting, and
-      --  the bitbang driver with its status.
-      DShot_Streaming            : Boolean := True;
-      Last_Beacon_Us             : Time_Us := 0;
-      DShot_Telemetry            : Boolean := False;
-      DShot_Telemetry_Active     : Boolean := True;
-      Bitbang_Active             : Boolean := False;
-      Bitbang_OK                 : Boolean := True;
-      --  The GPS fix and satellites, the altitude estimate's validity, and
-      --  whether an OSD element needs the accelerometer.
-      GPS_Fix                    : Boolean := False;
-      GPS_Sats                   : Natural range 0 .. 255 := 0;
       Altitude_Available         : Boolean := False;
-      OSD_Needs_Acc              : Boolean := False;
       --  The OSD menu open, the command line open, and the VTX ready for an
       --  update.
       CMS_In_Menu                : Boolean := False;
       CLI_Mode                   : Boolean := False;
       VTX_Can_Update             : Boolean := True;
-      --  For a build with the flight plan: the GPS sensor, valid flight
-      --  channels, the failsafe in its autopilot stage, whether a rescue
-      --  plan stages now, the mission aborted as read without a staging and
-      --  as read after one, and the rescue plan and the rescue descent in
-      --  flight as read before this pass's requests.
+      --  For a build with the flight plan: GPS sensor and fix, valid flight
+      --  channels, failsafe in its autopilot stage, and whether a rescue plan
+      --  stages now. Plan_Aborted is read without a staging, and
+      --  Staged_Plan_Aborted after one. Rescue_Plan_Active and
+      --  Rescue_Descent_Active are read before this pass's requests.
       GPS_Sensor                 : Boolean := False;
+      GPS_Fix                    : Boolean := False;
       Channels_Valid             : Boolean := True;
       Failsafe_Autopilot         : Boolean := False;
       Rescue_Plan_Stages         : Boolean := False;
@@ -289,9 +261,44 @@ package Adaflight.Arming with SPARK_Mode is
       Rescue_Descent_Active      : Boolean := False;
       --  Whether the board may be in use as a USB joystick.
       Joystick_Active            : Boolean := False;
-      --  The sensors the wing launch reads to tell whether the airframe is at
-      --  rest as it arms.
-      Launch_Sensed              : Wing_Launch.Inputs;
+   end record;
+
+   --  What a disarmed craft's status update and an arming attempt read of
+   --  other units. Any other pass uses the empty variant.
+   type Readiness (Sensed : Boolean := False) is record
+      case Sensed is
+         when True =>
+            Rx_Signal              : Boolean := False;
+            Upright                : Boolean := False;
+            Gyro_Calibrated        : Boolean := False;
+            Acc_Calibrated         : Boolean := True;
+            Baro_Calibrated        : Boolean := True;
+            Mag_Calibrated         : Boolean := True;
+            Acc_Has_Calibration    : Boolean := True;
+            Motor_Protocol_Enabled : Boolean := True;
+            --  Scheduler's share of tasks run late in its last timing window,
+            --  in tenths of a percent.
+            Late_Permille          : Interfaces.Unsigned_32 := 0;
+            --  DShot command stream's readiness, time of its last beacon
+            --  command, DShot telemetry setting with every motor reporting, and
+            --  bitbang driver with its status.
+            DShot_Streaming        : Boolean := True;
+            Last_Beacon_Us         : Time_Us := 0;
+            DShot_Telemetry        : Boolean := False;
+            DShot_Telemetry_Active : Boolean := True;
+            Bitbang_Active         : Boolean := False;
+            Bitbang_OK             : Boolean := True;
+            --  GPS fix with its satellites, and whether an OSD element needs an
+            --  accelerometer.
+            GPS_Fix                : Boolean := False;
+            GPS_Sats               : Natural range 0 .. 255 := 0;
+            OSD_Needs_Acc          : Boolean := False;
+            --  Sensors that a wing launch reads to tell whether its airframe is
+            --  at rest at arming.
+            Launch_Sensed          : Wing_Launch.Inputs;
+         when False =>
+            null;
+      end case;
    end record;
 
    type Launch_State is (Launch_Disabled, Launch_Active, Launch_Triggered);
@@ -380,17 +387,20 @@ package Adaflight.Arming with SPARK_Mode is
      with Post => Throttle_Percent'Result in -100 .. 100;
 
    --  The arming disabled reasons while disarmed, and while armed the release of
-   --  the crash flip switch.
+   --  the crash flip switch. Gyro_Cal_Starts is True when a gyro calibration
+   --  starts in this step.
    procedure Update_Status (
-      S        : in out State;
-      C        : Settings;
-      M        : Modes.State;
-      Conds    : Modes.Conditions;
-      Sensed   : Inputs;
-      Channels : RC_Command.Channel_Values;
-      Now_Us   : Time_Us;
-      Out_Step : in out Outputs
-   );
+      S               : in out State;
+      C               : Settings;
+      M               : Modes.State;
+      Conds           : Modes.Conditions;
+      Ready           : Readiness;
+      Channels        : RC_Command.Channel_Values;
+      Now_Us          : Time_Us;
+      Out_Step        : in out Outputs;
+      Gyro_Cal_Starts : Boolean := False
+   ) with Pre  => S.Armed or else Ready.Sensed,
+          Post => (if S.Armed'Old then S.Armed or else Arming_Disabled (S));
 
    --  A box a ground station forces on over the switches, or releases; every
    --  disarm releases them all.
@@ -398,7 +408,7 @@ package Adaflight.Arming with SPARK_Mode is
      with Post => S.Armed = S.Armed'Old;
 
    procedure Clear_Mode_Overrides (S : in out State)
-     with Post => S.Armed = S.Armed'Old;
+     with Post => S.Armed = S.Armed'Old and then S.Disabled = S.Disabled'Old;
 
    procedure Disarm
      (S        : in out State;
@@ -407,43 +417,52 @@ package Adaflight.Arming with SPARK_Mode is
       Reason   : Disarm_Reason;
       Now_Us   : Time_Us;
       Out_Step : in out Outputs)
-     with Post => not S.Armed;
+     with Post => not S.Armed and then S.Disabled = S.Disabled'Old;
 
    procedure Try_Arm (
-      S        : in out State;
-      C        : Settings;
-      M        : Modes.State;
-      Conds    : Modes.Conditions;
-      Sensed   : Inputs;
-      Channels : RC_Command.Channel_Values;
-      Now_Us   : Time_Us;
-      Out_Step : in out Outputs
-   );
+      S                          : in out State;
+      C                          : Settings;
+      M                          : Modes.State;
+      Conds                      : Modes.Conditions;
+      First_Arm_Gyro_Cal_Running : Boolean;
+      Ready                      : Readiness;
+      Channels                   : RC_Command.Channel_Values;
+      Now_Us                     : Time_Us;
+      Out_Step                   : in out Outputs
+   ) with Pre => S.Armed or else Ready.Sensed;
 
    --  The controller pass: the runaway takeoff detection on the controller's
    --  sums and the gyro's rates while armed, which disarms after its delay.
    procedure Process_PID_Loop (
-      S        : in out State;
-      C        : Settings;
-      M        : Modes.State;
-      Sensed   : Inputs;
-      Channels : RC_Command.Channel_Values;
-      Now_Us   : Time_Us;
-      Out_Step : in out Outputs
+      S            : in out State;
+      C            : Settings;
+      M            : Modes.State;
+      PID_Sums     : Axis_Sums;
+      Gyro_Abs_Dps : Axis_Rates_Dps;
+      Channels     : RC_Command.Channel_Values;
+      Now_Us       : Time_Us;
+      Out_Step     : in out Outputs
    );
 
    --  The receiver pass: the 3D switch disarm, the failsafe monitoring start,
    --  the raised throttle and airmode latches, the stabilisation state, the
    --  runaway check's deactivation in stable flight, and the launch trigger.
    procedure Process_Rx (
-      S        : in out State;
-      C        : Settings;
-      M        : Modes.State;
-      Sensed   : Inputs;
-      Channels : RC_Command.Channel_Values;
-      Now_Us   : Time_Us;
-      Out_Step : in out Outputs
+      S                   : in out State;
+      C                   : Settings;
+      M                   : Modes.State;
+      Failsafe_Monitoring : Boolean;
+      PID_Sums            : Axis_Sums;
+      Deflection_Abs      : Axis_Deflections;
+      Channels            : RC_Command.Channel_Values;
+      Now_Us              : Time_Us;
+      Out_Step            : in out Outputs
    );
+
+   --  True when a modes pass may try to arm: while disarmed, and while armed
+   --  by sticks with motor stop on, since a throttle timeout may disarm first.
+   function May_Arm (S : State; C : Settings) return Boolean is
+     (not S.Armed or else (S.Sticks_Arm and then C.Motor_Stop));
 
    --  The modes pass: the automatic disarm, the stick positions, the mode
    --  update, and the flight mode selection, in the reference's order.
@@ -454,10 +473,11 @@ package Adaflight.Arming with SPARK_Mode is
       Conds    : Modes.Conditions;
       Aux      : Modes.Aux_Values;
       Sensed   : Inputs;
+      Ready    : Readiness;
       Channels : RC_Command.Channel_Values;
       Now_Us   : Time_Us;
       Delta_Us : Natural;
       Out_Step : in out Outputs
-   );
+   ) with Pre => Ready.Sensed or else not May_Arm (S, C);
 
 end Adaflight.Arming;
