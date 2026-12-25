@@ -369,7 +369,10 @@ package body Adaflight.Adjustments with SPARK_Mode is
                S.Selected.Audio := Audio_By_Position (Pos);
             end if;
          when OSD_Profile =>
-            null;
+            if S.Selected.OSD_Profile /= Pos + 1 then
+               S.Selected.OSD_Profile := Pos + 1;
+               Result.OSD_Profile_Change := True;
+            end if;
          when LED_Profile =>
             if S.Selected.LED_Profile /= Pos then
                S.Selected.LED_Profile := Pos;
@@ -384,14 +387,14 @@ package body Adaflight.Adjustments with SPARK_Mode is
       end if;
    end Select_Position;
 
-   --  The display takes a value other than the rate profile's, and clears
-   --  its name two seconds after the last change.
+   --  The display takes a value other than a rate or OSD profile's, and
+   --  clears its name two seconds after the last change.
    procedure Show (S : in out State; Value : Shown_Value; K : Function_Kind; Now_Ms : Time_Ms)
      with Post => S.Step_Count = S.Step_Count'Old and then S.Dial_Count = S.Dial_Count'Old
    is
       use type Interfaces.Integer_32;
    begin
-      if Value /= -1 and then K /= Rate_Profile then
+      if Value /= -1 and then K not in Rate_Profile | OSD_Profile then
          S.Shown := (Kind => K, Value => Value, Changed_Ms => Now_Ms);
       end if;
       if Clock.Elapsed (Now_Ms, S.Shown.Changed_Ms + Display_Latency_Ms) >= 0 then

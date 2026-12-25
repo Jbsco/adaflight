@@ -671,24 +671,25 @@ package body Adaflight.STM32.OSD is
       Context.Show_Spec := O.Osd_Show_Spec_Prearm /= 0;
       Context.Version (1 .. Version'Length) := Version;
       Context.Version_Length := Version'Length;
-      Context.Page_Settings := Adaflight.Config_Runtime.OSD_Page_Settings_Of (O, C.Osd_Element_Config, False);
+      Context.Page_Settings := Adaflight.Config_Runtime.OSD_Page_Settings_Of (O, False);
       Context.Alarm_Settings := Adaflight.Config_Runtime.OSD_Alarm_Settings_Of (O, C.Gps_Rescue_Config);
       for I in Adaflight.OSD_Elements.Item loop
          Context.Positions (I) := C.Osd_Element_Config.Item_Pos (Adaflight.OSD_Elements.Item'Pos (I));
       end loop;
-      Context.Draw.Settings :=
-        Adaflight.Config_Runtime.OSD_Render_Settings_Of (O, C.Vtx_Settings_Config, C.Osd_Nav_Map_Config);
+      Context.Draw.Settings := Adaflight.Config_Runtime.OSD_Render_Settings_Of (O, C.Osd_Nav_Map_Config);
       Context.Draw.Warn_Settings := Adaflight.Config_Runtime.OSD_Warnings_Settings_Of (O);
       Context.Draw.Craft_Name_Messages := O.Osd_Craftname_Msgs /= 0;
       Context.Draw.Inputs.Rescue_Min_Sats := C.Gps_Rescue_Config.Min_Sats;
       Take_Profiles (C);
       Context.RTC_Variant := Adaflight.OSD_Elements.Variant (Context.Positions (Adaflight.OSD_Elements.RTC_Date_Time));
+      Change_Profile (O.Osd_Profile_Index);
+      Task_Data.Analysis_Due := True;
    end Configure;
 
-   procedure Analyze_Again is
+   procedure Change_Profile (Index : Interfaces.Unsigned_8) is
    begin
-      Task_Data.Last_GPS := not Adaflight.STM32.GPS.Enabled;
-   end Analyze_Again;
+      Adaflight.OSD_Task.Change_Profile (Task_Data, Context, Index);
+   end Change_Profile;
 
    function Needs_Accelerometer return Boolean is
      (Context.Page_Settings.Enabled (Adaflight.OSD_Stats.Max_G_Force)
@@ -869,6 +870,7 @@ package body Adaflight.STM32.OSD is
          use type Adaflight.OSD_Render.Input_Group;
          use type Adaflight.OSD_Elements.Item;
       begin
+         Dimensions (Context.Page_Settings.Cols, Context.Page_Settings.Rows);
          for R of Adaflight.OSD_Task.Records_Of (State) loop
             if R /= Adaflight.OSD_Task.None then
                Read_Record (R, Now_Us, Context);
@@ -891,8 +893,8 @@ package body Adaflight.STM32.OSD is
                   Read_Warnings (Context.Draw.Warn_Inputs);
                end if;
             end;
-            Context.Draw.Inputs.Screen_Rows := Port.Rows;
-            Context.Draw.Inputs.Screen_Cols := Port.Cols;
+            Context.Draw.Inputs.Screen_Rows := Context.Page_Settings.Rows;
+            Context.Draw.Inputs.Screen_Cols := Context.Page_Settings.Cols;
          end if;
       end Read_Step;
 

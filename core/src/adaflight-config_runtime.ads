@@ -317,16 +317,14 @@ package Adaflight.Config_Runtime with SPARK_Mode is
    --  The clock settings from the stored time group.
    function RTC_Settings_Of (T : Time_Config_Record) return RTC.Settings;
 
-   --  The OSD page settings from the stored OSD and OSD element groups,
-   --  with whether the display supports a logo; an element is visible when
-   --  its position shows it in the stored profile.
-   function OSD_Page_Settings_Of
-     (O : Osd_Config_Record; E : Osd_Element_Config_Record; Logo_Supported : Boolean) return OSD_Page.Settings;
+   --  The OSD page settings from the stored OSD group, with whether the
+   --  display supports a logo. OSD_Task sets the flags of three elements.
+   function OSD_Page_Settings_Of (O : Osd_Config_Record; Logo_Supported : Boolean) return OSD_Page.Settings;
 
-   --  The OSD render settings from the stored OSD and VTX settings groups;
-   --  a profile name is the stored text up to its first NUL.
+   --  The OSD render settings from the stored OSD groups. A profile name is
+   --  the stored text up to its first NUL, and OSD_Task selects one.
    function OSD_Render_Settings_Of
-     (O : Osd_Config_Record; V : Vtx_Settings_Config_Record; N : Osd_Nav_Map_Config_Record) return OSD_Render.Settings;
+     (O : Osd_Config_Record; N : Osd_Nav_Map_Config_Record) return OSD_Render.Settings;
 
    --  The OSD specification settings from the stored mixer and motor
    --  groups, the current rate, PID and battery profiles.
@@ -1108,12 +1106,7 @@ private
 
    function Timers_Of (T : Unsigned_16_List_2) return OSD_Elements.Timer_Settings is (0 => T (0), 1 => T (1));
 
-   function Item_Visible (E : Osd_Element_Config_Record; I : OSD_Elements.Item; Profile_Code : Unsigned_8)
-     return Boolean is
-     (OSD_Elements.Visible_In_Profile (E.Item_Pos (OSD_Elements.Item'Pos (I)), Held (Integer (Profile_Code), 1, 3)));
-
-   function OSD_Page_Settings_Of
-     (O : Osd_Config_Record; E : Osd_Element_Config_Record; Logo_Supported : Boolean) return OSD_Page.Settings is
+   function OSD_Page_Settings_Of (O : Osd_Config_Record; Logo_Supported : Boolean) return OSD_Page.Settings is
      (Rows                 => O.Canvas_Rows,
       Cols                 => O.Canvas_Cols,
       Enabled              => Stat_Set_Of (O.Enabled_Stats),
@@ -1122,13 +1115,10 @@ private
       Arming_Logo          => Held (Integer (O.Arming_Logo), 0, OSD_Page.Font'Last),
       Logo_Supported       => Logo_Supported,
       Aux_Scale            => O.Aux_Scale,
-      Aux_Visible          => Item_Visible (E, OSD_Elements.Aux_Value, O.Osd_Profile_Index),
-      G_Force_Visible      => Item_Visible (E, OSD_Elements.G_Force, O.Osd_Profile_Index),
-      Warnings_Visible     => Item_Visible (E, OSD_Elements.Warnings, O.Osd_Profile_Index));
+      Aux_Visible | G_Force_Visible | Warnings_Visible => False);
 
    function OSD_Render_Settings_Of
-     (O : Osd_Config_Record; V : Vtx_Settings_Config_Record; N : Osd_Nav_Map_Config_Record)
-      return OSD_Render.Settings is
+     (O : Osd_Config_Record; N : Osd_Nav_Map_Config_Record) return OSD_Render.Settings is
      (Units                => Unit_System_Of (O.Units),
       Alt_Alarm            => O.Alt_Alarm,
       Cap_Alarm            => O.Cap_Alarm,
@@ -1138,7 +1128,7 @@ private
       Aux_Symbol           => O.Aux_Symbol,
       Link_Quality_Alarm   => O.Link_Quality_Alarm,
       Show_PDOP            => O.Gps_Sats_Show_Pdop /= 0,
-      OSD_Profile_Index    => Held (Integer (O.Osd_Profile_Index), 1, 3),
+      OSD_Profile_Index    => 1,
       OSD_Profile_Names    => Names_Of (O.Profile),
       Framerate_Hz         => Unsigned_16 (Held (Integer (O.Framerate_Hz), 1, 60)),
       AH_Max_Pitch         => O.Ah_Max_Pitch,
@@ -1148,11 +1138,6 @@ private
       RC_Channels          => RC_Channels_Of (O.Rc_Channels),
       Camera_Frame_Width   => O.Camera_Frame_Width,
       Camera_Frame_Height  => O.Camera_Frame_Height,
-      VTX_Band             => V.Band,
-      VTX_Channel          => V.Channel,
-      VTX_Frequency        => V.Freq,
-      VTX_Power            => V.Power,
-      VTX_Low_Power_Disarm => V.Low_Power_Disarm,
       Nav_Map              =>
         (Heading_Up => N.Mode = 1, Centre_Craft => N.Centre = 1, Min_Scale_M => N.Min_Scale_M,
          Units      => Unit_System_Of (O.Units)));

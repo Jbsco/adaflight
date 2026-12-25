@@ -3265,6 +3265,7 @@ procedure Vector_Check is
          Adj_PID.Simplified_D_Max_Gain := Next;
          Adj_PID.Simplified_Feedforward_Gain := Next;
          Adj_PID.Simplified_Pitch_PI_Gain := Next;
+         Adj_State.Selected.OSD_Profile := Next;
          Check_Fields ("adjinit");
       elsif Name = "adjranges" then
          K := 4;
@@ -3320,6 +3321,8 @@ procedure Vector_Check is
             Expect_Int ("rc_reinit", Boolean'Pos (Res.RC_Reinit));
             Expect_Int ("config_dirty", Boolean'Pos (Adj_State.Config_Dirty));
             Expect_Int ("battery_reinit", Boolean'Pos (Res.Battery_Reinit));
+            Expect_Int ("osd_profile", Integer_64 (Adj_State.Selected.OSD_Profile));
+            Expect_Int ("osd_profile_change", Boolean'Pos (Res.OSD_Profile_Change));
             Check_Fields ("adjstep");
          end;
       else
@@ -16212,11 +16215,11 @@ procedure Vector_Check is
             end loop;
             C.Camera_Frame_Width := Interfaces.Unsigned_8 (Int (16));
             C.Camera_Frame_Height := Interfaces.Unsigned_8 (Int (17));
-            C.VTX_Band := Interfaces.Unsigned_8 (Int (18));
-            C.VTX_Channel := Interfaces.Unsigned_8 (Int (19));
-            C.VTX_Frequency := Interfaces.Unsigned_16 (Int (20));
-            C.VTX_Power := Interfaces.Unsigned_8 (Int (21));
-            C.VTX_Low_Power_Disarm := Interfaces.Unsigned_8 (Int (22));
+            Inp.VTX.Band := Interfaces.Unsigned_8 (Int (18));
+            Inp.VTX.Channel := Interfaces.Unsigned_8 (Int (19));
+            Inp.VTX.Frequency := Interfaces.Unsigned_16 (Int (20));
+            Inp.VTX.Power := Interfaces.Unsigned_8 (Int (21));
+            Inp.VTX.Low_Power_Disarm := Interfaces.Unsigned_8 (Int (22));
             Inp.Attitude.Roll := Interfaces.Integer_16 (Int (23));
             Inp.Attitude.Pitch := Interfaces.Integer_16 (Int (24));
             Inp.Attitude.Yaw := Interfaces.Integer_16 (Int (25));
@@ -16697,6 +16700,10 @@ procedure Vector_Check is
    OT_Context : Adaflight.OSD_Task.Context;
    OT_Sched   : Adaflight.Scheduler.State;
 
+   --  A profile change is due in the step that begins the next frame. That
+   --  step analyzes the elements, and the scheduler ignores its time.
+   OT_Change_Waits : Boolean := False;
+
    --  The operations expected, with one for each character of the logo.
    procedure OT_Record_Ops (Name : String; F : Positive; O : Adaflight.OSD_Task.Ops) is
       use Adaflight.OSD_Task;
@@ -16841,6 +16848,7 @@ procedure Vector_Check is
       if Name = "otinit" then
          OT_Seq := Int (2);
          OT_OSD := (others => <>);
+         OT_Change_Waits := False;
          C := (others => <>);
          C.Device := Device_Kind'Val (Int (3));
          OP_Settings (4, C.Page_Settings);
@@ -16895,9 +16903,15 @@ procedure Vector_Check is
          C.Draw.Settings.Aux_Symbol := Interfaces.Unsigned_8 (Int (45 + Adaflight.OSD_Elements.Item_Count));
          C.Background_Layer := Int (46 + Adaflight.OSD_Elements.Item_Count) = 1;
          C.Draw.Inputs.Pilot.Label := OR2_Name (47 + Adaflight.OSD_Elements.Item_Count);
+         Change_Profile (OT_OSD, C, Interfaces.Unsigned_8 (Int (48 + Adaflight.OSD_Elements.Item_Count)));
+         C.Draw.Warn_Settings.Enabled := (others => False);
       elsif Int (2) /= OT_Seq then
          Put_Line ("OSD task line without its start");
          Failures := Failures + 1;
+      elsif Name = "otprofile" then
+         Change_Profile (OT_OSD, C, Interfaces.Unsigned_8 (Int (3)));
+         OT_Change_Waits := OT_Change_Waits or else Int (3) <= Adaflight.OSD_Elements.Profile_Count;
+         Record_Int (Name & ".shown", Int (5), Integer_64 (OT_OSD.Profile));
       elsif Name = "otcheck" then
          declare
             Due : Boolean;
@@ -16932,6 +16946,7 @@ procedure Vector_Check is
             C.Page_Inputs.Pitch_High := Int (21) = 1;
             C.Page_Inputs.Acc_Present := Int (22) = 1;
             C.Page_Inputs.Acc_Magnitude := Flt (23);
+            C.Page_Inputs.Runaway_Or_Crash_Disable := Int (117) = 1;
             OP_Read_Readings (24, C.Readings);
             C.Draw.Inputs.Sensors.G_Force := Flt (33);
             C.Alarm_Inputs.Altitude_Cm := Interfaces.Integer_32 (Int (32));
@@ -17009,13 +17024,30 @@ procedure Vector_Check is
                         Boolean'Pos (O.Reported.Capture_Read));
             Record_Int (Name & ".after", Int (87), Task_State'Pos (OT_OSD.State));
             Record_Int (Name & ".ignorerate", Int (89), Boolean'Pos (OT_Sched.Ignore_Exec_Rate));
-            Record_Int (Name & ".ignoretime", Int (90), Boolean'Pos (OT_Sched.Ignore_Exec_Time));
+            if OT_Change_Waits and then Int (86) = Task_State'Pos (Update_Canvas)
+              and then Int (87) = Task_State'Pos (Draw_Element)
+            then
+               Record_Int (Name & ".ignoretime", 1, Boolean'Pos (OT_Sched.Ignore_Exec_Time));
+               OT_Change_Waits := False;
+               if Int (90) = 0 then
+                  --  The recorded task analyzed the elements at the change itself, so this step has no new
+                  --  background there and its time counts.
+                  Record_Int (Name & ".redraw", Op_Kind'Pos (Redraw_Background), Op_Kind'Pos (O.List (O.Count).Kind));
+                  O.Count := O.Count - 1;
+                  OT_Sched.Ignore_Exec_Time := False;
+                  Record_Times (OT_OSD, Update_Canvas, 0, Draw_Us => 0,
+                                Step_Us => Interfaces.Unsigned_32 (Int (4)) - Interfaces.Unsigned_32 (Int (3)),
+                                Sched   => OT_Sched);
+               end if;
+            else
+               Record_Int (Name & ".ignoretime", Int (90), Boolean'Pos (OT_Sched.Ignore_Exec_Time));
+            end if;
             Record_Int (Name & ".nextstate", Int (92), Integer_64 (OT_Sched.Next_State_Time));
             OP_State := OT_OSD.Page;
             OP_Record_State (Name, 93);
             OP_Stats := OT_OSD.Stats;
             OP_Record_Stats (Name, 102);
-            OT_Record_Ops (Name, 117, O);
+            OT_Record_Ops (Name, 118, O);
          end;
       end if;
    end Check_OSD_Task_Line;
@@ -34045,9 +34077,9 @@ procedure Vector_Check is
            Adaflight.Config_Runtime.Gimbal_Settings_Of (C.Gimbal_Track_Config, C.Rx_Config, False);
          TZ : constant Adaflight.RTC.Settings := Adaflight.Config_Runtime.RTC_Settings_Of (C.Time_Config);
          PG : constant Adaflight.OSD_Page.Settings :=
-           Adaflight.Config_Runtime.OSD_Page_Settings_Of (C.Osd_Config, C.Osd_Element_Config, True);
+           Adaflight.Config_Runtime.OSD_Page_Settings_Of (C.Osd_Config, True);
          RN : constant Adaflight.OSD_Render.Settings :=
-           Adaflight.Config_Runtime.OSD_Render_Settings_Of (C.Osd_Config, C.Vtx_Settings_Config, C.Osd_Nav_Map_Config);
+           Adaflight.Config_Runtime.OSD_Render_Settings_Of (C.Osd_Config, C.Osd_Nav_Map_Config);
          SP : constant Adaflight.OSD_Spec.Settings :=
            Adaflight.Config_Runtime.OSD_Spec_Settings_Of
              (C.Mixer_Config, C.Motor_Config, C.Control_Rate_Profiles (Natural (C.System_Config.Active_Rate_Profile)),

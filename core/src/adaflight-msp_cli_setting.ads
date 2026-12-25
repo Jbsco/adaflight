@@ -59,6 +59,11 @@ package Adaflight.MSP_CLI_Setting with SPARK_Mode is
                   and then Valid_Profiles (C),
           Post => (if R = Error then Reply.Length = 0);
 
+   --  Whether a request writes a setting: an equals sign comes before its
+   --  first zero byte.
+   function Writes (Request : Byte_Array) return Boolean
+     with Global => null;
+
    --  The information reply, written at the answer's position: the
    --  description's length, then its bytes from the offset, as many as fit
    --  with the length in this bound and in the answer. The longest
