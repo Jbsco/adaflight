@@ -109,6 +109,8 @@ package Adaflight.STM32.Control is
    procedure Set_Stabilisation (Enabled : Boolean; Iterm_Reset : Boolean);
    --  What the arming's modes pass asked: the anti-gravity state.
    procedure Set_Anti_Gravity (Enabled : Boolean);
+   --  Whether anti gravity raises the I term enough for the OSD to show it.
+   function Anti_Gravity_Active return Boolean;
 
    --  The acro trainer on or off, and its limits cleared at arming.
    procedure Set_Acro_Trainer (Enabled : Boolean);

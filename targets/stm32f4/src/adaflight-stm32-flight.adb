@@ -33,6 +33,7 @@ with Adaflight.MSP_Allocation;
 with Adaflight.DShot;
 with Adaflight.DShot_Bitbang;
 with Adaflight.DShot_Command;
+with Adaflight.Dyn_Notch;
 with Adaflight.LED_Strip;
 with Adaflight.LTM_Telemetry;
 with Adaflight.Dashboard;
@@ -571,6 +572,9 @@ package body Adaflight.STM32.Flight is
    --  main RAM has no room for.
    Gyro_State     : Adaflight.Gyro_Filters.State;
    pragma Linker_Section (Gyro_State, ".bss.ccm");
+   --  The throttle in percent at the last receiver pass, for the dynamic
+   --  notch's peak.
+   Notch_Throttle : Natural range 0 .. 100 := 0;
    Acc_Settings   : Adaflight.Accelerometer.Settings;
    Acc_State      : Adaflight.Accelerometer.State;
    Acc_Cal        : Adaflight.Acc_Inflight.State;
@@ -3039,15 +3043,15 @@ package body Adaflight.STM32.Flight is
    procedure Time_Notch_Step with No_Inline is
       Start : constant Unsigned_32 := Adaflight.STM32.Time.Micros;
    begin
-      Adaflight.Gyro_Filters.Run_Notch_Step (Gyro_State, Throttle_Percent => 0);
+      Adaflight.Gyro_Filters.Run_Notch_Step (Gyro_State, Throttle_Percent => Notch_Throttle);
       Adaflight.Gyro_Debug.Record_Notch_Step
         (Adaflight.STM32.Debug_Values.State, Gyro_State, Adaflight.STM32.Time.Micros - Start);
    end Time_Notch_Step;
 
    --  The filter task: the DShot telemetry's replies decoded, then the
-   --  loop's filtering with the motors' frequencies and without the
-   --  throttle yet. While the notch's step time debug mode is selected, the
-   --  notch's step runs after the filtering, timed.
+   --  loop's filtering with the motors' frequencies and the throttle of the
+   --  last receiver pass. While the notch's step time debug mode is selected,
+   --  the notch's step runs after the filtering, timed.
    procedure Run_Filter (Now_Us : Scheduler.Time_Us) is
       Time_Step  : constant Boolean :=
         Adaflight.Debug.Selected (Adaflight.STM32.Debug_Values.State, Adaflight.Debug.FFT_Time);
@@ -3065,7 +3069,7 @@ package body Adaflight.STM32.Flight is
             end loop;
          end;
       end if;
-      Adaflight.Gyro_Filters.Filter (Gyro_State, Gyro_Settings, Now_Us, Throttle_Percent => 0,
+      Adaflight.Gyro_Filters.Filter (Gyro_State, Gyro_Settings, Now_Us, Throttle_Percent => Notch_Throttle,
                                      Motor_Hz => Motor_Hz, Dt_Scale => Scale, Defer_Notch_Step => Time_Step);
       if Time_Step then
          Time_Notch_Step;
@@ -3365,6 +3369,7 @@ package body Adaflight.STM32.Flight is
       end loop;
       for I in 1 .. Step.RC_Stats_Arms loop
          Adaflight.RC_Stats.Notify_Arming (RC_Stats_State);
+         Adaflight.Dyn_Notch.Reset_Max_Center (Gyro_State.Dyn);
          Adaflight.STM32.Control.Acro_Trainer_Init;
       end loop;
       if Step.Commands (Adaflight.Arming.Gyro_Calibration) then
@@ -4035,6 +4040,7 @@ package body Adaflight.STM32.Flight is
                 LVC_Enabled => Bat.LVC_Percentage < 100, LVC_Percentage => Bat.LVC_Percentage,
                 Failsafe_Active => Adaflight.STM32.Radio.Failsafe_Active),
                Att_State, Before, Asked);
+            Notch_Throttle := abs Adaflight.STM32.Pilot.Throttle_Percent (Channels);
             --  The first LED with the arming status: on while armed, and
             --  otherwise flashing while a reason holds arming off.
             if Adaflight.STM32.Pilot.Armed then
@@ -4118,6 +4124,7 @@ package body Adaflight.STM32.Flight is
       F.Disabled := Adaflight.STM32.Pilot.Disabled;
       F.Modes := Adaflight.STM32.Pilot.Flight_Modes;
       F.Airmode := Adaflight.STM32.Pilot.Airmode_Enabled;
+      F.Anti_Gravity := Adaflight.STM32.Control.Anti_Gravity_Active;
       F.Crash_Flip_Box := Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Crash_Flip);
       F.Crash_Flip_Active := Adaflight.STM32.Pilot.Crash_Flip_Active;
       F.Upright := Upright;
@@ -4138,6 +4145,8 @@ package body Adaflight.STM32.Flight is
         Adaflight.Build_Features.Wing and then Adaflight.Wing_Launch.Is_Active (Adaflight.STM32.Pilot.Launch);
       F.Wing_Launch_State := Adaflight.STM32.Pilot.Launch.Current;
       F.Acc_Present := Gyro_Report.Acc_Found;
+      F.Baro_Present := Adaflight.STM32.Baro.Detected;
+      F.Pitch_Trim := Config.Accelerometer_Config.Accelerometer_Trims (1);
       F.G_Force := Float'Max (0.0, Float'Min (100.0, Acc_State.Magnitude));
       F.Roll := Integer_16 (Att_State.Euler.Roll);
       F.Pitch := Integer_16 (Att_State.Euler.Pitch);
@@ -4182,6 +4191,8 @@ package body Adaflight.STM32.Flight is
       if F.Blackbox_Box then
          Adaflight.STM32.Blackbox.Device_State (F.Blackbox_Working, F.Blackbox_Full, F.Log_Number);
       end if;
+      F.Notch_Active := Gyro_State.Dyn.Active;
+      F.Peak_Hz := Gyro_State.Dyn.Max_Center;
       F.Battery_Percent := Unsigned_8 (Adaflight.Battery.Percentage_Remaining (Bat, Bat_Settings));
       F.Battery_Capacity := Profile.Battery_Capacity;
       F.Motors := Motors;
@@ -4220,6 +4231,8 @@ package body Adaflight.STM32.Flight is
          F.Motor_Active (I) := Outputs (I) > Adaflight.STM32.Control.Disarm_Output;
       end loop;
       F.Motors_Running := Adaflight.STM32.Control.Motors_Running;
+      F.Output_Low := Adaflight.STM32.Control.Output_Low;
+      F.Output_High := Adaflight.STM32.Control.Output_High;
       F.ESC_Feature := Adaflight.STM32.ESC_Sensor.Feature_On;
       F.DShot_Configured := Config.Motor_Config.Dev.Use_Dshot_Telemetry /= 0;
       if F.ESC_Feature or else F.DShot_Configured then

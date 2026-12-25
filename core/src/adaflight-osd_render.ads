@@ -88,8 +88,8 @@ package Adaflight.OSD_Render with SPARK_Mode is
    type Char_Writes is array (1 .. Max_Writes) of Char_Write;
 
    subtype RC_Channel_Index is Natural range 0 .. 17;
-   RC_Low  : constant := 800.0;
-   RC_High : constant := 2200.0;
+   RC_Low  : constant := 750.0;
+   RC_High : constant := 2250.0;
    type RC_Values is array (RC_Channel_Index) of Float range RC_Low .. RC_High;
    subtype RC_Channel_Setting is Integer_8 range -1 .. 17;
    type RC_Channel_Settings is array (0 .. 3) of RC_Channel_Setting;

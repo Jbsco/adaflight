@@ -6,6 +6,7 @@ with Adaflight.Display_Port_MSP;
 with Adaflight.DShot;
 with Adaflight.MAX7456;
 with Adaflight.MAX7456.Display_Port;
+with Adaflight.MSP_Hardware_Out;
 with Adaflight.MSP_Port;
 with Adaflight.OSD_Canvas;
 with Adaflight.OSD_Draw;
@@ -19,12 +20,17 @@ with Adaflight.Position_Estimator;
 with Adaflight.OSD_Stats;
 with Adaflight.Pins; use Adaflight.Pins;
 with Adaflight.Serial_Feature_Map;
+with Adaflight.STM32.Blackbox;
 with Adaflight.STM32.Control;
 with Adaflight.STM32.Debug_Values;
 with Adaflight.STM32.DShot_Output;
+with Adaflight.STM32.Flash_Chip;
 with Adaflight.STM32.GPIO;
+with Adaflight.STM32.Limits;
 with Adaflight.STM32.Motors;
+with Adaflight.STM32.Radio;
 with Adaflight.STM32.RTC;
+with Adaflight.STM32.SD;
 with Adaflight.STM32.SPI;
 with Adaflight.STM32.Status_LED;
 with Adaflight.STM32.Time;
@@ -682,6 +688,8 @@ package body Adaflight.STM32.OSD is
       if Context.Spec_Settings.Min_Cell = Context.Spec_Settings.Max_Cell then
          Context.Spec_Settings.Max_Cell := Context.Spec_Settings.Min_Cell + 1;
       end if;
+      Context.Draw.Warn_Inputs.Launch_Throttle_Percent :=
+        Natural'Min (100, Natural (C.Pid_Profiles (PID).Launch_Control_Throttle_Percent));
    end Take_Profiles;
 
    procedure Configure (C : Adaflight.Config_Groups.Configuration; Version : String) is
@@ -712,6 +720,8 @@ package body Adaflight.STM32.OSD is
       Context.Page.Timer_1 := O.Timers (0);
       Context.Page.Timer_2 := O.Timers (1);
       Context.Page.Show_Cell_Value := O.Stat_Show_Cell_Value /= 0;
+      Context.Page.Current_Meter := C.Battery_Config.Current_Meter_Source /= 0;
+      Context.Page.Blackbox_Device := (if C.Blackbox_Config.Device <= 3 then Natural (C.Blackbox_Config.Device) else 0);
       Context.RTC_Variant := Adaflight.OSD_Elements.Variant (Context.Positions (Adaflight.OSD_Elements.RTC_Date_Time));
    end Configure;
 
@@ -934,6 +944,13 @@ package body Adaflight.STM32.OSD is
       D.Pitch := F.Pitch;
       D.Yaw := F.Yaw;
       D.Anti_Gravity := F.Anti_Gravity;
+      D.Baro_Present := F.Baro_Present;
+      if Adaflight.OSD_Elements.Need_Channels (Task_Data.Active) then
+         for I in D.RC_Data'Range loop
+            D.RC_Data (I) := Adaflight.STM32.Limits.Within
+              (Adaflight.STM32.Radio.Channel (I), Adaflight.OSD_Render.RC_Low, Adaflight.OSD_Render.RC_High);
+         end loop;
+      end if;
       D.Cell_Voltage := F.Cell_Voltage;
       D.Battery := F.Battery;
       D.Amperage := F.Amperage;
@@ -1050,6 +1067,7 @@ package body Adaflight.STM32.OSD is
       D.VTX_Control_Disable_Box := F.VTX_Disable_Box;
       D.VTX := F.VTX_Table;
       D.Rescue_Configured := F.Rescue_Configured;
+      A.Rescue_Configured := F.Rescue_Configured;
       D.GPS_Healthy := F.GPS.Healthy;
       D.Screen_Rows := Port.Rows;
       D.Screen_Cols := Port.Cols;
@@ -1084,6 +1102,7 @@ package body Adaflight.STM32.OSD is
       W.Wing_Launch_State := F.Wing_Launch_State;
       W.Acc_Present := F.Acc_Present;
       W.Pitch_Decidegrees := F.Pitch;
+      W.Pitch_Trim := F.Pitch_Trim;
       W.Throttle_Percent := F.Throttle_Percent;
       W.RSSI_Percent := Natural (F.RSSI_Percent);
       W.RSSI_Dbm := F.RSSI_Dbm;
@@ -1107,6 +1126,7 @@ package body Adaflight.STM32.OSD is
       W.Rescue_Available := F.Rescue_Available;
       W.Rescue_Heading_OK := F.Rescue_Heading_OK;
 
+      Context.Spec_Inputs.Bidir_DShot := Adaflight.STM32.Motors.Telemetry_On;
       Context.Spec_Inputs.Pack_Voltage := F.Pack_Voltage;
       Context.Spec_Inputs.Cell_Voltage := F.Cell_Voltage;
       Context.Spec_Inputs.Battery := F.Battery;
@@ -1210,6 +1230,37 @@ package body Adaflight.STM32.OSD is
       end loop;
    end Execute;
 
+   --  Inputs of the statistics page, set on its own step: the flown distance,
+   --  the dynamic notch's peak and the flight log's device and storage. A
+   --  device that reports no storage is not working.
+   procedure Refresh_Page (F : Facts) is
+      P       : Adaflight.OSD_Stats.Page renames Context.Page;
+      Ignored : Boolean;
+   begin
+      P.Flight_Distance_Cm := F.GPS.Distance_Flown_Cm;
+      P.Dyn_Notch_Active := F.Notch_Active;
+      P.Max_FFT := Interfaces.Integer_32 (F.Peak_Hz);
+      Adaflight.STM32.Blackbox.Device_State (P.Blackbox_Working, Ignored, P.Log_Number);
+      if P.Blackbox_Device = Adaflight.OSD_Stats.Device_SDCard then
+         declare
+            Card : constant Adaflight.MSP_Hardware_Out.SD_Card_Values := Adaflight.STM32.SD.Summary;
+         begin
+            P.SD_Blocks := Card.Block_Count;
+            P.SD_Free_Bytes := Card.Free_Bytes;
+         end;
+      elsif P.Blackbox_Device = Adaflight.OSD_Stats.Device_Flash then
+         declare
+            Chip : constant Adaflight.MSP_Hardware_Out.Flash_Values := Adaflight.STM32.Flash_Chip.Summary;
+         begin
+            P.Flash_Sectors := Unsigned_32 (Chip.End_Sector) - Unsigned_32 (Chip.Start_Sector) + 1;
+            P.Flash_Sector_Size := Adaflight.STM32.Flash_Chip.Geometry.Sector_Size;
+            P.Flash_Offset := Chip.Offset;
+         end;
+      end if;
+      P.Blackbox_Working := P.Blackbox_Working and then Adaflight.OSD_Stats.Storage_Total (P) > 0;
+   end Refresh_Page;
+   pragma No_Inline (Refresh_Page);
+
    procedure Run (F : Facts; Now_Us : Unsigned_32; Sched : in out Adaflight.Scheduler.State) is
       State     : constant Adaflight.OSD_Task.Task_State := Task_Data.State;
       Answers   : Adaflight.OSD_Task.Display_Answers;
@@ -1223,6 +1274,9 @@ package body Adaflight.STM32.OSD is
          Task_Data.Craft (K) := Character'Val (F.Craft_Name (F.Craft_Name'First + K - Task_Data.Craft'First));
       end loop;
       Refresh (F, Now_Us);
+      if State = Adaflight.OSD_Task.Refresh_Stats then
+         Refresh_Page (F);
+      end if;
       Answers.Grabbed := Grabbed;
       --  The MSP display port is always ready, never mid-transfer, and its
       --  heartbeat and draw go out as the task's operations.

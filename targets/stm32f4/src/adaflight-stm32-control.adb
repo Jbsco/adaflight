@@ -142,6 +142,9 @@ package body Adaflight.STM32.Control is
       Anti_Gravity := Enabled;
    end Set_Anti_Gravity;
 
+   function Anti_Gravity_Active return Boolean is
+     (Adaflight.PID_Controller.Anti_Gravity_Active (Ctl, Adaflight.STM32.Pilot.Loop_Runtime.all));
+
    procedure Set_Acro_Trainer (Enabled : Boolean) is
    begin
       Adaflight.PID_Controller.Set_Acro_Trainer_State (Ctl, Enabled);

@@ -4813,6 +4813,299 @@ def gyro_calibration_end_checks(image, work):
         sock.close()
 
 
+def display_input_checks(image, work):
+    """Display elements and what the board feeds them, on the analog display over two stores of its own.
+
+    The first flight has DShot motors, a CRSF receiver and ESC telemetry that reports turning motors. It reads motor
+    bars over the motors' own output range, the barometer's altitude and climb rate without a GPS, the stick overlay,
+    the channel values, and the anti gravity element during throttle steps.
+
+    The second flight is over the simulator link with a virtual GPS and a launch switch. It reads the pre-arm page with
+    the RPM limit, the satellite count under the rescue's minimum, and the launch warning with the pitch trim. That
+    warning blinks from ten percent below the trigger throttle on."""
+    bottom, sprite, altitude, climb = 0x88, 0x08, 0x7F, (0x75, 0x76)
+
+    def configure(name, lines, extra=None):
+        store = os.path.join(work, name)
+        if os.path.exists(store):
+            os.remove(store)
+        proc, sock = start(image, store, extra=extra)
+        try:
+            time.sleep(2.5)
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            replies = [cli(sock, line) for line in lines]
+            cli(sock, "save", wait=2.0)
+            proc.wait(timeout=10)
+        finally:
+            stop(proc)
+            sock.close()
+        check(f"display input checks have their settings in {name}",
+              all(("Enabled" if line.startswith("feature ") else line[4:].replace(" = ", " set to ")
+                   if line.startswith("set ") else line) in reply for line, reply in zip(lines, replies)), repr(replies))
+        return store
+
+    def codes(store):
+        """The display's characters as numbers, sixteen rows of thirty."""
+        try:
+            with open(store + ".osd.txt.codes") as f:
+                rows = [[int(v) for v in line.split()] for line in f.read().splitlines()]
+        except OSError:
+            rows = []
+        return rows if len(rows) == 16 else [[0] * 30] * 16
+
+    def shows(store, text):
+        return any(text in "".join(chr(v) for v in row) for row in codes(store))
+
+    def share(store, text, seconds=3.0):
+        """How often a text is on the screen over that time, from 0 to 1."""
+        seen = []
+        end = time.time() + seconds
+        while time.time() < end:
+            seen.append(shows(store, text))
+            time.sleep(0.03)
+        return sum(seen) / len(seen)
+
+    store = configure("display-inputs.bin",
+                      ("feature ESC_SENSOR", "feature ANTI_GRAVITY", "set esc_sensor_uart = UART6",
+                       "set rx_uart = UART3", "set motor_pwm_protocol = DSHOT600",
+                       "set osd_displayport_device = MAX7456", "set vcd_video_system = PAL",
+                       "set osd_motor_diag_pos = 2177", "set osd_anti_gravity_pos = 2209", "set osd_altitude_pos = 2241",
+                       "set osd_nvario_pos = 2273", "set osd_stick_overlay_left_pos = 2306", "set osd_rcchannels_pos = 2318",
+                       "set osd_rcchannels = 0,1,2,3", "aux 0 0 0 1700 2100 0 0"))
+
+    def bars():
+        return codes(store)[4][1:5]
+
+    def cursor():
+        """The stick overlay's cursor: its row and column in the overlay and its third of a character's height."""
+        return [(r, c, v - sprite) for r, row in enumerate(codes(store)[8:13]) for c, v in enumerate(row[2:9])
+                if sprite <= v < sprite + 3]
+
+    def channels():
+        return [bytes(row[14:19]).decode("latin-1").strip() for row in codes(store)[8:12]]
+
+    esc = ESC()
+    receiver = Receiver()
+    proc, sock = start(image, store)
+    esc.start()
+    receiver.start()
+    try:
+        free, reasons = arming_free(sock)
+        idle, resting = until(bars, lambda c: c == [bottom] * 4)
+        check("motor diagnostics bars are at the bottom while the motors are stopped", free and idle,
+              repr((free, reasons, resting)))
+        if built("Barometer"):
+            found, row = until(lambda: codes(store)[6][1:9],
+                               lambda c: c[0] == altitude and any(48 <= v < 58 for v in c[1:]), wait=5.0)
+            check("altitude element shows the barometer's altitude without a GPS", found, repr(row))
+            found, row = until(lambda: codes(store)[7][1:9],
+                               lambda c: c[0] in climb and any(48 <= v < 58 for v in c[1:]), wait=5.0)
+            check("climb rate element shows the barometer's climb rate without a GPS", found, repr(row))
+        places = [until(cursor, lambda c: c == [(4, 3, 2)], wait=5.0), until(channels, lambda c: c[3] == "-1024", wait=5.0)]
+        receiver.set(1811, 172, 992, 1811)
+        places += [until(cursor, lambda c: c == [(2, 6, 1)], wait=5.0),
+                   until(channels, lambda c: c == ["1024", "-1024", "1024", "0"], wait=5.0)]
+        receiver.set(992, 992, 172, 992)
+        check("stick overlay and channel elements follow the receiver", all(ok for ok, _ in places),
+              repr([seen for _, seen in places]))
+        time.sleep(0.5)
+        receiver.channels[4] = 172
+        time.sleep(0.5)
+        free, reasons = arming_free(sock)
+        receiver.channels[4] = 1811
+        armed, _ = arm_flag(sock)
+        time.sleep(3.0)
+        readings = []
+        for throttle, level, off in ((172, 0, 0), (992, 4, 1), (1811, 8, 2)):
+            receiver.channels[2] = throttle
+            readings.append(until(bars, lambda c: all(abs(bottom - v - level) <= off for v in c), wait=8.0))
+        check("motor diagnostics bars follow the throttle over the motors' own output range",
+              armed and all(ok for ok, _ in readings), repr((free, reasons, armed, readings)))
+        receiver.channels[2] = 992
+        time.sleep(2.0)
+        steady = share(store, "AG", 1.0)
+        stepped = []
+        for _ in range(16):
+            receiver.channels[2] = 1700 if receiver.channels[2] < 992 else 300
+            stepped.append(share(store, "AG", 0.5))
+        check("anti gravity element shows during throttle steps and not at steady throttle",
+              steady == 0 and any(stepped), repr((steady, stepped)))
+    finally:
+        receiver.stop.set()
+        esc.stop.set()
+        stop(proc)
+        sock.close()
+
+    sim_link = {"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1"}
+    store = configure("display-launch.bin",
+                      ("set rx_uart = UART3", "aux 0 0 0 1700 2100 0 0", "aux 1 49 1 1700 2100 0 0",
+                       "aux 2 46 3 1700 2100 0 0", "feature GPS", "feature ESC_SENSOR", "set esc_sensor_uart = UART6",
+                       "set gps_provider = VIRTUAL", "set gps_rescue_min_sats = 50",
+                       "set gps_rescue_allow_arming_without_fix = ON", "set acc_trim_pitch = -200",
+                       "set launch_trigger_throttle_percent = 60", "set motor_pwm_protocol = DSHOT600",
+                       "set dshot_bidir = ON", "set rpm_limit = ON", "set osd_show_spec_prearm = ON",
+                       "set osd_displayport_device = MAX7456", "set vcd_video_system = PAL",
+                       "set osd_gps_sats_pos = 2177", "set osd_warnings_pos = 2314"), sim_link)
+    feed = RateFeed()
+    feed.place = (-105.25, 40.0, 1600.0)
+    esc = ESC()
+    receiver = Receiver()
+    proc, sock = start(image, store, extra=sim_link)
+    for thread in (feed, esc, receiver):
+        thread.start()
+    try:
+        limit, _ = until(lambda: shows(store, "RPM LIMIT ON"), bool, wait=15.0)
+        check("pre-arm page shows the RPM limit with bidirectional DShot", limit,
+              repr([bytes(row).decode("latin-1") for row in codes(store)[4:10]]))
+        free, reasons = arming_free(sock)
+        sats = share(store, "12")
+        check("satellite count blinks under the rescue's minimum", 0.1 < sats < 0.9, repr(sats))
+        receiver.channels[5] = 1811
+        time.sleep(0.5)
+        receiver.channels[4] = 1811
+        armed, _ = arm_flag(sock)
+        texts = set()
+
+        def warning():
+            texts.add(bytes(codes(store)[8]).decode("latin-1").strip())
+            return texts
+
+        shown, _ = until(warning, lambda seen: "LAUNCH 20" in seen, wait=8.0)
+        steady = share(store, "LAUNCH")
+        receiver.channels[2] = 1107
+        time.sleep(1.0)
+        blinking = share(store, "LAUNCH")
+        check("launch warning counts pitch from the trim", armed and shown,
+              repr((free, reasons, armed, sorted(texts))))
+        check("launch warning blinks from ten percent below the trigger throttle on",
+              steady == 1 and 0.1 < blinking < 0.9, repr((steady, blinking)))
+    finally:
+        for thread in (feed, esc, receiver):
+            thread.stop.set()
+        stop(proc)
+        sock.close()
+
+
+def post_flight_page_checks(image, work):
+    """The statistics page after a flight, on the analog display over a store of its own for each log device.
+
+    Each flight runs over the simulator link with a virtual GPS and a virtual current meter. An ESC sensor on UART6
+    gives the battery's voltage, and MSP sets the clock. The board's gyro code reads an MPU6000 with a 2 kHz loop, which
+    the dynamic notch needs.
+
+    With a flash chip a quarter full, the page shows the date, both timers, the flown distance, the current drawn, the
+    chip's use and the dynamic notch's peak. A second flight at low throttle has no peak. With a card the page shows the
+    log's number."""
+    clock = 1772600767
+    chip = os.path.join(work, "page-flash.img")
+    with open(chip, "wb") as f:
+        f.write(b"\x55" * (4 << 20) + b"\xff" * (12 << 20))
+    card = os.path.join(work, "page-card.img")
+    fat16_image(card, 40960)
+    shown = sum(1 << stat for stat in (0, 1, 2, 9, 10, 12, 13, 18, 19, 24))
+    gyro = {"ADAFLIGHT_GYRO_CHIP": "MPU6000"}
+
+    def configure(name, device):
+        store = os.path.join(work, name)
+        if os.path.exists(store):
+            os.remove(store)
+        lines = ("rx_uart = UART3", "gps_provider = VIRTUAL", "current_meter = VIRTUAL", "ibatv_offset = 1000",
+                 "battery_meter = ESC", "esc_sensor_uart = UART6", "pid_process_denom = 4",
+                 "osd_displayport_device = MAX7456", "vcd_video_system = PAL", f"osd_stat_bitmask = {shown}",
+                 f"blackbox_device = {device}")
+        proc, sock = start(image, store, extra=gyro)
+        try:
+            time.sleep(2.5)
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            replies = [cli(sock, "feature ESC_SENSOR"), cli(sock, "aux 0 0 0 1700 2100 0 0"), cli(sock, "feature GPS")]
+            replies += [cli(sock, f"set {line}") for line in lines]
+            cli(sock, "save", wait=2.0)
+            proc.wait(timeout=10)
+        finally:
+            stop(proc)
+            sock.close()
+        check(f"post-flight page checks have their settings in {name}",
+              all(line.replace(" = ", " set to ") in reply for line, reply in zip(lines, replies[3:])), repr(replies))
+        return store
+
+    def page(store):
+        """The statistics page: each label with its value, and the date line under its own name."""
+        try:
+            with open(store + ".osd.txt", encoding="latin-1") as screen:
+                rows = [row.ljust(30) for row in screen.read().splitlines()]
+        except OSError:
+            rows = []
+        found = {row[2:17].strip(): row[22:].strip() for row in rows if row[20:21] == ":"}
+        found.update({"DATE": row[2:].strip() for row in rows if row[2:5] == "202"})
+        return found if any("STATS" in row for row in rows) else {}
+
+    def seconds(value):
+        minutes, _, rest = value.partition(":")
+        return int(minutes) * 60 + int(rest) if minutes.isdigit() and rest.isdigit() else -1
+
+    def flights(store, extra, *throttles):
+        """Flies each list of throttle steps, 1.5 s for each step. Gives for each flight whether it armed, its
+        time, the page after it and what kept arming off before it."""
+        feed = RateFeed()
+        feed.north, feed.place = 10.0, (-105.25, 40.0, 1600.0)
+        receiver = Receiver()
+        esc = ESC()
+        proc, sock = start(image, store, extra={"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1", **gyro, **extra})
+        for thread in (feed, receiver, esc):
+            thread.start()
+        results = []
+        try:
+            time.sleep(2.5)
+            msp(sock, 246, clock.to_bytes(4, "little") + (0).to_bytes(2, "little"))
+            until(lambda: msp(sock, 130), lambda b: bool(b) and b[0] == 4, wait=20.0)
+            for steps in throttles:
+                free, reasons = arming_free(sock)
+                receiver.channels[4] = 1811
+                armed, _ = arm_flag(sock)
+                begun = time.time()
+                for throttle in steps:
+                    receiver.channels[2] = throttle
+                    for _ in range(15):
+                        longitude, latitude, altitude = feed.place
+                        feed.place = (longitude, latitude + 1.0e-5, altitude)
+                        time.sleep(0.1)
+                receiver.channels[4], receiver.channels[2] = 172, 172
+                flown = time.time() - begun
+                _, last = until(lambda: page(store), lambda p: len(p) >= 9, wait=8.0)
+                results.append((armed, flown, last, reasons))
+                time.sleep(1.0)
+        finally:
+            for thread in (feed, receiver, esc):
+                thread.stop.set()
+            stop(proc)
+            sock.close()
+        return results
+
+    if built("Flash_Chip"):
+        first, second = flights(configure("page-flash.bin", "SPIFLASH"), {"ADAFLIGHT_FLASH_IMAGE": chip},
+                                (172, 1811, 992, 172), (172, 172))
+        armed, flown, seen, _ = first
+        check("post-flight page shows the date and both timers",
+              armed and seen.get("DATE", "").startswith("2026-03-04 05:0")
+              and seconds(seen.get("ON TIME", "")) > seconds(seen.get("TOTAL ARM", "")) >= flown - 2.0, repr(first))
+        check("post-flight page shows the flown distance and the current",
+              seen.get("FLIGHT DISTANCE", "0")[:1] in "123456789" and seen.get("MAX CURRENT", "").startswith("10.00")
+              and seen.get("USED MAH", "0")[:1] in "123456789" and "USED WATT HOURS" in seen, repr(first))
+        check("post-flight page shows the flash chip's use",
+              seen.get("BLACKBOX") in ("25%", "26%") and "BB LOG NUM" not in seen, repr(first))
+        check("post-flight page shows the dynamic notch's peak", seen.get("PEAK FFT", "").endswith("HZ"), repr(first))
+        check("arming resets the dynamic notch's peak", second[0] and second[2].get("PEAK FFT") == "THRT<20%",
+              repr(second))
+    if built("SD_Card"):
+        (armed, _, seen, reasons), = flights(configure("page-card.bin", "SDCARD"), {"ADAFLIGHT_SD_IMAGE": card},
+                                             (172, 992))
+        check("post-flight page shows the card's use and the log's number",
+              armed and seen.get("BLACKBOX", "").endswith("%") and seen.get("BB LOG NUM") == "1",
+              repr((armed, reasons, seen)))
+
+
 def gyro_clock_checks(image, work):
     """The gyro clock input over the host's ICM426xx models, with the clock's start and each register write of a
     model in one log. Without a clock pin no clock starts and an ICM-42688-P keeps its own oscillator. With the
@@ -8134,6 +8427,8 @@ class Checks:
         status_request_checks(image, work)
         command_line_fact_checks(image, work)
         gyro_calibration_end_checks(image, work)
+        display_input_checks(image, work)
+        post_flight_page_checks(image, work)
         activity_led_checks(image, work)
         flash_read_checks(image, store, chip)
         proc, sock = start(image, store, {"ADAFLIGHT_FLASH_IMAGE": chip})
