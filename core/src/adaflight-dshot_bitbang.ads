@@ -10,6 +10,7 @@
 with Interfaces; use Interfaces;
 with Adaflight.DShot;
 with Adaflight.Timer_Allocation;
+with Adaflight.Timer_Tables;
 
 package Adaflight.DShot_Bitbang with SPARK_Mode is
 
@@ -91,32 +92,27 @@ package Adaflight.DShot_Bitbang with SPARK_Mode is
      (Setting = Setting_On
       or else (Setting = Setting_Auto and then (Telemetry or else not F4) and then Protocol /= ProShot));
 
-   --  The pacer channels in search order, each with its DMA stream numbered
-   --  from 1 for the first controller's stream 0, and the stream's request
-   --  channel.
-   Pacer_Count : constant := 9;
-   subtype Pacer_Row is Natural range 0 .. Pacer_Count;
+   --  A port group's pacer: its place from 1 in the MCU family's list of
+   --  pacer channels, its timer and channel, its DMA stream numbered from 1
+   --  for the first controller's stream 0, and the stream's request. Zeros
+   --  stand for no pacer.
+   subtype Pacer_Row is Natural range 0 .. Adaflight.Timer_Tables.Max_Pacers;
    subtype Stream_Number is Natural range 0 .. 16;
-   subtype Pacer_Stream is Positive range 1 .. 16;
-   type Pacer is record
-      Timer   : Positive range 1 .. 8;
-      Channel : Positive range 1 .. 4;
-      Stream  : Pacer_Stream;
-      Request : Natural range 0 .. 7;
+   type Group_Pacer is record
+      Row     : Pacer_Row := 0;
+      Timer   : Natural range 0 .. 8 := 0;
+      Channel : Natural range 0 .. 4 := 0;
+      Stream  : Stream_Number := 0;
+      Request : Natural range 0 .. 127 := 0;
    end record;
-   type Pacer_List is array (1 .. Pacer_Count) of Pacer;
-   Pacers : constant Pacer_List :=
-     ((8, 1, 11, 7), (8, 2, 12, 7), (8, 3, 13, 7), (8, 4, 16, 7), (1, 1, 10, 6), (1, 1, 12, 6), (1, 2, 11, 6),
-      (1, 3, 15, 6), (1, 4, 13, 6));
 
    type Status_Kind is (OK, Motor_Pin_Conflict, No_Pacer, Too_Many_Ports);
 
-   --  A port group: its port's number from 1 for port A, its pacer, the
-   --  pacer's stream, and whether the group was allocated.
+   --  A port group: its port's number from 1 for port A, its pacer, and
+   --  whether the group was allocated.
    type Port_Setup is record
       Port      : Unsigned_8 := 0;
-      Pacer     : Pacer_Row := 0;
-      Stream    : Stream_Number := 0;
+      Pacer     : Group_Pacer;
       Allocated : Boolean := False;
    end record;
    type Port_Setups is array (Port_Index) of Port_Setup;

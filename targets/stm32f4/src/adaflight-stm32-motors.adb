@@ -659,8 +659,8 @@ package body Adaflight.STM32.Motors is
    --  counting up at the timer clock over the output period with its period
    --  preloaded, the channel in PWM mode 1 at ten counts with a low polarity
    --  and its output idling set, the timer on, and the stream's controller on.
-   procedure Start_Group (G : BB.Port_Index; Row : BB.Pacer_Row) is
-      P     : constant BB.Pacer := BB.Pacers (Row);
+   procedure Start_Group (G : BB.Port_Index) is
+      P     : BB.Group_Pacer renames BB_Setup.Ports (G).Pacer;
       Timer : constant Timer_Name := (if P.Timer = 1 then TIM1 else TIM8);
       Regs  : Timer_Registers with Import, Address => Timer_Base (Timer);
       Byte  : constant Natural := (if P.Channel mod 2 = 1 then 0 else 8);
@@ -670,7 +670,8 @@ package body Adaflight.STM32.Motors is
    begin
       Groups (G) := (Running => True, Port => Port_Name'Val (Natural (BB_Setup.Ports (G).Port) - 1), Timer => Timer,
                      Request => Shift_Left (16#0200#, P.Channel - 1),
-                     Stream  => (Controller => 2, Stream => P.Stream - 9, Channel => P.Request), others => <>);
+                     Stream  => (Controller => (P.Stream - 1) / 8 + 1, Stream => (P.Stream - 1) mod 8,
+                                 Channel    => P.Request), others => <>);
       Enable_Clock (Timer);
       Set_Time_Base (Timer, Reload => BB_Setup.Output_Period, Prescale => 0);
       Regs.CR1 := Regs.CR1 or ARPE;
@@ -725,15 +726,11 @@ package body Adaflight.STM32.Motors is
       Configure_Bitbang (C, Driven, Busy, BB_Setup);
       BB_Status := BB_Setup.Status;
       for G in 0 .. BB_Setup.Used_Ports - 1 loop
-         declare
-            Row : constant BB.Pacer_Row := BB_Setup.Ports (G).Pacer;
-         begin
-            if BB_Setup.Ports (G).Allocated and then Row > 0
-              and then BB_Setup.Streams (BB.Pacers (Row).Stream) = BB_Setup.Ports (G).Port
-            then
-               Start_Group (G, Row);
-            end if;
-         end;
+         if BB_Setup.Ports (G).Allocated
+           and then BB_Setup.Streams (BB_Setup.Ports (G).Pacer.Stream) = BB_Setup.Ports (G).Port
+         then
+            Start_Group (G);
+         end if;
       end loop;
       for M in 0 .. Driven - 1 loop
          if BB_Setup.Motors (M).Configured then

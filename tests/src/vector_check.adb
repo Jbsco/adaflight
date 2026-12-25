@@ -43448,10 +43448,13 @@ procedure Vector_Check is
          Numbers (Str (87 + P));
          Record_Int ("bbsetup.port", Values (0),
                      (if P < S.Used_Ports then Integer_64 (S.Ports (P).Port) - 1 else -1));
-         Record_Int ("bbsetup.pacer_row", Values (1), Integer_64 (S.Ports (P).Pacer));
-         Record_Int ("bbsetup.stream", Values (2), Integer_64 (S.Ports (P).Stream));
+         Record_Int ("bbsetup.pacer_row", Values (1), Integer_64 (S.Ports (P).Pacer.Row));
+         Record_Int ("bbsetup.stream", Values (2),
+                     (if S.Ports (P).Allocated then Integer_64 (S.Ports (P).Pacer.Stream) else 0));
          Record_Int ("bbsetup.owner", Values (3),
                      (if S.Ports (P).Allocated then Integer_64 (S.Ports (P).Port) else 0));
+         Record_Int ("bbsetup.request", Values (4),
+                     (if S.Ports (P).Allocated then Integer_64 (S.Ports (P).Pacer.Request) else 0));
       end loop;
       for M in Adaflight.DShot.Motor_Index loop
          Numbers (Str (91 + M));
@@ -43559,9 +43562,9 @@ procedure Vector_Check is
             end if;
          end loop;
          for P in B.Port_Index loop
-            if P < S.Used_Ports and then S.Ports (P).Allocated and then S.Ports (P).Pacer > 0 then
-               Env.Pacers (P) := (Timer   => B.Pacers (S.Ports (P).Pacer).Timer,
-                                  Channel => B.Pacers (S.Ports (P).Pacer).Channel,
+            if P < S.Used_Ports and then S.Ports (P).Allocated then
+               Env.Pacers (P) := (Timer   => S.Ports (P).Pacer.Timer,
+                                  Channel => S.Ports (P).Pacer.Channel,
                                   Port    => Natural (S.Ports (P).Port));
             end if;
          end loop;
