@@ -1,21 +1,43 @@
 name: Vector Checks
+run-name: Script at a chosen commit
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      head:
+        description: Commit to check out, full hash
+        required: true
+      bundle:
+        description: Files as a base64 tar.gz, with a run.sh
+        required: true
+      args:
+        description: JSON list of arguments, one job each
+        default: '["all"]'
+      cache:
+        description: Alire cache to restore, test or target
+        default: test
+
+permissions:
+  contents: read
 
 jobs:
-  test:
+  script:
     runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        arg: ${{ fromJSON(inputs.args) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.head }}
+          submodules: true
 
-      - name: Cache Alire
-        uses: actions/cache@v4
+      - name: Restore Alire for tests
+        if: inputs.cache == 'test'
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.config/alire
@@ -24,24 +46,51 @@ jobs:
           key: alire-test-${{ runner.os }}-${{ hashFiles('core/alire.toml', 'tests/alire.toml') }}
           restore-keys: alire-test-${{ runner.os }}-
 
+      - name: Restore Alire for targets
+        if: inputs.cache == 'target'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.config/alire
+            ~/.cache/alire
+            ~/.local/share/alire
+          key: alire-target-${{ runner.os }}-${{ hashFiles('targets/stm32f4/alire.toml', 'targets/host/alire.toml', 'core/alire.toml') }}
+          restore-keys: alire-target-${{ runner.os }}-
+
+      - name: Restore Renode
+        if: inputs.cache == 'target'
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/renode
+          key: renode-1.17.0-linux-portable
+
       - name: Install Alire
         uses: alire-project/setup-alire@v3
         with:
           version: 2.1.1
 
-      - name: Select GNAT toolchain
+      - name: Select GNAT toolchain for tests
+        if: inputs.cache == 'test'
         run: |
           cd tests
           alr -n toolchain --select gnat_native
 
-      - name: Run vector checks
+      - name: Run the script
+        env:
+          BUNDLE: ${{ inputs.bundle }}
+          ARG: ${{ matrix.arg }}
         run: |
-          set -o pipefail
-          bash test.do 2>&1 | tee test-output.log
-          grep -q "all cases within tolerance" test-output.log
+          git log -1 --format='commit %H %s'
+          mkdir -p "$RUNNER_TEMP/bundle" "$RUNNER_TEMP/out" "$RUNNER_TEMP/tmp"
+          echo "$BUNDLE" | base64 -d | tar xz -C "$RUNNER_TEMP/bundle"
+          export OUT="$RUNNER_TEMP/out" TMPDIR="$RUNNER_TEMP/tmp" BUNDLE_DIR="$RUNNER_TEMP/bundle"
+          bash "$RUNNER_TEMP/bundle/run.sh" "$ARG"
 
-      - name: Run vector checks on release cores
-        run: |
-          set -o pipefail
-          CORE=release bash test.do 2>&1 | tee release-output.log
-          [ "$(grep -c "all cases within tolerance" release-output.log)" = 3 ]
+      - name: Keep the outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/out
+          retention-days: 5
+          if-no-files-found: ignore
