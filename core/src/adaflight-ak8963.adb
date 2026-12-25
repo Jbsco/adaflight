@@ -29,8 +29,10 @@ package body Adaflight.AK8963 with SPARK_Mode is
    Ext_Sens_Data_00   : constant Byte := 16#49#;
    Slave_0_Data_Out   : constant Byte := 16#63#;
    User_Control       : constant Byte := 16#6A#;
-   Any_Read_Clear     : constant Byte := 16#10#;
+   --  A gyro's interrupt pin with I2C bypass on or off: pulsed. Only a read
+   --  of the status register clears the status.
    Bypass             : constant Byte := 16#02#;
+   No_Bypass          : constant Byte := 16#00#;
    Master_400_kHz     : constant Byte := 16#0D#;
    Master_Mode        : constant Byte := 16#30#;
    Max_SPI_Clock_Hz   : constant := 10_000_000;
@@ -95,7 +97,7 @@ package body Adaflight.AK8963 with SPARK_Mode is
          Prepare_SPI (D, Max_SPI_Clock_Hz);
       elsif Is_MPU_Slave (D) then
          Master_DMA_Off (D);
-         Master_Write_Wait (D, Int_Pin_Config, Any_Read_Clear or Bypass);
+         Master_Write_Wait (D, Int_Pin_Config, Bypass);
          Master_Write_Wait (D, I2C_Master_Control, Master_400_kHz);
          Master_Write_Wait (D, User_Control, Master_Mode);
       end if;
@@ -109,7 +111,7 @@ package body Adaflight.AK8963 with SPARK_Mode is
       if Is_SPI (D) then
          Release_SPI (D);
       elsif Is_MPU_Slave (D) then
-         Master_Write_Wait (D, Int_Pin_Config, Any_Read_Clear);
+         Master_Write_Wait (D, Int_Pin_Config, No_Bypass);
       end if;
       Found := False;
    end Detect;
