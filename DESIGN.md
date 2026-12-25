@@ -20069,3 +20069,33 @@ with this change, compared to 44.6 µs in this one. The PID task's functions hav
 start at different offsets in 16-byte flash lines. That is a likely cause.
 
 No board with LEDs has run this.
+
+## D1067. Fixed cost of a gyro loop (2026-12-25)
+
+Some work in each gyro loop gave the same result every time, or nothing read its result. A loop now leaves that work
+out:
+
+- Gyro samples: reading stops at a board's gyro count, and summing at its last enabled gyro. Before, both went over all
+  four gyro positions, and a single gyro's rate was divided by one. Enabled gyros alone are read, as before (D797). This
+  replaces D988's rule on samples and flags.
+- Sensor alignment: quarter turns and flips do not change a count's magnitude, so a standard board alignment needs no
+  limit after them.
+- Loop period statistics: kept only in the two debug modes that show them.
+- Receiver source: the frame check selects it once. Before, it tested for each receiver kind.
+
+`Clock.Elapsed` is now inlined. Before, a gyro loop called it about 50 times.
+
+No output changes. Under Renode on OMNIBUSF4, in instructions per gyro loop:
+
+| Part | Before | After |
+| --- | --- | --- |
+| Sample sum, alignment and calibration | 253 | 158 |
+| End of a loop in the scheduler | 100 | 51 |
+| Gyro task body | 80 | 51 |
+| Receiver frame check | 190 | 183 |
+
+In D1056's benchmark a gyro task run takes 660 instructions, compared to 783 before. A gyro sample takes 3,875,
+compared to 3,988 before. It saves 113 instructions where the gyro task saves 123, since filter and PID task runs and
+interrupts take a few more. The budget is now 3,990. OMNIBUSF4's image shrinks from 763,368 to 762,664 bytes.
+
+No board has run this change alone.
