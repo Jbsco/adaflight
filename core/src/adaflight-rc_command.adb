@@ -465,7 +465,7 @@ package body Adaflight.RC_Command with SPARK_Mode is
       end;
    end Calculate_Feedforward;
 
-   procedure Process_Smoothing (S : in out State; C : Config) is
+   procedure Process_Smoothing (S : in out State; C : Config; Horizon : Boolean) is
    begin
       if S.Data_New then
          for A in Axis loop
@@ -487,15 +487,27 @@ package body Adaflight.RC_Command with SPARK_Mode is
       end;
       for A in Axis loop
          PT3_Apply (S.Feedforward_Filters (A), S.Feedforward_Raw (A), S.Feedforward_Smoothed (A));
-         S.Deflection_Smoothed (A) := S.Deflection (A);
       end loop;
+      S.Deflection_Smoothed := S.Deflection;
+      if Horizon then
+         for A in Level_PT3'Range loop
+            declare
+               Smoothed : Signal;
+            begin
+               PT3_Apply (S.Deflection_Filters (A), S.Deflection (A), Smoothed);
+               S.Deflection_Smoothed (A) := Maths.Saturation.Saturate_Within (Smoothed, 1.0);
+            end;
+         end loop;
+      end if;
    end Process_Smoothing;
 
    -------------
    -- Process --
    -------------
 
-   procedure Process (S : in out State; C : Config; R : Runtime; Autopilot : Autopilot_Yaw := (others => <>)) is
+   procedure Process
+     (S : in out State; C : Config; R : Runtime; Horizon : Boolean; Autopilot : Autopilot_Yaw := (others => <>))
+   is
    begin
       if S.Data_New then
          S.Taps.Passed := True;
@@ -544,7 +556,7 @@ package body Adaflight.RC_Command with SPARK_Mode is
             end;
          end loop;
       end if;
-      Process_Smoothing (S, C);
+      Process_Smoothing (S, C, Horizon);
       S.Data_New := False;
    end Process;
 

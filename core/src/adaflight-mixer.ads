@@ -122,11 +122,11 @@ package Adaflight.Mixer with SPARK_Mode, Pure is
       DShot_Telemetry           : Boolean := False;
       RPM_Average               : Float range 0.0 .. 2.0E9 := 0.0;
       Battery_Voltage           : Interfaces.Unsigned_16 := 0;
-      --  The crash flip takes the stick's direction from the deflections the
-      --  controller reads, smoothed with RC smoothing on, and its strength
-      --  from the magnitudes of the raw deflections. The roll and pitch
-      --  rates, and with the accelerometer the cosine of the tilt, take the
-      --  drive off as the craft turns over.
+      --  Crash flip takes its direction from the deflections that the
+      --  controller reads, which are smoothed in horizon mode with RC
+      --  smoothing on. Its strength comes from the magnitudes of the raw
+      --  deflections. Roll and pitch rates, and with the accelerometer the
+      --  cosine of the tilt, take the drive off as the craft turns over.
       Crash_Flip_Active         : Boolean := False;
       Deflection_Abs            : Axis_Magnitudes := (others => 0.0);
       Cos_Tilt                  : Cosine := 1.0;
