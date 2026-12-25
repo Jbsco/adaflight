@@ -332,6 +332,29 @@ package body Adaflight.Mixer with SPARK_Mode is
       return Near + Drive * Span;
    end Flip_Output;
 
+   subtype Flip_Turn_Rate is Float range 0.0 .. PID_Controller.Rate_Bound;
+   subtype Flip_Rate_Setting is Positive range 1 .. 250;
+
+   --  The share of a crash flip's drive that is left at a turn rate: all of it
+   --  below half the rate limit, then less, and none from the limit on.
+   function Flip_Rate_Attenuator (Turn_Rate : Flip_Turn_Rate; Setting : Flip_Rate_Setting) return Unit_Interval
+     with Global => null
+   is
+      Limit       : constant Float range 10.0 .. 2_500.0 := Float (Setting) * 10.0;
+      Rate_Change : constant Unit_Interval := Float'Min (Turn_Rate / Limit, 1.0);
+   begin
+      return (if Rate_Change < Flip_Half_Complete then 1.0 else (1.0 - Rate_Change) / Flip_Half_Complete);
+   end Flip_Rate_Attenuator;
+
+   --  How close the stick is to the diagonal between roll and pitch: one on
+   --  it, less towards either axis, and zero at rest.
+   function Diagonal_Cosine (Pitch_Abs, Roll_Abs : Unit_Interval; Length : Root_Signal) return Float
+     with Global => null
+   is
+   begin
+      return (if Length > 1.0E-30 then (Pitch_Abs + Roll_Abs) / (Sqrt_Two * Length) else 0.0);
+   end Diagonal_Cosine;
+
    --  The crash flip: the motors drive the craft over in the direction of
    --  the roll or pitch stick, of the diagonal between them, or of the yaw
    --  stick when it leads, with less drive as the craft turns.
@@ -353,7 +376,6 @@ package body Adaflight.Mixer with SPARK_Mode is
       Length     : Root_Signal := Sqrt_Bounded (Pitch_Abs * Pitch_Abs + Roll_Abs * Roll_Abs);
       Cos_Phi    : Float;
       Power      : Root_Signal;
-      Rate_Limit : constant Float := Float (C.Crashflip_Rate) * 10.0;
    begin
       if Yaw_Abs > Float'Max (Pitch_Abs, Roll_Abs) then
          Length := Yaw_Abs;
@@ -362,7 +384,7 @@ package body Adaflight.Mixer with SPARK_Mode is
       else
          Sign_Yaw := 0.0;
       end if;
-      Cos_Phi := (if Length > 1.0E-30 then (Pitch_Abs + Roll_Abs) / (Sqrt_Two * Length) else 0.0);
+      Cos_Phi := Diagonal_Cosine (Pitch_Abs, Roll_Abs, Length);
       if Cos_Phi < Cos_Thirty_Degrees then
          if Roll_Abs > Pitch_Abs then
             Sign_Pitch := 0.0;
@@ -371,11 +393,11 @@ package body Adaflight.Mixer with SPARK_Mode is
          end if;
       end if;
       Power := (if Length > Flip_Stick_Deadband then Length else 0.0);
-      if Rate_Limit > 0.0 then
+      if C.Crashflip_Rate > 0 then
          declare
             Attitude_Attenuator : Unit_Interval := 1.0;
-            Rate_Change         : Unit_Interval;
-            Rate_Attenuator     : Unit_Interval;
+            Rate_Attenuator     : constant Unit_Interval :=
+              Flip_Rate_Attenuator (Float'Max (abs Inp.Gyro (Roll), abs Inp.Gyro (Pitch)), C.Crashflip_Rate);
          begin
             if Inp.Acc_Present then
                if not S.Flip_Tilt_Set then
@@ -390,9 +412,6 @@ package body Adaflight.Mixer with SPARK_Mode is
                     (if Change_Needed > Flip_Half_Complete then 1.0 else Change_Needed / Flip_Half_Complete);
                end;
             end if;
-            Rate_Change := Float'Min (Float'Max (abs Inp.Gyro (Roll), abs Inp.Gyro (Pitch)) / Rate_Limit, 1.0);
-            Rate_Attenuator :=
-              (if Rate_Change < Flip_Half_Complete then 1.0 else (1.0 - Rate_Change) / Flip_Half_Complete);
             Power := Power * (Attitude_Attenuator * Rate_Attenuator);
          end;
       end if;

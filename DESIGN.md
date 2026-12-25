@@ -9399,8 +9399,8 @@ compass, disarmed and without the angle or headfree modes. The raw readings repl
 rates as counts and the calibrated accelerometer over the one g divisor. The attitude replies take
 the angles and the quaternion.
 
-The image is 825352 bytes of text, 3512 of data and 105448 of zeroed data. The yaw spin recovery
-waits for the receiver's rates setup, the RPM notches for the motors and the calibration tone for
+The image is 825352 bytes of text, 3512 of data and 105448 of zeroed data. Yaw spin recovery
+starts with a receiver's rates (D1026), the RPM notches wait for the motors and the calibration tone for
 the beeper. The bench check is the command line's `tasks` listing the running tasks with their
 rates and times, `status` with the system load and the gyro locked, and the configurator's setup
 tab following the board's attitude.
@@ -18901,6 +18901,74 @@ At 4 kHz this driver leaves little time for other tasks. Filter task mean time g
 attitude task falls from 89 and 94 runs per second to 3. With a 2 kHz PID loop it runs 100 times per second, at a CPU
 load of 46 %. STM32F4 boards use bit-banged output for bidirectional DShot by default, and this driver only with
 `dshot_bitbang = OFF`.
+
+## D1025. Loop state through settings changes in flight (2026-12-24)
+
+Every settings change started the PID controller, its filters and the mixer over. On an armed craft that cleared each
+axis's integral term. A simulated craft with a steady roll rate of 11.5 degrees per second and centred sticks had built
+up a motor correction of 786 µs. One step of an RC rate adjustment left 57 to 89 µs of it in three runs, and a PID write
+over MSP left 297 µs at most.
+
+Settings now reach a running loop without touching its state. `Control.Reload` takes a record of parts that start over,
+and everything else goes on: integral terms, D term history, dynamic idle and a wing's estimated airspeed. A disarmed
+craft starts all parts over at every change. An armed one starts over what the changed settings need:
+
+| Change on an armed craft | Parts that start over |
+|---|---|
+| step of an adjustment | chirp series |
+| throttle expo adjustment | chirp series, RC commands |
+| rate profile from a switch or over MSP, or RC tuning over MSP | RC commands |
+| PID gains or wing settings over MSP | chirp series |
+| advanced PID settings over MSP | chirp series, RC commands, RPM limiter |
+| filter settings over MSP | gyro and controller filters |
+| save by a mission upload or a VTX command | RC commands |
+
+A PID profile selected over MSP acts on a disarmed craft alone. An advanced PID write can bring a new I term relax
+cutoff, so a reload without a filter restart sets it on the running filter. That filter now starts with the others while
+relax is off too, so a write that turns relax on finds it running.
+
+A copied PID profile can bring another lowpass type for the D term without a filter restart. Dynamic cutoff then goes on
+for the filter that runs. Stick dividers follow their deadbands at every change.
+
+A save over MSP reads the configuration back and gives it to the loop as well. Stick deadbands, a PID reset, and gains
+and D term filters from simplified tuning act from that save on. Before, they waited for a restart. Gyro filters from
+simplified tuning still wait for a filter write or a restart.
+
+Vectors change profiles while a controller runs. Their reference takes gains, filters or both from another profile
+between two steps, or all settings without a filter restart. Terms, modes and other filters go on, and throttle tunes the
+dynamic lowpass filter at each step. Wing sequences change their airspeed model in the same way.
+
+Betaflight has these faults in the same place, and this change has none of them:
+
+- Adjustment steps also set a wing's estimated airspeed to zero (F381).
+- After a filter write, dynamic lowpass filters of gyro and D term stay at their minimum cutoff until throttle moves. A
+  PID profile change does the same to the D term's filter (F382).
+- PID profile changes start filters from the previous profile's I term relax and chirp settings, and an advanced PID
+  write leaves relax on its old cutoff (F383).
+- Filter writes over MSP leave the D term's dynamic lowpass on its old type and range (F385).
+- Wing writes over MSP leave the throttle attenuation curve on its old settings (F387).
+
+## D1026. Rates, throttle curve and yaw spin recovery from current settings (2026-12-24)
+
+Stick deadbands, the throttle curve, RC smoothing and maximum rates were computed at start-up alone. Another rate profile
+came with its rates and without its throttle curve, and a throttle expo adjustment changed nothing until a restart.
+
+Yaw spin recovery was written and had vectors, but no board started it: D385 left it waiting for a receiver's rates.
+`yaw_spin_recovery` defaults to `AUTO`, so by default a craft should stop steering roll and pitch once it spins 200
+degrees per second or a quarter faster than its maximum yaw rate.
+
+Each settings change now computes maximum rates again and sets that threshold from yaw's. With default rates the
+threshold is 870 degrees per second. In the host image, a yaw rate of 848 leaves the roll correction on, and 900 starts
+recovery. Throttle curve, deadbands and smoothing are computed again after RC tuning, a throttle expo adjustment or
+another rate profile, which starts feedforward from zero. A rate adjustment leaves feedforward running, so a knob on a
+rate does not disturb it.
+
+Vectors change rates, curve and smoothing in the middle of a sequence, and at other steps rates and deadbands alone.
+Averaged feedforward is checked there to 0.02 degrees per second, twice the tolerance of sequences without a change. The
+largest difference was 0.0142.
+
+Betaflight computes maximum rates and that threshold together with the throttle curve, and a rate adjustment does not
+call that set-up. Its feedforward limit and spin threshold then keep the old maximum rate (F384).
 
 ## D1027. Room for default images of STM32F722 boards (2026-12-23)
 

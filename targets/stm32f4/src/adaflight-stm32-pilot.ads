@@ -23,13 +23,14 @@ package Adaflight.STM32.Pilot is
       CRSF           : Boolean := False;
    end record;
    --  The settings from the configuration and the facts, over the selected
-   --  profiles; the states start over.
-   procedure Init (Config : Adaflight.Config_Groups.Configuration; Runtime_Features : Interfaces.Unsigned_32;
-                   F : Facts);
-   --  The settings again after a profile selection or a message changed
-   --  them; the states stay.
+   --  profiles, with the maximum rates; the states stay.
    procedure Configure (Config : Adaflight.Config_Groups.Configuration; Runtime_Features : Interfaces.Unsigned_32;
                         F : Facts);
+   --  The arming and the modes start over with the settings.
+   procedure Init;
+   --  The RC commands take the settings: the stick dividers, the throttle
+   --  curve and the smoothing, and feedforward starts from zero.
+   procedure Reload_RC_Commands;
    --  The mode conditions read again after a message changed them.
    procedure Reload_Modes (Config : Adaflight.Config_Groups.Configuration);
    --  The receiver task's steps over what the board senses and the flight
