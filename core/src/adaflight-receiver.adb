@@ -446,6 +446,58 @@ package body Adaflight.Receiver with SPARK_Mode is
    --  failsafe settings; before that the switch applies the settings at
    --  once, and a bad channel holds its last value for 300 milliseconds and
    --  then takes its setting, a bad flight channel dropping the validity.
+   procedure Check_Channel (
+      S               : in out State;
+      C               : Settings;
+      Ch              : Channel;
+      Now_Ms          : Time_Ms;
+      Switch          : Boolean;
+      Box_3D          : Boolean;
+      Failsafe_Active : Boolean
+   )
+     with No_Inline
+   is
+      Value      : Signal := S.Raw (Ch);
+      This_Valid : constant Boolean := S.Flight_Valid and then Pulse_Valid (C, Value);
+   begin
+      if This_Valid then
+         S.Valid_Until_Ms (Ch) := Now_Ms + Hold_Time_Ms;
+      end if;
+      if Failsafe_Active then
+         if Ch < Flight_Channel_Count then
+            if not This_Valid then
+               Value := (if Ch = Throttle then Float (C.Failsafe_Throttle) else Float (C.Mid_RC));
+            end if;
+         else
+            Value := Float (Failsafe_Value (S, C, Ch, Switch, Box_3D));
+         end if;
+      elsif Switch then
+         Value := Float (Failsafe_Value (S, C, Ch, Switch, Box_3D));
+      elsif not This_Valid then
+         if Clock.Elapsed (Now_Ms, S.Valid_Until_Ms (Ch)) < 0 then
+            Value := S.Data (Ch);
+         else
+            if Ch < Flight_Channel_Count then
+               S.Flight_Valid := False;
+            end if;
+            Value := Float (Failsafe_Value (S, C, Ch, Switch, Box_3D));
+         end if;
+      end if;
+      Value := Constrain_F (Value, Float (Pulse_Min), Float (Pulse_Max));
+      if C.Source in Parallel_PWM | PPM and then Ch < Averaged_Count then
+         declare
+            Mean : Sample;
+         begin
+            Moving_Average (S, Ch, Sample (Float'Truncation (Value)), Mean);
+            S.Data (Ch) := Float (Mean);
+         end;
+      else
+         S.Data (Ch) := Value;
+      end if;
+   end Check_Channel;
+
+   --  Every channel of a pass. A good frame's pulse within the limits keeps its
+   --  value and needs no failsafe setting.
    procedure Detect_Signal_Loss (
       S               : in out State;
       C               : Settings;
@@ -455,48 +507,18 @@ package body Adaflight.Receiver with SPARK_Mode is
       Failsafe_Active : Boolean;
       Valid           : out Validity
    ) is
+      Low         : constant Float := Float (C.Min_Usec);
+      High        : constant Float := Float (C.Max_Usec);
+      Keeps_Value : constant Boolean := not Failsafe_Active and then C.Source not in Parallel_PWM | PPM;
    begin
       S.Flight_Valid := S.Signal_Received and then not Switch;
       for Ch in 0 .. S.Channels - 1 loop
-         declare
-            Value      : Signal := S.Raw (Ch);
-            This_Valid : constant Boolean := S.Flight_Valid and then Pulse_Valid (C, Value);
-         begin
-            if This_Valid then
-               S.Valid_Until_Ms (Ch) := Now_Ms + Hold_Time_Ms;
-            end if;
-            if Failsafe_Active then
-               if Ch < Flight_Channel_Count then
-                  if not This_Valid then
-                     Value := (if Ch = Throttle then Float (C.Failsafe_Throttle) else Float (C.Mid_RC));
-                  end if;
-               else
-                  Value := Float (Failsafe_Value (S, C, Ch, Switch, Box_3D));
-               end if;
-            elsif Switch then
-               Value := Float (Failsafe_Value (S, C, Ch, Switch, Box_3D));
-            elsif not This_Valid then
-               if Clock.Elapsed (Now_Ms, S.Valid_Until_Ms (Ch)) < 0 then
-                  Value := S.Data (Ch);
-               else
-                  if Ch < Flight_Channel_Count then
-                     S.Flight_Valid := False;
-                  end if;
-                  Value := Float (Failsafe_Value (S, C, Ch, Switch, Box_3D));
-               end if;
-            end if;
-            Value := Constrain_F (Value, Float (Pulse_Min), Float (Pulse_Max));
-            if C.Source in Parallel_PWM | PPM and then Ch < Averaged_Count then
-               declare
-                  Mean : Sample;
-               begin
-                  Moving_Average (S, Ch, Sample (Float'Truncation (Value)), Mean);
-                  S.Data (Ch) := Float (Mean);
-               end;
-            else
-               S.Data (Ch) := Value;
-            end if;
-         end;
+         if Keeps_Value and then S.Flight_Valid and then S.Raw (Ch) >= Low and then S.Raw (Ch) <= High then
+            S.Valid_Until_Ms (Ch) := Now_Ms + Hold_Time_Ms;
+            S.Data (Ch) := S.Raw (Ch);
+         else
+            Check_Channel (S, C, Ch, Now_Ms, Switch, Box_3D, Failsafe_Active);
+         end if;
       end loop;
       Valid := (if S.Flight_Valid then Data_Received else Data_Failed);
    end Detect_Signal_Loss;
