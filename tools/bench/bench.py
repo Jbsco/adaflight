@@ -12,10 +12,11 @@ unit's Run_Task and Run_Receiver count the instructions that each run of the gyr
 UART1 is a model of its own with a receiver that sends a channel frame every 2 ms. An image without a serial receiver on
 UART1 fails the run. BOARD_DEFINES=SERIALRX_UART=SERIAL_PORT_USART1 builds one that has it.
 
-After start-up the raw gyro debug values must be the model's. The debug values are then set to the PID loop mode for
-half an emulated second. The script then reports instructions per task run, their sum per gyro sample with the receiver
-task left out, flight loops per second, gyro samples that DMA read and the median of each of the PID loop's four stage
-times. Stage times run at 100 MIPS.
+After start-up the raw gyro debug values must be the model's. The image's clock must not be ahead of the time since its
+reset, nor more than 0.1 s behind it. The debug values are then set to the PID loop mode for half an emulated second.
+The script then reports instructions per task run, their sum per gyro sample with the receiver task left out, flight
+loops per second, gyro samples that DMA read and the median of each of the PID loop's four stage times. Stage times run
+at 100 MIPS.
 
 With --budget the run fails when the sum per gyro sample exceeds it. --receiver-budget limits the receiver task's
 instructions per run, averaged over all its runs. A lost receiver byte fails the run too, and so does a receiver task
@@ -43,6 +44,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 STAGES = ("gyro update", "PID controller", "motor update", "PID subprocesses")
 WARMUP_S = 3.0
+SETTLE_S = 0.01
+CLOCK_START_S = 0.1
+CORE_MHZ = 168
 WINDOW_S = 0.5
 SAMPLES = 50
 OVERRUN_S = 0.005
@@ -96,7 +100,7 @@ def call_returns(elf, name):
     return [int(s, 16) + 4 for s in sites]
 
 
-def script(work, elf, state, raw_mode, mode, calls):
+def script(work, elf, state, anchor, raw_mode, mode, calls):
     platform = os.path.join(work, "stm32f405.repl")
     with open(platform, "w") as f:
         f.write('using "platforms/cpus/stm32f4.repl"\n\n'
@@ -116,8 +120,10 @@ def script(work, elf, state, raw_mode, mode, calls):
              'machine LoadPlatformDescriptionFromString "gpioPortA: { 4 -> mpu@0 }"',
              "logLevel 3", "sysbus LoadELF @" + elf, "cpu VectorTableOffset 0x08000000", "sysbus.link Active true",
              'emulation RunFor "%g"' % WARMUP_S, "sysbus WriteDoubleWord 0x%x %d" % (state, raw_mode),
-             'emulation RunFor "0.01"', 'echo "RAW"',
+             'emulation RunFor "%g"' % SETTLE_S, 'echo "RAW"',
              "sysbus ReadDoubleWord 0x%x" % (state + 4), "sysbus ReadDoubleWord 0x%x" % (state + 8),
+             'echo "CLOCK"', "sysbus ReadDoubleWord 0x%x" % anchor, "sysbus ReadDoubleWord 0x%x" % (anchor + 4),
+             "sysbus ReadDoubleWord 0xE0001004",
              "sysbus WriteDoubleWord 0x%x %d" % (state, mode), 'emulation RunFor "0.05"']
     # The hooks can start inside a task run, so a return with no entry before it counts for no task.
     lines.append('python "import sys; sys.bench_sum = {}; sys.bench_runs = {}; sys.bench_at = 0; sys.bench_id = -1"')
@@ -190,6 +196,7 @@ def main():
     args = parser.parse_args()
     elf = os.path.abspath(args.elf)
     state = symbol(elf, "adaflight__stm32__debug_values__state")
+    anchor = symbol(elf, "adaflight__stm32__time__anchor")
     raw_mode = debug_mode_number("Gyro_Raw")
     mode = debug_mode_number("PID_Loop")
     names = task_names()
@@ -197,21 +204,28 @@ def main():
              for name, key in (("adaflight__stm32__flight__run_task", "int(self.GetRegisterUnsafe(0).RawValue)"),
                                ("adaflight__stm32__flight__run_receiver", names.index("Rx")))]
     with tempfile.TemporaryDirectory() as work:
-        resc = script(work, elf, state, raw_mode, mode, calls)
+        resc = script(work, elf, state, anchor, raw_mode, mode, calls)
         out = emulate(args.renode, resc)
     raw = re.search(r"^RAW\s*\n(0x[0-9A-Fa-f]+)\s*\n(0x[0-9A-Fa-f]+)", out, re.M)
+    clock = re.search(r"^CLOCK\s*\n((?:0x[0-9A-Fa-f]+\s*\n){3})", out, re.M)
     counts = [[int(word, 16) for word in found.split()]
               for found in re.findall(r"^COUNT\s*\n((?:0x[0-9A-Fa-f]+\s*\n){6})", out, re.M)]
     stages = re.findall(r"^STAGE\s*\n(0x[0-9A-Fa-f]+)\s*\n(0x[0-9A-Fa-f]+)", out, re.M)
     tasks = re.findall(r"^TASKS ([0-9: ]*)$", out, re.M)
     irqs = [(int(s), int(n)) for s, n in re.findall(r"^IRQ (\d+) (\d+)$", out, re.M)]
-    if not raw or len(counts) != 2 or len(irqs) != 2 or not stages or len(tasks) != 2:
+    if not raw or not clock or len(counts) != 2 or len(irqs) != 2 or not stages or len(tasks) != 2:
         print(out[-2000:])
         sys.exit("bench: the Renode run did not finish its readings")
     low, high = (int(word, 16) for word in raw.groups())
     values = (signed(low), signed(low >> 16), signed(high))
     if values != RAW_GYRO:
         sys.exit("bench: raw gyro values %d, %d, %d differ from the model's %d, %d, %d" % (values + RAW_GYRO))
+    # Microseconds at the anchor and the cycles counted since.
+    at_us, at_cycles, cycles = (int(word, 16) for word in clock.group(1).split())
+    clock_s, reset_s = (at_us + (cycles - at_cycles) % 2 ** 32 / CORE_MHZ) / 1e6, WARMUP_S + SETTLE_S
+    print("bench: the image's clock reads %.3f s, %.3f s after its reset" % (clock_s, reset_s))
+    if not 0 <= reset_s - clock_s <= CLOCK_START_S:
+        sys.exit("bench: the image's clock is ahead of its time since reset, or more than %g s behind" % CLOCK_START_S)
     samples, frames, taken, lost, sent = (last - first for first, last in zip(counts[0][1:], counts[1][1:]))
     runs, later = ({names[int(k)]: (int(s), int(n)) for k, s, n in (f.split(":") for f in line.split())}
                    for line in tasks)
