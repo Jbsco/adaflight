@@ -37,12 +37,11 @@ Silver with no assume, and pass the gates on `main`.
   families.
 - Phase 8, in progress. Tooling. adaflight-configurator, the upstream configurator with adaflight's
   changes, builds and flashes from an adaflight checkout and shows a fit view for boards short of flash.
-  `tools/dfu` flashes over DFU on Linux, and `tools/msp` sends MSP requests and backs up a configuration.
-  `tools/bench` runs images under Renode in continuous integration. A flight image with a receiver fails
-  over its instruction budget, and a bring-up image fails unless UART1 returns each byte.
-  MSP reads and writes were checked against a host image and Betaflight's own host build. Closed-loop
-  flights through the simulator link match that build within 0.002 in motor output, apart from recorded
-  divergences, and its SITL scenario harness passes on host. Left: a pass through each configurator tab on a board.
+  `tools/dfu` flashes over DFU on Linux. `tools/msp` sends MSP requests and backs up a configuration.
+  `tools/bench` checks images under Renode in continuous integration. MSP reads and writes on host were
+  checked against Betaflight's own host build. Closed-loop flights through the simulator link match that
+  build within 0.002 in motor output, apart from recorded divergences, and its SITL scenario harness
+  passes. Left: a pass through each configurator tab on a board.
 
 ## After parity
 
