@@ -19612,3 +19612,22 @@ Host smoke changes a transmitter's channel and a timer's source over MSP, and a 
 cell voltage limits, a satellite minimum and a profile's name over MSP. It copies a PID profile onto the selected one,
 then resets that profile. It reads each change from a display. An MSP display in HD has to show all eight rows of the
 map. After MSP writes a canvas of 60 columns by 22 rows, its pages have to stay laid out for 53 by 20.
+
+## D1053. Sticks of the current receiver frame (2026-12-24)
+
+The receiver task runs one step per call: check, modes, then update. A board read its stick channels at the start of
+each call, before the check step took in a new frame. That step judges throttle status, airmode, runaway takeoff and
+launch control, so each of them used the previous frame's sticks. Those are 20 ms old at 50 Hz.
+
+The check step reads stick channels after its frame check. The modes and update steps read them at their start. Only the
+modes step fills the auxiliary values that modes, adjustments and transmitter switches use. The update step's joystick
+report (D317) reads its channels itself.
+
+Host smoke sends an armed craft one frame with raised throttle and none after it. The runaway takeoff check has to count
+stable flight within 140 ms of that frame, as its debug value shows, in one of up to five tries. Six runs on a
+GitHub-hosted machine counted it after 1 to 10 ms, each in its first try. In the old order it counted only after 150 ms,
+when a signal counts as lost and that step runs again.
+
+Check and update steps take fewer instructions without those auxiliary values. Under Renode, an OMNIBUSF4 image set up
+for a CRSF receiver runs its check step in 3,195 instructions (3,353 before) and its update step in 2,199 (2,385
+before). Its modes step takes 2,701 (2,703 before). Each figure is the shortest of 24 runs.
