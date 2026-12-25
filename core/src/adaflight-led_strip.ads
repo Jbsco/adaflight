@@ -1,10 +1,11 @@
---  The LED strip: a status profile that paints every LED from its
---  configured function and then runs the overlay layers on their own
---  timers, or a race or beacon profile that paints the whole strip one
---  color, and the strip update that scales each LED by the brightness
+--  The LED strip, painted and converted in short steps. The status profile
+--  paints each LED from its configured function, then runs each overlay
+--  layer on its own timer. The race and beacon profiles paint the whole
+--  strip one color. A conversion then scales each LED by the brightness
 --  and turns it into red, green and blue for the driver.
 with Interfaces;
 with Adaflight.Color;
+with Adaflight.Config_Groups;
 
 package Adaflight.LED_Strip with SPARK_Mode is
    use type Interfaces.Unsigned_8;
@@ -28,44 +29,28 @@ package Adaflight.LED_Strip with SPARK_Mode is
    subtype Color_Index is Natural range 0 .. Color_Count - 1;
    subtype Named_Color is Natural range 0 .. 13;
 
-   --  A LED's configuration packed as the reference stores it: the
-   --  position, the function, the overlay bits, the color and the
-   --  direction bits.
-   type Led_Configs is array (Led_Index) of Unsigned_32;
-   type Palette is array (Color_Index) of HSV;
-
    type Mode_Id is (Orientation, Headfree_Mode, Horizon_Mode, Angle_Mode, Mag_Mode, Baro_Mode);
    type Direction_Id is (North, East, South, West, Up, Down);
-   type Direction_Colors is array (Direction_Id) of Color_Index;
-   type Mode_Colors is array (Mode_Id) of Direction_Colors;
 
    type Special_Id is (Disarmed, Armed_Color, Animation, Background, Blink_Background, GPS_No_Sats, GPS_No_Lock,
                        GPS_Locked);
-   type Special_Colors is array (Special_Id) of Color_Index;
 
    type Profile is (Race, Beacon, Status);
 
    subtype Brightness_Percent is Unsigned_8 range 0 .. 100;
-   subtype Period_Ms is Unsigned_16 range 1 .. Unsigned_16'Last;
    subtype Channel_Index is Natural range 0 .. 17;
 
-   type Settings is record
-      Visual_Beeper       : Boolean := True;
-      Prof                : Profile := Status;
-      Race_Color          : Named_Color := 3;
-      Beacon_Color        : Named_Color := 1;
-      Beacon_Period       : Period_Ms := 500;
-      Beacon_Percent      : Unsigned_8 := 50;
-      Visual_Beeper_Color : Named_Color := 1;
-      Brightness          : Brightness_Percent := 100;
-      Rainbow_Delta       : Unsigned_16 := 0;
-      Rainbow_Freq        : Unsigned_16 := 120;
-      Leds                : Led_Configs := (others => 0);
-      Colors              : Palette := (others => (0, 0, 0));
-      Modes               : Mode_Colors := (others => (others => 0));
-      Specials            : Special_Colors := (others => 0);
-      Aux_Channel         : Channel_Index := 3;
-   end record;
+   --  The stored settings, read in place. A value outside its range is clamped
+   --  to it.
+   subtype Strip_Config is Config_Groups.Led_Strip_Config_Record;
+   subtype Status_Config is Config_Groups.Led_Strip_Status_Mode_Config_Record;
+
+   function Profile_Of (C : Strip_Config) return Profile is
+     (case C.Ledstrip_Profile is when 0 => Race, when 1 => Beacon, when others => Status);
+   function Aux_Channel_Of (M : Status_Config) return Channel_Index is
+     (Natural'Min (Natural (M.Ledstrip_Aux_Channel), Channel_Index'Last));
+   function Brightness_Of (C : Strip_Config) return Brightness_Percent is
+     (Unsigned_8'Min (C.Ledstrip_Brightness, Brightness_Percent'Last));
 
    type Battery_State is (OK, Warning, Critical, Not_Present, Init_State);
 
@@ -89,9 +74,7 @@ package Adaflight.LED_Strip with SPARK_Mode is
    end record;
 
    type Inputs is record
-      Now_Us          : Unsigned_32 := 0;
       Now_Ms          : Unsigned_32 := 0;
-      Led_Low         : Boolean := False;
       Beeper_Box      : Boolean := False;
       Armed           : Boolean := False;
       Arming_Disabled : Boolean := False;
@@ -125,7 +108,6 @@ package Adaflight.LED_Strip with SPARK_Mode is
    type Timer_Set is array (Timer_Id) of Boolean;
 
    type Led_Colors is array (Led_Index) of HSV;
-   type Led_Output is array (Led_Index) of RGB;
 
    subtype Grid_Bound is Integer range -1 .. 16;
    subtype Larson_Position is Integer range -2 .. Max_Leds + 1;
@@ -150,11 +132,29 @@ package Adaflight.LED_Strip with SPARK_Mode is
       Battery_Bars    : Led_Count := 0;
    end record;
 
+   --  Where an update stands: waiting for a timer or a change, painting the
+   --  fixed layers LED by LED, painting layer by layer, or converting LED
+   --  by LED.
+   type Stage_Id is (Waiting, Fixed_Layers, Timer_Layers, Conversion);
+
+   --  The next LED of the fixed layers, and the bar LEDs lit before it.
+   type Fixed_Place is record
+      Led         : Led_Count := 0;
+      GPS_Lit     : Led_Count := 0;
+      Battery_Lit : Led_Count := 0;
+   end record
+     with Predicate => GPS_Lit <= Led and then Battery_Lit <= Led;
+
    type Strip is record
       Enabled           : Boolean := False;
+      Stage             : Stage_Id := Waiting;
+      Active            : Timer_Set := (others => False);
+      Fixed             : Fixed_Place;
+      Layer             : Timer_Id := Timer_Id'First;
+      Converted         : Led_Count := 0;
+      Brightness        : Brightness_Percent := 100;
       Buffer            : Led_Colors := (others => (0, 0, 0));
       Needs_Full        : Boolean := True;
-      Output            : Led_Output := (others => (0, 0, 0));
       Timer             : Timers := (others => 0);
       Warning_Counter   : Unsigned_8 := 0;
       Warning_Flags     : Unsigned_8 := 0;
@@ -179,16 +179,44 @@ package Adaflight.LED_Strip with SPARK_Mode is
       Color_Update_Us   : Unsigned_32 := 0;
    end record;
 
-   --  The layout from the configuration.
-   function Evaluate (C : Settings) return Layout;
+   --  The layout from the stored settings. The next conversion then takes
+   --  every LED from the first one on, so one taken out of the layout goes dark.
+   procedure Evaluate (S : in out Strip; L : out Layout; M : Status_Config);
 
-   --  The strip enabled at start: every LED black and the driver updated.
-   procedure Init (S : out Strip; C : Settings; L : Layout);
+   --  The strip enabled at start, every LED black and ready to convert.
+   procedure Init (S : out Strip);
 
-   --  One task call: the strip disabled or enabled by the switch, the
-   --  profile applied and the driver updated when a layer's time came or
-   --  the color changed. Updated says the output changed in this call.
-   procedure Update (S : in out Strip; C : Settings; L : Layout; Inp : Inputs; Updated : out Boolean);
+   --  The LED low switch. A strip that it turns off gets black LEDs, ready to
+   --  convert.
+   procedure Switch (S : in out Strip; Led_Low : Boolean);
+
+   --  Starts an update of a waiting strip in the status profile when a layer
+   --  is due.
+   procedure Start_Status (S : in out Strip; L : Layout; Now_Us : Unsigned_32)
+     with Pre => S.Stage = Waiting;
+
+   --  One step of an update that Start_Status started: an LED of the fixed
+   --  layers, or a layer.
+   procedure Paint_Status (S : in out Strip; C : Strip_Config; M : Status_Config; L : Layout; Inp : Inputs)
+     with Pre => S.Stage in Fixed_Layers | Timer_Layers;
+
+   --  Paints a waiting strip in the race or beacon profile when its color
+   --  changed or a second passed.
+   procedure Paint_Simple
+     (S : in out Strip; C : Strip_Config; M : Status_Config; L : Layout; Inp : Inputs; Now_Us : Unsigned_32)
+     with Pre => S.Stage = Waiting;
+
+   function Has_Unconverted (S : Strip; L : Layout) return Boolean is
+     (S.Converted < (if S.Needs_Full then Max_Leds else L.Count));
+
+   --  One step of a conversion: the next LED with its color for the driver.
+   --  The first step reads the brightness for all of them.
+   procedure Convert (S : in out Strip; C : Strip_Config; L : Layout; Led : out Led_Index; Col : out RGB)
+     with Pre => S.Stage = Conversion and then Has_Unconverted (S, L);
+
+   --  The end of an update, once its colors go out.
+   procedure End_Update (S : in out Strip)
+     with Pre => S.Stage = Conversion;
 
    Max_Text : constant := 60;
 
