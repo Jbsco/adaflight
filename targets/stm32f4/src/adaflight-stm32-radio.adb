@@ -1114,39 +1114,46 @@ package body Adaflight.STM32.Radio is
                end;
          end case;
       end if;
-      if Rx_Settings.Source in Adaflight.Receiver.SPI and then not Task_In_Progress then
-         Adaflight.STM32.RX_SPI.Frame_Status (Status);
-      end if;
-      if Rx_Settings.Source in Adaflight.Receiver.UDP then
-         declare
-            Fresh  : Boolean;
-            Pulses : Adaflight.STM32.MCU.RC_Pulses;
-            Frame  : Adaflight.UDP_Receiver.Channel_Data := (others => 0);
-         begin
-            Adaflight.STM32.MCU.Simulator_RC (Fresh, Pulses);
-            if Fresh then
-               for I in Pulses'Range loop
-                  Frame (I) := Natural (Pulses (I));
-               end loop;
-               Adaflight.UDP_Receiver.Update_Channels (UDP_Rx, Frame, Pulses'Length);
+      case Rx_Settings.Source is
+         when Adaflight.Receiver.None | Adaflight.Receiver.Serial =>
+            null;
+         when Adaflight.Receiver.SPI =>
+            if not Task_In_Progress then
+               Adaflight.STM32.RX_SPI.Frame_Status (Status);
             end if;
-         end;
-         if not Task_In_Progress then
-            Adaflight.UDP_Receiver.Frame_Status (UDP_Rx, Status);
-            if Status.Complete then
-               Adaflight.Receiver.Set_Frame_Channels (Rx, Rx_Settings, Adaflight.UDP_Receiver.Count (UDP_Rx));
+         when Adaflight.Receiver.UDP =>
+            declare
+               Fresh  : Boolean;
+               Pulses : Adaflight.STM32.MCU.RC_Pulses;
+               Frame  : Adaflight.UDP_Receiver.Channel_Data := (others => 0);
+            begin
+               Adaflight.STM32.MCU.Simulator_RC (Fresh, Pulses);
+               if Fresh then
+                  for I in Pulses'Range loop
+                     Frame (I) := Natural (Pulses (I));
+                  end loop;
+                  Adaflight.UDP_Receiver.Update_Channels (UDP_Rx, Frame, Pulses'Length);
+               end if;
+            end;
+            if not Task_In_Progress then
+               Adaflight.UDP_Receiver.Frame_Status (UDP_Rx, Status);
+               if Status.Complete then
+                  Adaflight.Receiver.Set_Frame_Channels (Rx, Rx_Settings, Adaflight.UDP_Receiver.Count (UDP_Rx));
+               end if;
             end if;
-         end if;
-      end if;
-      if Rx_Settings.Source in Adaflight.Receiver.MSP and then not Task_In_Progress then
-         Adaflight.MSP_Receiver.Frame_Status (MSP_Rx, Now_Us, Status);
-      end if;
-      if Rx_Settings.Source in Adaflight.Receiver.PPM and then not Task_In_Progress then
-         Adaflight.STM32.RX_Input.Take_Received (Status.PPM_Received);
-      end if;
-      if Rx_Settings.Source in Adaflight.Receiver.Parallel_PWM and then not Task_In_Progress then
-         Adaflight.STM32.RX_Input.Take_Received (Status.PWM_Received);
-      end if;
+         when Adaflight.Receiver.MSP =>
+            if not Task_In_Progress then
+               Adaflight.MSP_Receiver.Frame_Status (MSP_Rx, Now_Us, Status);
+            end if;
+         when Adaflight.Receiver.PPM =>
+            if not Task_In_Progress then
+               Adaflight.STM32.RX_Input.Take_Received (Status.PPM_Received);
+            end if;
+         when Adaflight.Receiver.Parallel_PWM =>
+            if not Task_In_Progress then
+               Adaflight.STM32.RX_Input.Take_Received (Status.PWM_Received);
+            end if;
+      end case;
       Override.Box := MSP_Override;
       if not Task_In_Progress and then Adaflight.Receiver.Override_Polled (Rx_Settings, MSP_Override) then
          Adaflight.MSP_Receiver.Override_Frame_Status (MSP_Rx, Override.Complete);
