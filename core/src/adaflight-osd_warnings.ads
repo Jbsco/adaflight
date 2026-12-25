@@ -154,6 +154,23 @@ package Adaflight.OSD_Warnings with SPARK_Mode is
    --  The reference's name of a reason.
    function Reason_Name (R : Adaflight.Arming.Disable_Reason) return String is (Adaflight.Arming.Disable_Name (R));
 
+   --  Armed time from which the line no longer shows RESCUE N/A.
+   Rescue_Warning_Us : constant := 5_000_000;
+
+   --  Armed_Time_Us of the inputs: the OSD task's flight time while that task
+   --  counts it, else time since the last arming. The OSD task starts it
+   --  again when its arming screen ends. One minute after arming, it stays at
+   --  one minute, since microseconds wrap after 71 minutes.
+   function Armed_Time (Since_Arming_Ms : Unsigned_32; OSD_Counts : Boolean; OSD_Time_Us : Unsigned_32)
+     return Unsigned_32 is
+     (if Since_Arming_Ms >= 60_000 then 60_000_000
+      elsif OSD_Counts then OSD_Time_Us
+      else Since_Arming_Ms * 1_000)
+     with Post => (if Since_Arming_Ms >= 60_000 then Armed_Time'Result >= Rescue_Warning_Us)
+                  and then (if not OSD_Counts
+                            then (Armed_Time'Result < Rescue_Warning_Us)
+                                 = (Since_Arming_Ms < Rescue_Warning_Us / 1_000));
+
    --  What the line reports for the target to act on: the visual beeper
    --  shown, which the target clears, and the capture message read, which
    --  the target reads in turn so an expired message is cleared.

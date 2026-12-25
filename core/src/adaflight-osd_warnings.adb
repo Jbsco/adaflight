@@ -7,7 +7,6 @@ package body Adaflight.OSD_Warnings with SPARK_Mode is
 
    Half_Second_Us        : constant := 500_000;
    Beacon_Guard_Delay_Us : constant := 1_200_000;
-   Rescue_Warning_Us     : constant := 5_000_000;
    Symbol_Temperature    : constant Character := Character'Val (16#7A#);
 
    function To_Int32 (U : Unsigned_32) return Integer_32 is

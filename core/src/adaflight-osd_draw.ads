@@ -69,6 +69,13 @@ package Adaflight.OSD_Draw with SPARK_Mode is
 
    function Render_Pending (Cy : Cycle) return Boolean is (Cy.Pending_Foreground or else Cy.Pending_Background);
 
+   --  Whether a next draw has an element, and which.
+   function Has_Next (Cy : Cycle; A : Adaflight.OSD_Elements.Active_List) return Boolean is
+     (Cy.Active_Number < A.Count);
+   function Next_Item (Cy : Cycle; A : Adaflight.OSD_Elements.Active_List) return Item is
+     (A.Items (Cy.Active_Number + 1))
+     with Pre => Has_Next (Cy, A);
+
    --  What the renderers read: the settings, the readings, the warnings'
    --  settings and readings, and whether the craft name messages are on.
    type Context is record
@@ -80,9 +87,9 @@ package Adaflight.OSD_Draw with SPARK_Mode is
    end record;
 
    function Context_Valid (X : Context) return Boolean is
-     (X.Inputs.Min_Cell /= X.Inputs.Max_Cell and then X.Inputs.Date.Month in 1 .. 12
-      and then Interfaces.Integer_32 (Float'Truncation (X.Inputs.Output_High))
-               > Interfaces.Integer_32 (Float'Truncation (X.Inputs.Output_Low)));
+     (X.Inputs.Min_Cell /= X.Inputs.Max_Cell and then X.Inputs.Time.Date.Month in 1 .. 12
+      and then Interfaces.Integer_32 (Float'Truncation (X.Inputs.Motors.Output_High))
+               > Interfaces.Integer_32 (Float'Truncation (X.Inputs.Motors.Output_Low)));
 
    --  The elements with a foreground: the rendered ones, the warnings and
    --  the system elements.
@@ -102,7 +109,7 @@ package Adaflight.OSD_Draw with SPARK_Mode is
       B : in out Adaflight.OSD_Elements.Blink; Device_Blink : Boolean; S : in out Adaflight.OSD_Render.State;
       WS : in out Adaflight.OSD_Warnings.State; X : Context; Craft : in out Adaflight.OSD_Render.Craft_Name_Buffer;
       More : out Boolean; O : in out Ops)
-     with Pre => Context_Valid (X) and then S.ESC_Motor < Unsigned_8 (X.Inputs.Motors);
+     with Pre => Context_Valid (X) and then S.ESC_Motor < Unsigned_8 (X.Inputs.Motors.Count);
 
    --  The pending write: the background's, then the foreground's on the
    --  next call; true while the foreground still waits.
