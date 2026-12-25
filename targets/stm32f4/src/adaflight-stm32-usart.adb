@@ -59,6 +59,7 @@ package body Adaflight.STM32.USART is
    RCC_APB2ENR : Unsigned_32
      with Volatile, Import, Address => System'To_Address (Adaflight.STM32.Memory.RCC_APB2_Enable);
 
+   Overrun           : constant Unsigned_32 := 2 ** 3;
    Receive_Not_Empty : constant Unsigned_32 := 2 ** 5;
    Register_Empty    : constant Unsigned_32 := 2 ** 7;
    Receiver_Enable   : constant Unsigned_32 := 2 ** 2;
@@ -136,6 +137,7 @@ package body Adaflight.STM32.USART is
          Timed : constant Boolean := Timed_On and then N = Timed_Port;
          Now   : Interfaces.Unsigned_32 := 0;
          Slot  : Ring_Index;
+         Status : Unsigned_32;
       begin
          if S = 0 then
             return;
@@ -143,7 +145,11 @@ package body Adaflight.STM32.USART is
          declare
             Q : Ring renames Queues (S);
          begin
-            while (Regs.SR and Receive_Not_Empty) /= 0 loop
+            --  An overrun can leave its flag with no byte to read. That flag
+            --  raises the interrupt too, and a data read clears both.
+            loop
+               Status := Regs.SR;
+               exit when (Status and (Receive_Not_Empty or Overrun)) = 0;
                if Timed then
                   Now := Time.Micros;
                end if;
@@ -151,7 +157,7 @@ package body Adaflight.STM32.USART is
                   Value : constant Unsigned_32 := Regs.DR and 16#FF#;
                   Fill  : constant Natural := Waiting (N);
                begin
-                  if Fill < Ring_Size then
+                  if (Status and Receive_Not_Empty) /= 0 and then Fill < Ring_Size then
                      Slot := (Q.Head + Fill) mod Ring_Size;
                      Q.Bytes (Slot) := Byte (Value);
                      if Timed then
