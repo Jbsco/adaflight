@@ -10,12 +10,14 @@ protocol, the GPS, ESC sensor and OSD ports, the video transmitter's kind and po
 and anti gravity among them. A port that an image of the board does not list must come out as none: UART1 to UART6 are
 listed where a board has both pins. An axis line's define set must give the values it lists for the board's roll,
 pitch and yaw degrees, its mixer and its yaw motors' direction, and must turn a BMI270's axes where the line's sample
-is turned. A board driver line names a board configuration by its position in the byte-ordered list of configuration
+is turned. A motor line's define set must give the motor protocol, burst output, telemetry and bit-banged driver it
+lists. A board driver line names a board configuration by its position in the byte-ordered list of configuration
 paths, and whether it builds the SPI MPU6500 gyro driver and the accelerometer one; every board has one. Board pin lines
-list a board configuration's pin defines, timer map entries and alignment and mixer defines, by the board's position, as
-the C preprocessor reads the file alone. The generator must read the same, no more and no fewer. Board lines go
-unchecked, and are reported, where the board configuration submodule is not checked out.
-Usage: boardgen-check.py <gyrodev.csv, adcdev.csv, portdev.csv, axisdev.csv, boarddrv.csv or boardpins.csv>"""
+list a board configuration's pin defines, timer map entries, alignment and mixer defines and motor defines with its MCU,
+by the board's position, as the C preprocessor reads the file alone. The generator must read the same, no more and no
+fewer. Board lines go unchecked, and are reported, where the board configuration submodule is not checked out.
+Usage: boardgen-check.py <gyrodev.csv, adcdev.csv, portdev.csv, axisdev.csv, motordev.csv, boarddrv.csv or
+boardpins.csv>"""
 import importlib.util
 import os
 import re
@@ -39,6 +41,19 @@ PORT_NAMES = ("Serial_RX_UART", "Serial_RX_Provider", "GPS_UART", "ESC_Sensor_UA
 AXIS_NAMES = ("Default_Align_Roll", "Default_Align_Pitch", "Default_Align_Yaw", "Default_Mixer")
 AXIS_DEFINES = ("DEFAULT_ALIGN_BOARD_ROLL", "DEFAULT_ALIGN_BOARD_PITCH", "DEFAULT_ALIGN_BOARD_YAW", "DEFAULT_MIXER",
                 "YAW_MOTORS_REVERSED", "ENABLE_BMI270_ALIGN_AS_ICM")
+MOTOR_NAMES = ("Default_Motor_Protocol", "Default_DShot_Burst", "Default_DShot_Telemetry", "Default_DShot_Bitbang")
+MOTOR_NUMBERS = {"PWM_TYPE_DSHOT300": 6, "PWM_TYPE_DSHOT600": 7, "DSHOT_DMAR_OFF": 0, "DSHOT_DMAR_ON": 1,
+                 "DSHOT_DMAR_AUTO": 2, "DSHOT_TELEMETRY_OFF": 0, "DSHOT_TELEMETRY_ON": 1, "DSHOT_BITBANG_OFF": 0,
+                 "DSHOT_BITBANG_ON": 1, "DSHOT_BITBANG_AUTO": 2}
+
+
+def wanted_motor_defaults(motor: dict) -> list:
+    """The motor protocol, burst output, telemetry and bit-banged driver of a board's motor defines and its MCU."""
+    mcu = motor["FC_TARGET_MCU"]
+    return [6 if mcu == "STM32F411" else MOTOR_NUMBERS[motor.get("DEFAULT_MOTOR_DSHOT_SPEED", "PWM_TYPE_DSHOT600")],
+            0 if mcu.startswith("AT32") else MOTOR_NUMBERS[motor.get("DEFAULT_DSHOT_BURST", "DSHOT_DMAR_OFF")],
+            MOTOR_NUMBERS[motor.get("DEFAULT_DSHOT_TELEMETRY", "DSHOT_TELEMETRY_OFF")],
+            MOTOR_NUMBERS[motor.get("DEFAULT_DSHOT_BITBANG", "DSHOT_BITBANG_AUTO")]]
 
 
 def define_set_values(defines: str) -> dict:
@@ -59,10 +74,10 @@ failures = lines = 0
 configs = os.path.join(here, "..", "third_party", "board-configs", "configs")
 boards = sorted(os.path.relpath(d, configs) for d, _, files in os.walk(configs) if "config.h" in files)
 driver_lines = skipped = 0
-pins, timers, axes = {}, {}, {}
+pins, timers, axes, motors = {}, {}, {}, {}
 for line in open(sys.argv[1]):
     f = line.rstrip("\n").split(",")
-    if f[0] in ("boarddrv", "boardpin", "boardtimer", "boardaxis") and not boards:
+    if f[0] in ("boarddrv", "boardpin", "boardtimer", "boardaxis", "boardmotor") and not boards:
         skipped += 1
         continue
     if f[0] == "boardpin":
@@ -73,6 +88,9 @@ for line in open(sys.argv[1]):
         continue
     if f[0] == "boardaxis":
         axes.setdefault(int(f[1]), {})[f[2]] = f[3]
+        continue
+    if f[0] == "boardmotor":
+        motors.setdefault(int(f[1]), {})[f[2]] = f[3]
         continue
     if f[0] == "boarddrv":
         lines += 1
@@ -124,6 +142,15 @@ for line in open(sys.argv[1]):
             failures += 1
             print(f"boardgen: axis define set {f[1]} gives {got}, the vectors list {wanted}")
         continue
+    if f[0] == "motordev":
+        lines += 1
+        values = define_set_values(f[2])
+        got = [int(values[name]) for name in MOTOR_NAMES]
+        wanted = [int(f[n]) for n in (3, 6, 7, 9)]
+        if got != wanted:
+            failures += 1
+            print(f"boardgen: motor define set {f[1]} gives {got}, the vectors list {wanted}")
+        continue
     if f[0] != "gyrodev":
         continue
     lines += 1
@@ -165,6 +192,11 @@ for position in range(len(boards)) if pins or timers else ():
         failures += 1
         if failures <= 10:
             print(f"boardgen-check: {board}: alignment and mixer {read}, want {want}")
+    read, want = [int(values[name]) for name in MOTOR_NAMES], wanted_motor_defaults(motors[position])
+    if read != want:
+        failures += 1
+        if failures <= 10:
+            print(f"boardgen-check: {board}: motor defaults {read}, want {want}")
     listed = LISTED_PORTS + tuple(50 + n for n in range(1, 7) if values[f"Has_UART{n}"] == "True")
     unlisted = [name for name, value in values.items() if name.endswith("_UART") and int(value) not in listed]
     if unlisted:
