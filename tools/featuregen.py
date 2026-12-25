@@ -236,16 +236,13 @@ SMALL_F4 = ("STM32F411", "STM32F446")
 # Zeroed objects a packed build moves from the main RAM to the core coupled memory, for the main RAM the packed
 # data and code take. None of them is a DMA target.
 CCM_OBJECTS = ["adaflight__stm32__usart__queues", "adaflight__stm32__usart__sends", "adaflight__stm32__usart__stamps",
-               "adaflight__stm32__flight__config",
-               "adaflight__stm32__flight__ctx", "adaflight__stm32__osd__context", "adaflight__stm32__flight__sched",
+               "adaflight__stm32__flight__config", "adaflight__stm32__flight__ctx", "adaflight__stm32__osd__context",
                "adaflight__stm32__flight__lines", "adaflight__stm32__flight__env", "adaflight__stm32__rx_spi_cc2500__ops",
                "adaflight__stm32__esc_serial_port__p", "adaflight__stm32__blackbox__in_flight",
                "adaflight__stm32__osd__chip_state", "adaflight__stm32__pilot__rc",
                "adaflight__stm32__osd__task_data", "adaflight__stm32__control__ctl", "adaflight__stm32__osd__trail",
-               "adaflight__stm32__flight__adj_ranges", "adaflight__stm32__blackbox__l",
-               "adaflight__stm32__smartport__tunnel", "adaflight__stm32__radio__msp_link",
-               "adaflight__stm32__rx_spi_sx1280__pin_ops", "adaflight__stm32__rx_spi_sx1280__receiver",
-               "adaflight__stm32__rx_spi_sx1280__tunnel"]
+               "adaflight__stm32__flight__adj_config", "adaflight__stm32__blackbox__l",
+               "adaflight__stm32__smartport__tunnel"]
 
 
 # The RAM the unpacking's model takes in the main stack, below the start-up's frames.
@@ -280,12 +277,28 @@ PACKED_TABLES = """  .packed_tables :
 """
 
 
+def declared(name: str, mcu: str) -> bool:
+    """Whether a build for this MCU has a source that declares an object with this symbol and its own storage. An object
+    at another one's address has no section for a linker to place."""
+    unit, _, part = name.rpartition("__")
+    targets, stem = Path(__file__).resolve().parent.parent / "targets", unit.replace("__", "-")
+    own_body = targets / f"stm32f7/src/{stem}__stm32f7.adb"
+    body = own_body if mcu.startswith("STM32F7") and own_body.exists() else targets / f"stm32f4/src/{stem}.adb"
+    line = re.compile(rf"^   (?:\w+\s*,\s*)*{part}\s*(?:,[^:;]*)?:([^;]*);", re.I | re.M)
+    return any(not re.search(r"\bImport\b", rest, re.I)
+               for source in (targets / f"stm32f4/src/{stem}.ads", body) if source.exists()
+               for rest in line.findall(source.read_text()))
+
+
 def ccm_objects(chosen: dict, mcu: str) -> list:
-    """The zeroed objects a build places in the core coupled memory by name: on an STM32F4 the flight loop's
-    configuration and context, on a packed STM32F7 the larger list that leaves its main RAM to the tables."""
-    if mcu.startswith("STM32F4"):
-        return F4_CCM_OBJECTS
-    return CCM_OBJECTS if chosen["Packed_Data"] else []
+    """Zeroed objects that a build places in core coupled memory by name: on an STM32F4 its flight loop's configuration
+    and context, on a packed STM32F7 a larger list that leaves main RAM to its tables. A listed name that no source
+    declares stops a build, since a linker would leave that object in main RAM."""
+    objects = F4_CCM_OBJECTS if mcu.startswith("STM32F4") else CCM_OBJECTS if chosen["Packed_Data"] else []
+    missing = [name for name in objects if not declared(name, mcu)]
+    if missing:
+        raise SystemExit(f"featuregen: no board source declares {', '.join(missing)}, listed for core coupled memory")
+    return objects
 
 
 # An STM32H7's DMA buffers by their section name, in its D2 RAM: its DMA does not reach the data tightly coupled
