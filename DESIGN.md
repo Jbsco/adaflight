@@ -19921,3 +19921,45 @@ build of this change took 51.4 us with equal code in that task's functions, so t
 OMNIBUSF4's image goes from 779,240 to 778,204 bytes and HOBBYWING_XROTORF7CONV's from 505,556 to 505,142, both flash
 parts together. Renode's timers make no DMA requests, so the flight loop benchmark does not run this entry. No
 STM32F7, STM32H7 or AT32F435 board has run it either.
+
+## D1073. DShot reply decode from gathered line levels (2026-12-25)
+
+After each bidirectional frame, the bit-banged driver samples a whole GPIO port 140 times (D535). Its decoder read one
+sample at a time and tested one motor's bit in it, up to 69 samples after the preamble (D58). For four motors that
+took more than a third of the PID task's time.
+
+A sample set is now an array of 32-bit words, each with two samples as DMA writes them. The decoder masks one motor's
+bit in seven words and gathers these 14 levels in one register. An exclusive or with the levels one sample earlier then
+marks every level change among them. For each change, a table lookup finds its place and one multiplication rounds the
+run before it to bits. A search for the preamble's end tests two samples at a time.
+
+D58 says that samples are read one at a time within the count. This entry replaces that rule. The decoder can now read
+words past the last sample taken, always within its array, and it ignores changes there.
+
+SPARK proves that decoding raises no run-time error, whatever the samples. It also proves how many bits a run of 1 to 69
+samples decodes to: a third of its length, rounded, with a minimum of one. `Decode_Samples` had a precondition on its
+buffer, and the new array type makes it unnecessary.
+
+Reply vectors stay as they are and pass. Both decoders also ran on six million drawn sample sets outside the
+repository: replies with shifted edges, noise and short counts. They gave equal results, preamble skips and margins on
+all of them. D530's choice stays: one decoder serves every MCU family.
+
+Core units `DShot` and `DShot_Bitbang` now build at `-O2` on large STM32F4 boards, as those of D978 do.
+
+A Mini Magnum 2 (OMNIBUSF4) ran one image from before this change and one with it, using bidirectional DSHOT300 on four
+motors, at an 8 kHz gyro rate and a 4 kHz PID loop. The second image has the new decoder and both units at `-O2`. The
+board's ESC had no power, so both images decoded replies prepared in memory, for 120,000, 150,000, 200,000 and 240,000
+eRPM. Neither counted an invalid packet.
+
+Both images also sampled their program counter for a profile. Task times are averages since start-up, read after 77 s,
+and CPU load is the value read at that time:
+
+| Reading | Before | After |
+|---|---|---|
+| Reply decode per PID run, from the profile | 37.0 us | 21.0 us |
+| PID task per run | 97.8 us | 81.0 us |
+| CPU load | 71 % | 64 % |
+
+OMNIBUSF4's image grows from 778,204 to 778,356 bytes and HOBBYWING_XROTORF7CONV's from 505,142 to 505,405, both flash
+parts together. This decoder has not run on an STM32F7, STM32H7 or AT32F435 board. Decoding replies from a real ESC is
+untested.
