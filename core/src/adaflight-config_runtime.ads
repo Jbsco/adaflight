@@ -29,6 +29,7 @@ with Adaflight.Flight_Plan_Nav;
 with Adaflight.Flight_Stats;
 with Adaflight.Float_Bits;
 with Adaflight.FlySky;
+with Adaflight.GPS_Build;
 with Adaflight.GPS_Lap_Timer;
 with Adaflight.GPS_Link;
 with Adaflight.FrSky_Hub_Telemetry;
@@ -633,7 +634,7 @@ private
       ESC_Sensor                 => (Features and Config_Fix.Feature_ESC_Sensor) /= 0,
       Crashflip_Auto_Rearm       => Mixer.Crashflip_Auto_Rearm,
       GPS_Feature                => (Features and Config_Fix.Feature_GPS) /= 0,
-      GPS_Rescue_Built           => True,
+      GPS_Rescue_Built           => Adaflight.GPS_Build.Enabled,
       Rescue_Available           => True,
       OSD_Feature                => (Features and Config_Fix.Feature_OSD) /= 0,
       Failsafe_GPS_Rescue        => F.Failsafe_Procedure = 2,
