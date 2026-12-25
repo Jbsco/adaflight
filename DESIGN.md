@@ -19173,6 +19173,69 @@ Vectors connect packs of four and six cells to a board that has run for three se
 presence checks. Others connect four cells after 3.5 V from USB, with display filter periods of 3 and 0.5 s, and swap
 them for six cells.
 
+## D1033. Pin timers for configuration checks and beeper (2026-12-25)
+
+Two of `Config_Fix`'s rules need facts about a board's pins and motors. A beeper frequency needs a timer channel on
+the beeper's pin. Bidirectional DShot over timer DMA needs each motor on a normal channel, since a complementary one
+has no input. Board code passed neither fact, so each check took the board for one without timers and motors:
+
+- Each load set `beeper_frequency` to zero. A passive buzzer needs that square wave, and only clicked.
+- Bidirectional DShot stayed on with a motor on a complementary channel.
+
+`Fix_Configuration` now passes both. `Config_Fix.Timers_Of` gives each pin's channel by the timer pin map, where a
+pin's first entry counts. Motors are those of the mix that the start set up. The first check at a start has none, as
+in Betaflight. A save turns bidirectional DShot off for such a motor, and a start alone does not.
+
+The beeper driver knew one timer channel, TIM3's first on PB4. CLRACINGF4 has its buzzer there, but YUPIF7 has it on
+PB14, and a frequency would have made that one silent. The driver now takes the channel of the beeper pin's map entry,
+with the allocation and PWM setup that servos and camera control use.
+
+A timer has one period for all its channels, and the LED strip driver starts after the beeper. NBD_INFINITYF4 has its
+beeper on PB6 and its LED strip on PB8, both on TIM4. Its default image starts the LED strip, which sets TIM4 to a
+period of 53 counts for its 800 kHz carrier. The beeper's compare value of 500 is then above that period, so its pin
+stays high during a beep in place of a 1 kHz square wave. A Renode run of that image shows both writes.
+
+The beeper starts ahead of the motors. Where a motor of the mix has the beeper's channel through its own pin, the
+beeper is silent (D1034).
+
+The configuration check also names the port of a GPS provider that needs none, and board code leaves that port in its
+list. Betaflight takes it out at a save and lists it again from the next start (F394).
+
+Timer allocation vectors compare each pin's table entry and whether its channel is complementary. Host smoke changes
+both settings over saves and restarts, and reads the beeper's channel from the timer list for two pins.
+
+## D1034. Timer channels shared by two pins (2026-12-25)
+
+A timer channel can reach more than one pin, and an advanced timer's channel has a complementary output beside its
+normal one. All of them follow one compare register. `Adaflight.Timer_Allocation` refused a pin whose own table entry
+was taken, and gave a second pin of the same channel to another owner. Both then wrote that register and set the
+timer's rate.
+
+Betaflight does the same (F395). Boards have such pairs in their default timer maps:
+
+| Board | Channel | Pins |
+| --- | --- | --- |
+| AIRBOTSUPERF4 | TIM8 channel 3 | motors 2 and 6 |
+| DRONEERH743DUAL | TIM1 channel 1 | motors 1 and 6 |
+| STELLARF4 | TIM3 channel 4 | motor 6 and servo 2 |
+| WDIYF722 | TIM1 channel 3 | motor 3 and servo 2 |
+| DAKEFPVH743PRO | TIM3 channel 3 | motor 7 and LED strip |
+| HUMMINGBIRD_200RS | TIM5 channel 1 | motor 4 and gyro clock |
+
+On a hexacopter with the first of them, motors 2 and 6 would share a register wherever timers drive the motors. Pins
+that a user moves with `resource` and `timer` can meet in the same way.
+
+An allocation refuses a channel that is held through any pin, on either output, and its contract says so. A channel
+then belongs to its first owner. The beeper, a gyro clock and software serial ports of a receiver, GPS, ESC sensor or
+video transmitter start ahead of the motors. `Timers.Load` therefore keeps the channels of the motors in the mix, and
+gives none of them to another owner. With bit-banged DShot no motor needs a timer channel, and none is kept.
+
+A second motor on a held channel leaves no motor running, as for a motor pin without a timer. An ESC serial port asks
+whether a channel is free before it takes a motor's pin, and gets the same answer.
+
+Timer allocation vectors come from Betaflight's timer management with that rule. Host smoke puts motor 1 on one pin of
+a channel and, in turn, the beeper, LED strip and a software serial port on its other pin.
+
 ## D1035. RPM filter motors of custom mixes (2026-12-23)
 
 With `mixer CUSTOM` the RPM filter had notches for motor 1 alone. The flight unit took the number of motors from the

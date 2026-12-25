@@ -41,6 +41,10 @@ package Adaflight.Config_Fix with SPARK_Mode is
    type Timer_Kind is (No_Timer, Normal_Channel, N_Channel);
    type Pin_Timers is array (Unsigned_8) of Timer_Kind;
 
+   --  The timer behind each pin by the timer pin map: the channel of a pin's
+   --  first entry there.
+   function Timers_Of (Entries : Timer_Io_Config_Record_List_21) return Pin_Timers;
+
    Max_Motors : constant := 8;
    subtype Motor_Count is Natural range 0 .. Max_Motors;
    subtype Gyro_Rate is Unsigned_32 range 0 .. 32_000;

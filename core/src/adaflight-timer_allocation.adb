@@ -38,7 +38,7 @@ package body Adaflight.Timer_Allocation with SPARK_Mode is
       for I in Slot loop
          if T.Map (I).Io_Tag = Tag then
             K := Channel_Of (T, I);
-            if K /= 0 and then Channel_Owner (T, K).Held then
+            if K /= 0 and then Register_Held (T, K) then
                K := 0;
                return;
             end if;
@@ -46,6 +46,7 @@ package body Adaflight.Timer_Allocation with SPARK_Mode is
             S := I;
             return;
          end if;
+         pragma Loop_Invariant (T = T'Loop_Entry and then K = 0 and then S = Slot'Last + 1);
       end loop;
    end Allocate;
 

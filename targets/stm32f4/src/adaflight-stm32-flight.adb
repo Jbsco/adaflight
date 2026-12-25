@@ -892,11 +892,14 @@ package body Adaflight.STM32.Flight is
    end Configure_Soft_Serial;
 
    --  The configuration's checks over the hardware the board knows: the
-   --  gyro's sample rate once it runs, no motors and no timers yet.
+   --  gyro's sample rate once it runs, the motors that the loop units started
+   --  with, and the timers behind the pins by the configured map.
    procedure Fix_Configuration is
       Hardware : constant Adaflight.Config_Fix.Hardware :=
         (Gyro_Sample_Rate_Hz => Ctx.Gyro_Sample_Rate_Hz,
          Limits_DShot_Telemetry => Adaflight.STM32.Clocks.Limits_DShot_Telemetry,
+         Motors => (if Loop_Units_Started then Gyro_Settings.Motors else 0),
+         Timers => Adaflight.Config_Fix.Timers_Of (Config.Timer_Io_Config),
          UDP_Receiver => Adaflight.STM32.MCU.UDP_Receiver_Available,
          Default_RX_Feature => Adaflight.Board.Default_RX_Feature, others => <>);
       Results  : Adaflight.Config_Fix.Results;
@@ -6114,7 +6117,9 @@ package body Adaflight.STM32.Flight is
       Init_Configuration;
       Adaflight.STM32.Status_LED.Init (Config.Status_Led_Config);
       Adaflight.STM32.Status_LED.Set (2, True);
-      Adaflight.STM32.Timers.Load (Config.Timer_Io_Config);
+      Adaflight.STM32.Timers.Load
+        (Config, Motors => Adaflight.Config_Runtime.Motors_Of
+                             (Config.Mixer_Config, Config.Custom_Motor_Mixer, (others => <>)));
       Adaflight.STM32.PINIO.Init (Config);
       declare
          Bind_Saved : Boolean;
@@ -6173,12 +6178,7 @@ package body Adaflight.STM32.Flight is
          end;
       end loop;
       Ctx.Out_Views.Serial_Count := Ports'Length;
-      if Tagged_Pin (Config.Beeper_Dev_Config.Io_Tag) then
-         Adaflight.STM32.Sound.Init
-           (Pin_Of (Config.Beeper_Dev_Config.Io_Tag), Config.Beeper_Dev_Config.Frequency,
-            Inverted => Config.Beeper_Dev_Config.Is_Inverted /= 0,
-            Open_Drain => Config.Beeper_Dev_Config.Is_Open_Drain /= 0);
-      end if;
+      Adaflight.STM32.Sound.Init (Config);
       Adaflight.STM32.ADC.Init;
       Start_Buses;
       Start_Gyro;

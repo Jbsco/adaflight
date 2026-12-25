@@ -2954,6 +2954,81 @@ def optical_flow_velocity_checks(image, work):
     check("flow velocity reads the flow rates over the 150 cm height once armed", fused, repr(values))
 
 
+def timer_owners(sock):
+    """The timer list's owners by channel, such as BEEPER for "TIM3 CH1"."""
+    owners = {}
+    timer = ""
+    for row in cli(sock, "timer show", 1.5).splitlines():
+        if row.startswith("TIM"):
+            timer = row.split(":")[0]
+        elif "CH" in row and ":" in row:
+            owners[f"{timer} {row.split(':')[0].strip()}"] = row.split(":", 1)[1].strip()
+    return owners
+
+
+def timer_setting_checks(image, work):
+    """Settings that depend on pin timers, over a configuration store of its own. A beeper frequency lasts through a
+    save and a restart where the beeper's pin has a timer channel, and becomes zero without one. The beeper then has
+    that channel. Where a motor of the mix has it through another pin, the beeper has it with bit banging alone, and
+    an LED strip or a software serial port gets none, so that each motor has its channel. Without bit banging,
+    bidirectional DShot goes off where a motor is on a complementary channel, and stays on over normal channels."""
+    store = os.path.join(work, "timer-settings.bin")
+
+    def session(*lines):
+        """After a start: the beeper frequency, the bidirectional DShot setting and the timer list's owners, then some
+        lines and a save."""
+        proc, sock = start(image, store)
+        try:
+            time.sleep(2.5)
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            shown = [re.search(name + r" = (\w+)", cli(sock, "get " + name)) for name in
+                     ("beeper_frequency", "dshot_bidir")]
+            owners = timer_owners(sock)
+            for line in lines:
+                cli(sock, line)
+            cli(sock, "save", wait=2.0)
+            proc.wait(timeout=10)
+            return (*(found.group(1) if found else None for found in shown), owners)
+        finally:
+            stop(proc)
+            sock.close()
+
+    def quad(owners):
+        """Whether each motor of a quad has a timer channel."""
+        return all(f"MOTOR {m}" in owners.values() for m in range(1, 5))
+
+    session("resource BEEPER 1 B04", "timer B04 AF2", "set beeper_frequency = 2500", "timer B00 AF1", "timer B01 AF3",
+            "set motor_pwm_protocol = DSHOT300", "set dshot_bitbang = OFF", "set dshot_bidir = ON")
+    frequency, telemetry, owners = session("resource BEEPER 1 B06", "timer B06 AF2", "timer B00 AF2", "timer B01 AF2",
+                                           "dma pin B00 0", "dma pin B01 0", "set dshot_bidir = ON")
+    check("beeper frequency on a timer pin lasts through a restart", frequency == "2500", repr(frequency))
+    check("bidirectional DShot goes off for a motor on a complementary channel", telemetry == "OFF", repr(telemetry))
+    check("beeper with a frequency has its pin's timer channel", owners.get("TIM3 CH1") == "BEEPER", repr(owners))
+    _, telemetry, owners = session("resource MOTOR 1 D12", "timer D12 AF2", "dma pin D12 0")
+    check("bidirectional DShot stays on over normal timer channels", telemetry == "ON", repr(telemetry))
+    check("beeper on another pin has that pin's timer channel",
+          owners.get("TIM4 CH1") == "BEEPER" and quad(owners), repr(owners))
+    frequency, _, owners = session("set dshot_bitbang = ON")
+    check("beeper leaves a timer channel that a motor's pin has too",
+          frequency == "2500" and owners.get("TIM4 CH1") == "MOTOR 1" and quad(owners), repr((frequency, owners)))
+    _, _, owners = session("timer B06 NONE")
+    check("beeper has that channel with bit-banged motors", owners.get("TIM4 CH1") == "BEEPER", repr(owners))
+    frequency, _, _ = session("resource LED_STRIP 1 B06", "timer B06 AF2", "set dshot_bitbang = OFF")
+    check("beeper frequency becomes zero without a timer", frequency == "0", repr(frequency))
+    _, _, owners = session("resource LED_STRIP 1 NONE", "resource SOFTSERIAL_TX 1 B06", "feature SOFTSERIAL",
+                           "set vtx_uart = SOFT1", "set vtx_type = SMARTAUDIO")
+    check("LED strip gets no timer channel that a motor has through another pin",
+          owners.get("TIM4 CH1") == "MOTOR 1" and quad(owners), repr(owners))
+    _, _, owners = session("resource SOFTSERIAL_TX 1 NONE", "resource MOTOR 1 B00", "resource MOTOR 5 D12",
+                           "resource BEEPER 1 B06", "set beeper_frequency = 2500")
+    check("software serial port leaves a timer channel to the motor that has it through another pin",
+          owners.get("TIM4 CH1") == "MOTOR 1" and quad(owners), repr(owners))
+    _, _, owners = session()
+    check("beeper has a timer channel of a motor pin that the mix leaves unused",
+          owners.get("TIM4 CH1") == "BEEPER" and quad(owners), repr(owners))
+
+
 def battery_profile_checks(image, work):
     """Battery profiles selected with a battery connected, over a configuration store of its own. An ESC sensor on UART6
     sends 16.10 V as the battery's voltage, which reads as four cells. Profile 1 forces six cells, for which that
@@ -7472,17 +7547,6 @@ class Checks:
                 sock.sendall(leave)
                 return collect(sock, left, 3.0)
 
-            def placed(sock):
-                """The timer list's channels by owner."""
-                found = {}
-                timer = ""
-                for row in cli(sock, "timer show", 1.5).splitlines():
-                    if row.startswith("TIM"):
-                        timer = row.split(":")[0]
-                    elif "CH" in row and ":" in row:
-                        found[f"{timer} {row.split(':')[0].strip()}"] = row.split(":", 1)[1].strip()
-                return found
-
             def by_command_line(sock, setups):
                 sock.sendall(b"#")
                 read_all(sock, 0.8)
@@ -7548,7 +7612,7 @@ class Checks:
                     check("KISS link on every motor puts each byte on every motor's pin",
                           "Using all outputs." in text and got == b"every motor" and echo == b"every motor"
                           and left in reply, repr((text[-60:], got, echo, reply)))
-                    owners = placed(sock)
+                    owners = timer_owners(sock)
                     check("links on channels the motor outputs hold leave the timer list as it was",
                           owners.get("TIM2 CH4") == "MOTOR 3" and owners.get("TIM2 CH3") == "MOTOR 4"
                           and "MOTOR" not in owners.values(), repr(owners))
@@ -7579,7 +7643,7 @@ class Checks:
                                         ("base", 8, 34, 1000000), ("tick", 8, 1, 0), ("start", 8, 0, 0),
                                         ("reset", 2, 0, 0), ("base", 2, 65535, 1000000), ("edge", 2, 1, 0),
                                         ("start", 2, 0, 0)], repr(rows))
-                    owners = placed(sock)
+                    owners = timer_owners(sock)
                     check("timer list puts the send pin's channel under the motors without a number",
                           owners.get("TIM3 CH1") == "MOTOR", repr(owners))
                     cli(sock, "escprog bl 2", 1.5)
@@ -7621,7 +7685,7 @@ class Checks:
             def unserved_timer(sock, setups):
                 sock.sendall(b"#")
                 read_all(sock, 0.8)
-                owners = placed(sock)
+                owners = timer_owners(sock)
                 text = cli(sock, "escprog bl 2", 1.5)
                 check("ESC serial link on a motor pin whose timer runs no bit clock is refused",
                       owners.get("TIM5 CH4") == "MOTOR 3" and refusal in text, repr((owners, text[-120:])))
@@ -7636,7 +7700,7 @@ class Checks:
                 try:
                     got, echo, heard = exchange(sock, esc, b"free", b"channel")
                     reply = end(sock)
-                    after = placed(sock)
+                    after = timer_owners(sock)
                     check("BLHeli link on a motor pin with a free channel takes it under the motors",
                           "TIM2 CH3" not in owners and after.get("TIM2 CH3") == "MOTOR" and got == b"free"
                           and heard == b"channel" and left in reply, repr((owners, after, got, heard, reply)))
@@ -7846,6 +7910,7 @@ class Checks:
         battery_profile_checks(image, work)
         if contains("GPS"):
             arming_request_checks(image, work)
+        timer_setting_checks(image, work)
         sim_servo_checks(image, work)
         filter_order_checks(image, work)
         status_request_checks(image, work)
