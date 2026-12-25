@@ -15,6 +15,8 @@ package body Adaflight.STM32.Time is
 
    function Micros return Unsigned_32 is (Unsigned_32 (Elapsed_Us mod 2 ** 32));
 
+   function Counter_Micros return Unsigned_32 is (Micros);
+
    procedure Resync is null;
 
    --  A counter at the board's core clock, wrapping as the board's does. It
