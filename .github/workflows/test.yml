@@ -1,41 +1,84 @@
 name: Vector Checks
+run-name: Proof of the units changed in ${{ inputs.base }}..${{ inputs.head }}
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      base:
+        required: true
+      head:
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  BASE: ${{ inputs.base }}
+  HEAD: ${{ inputs.head }}
 
 jobs:
-  test:
+  select:
     runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.units.outputs.shards }}
+      list: ${{ steps.units.outputs.list }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Cache Alire
-        uses: actions/cache@v4
+        with:
+          fetch-depth: 0
+      - name: Select the units to prove
+        id: units
+        run: |
+          git checkout -q --detach "$HEAD"
+          python3 tools/changed-units.py "$BASE" > units.txt
+          shards="$(python3 tools/changed-units.py "$BASE" --shards)"
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
+          echo "list=[$(seq -s, 0 $((shards - 1)))]" >> "$GITHUB_OUTPUT"
+          cat units.txt
+  prove-units:
+    needs: select
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.select.outputs.list) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Restore Alire
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.config/alire
             ~/.cache/alire
             ~/.local/share/alire
-          key: alire-test-${{ runner.os }}-${{ hashFiles('core/alire.toml', 'tests/alire.toml') }}
-          restore-keys: alire-test-${{ runner.os }}-
-
+          key: alire-prove-${{ runner.os }}-${{ hashFiles('core/alire.toml') }}
+          restore-keys: alire-prove-${{ runner.os }}-
       - name: Install Alire
         uses: alire-project/setup-alire@v3
         with:
           version: 2.1.1
-
-      - name: Select GNAT toolchain
-        run: |
-          cd tests
-          alr -n toolchain --select gnat_native
-
-      - name: Run vector checks
+      - name: Prove the shard's units
+        env:
+          SHARD: ${{ matrix.shard }}/${{ needs.select.outputs.shards }}
+          PROVE_JOBS: 4
+          PROVE_SWITCHES: --timeout=900
         run: |
           set -o pipefail
-          bash test.do 2>&1 | tee test-output.log
-          grep -q "all cases within tolerance" test-output.log
+          git checkout -q --detach "$HEAD"
+          cd core
+          alr -n toolchain --select gnat_native
+          alr -n update
+          alr -n build --stop-after=post-fetch || true
+          alr -n exec -- gnatprove --version
+          cd ..
+          python3 tools/changed-units.py "$BASE" --shard "$SHARD" > units.txt
+          cat units.txt
+          [ -s units.txt ]
+          PROVE_UNITS="$(tr '\n' ' ' < units.txt)" bash prove.do 2>&1 | tee prove-output.log
+          grep -q "core 100% proved" prove-output.log
+          grep -q "(0 pragma Assume, 0 justified" prove-output.log
