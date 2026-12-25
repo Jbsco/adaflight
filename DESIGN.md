@@ -19175,3 +19175,16 @@ Part 3's FPORT check sends its MSP request up to five times, until a reply chunk
 2 ms late is dropped, and a loaded host can take longer than that before it runs an image again. Beside 16 busy
 processes on two processors, 3 of 12 runs got no reply to a single request. Beside 24 of them all 42 runs got a whole
 reply with repeats, 12 of these after two to four requests.
+
+## D1052. Locked GNATprove release for hosted proofs (2026-12-24)
+
+The proof workflow ran `alr update` before each proof. That command replaces the release in `core/alire/alire.lock`
+by the newest GNATprove in Alire's index that `^16.1.0` accepts. Runs still proved with 16.1.0, the locked release, as
+long as they restored an Alire cache whose index was older than 16.2.0 and failed to refresh.
+
+On 2026-12-24 that cache was gone, and later runs proved with 16.2.0. Unit proofs of pull request #1065 then failed
+on three float checks of statements that it had not changed: two divisions of the mixer's crash flip and the PID
+controller's feedforward term. A nightly run of that day had proved all three with 16.1.0 (run 51621670295).
+
+The workflow now fetches what the lock file names. A move to another GNATprove release is an edit of that file, so
+it gets a pull request and proofs of its own.

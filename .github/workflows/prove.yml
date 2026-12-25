@@ -80,7 +80,6 @@ jobs:
       - name: Fetch dependencies
         run: |
           cd core
-          alr -n update
           alr -n build --stop-after=post-fetch || true
           alr -n exec -- gnatprove --version
 
@@ -153,7 +152,6 @@ jobs:
       - name: Fetch dependencies
         run: |
           cd core
-          alr -n update
           alr -n build --stop-after=post-fetch || true
           alr -n exec -- gnatprove --version
 
@@ -230,7 +228,6 @@ jobs:
       - name: Fetch dependencies
         run: |
           cd core
-          alr -n update
           alr -n build --stop-after=post-fetch || true
           alr -n exec -- gnatprove --version
 
