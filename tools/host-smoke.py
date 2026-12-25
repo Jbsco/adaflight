@@ -8,10 +8,10 @@ finds the channels in the RC reply, the fix in the raw GPS reply, the link and t
 finds the craft name on the OSD's screen, then opens the menu with the stick gesture and finds it on
 the screen with its arming hold.
 
-The checks run in five parts, each on stores of its own, so five hosts can run a part each.
+The checks run in four parts, each on stores of its own, so four hosts can run a part each.
 
 Usage: host-smoke.py <host image> [part]
-       part  1 to 5, every part in turn when left out
+       part  1 to 4, every part in turn when left out
 """
 import calendar
 import concurrent.futures
@@ -707,11 +707,14 @@ class Camera(threading.Thread):
 
 
 class Receiver(threading.Thread):
-    """Sends CRSF frames on UART3's port at 50 Hz: roll, pitch and yaw at mid, throttle low."""
+    """Sends CRSF frames on UART3's port at 50 Hz: roll, pitch and yaw at mid, throttle low. A number in left is how
+    many more it sends, and sent has the last one's time."""
 
     def __init__(self):
         super().__init__(daemon=True)
         self.channels = [992, 992, 172, 992] + [992] * 12
+        self.left = None
+        self.sent = 0.0
         self.stop = threading.Event()
         self.frames = {}
         self.pending = b""
@@ -753,7 +756,12 @@ class Receiver(threading.Thread):
             sock.settimeout(0.005)
         while sock is not None and not self.stop.is_set():
             try:
-                sock.sendall(crsf_frame(self.channels))
+                left = self.left
+                if left != 0:
+                    sock.sendall(crsf_frame(self.channels))
+                    self.sent = time.time()
+                    if left is not None:
+                        self.left = left - 1
                 if self.outbox:
                     sock.sendall(self.outbox.pop(0))
             except OSError:
@@ -2524,6 +2532,436 @@ def chirp_checks(image, work):
     check("chirp takes pitch once its box goes off and on again", moved, repr(pitch))
 
 
+class RateFeed(threading.Thread):
+    """A craft's sensors over the simulator link at 100 Hz: its roll and yaw rates in rad/s, its heading in degrees to
+    the right, its pitch in degrees with the nose down, its speed north in m/s and its place as longitude, latitude and
+    altitude."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.roll = self.yaw = self.heading = self.pitch = self.north = 0.0
+        self.place = (0.0, 0.0, 0.0)
+        self.stop = threading.Event()
+
+    def run(self):
+        tick = 0
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sim:
+            while not self.stop.is_set():
+                half, tilt = math.radians(self.heading) / 2.0, math.radians(self.pitch)
+                sim.sendto(struct.pack("<18d", tick * 0.01, self.roll, 0.0, self.yaw, 9.80665 * math.sin(tilt), 0.0,
+                                       -9.80665 * math.cos(tilt), math.cos(half), 0.0, 0.0, math.sin(half),
+                                       0.0, self.north, 0.0, *self.place, 0.0), ("127.0.0.1", 9003))
+                tick += 1
+                time.sleep(0.01)
+
+
+def motor_values(sock):
+    """The four motor values of the MSP motor reply, zeros without one."""
+    reply = msp(sock, 104)
+    return [int.from_bytes(reply[i:i + 2], "little") for i in range(0, 8, 2)] if reply and len(reply) >= 8 else [0] * 4
+
+
+def roll_correction(sock):
+    """How far the motor values turn a quad about its roll axis, in microseconds."""
+    rear_right, front_right, rear_left, front_left = motor_values(sock)
+    return abs(rear_left + front_left - rear_right - front_right) // 2
+
+
+def roll_corrections(sock, seconds):
+    """The least and the largest roll correction over that time."""
+    end = time.time() + seconds
+    seen = [roll_correction(sock)]
+    while time.time() < end:
+        seen.append(roll_correction(sock))
+    return min(seen), max(seen)
+
+
+def single_frame_checks(image, work):
+    """Throttle of the receiver frame at hand, over a configuration store of its own. One frame raises throttle on an
+    armed craft, and no frame follows it. The runaway takeoff check counts stable flight from that frame, so its debug
+    value is set well before 150 ms, when the signal counts as lost and the sticks are read again."""
+    store = os.path.join(work, "single-frame.bin")
+    lines = ("set rx_uart = UART3", "aux 0 0 0 1700 2100 0 0", "set debug_mode = RUNAWAY_TAKEOFF",
+             "set runaway_takeoff_deactivate_delay = 1000")
+    proc, sock = start(image, store)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in lines]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("single frame checks have their settings",
+          all((line[4:].replace(" = ", " set to ") if line.startswith("set ") else line) in reply
+              for line, reply in zip(lines, replies)), repr(replies))
+    proc, sock = start(image, store)
+    receiver = Receiver()
+
+    def stable():
+        """Whether the runaway takeoff check counts stable flight, by one quick read of its debug value."""
+        sock.sendall(msp_frame(254))
+        data, end = b"", time.time() + 0.1
+        while time.time() < end:
+            try:
+                data += sock.recv(4096)
+            except socket.timeout:
+                continue
+            found, values = whole_reply(data, 254)
+            if found:
+                return bool(values) and int.from_bytes(values[4:6], "little") == 1
+        return False
+
+    receiver.start()
+    try:
+        free, reasons = arming_free(sock)
+        receiver.channels[4] = 1811
+        armed, _ = arm_flag(sock)
+        rest = stable()
+        sock.settimeout(0.01)
+        delays = []
+        while armed and len(delays) < 5 and not any(d < 0.14 for d in delays):
+            receiver.left = 0
+            time.sleep(0.04)
+            receiver.channels[2] = 1000
+            receiver.left = 1
+            began = time.time()
+            while not stable() and time.time() < began + 0.4:
+                pass
+            delays.append(round(time.time() - receiver.sent, 3))
+            receiver.channels[2] = 172
+            receiver.left = None
+            time.sleep(0.5)
+        check("one receiver frame's throttle counts in that frame's runaway takeoff check",
+              armed and not rest and bool(delays) and min(delays) < 0.14, repr((free, reasons, armed, rest, delays)))
+    finally:
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+
+
+def settings_in_flight_checks(image, work):
+    """Settings that change on an armed craft, over the simulator link and a configuration store of its own. A rate
+    profile selected over MSP and an adjustment on AUX3 bring their throttle curves. A steady roll rate builds up an
+    integral correction, which an adjustment step on AUX2 and MSP writes of PID gains, advanced PID settings and
+    filters keep. The filter write moves the gyro's dynamic lowpass at a steady throttle. Yaw spin recovery leaves
+    roll alone from 870 degrees per second of yaw, 200 past the maximum rate. An adjustment on AUX4 lowers that."""
+    store = os.path.join(work, "settings-in-flight.bin")
+    sim_link = {"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1"}
+    proc, sock = start(image, store, extra=sim_link)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in ("set rx_uart = UART3", "aux 0 0 0 1700 2100 0 0",
+                                                "adjrange 0 0 1 900 2100 1 1 0 0", "set runaway_takeoff_prevention = OFF",
+                                                "rateprofile 1", "set thr_expo = 100", "rateprofile 0",
+                                                "adjrange 1 0 2 900 2100 3 2 50 50",
+                                                "adjrange 2 0 3 900 2100 5 3 47 20", "set debug_mode = DYN_LPF")]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("settings in flight have adjustments on three switches and a second throttle curve",
+          "adjrange 0 0 1 900 2100 1 1 0 0" in replies[2] and "thr_expo set to 100" in replies[5]
+          and "adjrange 1 0 2 900 2100 3 2 50 50" in replies[7] and "adjrange 2 0 3 900 2100 5 3 47 20" in replies[8]
+          and "debug_mode set to DYN_LPF" in replies[9], repr(replies))
+    proc, sock = start(image, store, extra=sim_link)
+    receiver = Receiver()
+    receiver.channels[6:8] = [172, 1811]
+    receiver.start()
+    feed = RateFeed()
+    feed.start()
+
+    def spinning():
+        """Whether five readings in a row leave roll alone while yaw steers."""
+        seen = [motor_values(sock) for _ in range(5)]
+        return all(abs(m[0] + m[1] - m[2] - m[3]) < 80 and max(m) - min(m) > 400 for m in seen), seen
+    try:
+        time.sleep(8.0)
+        arming_free(sock)
+        receiver.channels[4] = 1811
+        time.sleep(1.0)
+        armed, status = arm_flag(sock)
+        receiver.channels[2] = 580
+        time.sleep(1.0)
+        first = motor_values(sock)
+        msp(sock, 210, bytes([0x80 | 1]))
+        time.sleep(1.0)
+        second = motor_values(sock)
+        msp(sock, 210, bytes([0x80]))
+        time.sleep(1.0)
+        back = motor_values(sock)
+        receiver.channels[6] = 1811
+        time.sleep(1.0)
+        curved = motor_values(sock)
+        receiver.channels[6] = 172
+        time.sleep(1.0)
+        flat = motor_values(sock)
+        receiver.channels[2] = 992
+        feed.roll = 0.2
+        time.sleep(3.0)
+        built, _ = roll_corrections(sock, 0.3)
+        rate = msp(sock, 111)
+        receiver.channels[5] = 1811
+        stepped, _ = roll_corrections(sock, 1.2)
+        receiver.channels[5] = 992
+        new_rate = msp(sock, 111)
+        ack = msp(sock, 202, msp(sock, 112))
+        written, _ = roll_corrections(sock, 1.0)
+        advanced_ack = msp(sock, 95, msp(sock, 94))
+        advanced, _ = roll_corrections(sock, 1.0)
+        wide = debug_values(sock)
+        filters = msp(sock, 92)
+        filter_ack = msp(sock, 93, filters[:31] + (300).to_bytes(2, "little") + filters[33:])
+        filtered, _ = roll_corrections(sock, 1.0)
+        narrow = debug_values(sock)
+        feed.yaw = 14.8
+        time.sleep(0.5)
+        turning, _ = roll_corrections(sock, 0.3)
+        feed.yaw = 15.7
+        time.sleep(0.5)
+        spun = spinning()
+        feed.yaw = 10.5
+        ended, after = until(lambda: roll_correction(sock), lambda part: part > 100, wait=6.0)
+        receiver.channels[7] = 172
+        slowed = until(spinning, lambda seen: seen[0], wait=4.0)
+        feed.yaw = 0.0
+        settled, last = until(lambda: roll_correction(sock), lambda part: part > 0.8 * built, wait=6.0)
+    finally:
+        feed.stop.set()
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+    check("craft arms for its settings in flight", armed, repr(status))
+    check("rate profile selected over MSP in flight brings its throttle curve",
+          sum(second) - sum(first) > 300 and abs(sum(back) - sum(first)) < 100, repr((first, second, back)))
+    check("throttle expo adjustment in flight brings its throttle curve",
+          sum(curved) - sum(back) > 300 and abs(sum(flat) - sum(back)) < 100, repr((back, curved, flat)))
+    check("steady roll rate builds up a motor correction", built > 150, repr(built))
+    check("adjustment step in flight keeps the motor correction",
+          rate is not None and new_rate is not None and new_rate[0] > rate[0] and stepped > 0.8 * built,
+          repr((rate and rate[0], new_rate and new_rate[0], built, stepped)))
+    check("PID write in flight keeps the motor correction", ack == b"" and written > 0.8 * built, repr((ack, built, written)))
+    check("advanced PID write in flight keeps the motor correction",
+          advanced_ack == b"" and advanced > 0.8 * built, repr((advanced_ack, built, advanced)))
+    check("filter write in flight keeps the motor correction",
+          filter_ack == b"" and filtered > 0.8 * built, repr((filter_ack, built, filtered)))
+    check("filter write in flight moves the dynamic lowpass to its new range at a steady throttle",
+          len(wide) == 8 and len(narrow) == 8 and wide[2] > 350 and 250 <= narrow[2] <= 300, repr((wide, narrow)))
+    check("yaw rate of 848 degrees per second keeps the roll correction", turning > 100, repr((built, turning)))
+    check("yaw rate of 900 degrees per second starts yaw spin recovery, which leaves roll alone", spun[0],
+          repr(spun[1]))
+    check("yaw spin recovery ends at 602 degrees per second", ended, repr((built, after)))
+    check("yaw rate adjustment in flight starts yaw spin recovery at 602 degrees per second", slowed[0],
+          repr(slowed[1][1]))
+    check("yaw spin recovery ends with the spin", settled, repr((built, last)))
+
+
+def saved_settings_checks(image, work):
+    """Settings that a craft takes into use without a restart, over the simulator link and a configuration store of its
+    own. A roll deadband of 32 microseconds, written and saved over MSP before arming, ignores a stick 20 microseconds
+    off its centre and follows one 60 off. An advanced PID write in flight sets I term relax to 1 Hz: its filter then
+    lags a full roll step for longer than at 15 Hz."""
+    store = os.path.join(work, "saved-settings.bin")
+    sim_link = {"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1"}
+    proc, sock = start(image, store, extra=sim_link)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in ("set rx_uart = UART3", "aux 0 0 0 1700 2100 0 0",
+                                                "set runaway_takeoff_prevention = OFF", "set debug_mode = ITERM_RELAX")]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("saved settings show the I term relax debug values", "debug_mode set to ITERM_RELAX" in replies[3],
+          repr(replies))
+    proc, sock = start(image, store, extra=sim_link)
+    receiver = Receiver()
+    receiver.start()
+    feed = RateFeed()
+    feed.start()
+
+    def lags():
+        """How many of 100 debug replies, asked for 10 milliseconds apart, show the relax filter over 40 degrees per
+        second behind a full roll step."""
+        receiver.channels[0] = 1811
+        for _ in range(100):
+            sock.sendall(msp_frame(254))
+            time.sleep(0.01)
+        replies = read_all(sock, 0.5).split(b"$M>\x10\xfe")[1:]
+        receiver.channels[0] = 992
+        time.sleep(1.0)
+        return sum(int.from_bytes(reply[:2], "little", signed=True) > 40 for reply in replies)
+    try:
+        time.sleep(8.0)
+        deadbands = msp(sock, 125)
+        ack = msp(sock, 218, bytes([32]) + deadbands[1:])
+        saved = msp(sock, 250)
+        time.sleep(1.0)
+        arming_free(sock)
+        receiver.channels[4] = 1811
+        time.sleep(1.0)
+        armed, status = arm_flag(sock)
+        receiver.channels[2] = 992
+        time.sleep(1.0)
+        receiver.channels[0] = 1024
+        _, inside = roll_corrections(sock, 3.0)
+        receiver.channels[0] = 1088
+        time.sleep(2.0)
+        outside, _ = roll_corrections(sock, 1.0)
+        receiver.channels[0] = 992
+        time.sleep(1.0)
+        fast = lags()
+        advanced = msp(sock, 94)
+        advanced_ack = msp(sock, 95, advanced[:46] + bytes([1]) + advanced[47:])
+        slow = lags()
+    finally:
+        feed.stop.set()
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+    check("craft arms with its saved deadband", armed and ack == b"" and saved == b"", repr((status, ack, saved)))
+    check("roll stick inside a deadband saved over MSP does not turn the craft", inside < 20, repr(inside))
+    check("roll stick outside a deadband saved over MSP turns the craft", outside > 60, repr(outside))
+    check("I term relax cutoff written in flight slows its filter down",
+          advanced[46] == 15 and advanced_ack == b"" and 0 < fast < 15 and slow > 25, repr((advanced[46], fast, slow)))
+
+
+def heading_hold_checks(image, work):
+    """MAG mode on a craft with the simulator's compass and its direct attitude, over a configuration store of its
+    own. A mode range written over MSP starts the heading hold task. With the switch on, a heading turned away brings a
+    yaw correction, and the yaw stick takes a new heading. Off, the craft's yaw is left alone. POSHOLD without the GPS
+    feature flies no hold, so the heading hold goes on under it, and a MAG range removed there leaves no yaw rate
+    behind. A mode range removed and added on the command line stops and starts that task. Stick deadbands take up the
+    receiver's rounding, which this unmoving craft's integral terms would add up."""
+    store = os.path.join(work, "heading-hold.bin")
+    sim_link = {"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1", "ADAFLIGHT_SIMULATOR_ATTITUDE": "direct"}
+    proc, sock = start(image, store, extra=sim_link)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in ("set rx_uart = UART3", "aux 0 0 0 1700 2100 0 0",
+                                                "set runaway_takeoff_prevention = OFF",
+                                                "set debug_mode = AUTOPILOT_HEADING", "set deadband = 3",
+                                                "set yaw_deadband = 3", "feature -GPS", "aux 2 11 2 1700 2100 0 0")]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("heading hold checks have stick deadbands and record the heading controller",
+          "debug_mode set to AUTOPILOT_HEADING" in replies[3] and "yaw_deadband set to 3" in replies[5], repr(replies))
+    proc, sock = start(image, store, extra=sim_link)
+    receiver = Receiver()
+    receiver.channels[5], receiver.channels[6] = 172, 172
+    receiver.start()
+    feed = RateFeed()
+    feed.start()
+
+    def mode_shown(box=5):
+        """Whether the status reply's flags have MAG mode, or another box, by its place among the box ids."""
+        ids, status = msp(sock, 119), msp(sock, 101)
+        return bool(ids and status and box in ids and int.from_bytes(status[6:10], "little") >> ids.index(box) & 1)
+
+    def yaw_correction():
+        """How far the motor values turn a quad about its yaw axis, in microseconds."""
+        rear_right, front_right, rear_left, front_left = motor_values(sock)
+        return (front_right + rear_left - rear_right - front_left) // 4
+    try:
+        time.sleep(8.0)
+        idle = debug_values(sock)
+        ack = msp(sock, 35, bytes([1, 5, 1, 32, 48]))
+        started, running = until(lambda: debug_values(sock), lambda d: len(d) == 8 and d[7] == 4, wait=3.0)
+        arming_free(sock)
+        receiver.channels[4] = 1811
+        time.sleep(1.0)
+        armed, status = arm_flag(sock)
+        receiver.channels[2] = 992
+        time.sleep(1.0)
+        feed.heading = 30.0
+        time.sleep(1.5)
+        off_shown, off = mode_shown(), yaw_correction()
+        receiver.channels[5] = 1811
+        on_shown = until(mode_shown, lambda shown: shown, wait=3.0)[0]
+        level = yaw_correction()
+        feed.heading = 60.0
+        right_held, right = until(yaw_correction, lambda y: abs(y) > 40, wait=5.0)
+        held = debug_values(sock)
+        feed.heading = 0.0
+        left_held, left = until(yaw_correction, lambda y: abs(y) > 40 and (y > 0) != (right > 0), wait=8.0)
+        receiver.channels[3] = 172
+        feed.heading = 300.0
+        time.sleep(1.0)
+        receiver.channels[3] = 992
+        taken, new = until(lambda: debug_values(sock), lambda d: len(d) == 8 and abs(d[2]) <= 10, wait=4.0)
+        feed.heading = 330.0
+        turned = until(lambda: debug_values(sock), lambda d: len(d) == 8 and abs(d[2] - 300) <= 20, wait=4.0)
+        receiver.channels[6] = 1811
+        position = until(lambda: mode_shown(11), lambda shown: shown, wait=3.0)[0]
+        steering = yaw_correction()
+        feed.heading = 270.0
+        followed, other = until(yaw_correction, lambda y: abs(y) > 40 and (y > 0) != (steering > 0), wait=8.0)
+        feed.heading = 303.0
+        time.sleep(0.5)
+        msp(sock, 35, bytes([1, 5, 1, 48, 48]))
+        gone = until(mode_shown, lambda shown: not shown, wait=3.0)[0]
+        first = yaw_correction()
+        time.sleep(1.5)
+        drift = yaw_correction() - first
+        msp(sock, 35, bytes([1, 5, 1, 32, 48]))
+        again = until(mode_shown, lambda shown: shown, wait=3.0)[0]
+        receiver.channels[6] = 172
+        until(lambda: mode_shown(11), lambda shown: not shown, wait=3.0)
+        receiver.channels[5] = 172
+        released = until(mode_shown, lambda shown: not shown, wait=3.0)[0]
+        time.sleep(0.5)
+        before = yaw_correction()
+        receiver.channels[3] = 172
+        time.sleep(0.5)
+        stick = yaw_correction() - before
+        receiver.channels[3] = 992
+        receiver.channels[2], receiver.channels[4] = 172, 172
+        time.sleep(1.0)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        cli(sock, "aux 1 0 0 900 900 0 0")
+        without = cli(sock, "tasks", wait=1.5)
+        cli(sock, "aux 1 5 1 1700 2100 0 0")
+        time.sleep(0.5)
+        with_range = cli(sock, "tasks", wait=1.5)
+    finally:
+        feed.stop.set()
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+    check("mode range written over MSP starts the heading hold task",
+          len(idle) == 8 and idle[7] == 0 and ack == b"" and started, repr((idle, ack, running)))
+    check("craft arms for its heading hold", armed, repr(status))
+    check("craft without MAG mode leaves its heading alone", not off_shown and abs(off) < 10, repr((off_shown, off)))
+    check("MAG mode takes the present heading", on_shown and abs(level) < 10, repr((on_shown, level)))
+    check("craft turned to the right in MAG mode steers back",
+          right_held and len(held) == 8 and abs(held[2] - 300) <= 20, repr((right, held)))
+    check("craft turned to the left in MAG mode steers the other way", left_held, repr((right, left)))
+    check("heading error to the right acts as a yaw stick to the left", abs(stick) > 40 and (stick > 0) == (right > 0),
+          repr((right, stick)))
+    check("yaw stick takes a new heading in MAG mode", taken and turned[0], repr((new, turned[1])))
+    check("heading hold goes on under POSHOLD without its task", position and followed,
+          repr((position, steering, other)))
+    check("MAG range removed under POSHOLD leaves no yaw rate behind", gone and abs(drift) < 30,
+          repr((gone, first, drift)))
+    check("MAG mode ends with its switch", again and released, repr((again, released)))
+    check("mode range from the command line stops and starts the heading hold task",
+          "MAGHOLD" not in without and "MAGHOLD" in with_range, repr((without[-400:], with_range[-400:])))
+
+
 def optical_flow_velocity_checks(image, work):
     """Optical flow velocity in the position estimate, over a configuration store of its own: a UP-T1 module on
     UART4 sends 150 cm with flow integrals, optical flow as the only position source and the velocity debug values.
@@ -2590,6 +3028,375 @@ def optical_flow_velocity_checks(image, work):
     check("flow velocity reads the flow rates over the 150 cm height once armed", fused, repr(values))
 
 
+def timer_owners(sock):
+    """The timer list's owners by channel, such as BEEPER for "TIM3 CH1"."""
+    owners = {}
+    timer = ""
+    for row in cli(sock, "timer show", 1.5).splitlines():
+        if row.startswith("TIM"):
+            timer = row.split(":")[0]
+        elif "CH" in row and ":" in row:
+            owners[f"{timer} {row.split(':')[0].strip()}"] = row.split(":", 1)[1].strip()
+    return owners
+
+
+def timer_setting_checks(image, work):
+    """Settings that depend on pin timers, over a configuration store of its own. A beeper frequency lasts through a
+    save and a restart where the beeper's pin has a timer channel, and becomes zero without one. The beeper then has
+    that channel. Where a motor of the mix has it through another pin, the beeper has it with bit banging alone, and
+    an LED strip or a software serial port gets none, so that each motor has its channel. Without bit banging,
+    bidirectional DShot goes off where a motor is on a complementary channel, and stays on over normal channels."""
+    store = os.path.join(work, "timer-settings.bin")
+
+    def session(*lines):
+        """After a start: the beeper frequency, the bidirectional DShot setting and the timer list's owners, then some
+        lines and a save."""
+        proc, sock = start(image, store)
+        try:
+            time.sleep(2.5)
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            shown = [re.search(name + r" = (\w+)", cli(sock, "get " + name)) for name in
+                     ("beeper_frequency", "dshot_bidir")]
+            owners = timer_owners(sock)
+            for line in lines:
+                cli(sock, line)
+            cli(sock, "save", wait=2.0)
+            proc.wait(timeout=10)
+            return (*(found.group(1) if found else None for found in shown), owners)
+        finally:
+            stop(proc)
+            sock.close()
+
+    def quad(owners):
+        """Whether each motor of a quad has a timer channel."""
+        return all(f"MOTOR {m}" in owners.values() for m in range(1, 5))
+
+    session("resource BEEPER 1 B04", "timer B04 AF2", "set beeper_frequency = 2500", "timer B00 AF1", "timer B01 AF3",
+            "set motor_pwm_protocol = DSHOT300", "set dshot_bitbang = OFF", "set dshot_bidir = ON")
+    frequency, telemetry, owners = session("resource BEEPER 1 B06", "timer B06 AF2", "timer B00 AF2", "timer B01 AF2",
+                                           "dma pin B00 0", "dma pin B01 0", "set dshot_bidir = ON")
+    check("beeper frequency on a timer pin lasts through a restart", frequency == "2500", repr(frequency))
+    check("bidirectional DShot goes off for a motor on a complementary channel", telemetry == "OFF", repr(telemetry))
+    check("beeper with a frequency has its pin's timer channel", owners.get("TIM3 CH1") == "BEEPER", repr(owners))
+    _, telemetry, owners = session("resource MOTOR 1 D12", "timer D12 AF2", "dma pin D12 0")
+    check("bidirectional DShot stays on over normal timer channels", telemetry == "ON", repr(telemetry))
+    check("beeper on another pin has that pin's timer channel",
+          owners.get("TIM4 CH1") == "BEEPER" and quad(owners), repr(owners))
+    frequency, _, owners = session("set dshot_bitbang = ON")
+    check("beeper leaves a timer channel that a motor's pin has too",
+          frequency == "2500" and owners.get("TIM4 CH1") == "MOTOR 1" and quad(owners), repr((frequency, owners)))
+    _, _, owners = session("timer B06 NONE")
+    check("beeper has that channel with bit-banged motors", owners.get("TIM4 CH1") == "BEEPER", repr(owners))
+    frequency, _, _ = session("resource LED_STRIP 1 B06", "timer B06 AF2", "set dshot_bitbang = OFF")
+    check("beeper frequency becomes zero without a timer", frequency == "0", repr(frequency))
+    _, _, owners = session("resource LED_STRIP 1 NONE", "resource SOFTSERIAL_TX 1 B06", "feature SOFTSERIAL",
+                           "set vtx_uart = SOFT1", "set vtx_type = SMARTAUDIO")
+    check("LED strip gets no timer channel that a motor has through another pin",
+          owners.get("TIM4 CH1") == "MOTOR 1" and quad(owners), repr(owners))
+    _, _, owners = session("resource SOFTSERIAL_TX 1 NONE", "resource MOTOR 1 B00", "resource MOTOR 5 D12",
+                           "resource BEEPER 1 B06", "set beeper_frequency = 2500")
+    check("software serial port leaves a timer channel to the motor that has it through another pin",
+          owners.get("TIM4 CH1") == "MOTOR 1" and quad(owners), repr(owners))
+    _, _, owners = session()
+    check("beeper has a timer channel of a motor pin that the mix leaves unused",
+          owners.get("TIM4 CH1") == "BEEPER" and quad(owners), repr(owners))
+
+
+def battery_profile_checks(image, work):
+    """Battery profiles selected with a battery connected, over a configuration store of its own. An ESC sensor on UART6
+    sends 16.10 V as the battery's voltage, which reads as four cells. Profile 1 forces six cells, for which that
+    voltage is critical. Profile 2 forces five with a Li-ion pack's limits, and profile 0 detects four again. Each is
+    selected over MSP, with AUX2 and from the command line. The battery symbol on an MSP display on UART4 follows each
+    profile's limits, and limits that two MSP messages write. On an armed craft, profile 1 starts a throttle cutoff to
+    50 %, which profile 0 ends."""
+    store = os.path.join(work, "battery-profiles.bin")
+    proc, sock = start(image, store)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in ("feature ESC_SENSOR", "set esc_sensor_uart = UART6",
+                                                "set battery_meter = ESC", "set rx_uart = UART3",
+                                                "adjrange 0 0 1 900 2100 33 1 0 0",
+                                                "battery_profile 1", "set force_battery_cell_count = 6",
+                                                "battery_profile 2", "set force_battery_cell_count = 5",
+                                                "set vbat_min_cell_voltage = 250",
+                                                "set vbat_warning_cell_voltage = 260",
+                                                "battery_profile 0", "set vbat_cutoff_percent = 50",
+                                                "aux 0 0 0 1700 2100 0 0", "set osd_displayport_device = MSP",
+                                                "set osd_uart = UART4", "set osd_vbat_pos = 2122")]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("battery profiles 1 and 2 force six and five cells",
+          "force_battery_cell_count set to 6" in replies[6] and "force_battery_cell_count set to 5" in replies[8]
+          and "adjrange 0 0 1 900 2100 33 1 0 0" in replies[4], repr(replies))
+    check("battery profile checks have a cutoff, a Li-ion profile and the voltage on an MSP display",
+          "vbat_min_cell_voltage set to 250" in replies[9] and "vbat_cutoff_percent set to 50" in replies[12]
+          and "osd_vbat_pos set to 2122" in replies[16], repr(replies))
+    proc, sock = start(image, store)
+    esc = ESC()
+    esc.start()
+    receiver = Receiver()
+    receiver.channels[5] = 172
+    receiver.start()
+    display = None
+
+    def battery():
+        """Cell count and battery state, 0 while fine and 2 while critical, of the MSP battery reply."""
+        reply = msp(sock, 130)
+        return (reply[0], reply[8]) if reply and len(reply) >= 11 else None
+
+    def symbol():
+        """The character ahead of the voltage on the display."""
+        texts = [p[4:] for p in msp_pushes(read_all(display, 0.5), 182) if p and p[0] == 3 and b"16.1" in p]
+        return texts[-1][texts[-1].index(b"16.1") - 1] if texts and not texts[-1].startswith(b"16.1") else None
+
+    def thrust():
+        return sum(motor_values(sock)) // 4
+    order = ((1, 992, (6, 2), "(6S battery - CRITICAL)", 0x97), (2, 1811, (5, 0), "(5S battery - OK)", 0x93),
+             (0, 172, (4, 0), "(4S battery - OK)", 0x91))
+    try:
+        display = socket.create_connection(("127.0.0.1", GPS_PORT), timeout=1)
+        display.settimeout(0.3)
+        connected, found = until(battery, lambda b: b == (4, 0), wait=20.0)
+        written, drawn, switched, typed = [], [], [], []
+        for profile, _, want, _, code in order:
+            msp(sock, 210, bytes([64 + profile]))
+            written.append(until(battery, lambda b: b == want, wait=5.0))
+            drawn.append(until(symbol, lambda s: s == code, wait=5.0))
+        limits, cells = msp(sock, 32) or b"", msp2(sock, 0x300E, bytes([0])) or b""
+        raised = msp(sock, 33, limits[:7] + struct.pack("<3H", 400, 430, 400)) == b""
+        rewritten = [(raised, until(symbol, lambda s: s == 0x96, wait=5.0))]
+        lowered = msp2(sock, 0x300F, cells) == b""
+        rewritten.append((lowered, until(symbol, lambda s: s == 0x91, wait=5.0)))
+        for _, channel, want, _, _ in order:
+            receiver.channels[5] = channel
+            switched.append(until(battery, lambda b: b == want, wait=5.0))
+        arming_free(sock)
+        receiver.channels[4] = 1811
+        time.sleep(1.0)
+        armed, status = arm_flag(sock)
+        receiver.channels[2] = 992
+        time.sleep(1.0)
+        full = thrust()
+        receiver.channels[5] = 992
+        limited, low = until(thrust, lambda t: t < full - 60, wait=15.0)
+        receiver.channels[5] = 172
+        time.sleep(0.6)
+        climbing = thrust()
+        free, back = until(thrust, lambda t: t >= full - 5, wait=20.0)
+        receiver.channels[2], receiver.channels[4] = 172, 172
+        time.sleep(1.0)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        for profile, _, _, want, _ in order:
+            cli(sock, f"battery_profile {profile}")
+            typed.append(until(lambda: cli(sock, "status", 1.5), lambda text: want in text, wait=8.0))
+    finally:
+        receiver.stop.set()
+        esc.stop.set()
+        stop(proc)
+        sock.close()
+        if display is not None:
+            display.close()
+    check("battery of 16.10 V reads as four cells", connected, repr(found))
+    check("battery profile selected over MSP changes cells and state", all(ok for ok, _ in written), repr(written))
+    check("battery symbol follows the selected profile's cell limits", all(ok for ok, _ in drawn), repr(drawn))
+    check("battery symbol follows cell limits written over MSP", all(taken and seen[0] for taken, seen in rewritten),
+          repr((limits, cells, rewritten)))
+    check("battery profile selected with a switch changes cells and state", all(ok for ok, _ in switched),
+          repr(switched))
+    check("battery profile that makes the battery critical in flight limits throttle", armed and limited,
+          repr((armed, status, full, low)))
+    check("battery profile that fits again brings throttle back step by step",
+          limited and free and climbing < full - 30, repr((full, low, climbing, back)))
+    check("battery profile selected from the command line changes cells and state", all(ok for ok, _ in typed),
+          repr(typed))
+
+
+def arming_request_checks(image, work):
+    """What arming, disarming and stick commands ask of other units, over the simulator link and a configuration store
+    of its own. Stick commands step a transmitter's band and channel until the first arming, and a switch condition has
+    the last word over them. Arming takes back trust in the GPS course that a fast flight north with the nose down had
+    earned. A disarm brings the statistics page, and one on the launch stand or in crash flip does not. The launch
+    trigger clears integral corrections built up on the stand. Arming sets the RPM limiter's throttle scale back to its
+    estimate after a flight at full throttle has moved it."""
+    store = os.path.join(work, "arming-requests.bin")
+    sim_link = {"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1"}
+
+    def configure(*lines):
+        proc, sock = start(image, store, extra=sim_link)
+        try:
+            time.sleep(2.5)
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            replies = [cli(sock, line) for line in lines]
+            cli(sock, "save", wait=2.0)
+            proc.wait(timeout=10)
+        finally:
+            stop(proc)
+            sock.close()
+        return replies
+
+    def flight(steps, device, feed):
+        proc, sock = start(image, store, extra=sim_link)
+        receiver = Receiver()
+        for thread in (device, receiver, feed):
+            thread.start()
+        try:
+            steps(sock, receiver, feed)
+        finally:
+            for thread in (device, receiver, feed):
+                thread.stop.set()
+            stop(proc)
+            sock.close()
+
+    def page():
+        """Whether the statistics page is on the analog display."""
+        try:
+            with open(store + ".osd.txt") as screen:
+                return "STATS" in screen.read()
+        except OSError:
+            return False
+
+    def debug_value(sock, index):
+        values = debug_values(sock)
+        return values[index] if values else None
+
+    def arm(sock, receiver):
+        arming_free(sock)
+        receiver.channels[4] = 1811
+        return arm_flag(sock)[0]
+
+    def disarm(receiver):
+        receiver.channels[2] = receiver.channels[4] = 172
+
+    def flight_steps(sock, receiver, feed):
+        def transmitter():
+            reply = msp(sock, 88)
+            return (reply[1], reply[2]) if reply and len(reply) > 2 else None
+        ready, found = until(transmitter, lambda v: v == (1, 1), wait=20.0)
+        places = []
+        for roll, yaw, want in ((1811, 172, (2, 1)), (1811, 1811, (2, 2)), (172, 1811, (2, 1)), (172, 172, (1, 1))):
+            receiver.set(roll, 992, 1811, yaw)
+            places.append(until(transmitter, lambda v: v == want, wait=6.0))
+            receiver.set(992, 992, 172, 992)
+            time.sleep(0.4)
+        check("stick commands step the transmitter's band and channel up and down",
+              ready and all(ok for ok, _ in places), repr((found, places)))
+
+        def band_up():
+            """Each band and channel in a stream of replies around the stick command for the next band."""
+            receiver.channels[:4] = [1811, 992, 1811, 172]
+            for _ in range(100):
+                sock.sendall(msp_frame(88))
+                time.sleep(0.01)
+            receiver.channels[:4] = [992, 992, 172, 992]
+            return sorted({(p[1], p[2]) for p in msp_pushes(read_all(sock, 0.5), 88) if len(p) > 2})
+        receiver.channels[6] = 1811
+        time.sleep(0.5)
+        seen = band_up()
+        check("switch condition for band 1 has the last word over a stick command", ready and seen == [(1, 1)],
+              repr(seen))
+        receiver.channels[4:8] = [172] * 4
+        blocked, first = until(lambda: debug_value(sock, 4), lambda v: v == 1, wait=20.0)
+        feed.pitch = 20.0
+        trusted, second = until(lambda: debug_value(sock, 4), lambda v: v == 0, wait=20.0)
+        feed.pitch = 0.0
+        time.sleep(1.5)
+        kept = debug_value(sock, 4)
+        armed = arm(sock, receiver)
+        taken_back, last = until(lambda: debug_value(sock, 4), lambda v: v == 1, wait=5.0)
+        check("flight north with the nose down earns trust in the GPS course", blocked and trusted and kept == 0,
+              repr((first, second, kept)))
+        check("arming takes back trust in the GPS course", kept == 0 and armed and taken_back, repr((armed, last)))
+        disarm(receiver)
+        shown = until(page, bool, wait=6.0)[0]
+        check("disarm after a flight brings the statistics page", armed and shown, repr((armed, shown)))
+        seen = band_up()
+        check("stick commands leave the transmitter alone after the first arming", armed and seen == [(1, 1)],
+              repr(seen))
+        receiver.channels[5] = 1811
+        time.sleep(0.5)
+        armed = arm(sock, receiver)
+        cleared = until(page, lambda v: not v, wait=6.0)[0]
+        disarm(receiver)
+        shown = until(page, bool, wait=4.0)[0]
+        check("disarm on the launch stand leaves the statistics page out", armed and cleared and not shown,
+              repr((armed, cleared, shown)))
+        armed = arm(sock, receiver)
+        feed.roll = 0.3
+        time.sleep(3.0)
+        feed.roll = 0.0
+        time.sleep(0.5)
+        stand = roll_corrections(sock, 1.0)
+        receiver.channels[2] = 900
+        time.sleep(0.7)
+        after = roll_corrections(sock, 1.0)
+        check("launch trigger clears the integral correction built up on the stand",
+              armed and stand[0] >= 24 and after[1] <= stand[0] // 3, repr((armed, stand, after)))
+        disarm(receiver)
+        shown = until(page, bool, wait=6.0)[0]
+        check("disarm after a launch brings the statistics page", armed and shown, repr((armed, shown)))
+        receiver.channels[5], receiver.channels[7] = 172, 1811
+        time.sleep(0.5)
+        armed = arm(sock, receiver)
+        cleared = until(page, lambda v: not v, wait=6.0)[0]
+        disarm(receiver)
+        shown = until(page, bool, wait=4.0)[0]
+        check("disarm in crash flip leaves the statistics page out", armed and cleared and not shown,
+              repr((armed, cleared, shown)))
+
+    def limiter_steps(sock, receiver, feed):
+        def scale():
+            return debug_value(sock, 2)
+        connected, volts = until(lambda: msp(sock, 130), lambda b: bool(b and b[0] == 4), wait=20.0)
+        armed = arm(sock, receiver)
+        time.sleep(0.5)
+        first = scale()
+        receiver.channels[2] = 1811
+        moved, top = until(scale, lambda v: v is not None and first is not None and abs(v - first) > 5, wait=10.0)
+        disarm(receiver)
+        time.sleep(1.0)
+        kept = scale()
+        again = arm(sock, receiver)
+        back, last = until(scale, lambda v: v is not None and first is not None and abs(v - first) <= 1, wait=5.0)
+        check("full throttle moves the RPM limiter's throttle scale", connected and armed and moved,
+              repr((volts, armed, first, top)))
+        check("arming sets the RPM limiter's throttle scale back to its estimate",
+              moved and kept is not None and abs(kept - first) > 5 and again and back, repr((first, kept, again, last)))
+    replies = configure("set rx_uart = UART3", "aux 0 0 0 1700 2100 0 0", "aux 1 49 1 1700 2100 0 0",
+                        "set deadband = 3", "set yaw_deadband = 3", "set runaway_takeoff_prevention = OFF",
+                        "feature GPS", "set gps_provider = VIRTUAL", "set debug_mode = ATTITUDE",
+                        "set osd_displayport_device = MAX7456", "set vcd_video_system = PAL", "set vtx_uart = UART6",
+                        "set vtx_type = SMARTAUDIO", "set vtx_band = 1", "set vtx_channel = 1", "set vtx_power = 1",
+                        "vtxtable bands 2", "vtxtable channels 8",
+                        "vtxtable band 1 BOSCAM_A A FACTORY 5865 5845 5825 5805 5785 5765 5745 5725",
+                        "vtxtable band 2 BOSCAM_B B FACTORY 5733 5752 5771 5790 5809 5828 5847 5866",
+                        "vtxtable powerlevels 2", "vtxtable powervalues 0 1", "vtxtable powerlabels 25 200",
+                        "vtx 0 2 1 0 0 1700 2100", "aux 2 35 3 1700 2100 0 0", "set launch_control_mode = NORMAL")
+    check("arming request checks have a launch switch, a virtual GPS and a transmitter",
+          "aux 1 49 1 1700 2100 0 0" in replies[2] and "gps_provider set to VIRTUAL" in replies[7]
+          and "vtx 0 2 1 0 0 1700 2100" in replies[-3] and "aux 2 35 3 1700 2100 0 0" in replies[-2]
+          and "debug_mode set to ATTITUDE" in replies[8] and "vtx_uart set to UART6" in replies[11]
+          and "launch_control_mode set to NORMAL" in replies[-1], repr(replies))
+    feed = RateFeed()
+    feed.north, feed.place = 10.0, (-105.25, 40.0, 1600.0)
+    flight(flight_steps, SmartAudio(), feed)
+    replies = configure("set vtx_uart = NONE", "feature ESC_SENSOR", "set esc_sensor_uart = UART6",
+                        "set battery_meter = ESC", "set dshot_bidir = ON", "set rpm_limit = ON",
+                        "set rpm_limit_value = 4000", "set debug_mode = RPM_LIMIT")
+    check("RPM limiter set with DShot telemetry and a battery voltage",
+          "battery_meter set to ESC" in replies[3] and "dshot_bidir set to ON" in replies[4]
+          and "rpm_limit set to ON" in replies[5] and "rpm_limit_value set to 4000" in replies[6]
+          and "debug_mode set to RPM_LIMIT" in replies[7], repr(replies))
+    flight(limiter_steps, ESC(), RateFeed())
+
+
 def rangefinder_altitude_checks(image, work):
     """Rangefinder altitude in the position estimate, over a configuration store of its own: a TFmini on UART4 as
     the only altitude source with the altitude debug values reads 150 cm, then 250 cm. The relative rangefinder
@@ -2627,10 +3434,18 @@ def rangefinder_altitude_checks(image, work):
         lidar.frame = tfmini_frame(250)
         stepped, values = until(lambda: debug_values(sock), lambda d: len(d) == 8 and d[0] == 100, wait=3.0)
         climbed, after = until(altitude, lambda a: a is not None and before is not None and a - before >= 90, wait=3.0)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        status = cli(sock, "status", 1.5)
+        ports = cli(sock, "peripherals", 1.5)
     finally:
         lidar.stop.set()
         stop(proc)
         sock.close()
+    check("status names the rangefinder found", "RANGEFINDER: TFMINI\r\n" in status,
+          status[status.find("GYRO:"):][:160])
+    check("peripheral list stars the rangefinder on the port it opened",
+          re.search(r"serial UART4: [^\r\n]*\*", ports) is not None, ports[:300])
     check("relative rangefinder altitude starts at zero", ground and start_values[0] == 0, repr(start_values))
     check("relative rangefinder altitude reads the 100 cm step", stepped, repr(values))
     check("estimated altitude follows the rangefinder", climbed, repr((before, after)))
@@ -2726,6 +3541,95 @@ def filter_order_checks(image, work):
                   all(back[o:o + 2] == v.to_bytes(2, "little") for o, v in fields.items()), back.hex())
             api = msp(sock, 1)
             check("board answers after the D term " + name, api is not None and len(api) == 3, repr(api))
+    finally:
+        stop(proc)
+        sock.close()
+
+
+def command_line_fact_checks(image, work):
+    """What a board reports to the command line alone, over a configuration store of its own: the debug mode in use,
+    the failed I2C transfers, each gyro's bus, and the function that each serial port is open for."""
+    store = os.path.join(work, "command-line-facts.bin")
+    gps, flow, log = built("GPS"), built("Optical_Flow"), built("Blackbox")
+
+    proc, sock = start(image, store)
+    try:
+        time.sleep(2.5)
+        status = msp(sock, 101)
+        counted = int.from_bytes(status[2:4], "little") if status is not None and len(status) >= 4 else None
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        text = cli(sock, "status", 1.5)
+        found = re.search(r"I2C=\d+ \((\d+) errors\)", text)
+        check("status counts the I2C transfers that failed at this start",
+              found is not None and int(found.group(1)) > 0, text[text.find("DEVICES"):][:60])
+        check("MSP status reply counts the same failed I2C transfers",
+              found is not None and counted is not None and int(found.group(1)) == counted,
+              repr((counted, text[text.find("DEVICES"):][:60])))
+        text = cli(sock, "tasks", 1.5)
+        check("task list without the scheduler's debug mode leaves its cycle line out",
+              "Scheduler start cycles" not in text, text[-200:])
+        text = cli(sock, "peripherals", 1.5)
+        check("peripheral list gives the virtual gyro no bus",
+              re.search(r"gyro 1: \w+\*\r\n", text) is not None and "acc: " in text
+              and " on SPI" not in text[text.find("gyro 1:"):], text[text.find("gyro 1:"):][:200])
+        check("peripheral list stars the MSP on the port of this session",
+              re.search(r"serial UART1: [^\r\n]*msp[^\r\n,]*\*", text) is not None, text[:300])
+        for line in (["debug_mode = SCHEDULER_DETERMINISM"] + ["gps_uart = UART3"] * gps
+                     + ["opticalflow_hardware = UPT1", "opticalflow_uart = UART4"] * flow
+                     + ["blackbox_device = SERIAL", "blackbox_uart = UART6"] * log):
+            text = cli(sock, "set " + line)
+            check(f"{line} set for the command line facts", line.replace(" = ", " set to ") in text, text[-120:])
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    proc, sock = start(image, store, {"ADAFLIGHT_GYRO_CHIP": "MPU6000"})
+    try:
+        time.sleep(3.0)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        text = cli(sock, "tasks", 1.5)
+        check("task list adds the scheduler's cycle line in its debug mode", "Scheduler start cycles" in text,
+              text[-200:])
+        text = cli(sock, "peripherals", 1.5)
+        check("peripheral list puts a gyro chip and its accelerometer on the chip's SPI bus",
+              "gyro 1: MPU6000* on SPI1\r\n" in text and "acc: MPU6000 on SPI1\r\n" in text,
+              text[text.find("gyro 1:"):][:200])
+        if gps:
+            check("peripheral list stars no function on a port that nothing opened",
+                  "serial UART3: gps\r\n" in text, text[:300])
+            text_set = cli(sock, "feature GPS")
+            check("GPS feature set for the command line facts", "Enabled GPS" in text_set, text_set[-80:])
+        if flow:
+            check("peripheral list stars the flow module that opened its port",
+                  "serial UART4: opticalflow*\r\n" in text, text[:300])
+        if log:
+            check("peripheral list stars no flight log on its port before a log starts",
+                  "serial UART6: blackbox\r\n" in text, text[:300])
+            text_set = cli(sock, "set blackbox_mode = ALWAYS")
+            check("log from the start set for the command line facts", "blackbox_mode set to ALWAYS" in text_set,
+                  text_set[-80:])
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    proc, sock = start(image, store)
+    try:
+        time.sleep(3.0)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        text = cli(sock, "peripherals", 1.5)
+        if gps:
+            check("peripheral list stars the GPS on the port that it opened", "serial UART3: gps*\r\n" in text,
+                  text[:300])
+        if log:
+            check("peripheral list stars the flight log on its port while a log is open",
+                  "serial UART6: blackbox*\r\n" in text, text[:300])
+            check("peripheral list keeps the MSP star on this session's port beside that log",
+                  re.search(r"serial UART1: [^\r\n]*msp[^\r\n,]*\*", text) is not None, text[:300])
     finally:
         stop(proc)
         sock.close()
@@ -3637,7 +4541,7 @@ def menu_live_config_checks(image, work):
 GYRO_CHIPS = (("MPU6000", 0x68, 8000, "8 kHz"), ("LSM6DSK320X", None, 8000, "8 kHz"), ("LSM6DSV32X", None, 8000, "8 kHz"),
               ("ICM20689", 0x98, 8000, "8 kHz"), ("ICM20602", 0x12, 8000, "8 kHz"), ("MPU9250", 0x71, 8000, "8 kHz"),
               ("BMI270", None, 3200, "3.2 kHz"), ("ICM42688P", 0x47, 8000, "8 kHz"), ("IIM42653", 0x56, 8000, "8 kHz"),
-              ("ICM45686", None, 6400, "6.4 kHz"), ("LSM6DSO", None, 6664, "6.66 kHz"))
+              ("ICM45686", 0xE9, 6400, "6.4 kHz"), ("LSM6DSO", None, 6664, "6.66 kHz"))
 
 
 def gyro_chip_checks(image, work, chips=GYRO_CHIPS, turn=lambda v: v):
@@ -3712,6 +4616,9 @@ def gyro_chip_checks(image, work, chips=GYRO_CHIPS, turn=lambda v: v):
         if identity is not None:
             check(f"a register dump reads the {chip}'s identity",
                   re.search(rf"WHO_AM_I\s+0x{identity:x}\b", registers, re.I) is not None, repr(registers[:200]))
+        if chip == "ICM45686":
+            check(f"a register dump reads the {chip} by its own register map",
+                  "PWR_MGMT0" in registers and "(0x72)" in registers, repr(registers[:200]))
         if chip in ("MPU6000", "ICM20689", "ICM20602", "MPU9250"):
             check(f"its start writes the gyro's range to the {chip}",
                   re.search(r"GYRO_CONFIG\s+0x18\b", registers) is not None, repr(registers[:200]))
@@ -3872,6 +4779,719 @@ def acc_zero_restart_checks(image, work):
     check("accelerometer calibration levels the MPU6000 model's leaning counts",
           before is not None and abs(before[0]) > 64 and level(calibrated), repr((before, calibrated)))
     check("stored accelerometer zero keeps the reading level after a restart", level(restarted), repr(restarted))
+
+
+def gyro_calibration_end_checks(image, work):
+    """A gyro calibration's end on the image, with gyro_cal_on_first_arm on and a CRSF receiver on UART3, over a store
+    of its own. The gyro task's run time total in the task list starts again. A calibration by the sticks beeps at its
+    end before a first arming calibration was started. After one it stays silent while an MSP link keeps arming off, and
+    beeps once that link allows arming again. The arming checks run after a restart, since a command line session
+    keeps arming off until one."""
+    store = os.path.join(work, "gyro-calibration-end.bin")
+    if os.path.exists(store):
+        os.remove(store)
+    rest = [992, 992, 172, 992]
+    proc, sock = start(image, store)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in ("set rx_uart = UART3", "aux 0 0 0 1700 2100 0 0",
+                                                "set gyro_cal_on_first_arm = ON")]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("gyro calibration end checks have a receiver port, an arm switch and the first arming calibration",
+          "rx_uart set to UART3" in replies[0] and "aux 0 0 0 1700" in replies[1]
+          and "gyro_cal_on_first_arm set to ON" in replies[2], repr(replies))
+
+    def beeps():
+        """The times of the beeper's on calls so far, in milliseconds."""
+        try:
+            with open(store + ".beeper.txt") as f:
+                lines = [line.split(",") for line in f.read().split()]
+        except OSError:
+            lines = []
+        return [int(l[0]) for l in lines if len(l) == 2 and l[1] == "1"]
+
+    def gyro_total(sock):
+        """The gyro task's run time total in the task list, in milliseconds, from a command line session that ends
+        without a restart."""
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        text = cli(sock, "tasks", 1.5)
+        cli(sock, "exit noreboot")
+        found = re.search(r"\(\s*GYRO\)(?:\s+\S+){5}\s+(\d+)", text)
+        return int(found.group(1)) if found else None
+
+    def armed(sock):
+        status = msp(sock, 150)
+        return None if status is None or len(status) < 7 else status[6] & 1
+
+    def calibrate(sock, receiver):
+        """Throttle low with yaw left and pitch down until the calibrating reason shows, then the sticks at rest until
+        it has gone and a beep of three pulses has had its time. Returns whether that reason showed and went, and the
+        beeper's on calls since the sticks moved."""
+        before = len(beeps())
+        receiver.set(992, 172, 172, 172)
+        showed, _ = until(lambda: arming_reasons(sock), lambda r: r is not None and r & 0x1000 != 0, wait=6.0)
+        receiver.set(992, 992, 172, 992)
+        went, _ = until(lambda: arming_reasons(sock), lambda r: r is not None and r & 0x1000 == 0, wait=10.0)
+        time.sleep(1.2)
+        return showed and went, beeps()[before:]
+
+    proc, sock = start(image, store)
+    receiver = Receiver()
+    receiver.start()
+    try:
+        time.sleep(10.0)
+        # A gyro run takes less than a microsecond on a host, so its total can stay at 0 ms for a while. Only a reset
+        # lowers it.
+        ends, totals = [], []
+        for _ in range(4):
+            _, total = until(lambda: gyro_total(sock), lambda t: t is not None and t >= 2, wait=30.0)
+            ends.append(calibrate(sock, receiver))
+            totals.append((total, gyro_total(sock)))
+            if None not in totals[-1] and totals[-1][1] < totals[-1][0]:
+                break
+        calibrated, first = ends[0]
+        check("gyro calibration by the sticks beeps at its end before a first arming calibration",
+              calibrated and len(first) >= 1, repr((calibrated, first)))
+        check("gyro task's run time total starts again at a gyro calibration's end",
+              None not in totals[-1] and totals[-1][1] < totals[-1][0], repr(totals))
+    finally:
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+
+    proc, sock = start(image, store)
+    receiver = Receiver()
+    receiver.start()
+    try:
+        time.sleep(10.0)
+        free, reasons = arming_free(sock)
+        receiver.channels = rest + [1811] + [992] * 11
+        rose, _ = until(lambda: armed(sock), lambda a: a == 1, wait=10.0)
+        receiver.channels = rest + [992] * 12
+        fell, _ = until(lambda: armed(sock), lambda a: a == 0, wait=5.0)
+        check("first arming calibrates the gyro and arms, and the lowered switch disarms", free and rose and fell,
+              repr((free, reasons, rose, fell)))
+        time.sleep(2.0)
+        msp(sock, 99, bytes([1, 0]))
+        held = arming_reasons(sock)
+        calibrated, silent = calibrate(sock, receiver)
+        check("gyro calibration after a first arming calibration stays silent while an MSP link keeps arming off",
+              bool(held) and calibrated and silent == [], repr((held, calibrated, silent)))
+        msp(sock, 99, bytes([0, 0]))
+        free, reasons = arming_free(sock)
+        calibrated, last = calibrate(sock, receiver)
+        check("gyro calibration after a first arming calibration beeps once nothing else keeps arming off",
+              free and calibrated and len(last) >= 1, repr((free, reasons, calibrated, last)))
+    finally:
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+
+
+def display_input_checks(image, work):
+    """Display elements and what the board feeds them, on the analog display over two stores of its own.
+
+    The first flight has DShot motors, a CRSF receiver and ESC telemetry that reports turning motors. It reads motor
+    bars over the motors' own output range, the barometer's altitude and climb rate without a GPS, the stick overlay,
+    the channel values, and the anti gravity element during throttle steps.
+
+    The second flight is over the simulator link with a virtual GPS and a launch switch. It reads the pre-arm page with
+    the RPM limit, the satellite count under the rescue's minimum, and the launch warning with the pitch trim. That
+    warning blinks from ten percent below the trigger throttle on."""
+    bottom, sprite, altitude, climb = 0x88, 0x08, 0x7F, (0x75, 0x76)
+
+    def configure(name, lines, extra=None):
+        store = os.path.join(work, name)
+        if os.path.exists(store):
+            os.remove(store)
+        proc, sock = start(image, store, extra=extra)
+        try:
+            time.sleep(2.5)
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            replies = [cli(sock, line) for line in lines]
+            cli(sock, "save", wait=2.0)
+            proc.wait(timeout=10)
+        finally:
+            stop(proc)
+            sock.close()
+        check(f"display input checks have their settings in {name}",
+              all(("Enabled" if line.startswith("feature ") else line[4:].replace(" = ", " set to ")
+                   if line.startswith("set ") else line) in reply for line, reply in zip(lines, replies)), repr(replies))
+        return store
+
+    def codes(store):
+        """The display's characters as numbers, sixteen rows of thirty."""
+        try:
+            with open(store + ".osd.txt.codes") as f:
+                rows = [[int(v) for v in line.split()] for line in f.read().splitlines()]
+        except OSError:
+            rows = []
+        return rows if len(rows) == 16 else [[0] * 30] * 16
+
+    def shows(store, text):
+        return any(text in "".join(chr(v) for v in row) for row in codes(store))
+
+    def share(store, text, seconds=3.0):
+        """How often a text is on the screen over that time, from 0 to 1."""
+        seen = []
+        end = time.time() + seconds
+        while time.time() < end:
+            seen.append(shows(store, text))
+            time.sleep(0.03)
+        return sum(seen) / len(seen)
+
+    store = configure("display-inputs.bin",
+                      ("feature ESC_SENSOR", "feature ANTI_GRAVITY", "set esc_sensor_uart = UART6",
+                       "set rx_uart = UART3", "set motor_pwm_protocol = DSHOT600",
+                       "set osd_displayport_device = MAX7456", "set vcd_video_system = PAL",
+                       "set osd_motor_diag_pos = 2177", "set osd_anti_gravity_pos = 2209", "set osd_altitude_pos = 2241",
+                       "set osd_nvario_pos = 2273", "set osd_stick_overlay_left_pos = 2306", "set osd_rcchannels_pos = 2318",
+                       "set osd_rcchannels = 0,1,2,3", "aux 0 0 0 1700 2100 0 0"))
+
+    def bars():
+        return codes(store)[4][1:5]
+
+    def cursor():
+        """The stick overlay's cursor: its row and column in the overlay and its third of a character's height."""
+        return [(r, c, v - sprite) for r, row in enumerate(codes(store)[8:13]) for c, v in enumerate(row[2:9])
+                if sprite <= v < sprite + 3]
+
+    def channels():
+        return [bytes(row[14:19]).decode("latin-1").strip() for row in codes(store)[8:12]]
+
+    esc = ESC()
+    receiver = Receiver()
+    proc, sock = start(image, store)
+    esc.start()
+    receiver.start()
+    try:
+        free, reasons = arming_free(sock)
+        idle, resting = until(bars, lambda c: c == [bottom] * 4)
+        check("motor diagnostics bars are at the bottom while the motors are stopped", free and idle,
+              repr((free, reasons, resting)))
+        if built("Barometer"):
+            found, row = until(lambda: codes(store)[6][1:9],
+                               lambda c: c[0] == altitude and any(48 <= v < 58 for v in c[1:]), wait=5.0)
+            check("altitude element shows the barometer's altitude without a GPS", found, repr(row))
+            found, row = until(lambda: codes(store)[7][1:9],
+                               lambda c: c[0] in climb and any(48 <= v < 58 for v in c[1:]), wait=5.0)
+            check("climb rate element shows the barometer's climb rate without a GPS", found, repr(row))
+        places = [until(cursor, lambda c: c == [(4, 3, 2)], wait=5.0), until(channels, lambda c: c[3] == "-1024", wait=5.0)]
+        receiver.set(1811, 172, 992, 1811)
+        places += [until(cursor, lambda c: c == [(2, 6, 1)], wait=5.0),
+                   until(channels, lambda c: c == ["1024", "-1024", "1024", "0"], wait=5.0)]
+        receiver.set(992, 992, 172, 992)
+        check("stick overlay and channel elements follow the receiver", all(ok for ok, _ in places),
+              repr([seen for _, seen in places]))
+        time.sleep(0.5)
+        receiver.channels[4] = 172
+        time.sleep(0.5)
+        free, reasons = arming_free(sock)
+        receiver.channels[4] = 1811
+        armed, _ = arm_flag(sock)
+        time.sleep(3.0)
+        readings = []
+        for throttle, level, off in ((172, 0, 0), (992, 4, 1), (1811, 8, 2)):
+            receiver.channels[2] = throttle
+            readings.append(until(bars, lambda c: all(abs(bottom - v - level) <= off for v in c), wait=8.0))
+        check("motor diagnostics bars follow the throttle over the motors' own output range",
+              armed and all(ok for ok, _ in readings), repr((free, reasons, armed, readings)))
+        receiver.channels[2] = 992
+        time.sleep(2.0)
+        steady = share(store, "AG", 1.0)
+        stepped = []
+        for _ in range(16):
+            receiver.channels[2] = 1700 if receiver.channels[2] < 992 else 300
+            stepped.append(share(store, "AG", 0.5))
+        check("anti gravity element shows during throttle steps and not at steady throttle",
+              steady == 0 and any(stepped), repr((steady, stepped)))
+    finally:
+        receiver.stop.set()
+        esc.stop.set()
+        stop(proc)
+        sock.close()
+
+    sim_link = {"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1"}
+    store = configure("display-launch.bin",
+                      ("set rx_uart = UART3", "aux 0 0 0 1700 2100 0 0", "aux 1 49 1 1700 2100 0 0",
+                       "aux 2 46 3 1700 2100 0 0", "feature GPS", "feature ESC_SENSOR", "set esc_sensor_uart = UART6",
+                       "set gps_provider = VIRTUAL", "set gps_rescue_min_sats = 50",
+                       "set gps_rescue_allow_arming_without_fix = ON", "set acc_trim_pitch = -200",
+                       "set launch_trigger_throttle_percent = 60", "set motor_pwm_protocol = DSHOT600",
+                       "set dshot_bidir = ON", "set rpm_limit = ON", "set osd_show_spec_prearm = ON",
+                       "set osd_displayport_device = MAX7456", "set vcd_video_system = PAL",
+                       "set osd_gps_sats_pos = 2177", "set osd_warnings_pos = 2314"), sim_link)
+    feed = RateFeed()
+    feed.place = (-105.25, 40.0, 1600.0)
+    esc = ESC()
+    receiver = Receiver()
+    proc, sock = start(image, store, extra=sim_link)
+    for thread in (feed, esc, receiver):
+        thread.start()
+    try:
+        limit, _ = until(lambda: shows(store, "RPM LIMIT ON"), bool, wait=15.0)
+        check("pre-arm page shows the RPM limit with bidirectional DShot", limit,
+              repr([bytes(row).decode("latin-1") for row in codes(store)[4:10]]))
+        free, reasons = arming_free(sock)
+        sats = share(store, "12")
+        check("satellite count blinks under the rescue's minimum", 0.1 < sats < 0.9, repr(sats))
+        rescue = msp(sock, 135) or bytes(16)
+        taken = msp(sock, 225, rescue[:15] + bytes([5]) + rescue[16:]) == b""
+        solid, sats = until(lambda: share(store, "12"), lambda v: v == 1, wait=8.0)
+        check("satellite count stops blinking after a lower rescue minimum over MSP", taken and solid,
+              repr((rescue, taken, sats)))
+        msp(sock, 225, rescue)
+        receiver.channels[5] = 1811
+        time.sleep(0.5)
+        receiver.channels[4] = 1811
+        armed, _ = arm_flag(sock)
+        texts = set()
+
+        def warning():
+            texts.add(bytes(codes(store)[8]).decode("latin-1").strip())
+            return texts
+
+        shown, _ = until(warning, lambda seen: "LAUNCH 20" in seen, wait=8.0)
+        steady = share(store, "LAUNCH")
+        receiver.channels[2] = 1107
+        time.sleep(1.0)
+        blinking = share(store, "LAUNCH")
+        check("launch warning counts pitch from the trim", armed and shown,
+              repr((free, reasons, armed, sorted(texts))))
+        check("launch warning blinks from ten percent below the trigger throttle on",
+              steady == 1 and 0.1 < blinking < 0.9, repr((steady, blinking)))
+    finally:
+        for thread in (feed, esc, receiver):
+            thread.stop.set()
+        stop(proc)
+        sock.close()
+
+
+def rescue_warning_checks(image, work):
+    """An armed craft with GPS rescue on a switch and no GPS fix, over two stores of its own.
+
+    With the OSD feature off, the MSP warnings reply is RESCUE N/A for five seconds, then HEADING N/A. With a
+    five-second arming screen, the display shows RESCUE N/A once that screen ends."""
+
+    def configure(name, *lines):
+        store = os.path.join(work, name)
+        proc, sock = start(image, store)
+        try:
+            time.sleep(2.5)
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            for line in lines + ("feature GPS", "set gps_provider = VIRTUAL", "set rx_uart = UART3",
+                                 "set gps_rescue_allow_arming_without_fix = ON", "aux 0 0 0 1700 2100 0 0",
+                                 "aux 1 46 1 1700 2100 0 0", "set osd_warn_bitmask = 3072"):
+                text = cli(sock, line)
+            check(f"only RESCUE N/A and HEADING N/A warnings are on in {name}",
+                  "osd_warn_bitmask set to 3072" in text, text[-120:])
+            cli(sock, "save", wait=2.0)
+            proc.wait(timeout=10)
+        finally:
+            stop(proc)
+            sock.close()
+        return store
+
+    store = configure("rescue-warning.bin", "feature -OSD")
+    receiver = Receiver()
+    proc, sock = start(image, store)
+    receiver.start()
+    try:
+        time.sleep(2.5)
+        # Arming with a rescue on a switch waits for a calibrated accelerometer.
+        msp(sock, 205)
+        free, reasons = arming_free(sock)
+        receiver.channels[4] = 1811
+        named, first = until(lambda: msp2(sock, 0x3005), lambda r: r == b"\x82\x0aRESCUE N/A", wait=8.0)
+        check("MSP OSD warnings reply is RESCUE N/A after arming with the OSD feature off",
+              free and named, repr((reasons, first)))
+        ended, last = until(lambda: msp2(sock, 0x3005), lambda r: r == b"\x82\x0bHEADING N/A", wait=15.0)
+        check("MSP OSD warnings reply is HEADING N/A five seconds later", ended, repr(last))
+    finally:
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+
+    store = configure("rescue-screen.bin", "set osd_displayport_device = MAX7456", "set vcd_video_system = PAL",
+                      "set osd_warnings_pos = 2314", "set osd_logo_on_arming = ON",
+                      "set osd_logo_on_arming_duration = 50")
+    seen = []
+
+    def screen():
+        """Each of the arming screen and both warnings, in the order the display first shows them."""
+        try:
+            with open(store + ".osd.txt", encoding="latin-1") as f:
+                text = f.read()
+        except OSError:
+            text = ""
+        seen.extend(word for word in ("ARMED", "RESCUE N/A", "HEADING N/A") if word in text and word not in seen)
+        return seen
+
+    receiver = Receiver()
+    proc, sock = start(image, store)
+    receiver.start()
+    try:
+        time.sleep(2.5)
+        msp(sock, 205)
+        free, reasons = arming_free(sock)
+        receiver.channels[4] = 1811
+        order, _ = until(screen, lambda s: s == ["ARMED", "RESCUE N/A", "HEADING N/A"], wait=25.0)
+        check("display shows RESCUE N/A after a five-second arming screen, then HEADING N/A", free and order,
+              repr((reasons, seen)))
+    finally:
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+
+
+def post_flight_page_checks(image, work):
+    """The statistics page after a flight, on the analog display over a store of its own for each log device.
+
+    Each flight runs over the simulator link with a virtual GPS and a virtual current meter. An ESC sensor on UART6
+    gives the battery's voltage, and MSP sets the clock. The board's gyro code reads an MPU6000 with a 2 kHz loop, which
+    the dynamic notch needs.
+
+    With a flash chip a quarter full, the page shows the date, both timers, the flown distance, the current drawn, the
+    chip's use and the dynamic notch's peak. A second flight at low throttle has no peak. With a card the page shows the
+    log's number."""
+    clock = 1772600767
+    chip = os.path.join(work, "page-flash.img")
+    with open(chip, "wb") as f:
+        f.write(b"\x55" * (4 << 20) + b"\xff" * (12 << 20))
+    card = os.path.join(work, "page-card.img")
+    fat16_image(card, 40960)
+    shown = sum(1 << stat for stat in (0, 1, 2, 9, 10, 12, 13, 18, 19, 24))
+    gyro = {"ADAFLIGHT_GYRO_CHIP": "MPU6000"}
+
+    def configure(name, device):
+        store = os.path.join(work, name)
+        if os.path.exists(store):
+            os.remove(store)
+        lines = ("rx_uart = UART3", "gps_provider = VIRTUAL", "current_meter = VIRTUAL", "ibatv_offset = 1000",
+                 "battery_meter = ESC", "esc_sensor_uart = UART6", "pid_process_denom = 4",
+                 "osd_displayport_device = MAX7456", "vcd_video_system = PAL", f"osd_stat_bitmask = {shown}",
+                 f"blackbox_device = {device}")
+        proc, sock = start(image, store, extra=gyro)
+        try:
+            time.sleep(2.5)
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            replies = [cli(sock, "feature ESC_SENSOR"), cli(sock, "aux 0 0 0 1700 2100 0 0"), cli(sock, "feature GPS")]
+            replies += [cli(sock, f"set {line}") for line in lines]
+            cli(sock, "save", wait=2.0)
+            proc.wait(timeout=10)
+        finally:
+            stop(proc)
+            sock.close()
+        check(f"post-flight page checks have their settings in {name}",
+              all(line.replace(" = ", " set to ") in reply for line, reply in zip(lines, replies[3:])), repr(replies))
+        return store
+
+    def page(store):
+        """The statistics page: each label with its value, and the date line under its own name."""
+        try:
+            with open(store + ".osd.txt", encoding="latin-1") as screen:
+                rows = [row.ljust(30) for row in screen.read().splitlines()]
+        except OSError:
+            rows = []
+        found = {row[2:17].strip(): row[22:].strip() for row in rows if row[20:21] == ":"}
+        found.update({"DATE": row[2:].strip() for row in rows if row[2:5] == "202"})
+        return found if any("STATS" in row for row in rows) else {}
+
+    def seconds(value):
+        minutes, _, rest = value.partition(":")
+        return int(minutes) * 60 + int(rest) if minutes.isdigit() and rest.isdigit() else -1
+
+    def flights(store, extra, *throttles):
+        """Flies each list of throttle steps, 1.5 s for each step. Gives for each flight whether it armed, its
+        time, the page after it and what kept arming off before it."""
+        feed = RateFeed()
+        feed.north, feed.place = 10.0, (-105.25, 40.0, 1600.0)
+        receiver = Receiver()
+        esc = ESC()
+        proc, sock = start(image, store, extra={"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1", **gyro, **extra})
+        for thread in (feed, receiver, esc):
+            thread.start()
+        results = []
+        try:
+            time.sleep(2.5)
+            msp(sock, 246, clock.to_bytes(4, "little") + (0).to_bytes(2, "little"))
+            until(lambda: msp(sock, 130), lambda b: bool(b) and b[0] == 4, wait=20.0)
+            for steps in throttles:
+                free, reasons = arming_free(sock)
+                receiver.channels[4] = 1811
+                armed, _ = arm_flag(sock)
+                begun = time.time()
+                for throttle in steps:
+                    receiver.channels[2] = throttle
+                    for _ in range(15):
+                        longitude, latitude, altitude = feed.place
+                        feed.place = (longitude, latitude + 1.0e-5, altitude)
+                        time.sleep(0.1)
+                receiver.channels[4], receiver.channels[2] = 172, 172
+                flown = time.time() - begun
+                _, last = until(lambda: page(store), lambda p: len(p) >= 9, wait=8.0)
+                results.append((armed, flown, last, reasons))
+                time.sleep(1.0)
+        finally:
+            for thread in (feed, receiver, esc):
+                thread.stop.set()
+            stop(proc)
+            sock.close()
+        return results
+
+    if built("Flash_Chip"):
+        first, second = flights(configure("page-flash.bin", "SPIFLASH"), {"ADAFLIGHT_FLASH_IMAGE": chip},
+                                (172, 1811, 992, 172), (172, 172))
+        armed, flown, seen, _ = first
+        check("post-flight page shows the date and both timers",
+              armed and seen.get("DATE", "").startswith("2026-03-04 05:0")
+              and seconds(seen.get("ON TIME", "")) > seconds(seen.get("TOTAL ARM", "")) >= flown - 2.0, repr(first))
+        check("post-flight page shows the flown distance and the current",
+              seen.get("FLIGHT DISTANCE", "0")[:1] in "123456789" and seen.get("MAX CURRENT", "").startswith("10.00")
+              and seen.get("USED MAH", "0")[:1] in "123456789" and "USED WATT HOURS" in seen, repr(first))
+        check("post-flight page shows the flash chip's use",
+              seen.get("BLACKBOX") in ("25%", "26%") and "BB LOG NUM" not in seen, repr(first))
+        check("post-flight page shows the dynamic notch's peak", seen.get("PEAK FFT", "").endswith("HZ"), repr(first))
+        check("arming resets the dynamic notch's peak", second[0] and second[2].get("PEAK FFT") == "THRT<20%",
+              repr(second))
+    if built("SD_Card"):
+        (armed, _, seen, reasons), = flights(configure("page-card.bin", "SDCARD"), {"ADAFLIGHT_SD_IMAGE": card},
+                                             (172, 992))
+        check("post-flight page shows the card's use and the log's number",
+              armed and seen.get("BLACKBOX", "").endswith("%") and seen.get("BB LOG NUM") == "1",
+              repr((armed, reasons, seen)))
+
+
+def display_profile_checks(image, work):
+    """OSD profiles on the analog display, over a store of its own. Each profile shows its name and a text of its own.
+
+    The display starts with the stored profile. MSP changes it, then the menu, then a switch on AUX2 while AUX3 is
+    high. A profile set on the command line shows from the next start. The menu also changes a timer."""
+    store = os.path.join(work, "display-profile.bin")
+    texts = ("ALPHA", "BRAVO", "DISARMED")
+
+    def configure(sock, proc, *lines):
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in lines]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+        check(f"{lines[-1]} saved for the OSD profile checks",
+              all((line[4:].replace(" = ", " set to ") if line.startswith("set ") else line) in reply
+                  for line, reply in zip(lines, replies)), repr(replies))
+
+    def screen():
+        try:
+            with open(store + ".osd.txt", encoding="latin-1") as f:
+                return f.read()
+        except OSError:
+            return ""
+
+    def shown():
+        """The profiles whose text is on the display, and those whose name is."""
+        now = screen()
+        return ([profile for profile, text in enumerate(texts, 1) if text in now],
+                [profile for profile in (1, 2, 3) if f"OSD_{profile}" in now])
+
+    def follows(profile):
+        return until(shown, lambda s: s == ([profile], [profile]), wait=8.0)
+
+    def aux_value():
+        found = re.search(r"A(\d+)", screen())
+        return int(found.group(1)) if found else None
+
+    def timer():
+        """The timer element's time, blank without one."""
+        found = re.search(r"\d\d:\d\d", (screen().splitlines() + [""] * 10)[9])
+        return found.group(0) if found else ""
+
+    def cursor():
+        """The menu line with the cursor, blank without a menu."""
+        rows = [row.strip(" .") for row in screen().splitlines()]
+        return next((row[1:].strip() for row in rows if row.startswith(">")), "")
+
+    def press(roll, pitch, yaw, done):
+        """Short stick deflections until the screen is as wanted. Each one waits for the screen to change, then half a
+        second more. The menu ignores keys for at most that time after a key."""
+        for _ in range(24):
+            if done():
+                break
+            before = screen()
+            receiver.set(roll, pitch, 172, yaw)
+            time.sleep(0.15)
+            receiver.set(992, 992, 172, 992)
+            until(screen, lambda now, old=before: now != old, wait=2.0)
+            time.sleep(0.5)
+        return done()
+
+    def change_in_menu():
+        """Select the last profile, then armed time for a timer, in the OSD menu by sticks. A craft without an
+        accelerometer calibration has a setup menu before it. Returns the last step with its verdict."""
+        down, right, back, leave = (992, 172, 992), (1811, 992, 992), (992, 992, 172), (992, 992, 1811)
+        steps = [("menu", stick_gesture(receiver, screen, lambda s: "-- QUICK --" in s, 3.0)[0])]
+        for name, sticks, done in (
+                ("to MAIN", down, lambda: cursor().startswith("MAIN")),
+                ("into SETUP", right, lambda: "-- SETUP MENU --" in screen()),
+                ("to its EXIT", down, lambda: cursor().startswith("EXIT")),
+                ("into MAIN", right, lambda: "-- MAIN --" in screen()),
+                ("to OSD", down, lambda: cursor().startswith("OSD")),
+                ("into OSD", right, lambda: "---OSD---" in screen()),
+                ("to OSD PROFILE", down, lambda: cursor().startswith("OSD PROFILE")),
+                ("last profile", right, lambda: re.fullmatch(r"OSD PROFILE +3", cursor()) is not None),
+                ("back to MAIN", back, lambda: "-- MAIN --" in screen()),
+                ("to OSD again", down, lambda: cursor().startswith("OSD")),
+                ("into OSD again", right, lambda: "---OSD---" in screen()),
+                ("to TIMERS", down, lambda: cursor().startswith("TIMERS")),
+                ("into TIMERS", right, lambda: "--- TIMERS ---" in screen()),
+                ("armed time", right, lambda: re.fullmatch(r"1 SRC +TOTAL ARM", cursor()) is not None),
+                ("back to OSD", back, lambda: "---OSD---" in screen()),
+                ("to SAVE/EXIT", leave, lambda: "SAVE&" in screen()),
+                ("to EXIT", down, lambda: cursor().startswith("EXIT")),
+                ("out", right, lambda: cursor() == "")):
+            if steps[-1][1]:
+                steps.append((name, press(*sticks, done)))
+        return steps[-1]
+
+    proc, sock = start(image, store)
+    try:
+        configure(sock, proc, "set rx_uart = UART3", "set osd_displayport_device = MAX7456",
+                  "set vcd_video_system = PAL", "set craft_name = ALPHA", "set pilot_name = BRAVO",
+                  "set osd_craft_name_pos = 2177", "set osd_pilot_name_pos = 4257", "set osd_disarmed_pos = 8385",
+                  "set osd_profile_name_pos = 14561", "set osd_aux_pos = 4353", "set osd_tim_1_pos = 14625",
+                  "adjrange 0 0 2 1700 2100 29 1 0 0",
+                  "set osd_profile = 3")
+    finally:
+        stop(proc)
+        sock.close()
+    receiver = Receiver()
+    proc, sock = start(image, store)
+    receiver.start()
+    try:
+        ok, last = follows(3)
+        check("display starts with the stored OSD profile", ok, repr(last))
+        settings = bytes([0xFF, 1, 1, 20, 0x98, 0x08, 0, 0, 100, 0]) + bytes(6)
+        accepted = msp(sock, 85, settings + bytes([2])) == b""
+        ok, last = follows(2)
+        check("OSD profile set over MSP shows its own elements alone", accepted and ok, repr((accepted, last)))
+        ok, last = until(aux_value, lambda v: v == 100, wait=4.0)
+        check("aux value element reads its channel in a profile set over MSP", ok, repr(last))
+        if built("Menus"):
+            counts, before = until(timer, lambda t: t > "00:00", wait=4.0)
+            step = change_in_menu()
+            ok, last = follows(3)
+            check("OSD profile set in the menu shows its own elements alone", step[1] and ok,
+                  repr((step, last, cursor())))
+            ok, last = until(timer, lambda t: t == "00:00", wait=4.0)
+            check("OSD timer element shows armed time after a menu change", step[1] and counts and ok,
+                  repr((step, before, last)))
+        receiver.channels[5], receiver.channels[6] = 172, 1811
+        seen = [follows(1)]
+        for level, profile in ((992, 2), (1811, 3)):
+            receiver.channels[5] = level
+            seen.append(follows(profile))
+        check("OSD profile follows a switch", all(ok for ok, _ in seen), repr(seen))
+        receiver.channels[6] = 172
+        configure(sock, proc, "set osd_profile = 1")
+    finally:
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+    proc, sock = start(image, store)
+    try:
+        ok, last = follows(1)
+        check("OSD profile set on the command line shows after a restart", ok, repr(last))
+        text = msp2(sock, 0x3010, b"osd_profile_1_name = CHARLIE")
+        ok, last = until(screen, lambda now: "CHARLIE" in now, wait=4.0)
+        check("OSD profile name set by its setting's name over MSP shows", bool(text) and ok, repr((text, last)))
+    finally:
+        stop(proc)
+        sock.close()
+
+
+def display_size_checks(image, work):
+    """The navigation map, the pre-arm page and the arming screen on an MSP display in HD on UART4, over a store of its
+    own, with a virtual GPS over the simulator link. The display has the stored canvas size from its start, 53 columns
+    by 20 rows. A canvas written over MSP counts from the next start. The pre-arm page shows the motor limit of a PID
+    profile that MSP copies onto the selected one."""
+    store = os.path.join(work, "display-size.bin")
+    sim_link = {"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1"}
+    lines = ("set rx_uart = UART3", "aux 0 0 0 1700 2100 0 0", "feature GPS", "set gps_provider = VIRTUAL",
+             "set osd_displayport_device = MSP", "set osd_uart = UART4", "set vcd_video_system = HD",
+             "set osd_nav_map_pos = 2146", "set osd_show_spec_prearm = ON", "profile 1", "set motor_output_limit = 80",
+             "profile 0")
+    proc, sock = start(image, store, extra=sim_link)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in lines]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("display size checks have their settings",
+          all(("Enabled" if line.startswith("feature ") else line[4:].replace(" = ", " set to ")
+               if line.startswith("set ") else line) in reply for line, reply in zip(lines, replies)), repr(replies))
+    feed = RateFeed()
+    feed.place = (-105.25, 40.0, 1600.0)
+    receiver = Receiver()
+    display = None
+
+    def written(seconds):
+        """Each text that goes to the display over that time, with its row and its column."""
+        return [(p[1], p[2], p[4:].strip()) for p in msp_pushes(read_all(display, seconds), 182)
+                if len(p) > 4 and p[0] == 3]
+
+    def map_rows():
+        return {row for row, column, _ in written(1.0) if column == 2}
+
+    def motor_limit():
+        return {place for place in written(1.0) if place[2].startswith(b"MOTOR LIMIT")}
+
+    proc, sock = start(image, store, extra=sim_link)
+    feed.start()
+    receiver.start()
+    try:
+        display = socket.create_connection(("127.0.0.1", GPS_PORT), timeout=1)
+        display.settimeout(0.3)
+        drawn, rows = until(map_rows, lambda r: r == set(range(3, 11)), wait=15.0)
+        check("map element draws its eight rows on an MSP display", drawn, repr(sorted(rows)))
+        first = until(motor_limit, lambda m: m == {(9, 19, b"MOTOR LIMIT 100")}, wait=5.0)
+        copied = msp(sock, 183, bytes([0, 0, 1])) == b""
+        second = until(motor_limit, lambda m: m == {(9, 19, b"MOTOR LIMIT 80")}, wait=5.0)
+        check("pre-arm page shows the motor limit of a PID profile copied over MSP", first[0] and copied and second[0],
+              repr((first, copied, second)))
+        canvas = msp(sock, 189)
+        taken = msp(sock, 188, bytes([60, 22])) == b"" and msp(sock, 189) == bytes([60, 22])
+        time.sleep(1.0)
+        written(0.5)
+        kept = motor_limit()
+        free, reasons = arming_free(sock)
+        written(0.2)
+        receiver.channels[4] = 1811
+        armed = {(row, column) for row, column, text in written(4.0) if text == b"ARMED"}
+        check("pre-arm page and arming screen keep to the display's size after a canvas written over MSP",
+              canvas == bytes([53, 20]) and taken and kept == second[1] and armed == {(10, 24)},
+              repr((canvas, taken, kept, free, reasons, armed)))
+    finally:
+        feed.stop.set()
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+        if display is not None:
+            display.close()
 
 
 def gyro_clock_checks(image, work):
@@ -4908,6 +6528,10 @@ class Checks:
             flags = text.split("Arming disable flags:")[-1]
             check("receiver link clears the signal loss", "RXLOSS" not in flags and "CLI" in flags, flags.strip()[:80])
             check("status shows the GPS connected", "GPS: connected" in text, text[text.find("GPS:"):][:60])
+            found = re.search(r"Current Time: (\d+)-(\d+)-(\d+)T(\d+):(\d+):(\d+)", text)
+            shown = calendar.timegm(tuple(int(part) for part in found.groups())) if found else None
+            check("status shows the clock that MSP set", shown is not None and now <= shown <= now + 30,
+                  text[text.find("System Uptime"):][:80])
             text = cli(vcp, "tasks", 1.5)
             for task, name in (("ALTHOLD", "altitude hold task runs on the position estimate's updates"),
                                ("POSHOLD", "position hold task runs on the position estimate's updates"),
@@ -6822,17 +8446,6 @@ class Checks:
                 sock.sendall(leave)
                 return collect(sock, left, 3.0)
 
-            def placed(sock):
-                """The timer list's channels by owner."""
-                found = {}
-                timer = ""
-                for row in cli(sock, "timer show", 1.5).splitlines():
-                    if row.startswith("TIM"):
-                        timer = row.split(":")[0]
-                    elif "CH" in row and ":" in row:
-                        found[f"{timer} {row.split(':')[0].strip()}"] = row.split(":", 1)[1].strip()
-                return found
-
             def by_command_line(sock, setups):
                 sock.sendall(b"#")
                 read_all(sock, 0.8)
@@ -6898,7 +8511,7 @@ class Checks:
                     check("KISS link on every motor puts each byte on every motor's pin",
                           "Using all outputs." in text and got == b"every motor" and echo == b"every motor"
                           and left in reply, repr((text[-60:], got, echo, reply)))
-                    owners = placed(sock)
+                    owners = timer_owners(sock)
                     check("links on channels the motor outputs hold leave the timer list as it was",
                           owners.get("TIM2 CH4") == "MOTOR 3" and owners.get("TIM2 CH3") == "MOTOR 4"
                           and "MOTOR" not in owners.values(), repr(owners))
@@ -6929,7 +8542,7 @@ class Checks:
                                         ("base", 8, 34, 1000000), ("tick", 8, 1, 0), ("start", 8, 0, 0),
                                         ("reset", 2, 0, 0), ("base", 2, 65535, 1000000), ("edge", 2, 1, 0),
                                         ("start", 2, 0, 0)], repr(rows))
-                    owners = placed(sock)
+                    owners = timer_owners(sock)
                     check("timer list puts the send pin's channel under the motors without a number",
                           owners.get("TIM3 CH1") == "MOTOR", repr(owners))
                     cli(sock, "escprog bl 2", 1.5)
@@ -6971,7 +8584,7 @@ class Checks:
             def unserved_timer(sock, setups):
                 sock.sendall(b"#")
                 read_all(sock, 0.8)
-                owners = placed(sock)
+                owners = timer_owners(sock)
                 text = cli(sock, "escprog bl 2", 1.5)
                 check("ESC serial link on a motor pin whose timer runs no bit clock is refused",
                       owners.get("TIM5 CH4") == "MOTOR 3" and refusal in text, repr((owners, text[-120:])))
@@ -6986,7 +8599,7 @@ class Checks:
                 try:
                     got, echo, heard = exchange(sock, esc, b"free", b"channel")
                     reply = end(sock)
-                    after = placed(sock)
+                    after = timer_owners(sock)
                     check("BLHeli link on a motor pin with a free channel takes it under the motors",
                           "TIM2 CH3" not in owners and after.get("TIM2 CH3") == "MOTOR" and got == b"free"
                           and heard == b"channel" and left in reply, repr((owners, after, got, heard, reply)))
@@ -7185,15 +8798,52 @@ class Checks:
         check("flash image names the firmware", b"H Firmware type:Adaflight\n" in head, repr(head[:200]))
         if built("Mass_Storage"):
             mass_storage_checks(image, store, chip, work)
+        rtc6705_checks(image, work)
+        joystick_checks(image, work)
+        attitude_rate_checks(image, work)
+        status_led_checks(image, work)
+        boot_beep_checks(image, work)
+        board_problem_checks(image, work)
+        small_angle_save_checks(image, work)
+        pid_disarm_checks(image, work)
         acro_trainer_checks(image, work)
         chirp_checks(image, work)
+        settings_in_flight_checks(image, work)
+        single_frame_checks(image, work)
+        saved_settings_checks(image, work)
+        if contains("Compass"):
+            heading_hold_checks(image, work)
         rangefinder_altitude_checks(image, work)
         optical_flow_velocity_checks(image, work)
+        battery_profile_checks(image, work)
+        if contains("GPS"):
+            arming_request_checks(image, work)
+        timer_setting_checks(image, work)
         sim_servo_checks(image, work)
         filter_order_checks(image, work)
         status_request_checks(image, work)
+        command_line_fact_checks(image, work)
+        gyro_calibration_end_checks(image, work)
+        display_input_checks(image, work)
+        post_flight_page_checks(image, work)
+        rescue_warning_checks(image, work)
+        display_profile_checks(image, work)
+        if contains("GPS"):
+            display_size_checks(image, work)
         activity_led_checks(image, work)
         flash_read_checks(image, store, chip)
+        nand_flash_checks(image, work)
+        failure_mode_checks(image, work)
+        hott_checks(image, work)
+        hott_menu_checks(image, work)
+        menu_live_config_checks(image, work)
+        gyro_chip_checks(image, work)
+        board_gyro_checks(image, work)
+        acc_zero_restart_checks(image, work)
+        ppm_checks(image, work)
+        pwm_checks(image, work)
+        gyro_clock_checks(image, work)
+        baro_chip_checks(image, work)
         proc, sock = start(image, store, {"ADAFLIGHT_FLASH_IMAGE": chip})
         try:
             def flash_used():
@@ -8301,13 +9951,8 @@ class Checks:
         sender.start()
         try:
             time.sleep(2.0)
-            for _ in range(5):
-                sender.outbox.append(fport_telemetry_request(0x30, bytes([0x30, 0x00, 0x01, 0x00, 0x00, 0x00])))
-                answered, _ = until(lambda: fport_replies(sender.received),
-                                    lambda found: any(r[0] == 0x32 for r in found), wait=2.0)
-                if answered:
-                    break
-            time.sleep(0.5)
+            sender.outbox.append(fport_telemetry_request(0x30, bytes([0x30, 0x00, 0x01, 0x00, 0x00, 0x00])))
+            time.sleep(2.0)
             replies = fport_replies(sender.received)
             data = [r for r in replies if r[0] == 0x10]
             check("FPORT telemetry answers the requests with checked SmartPort replies", len(data) >= 10,
@@ -8317,9 +9962,9 @@ class Checks:
             chunks = [r[1].to_bytes(2, "little") + r[2].to_bytes(4, "little") for r in replies if r[0] == 0x32]
             check("FPORT answers an MSP request with server frames", len(chunks) >= 2, repr(chunks[:3]))
             check("FPORT MSP reply opens with its status, size, command and the API version",
-                  chunks[-2:-1] == [bytes([0x30, 3, 1, 0, 1, 49])], repr(chunks[-2:-1]))
-            check("FPORT MSP reply pads its last chunk with zeros", chunks[-1:] == [bytes([0x21, 0, 0, 0, 0, 0])],
-                  repr(chunks[-1:]))
+                  chunks[:1] == [bytes([0x30, 3, 1, 0, 1, 49])], repr(chunks[:1]))
+            check("FPORT MSP reply pads its last chunk with zeros", chunks[1:2] == [bytes([0x21, 0, 0, 0, 0, 0])],
+                  repr(chunks[1:2]))
         finally:
             sender.stop.set()
             stop(proc)
@@ -8846,7 +10491,8 @@ class Checks:
             sock.sendall(b"#")
             read_all(sock, 0.8)
             for line in ("vtx_uart = UART6", "vtx_type = SMARTAUDIO", "vtx_band = 1", "vtx_channel = 1", "vtx_power = 1",
-                         "osd_displayport_device = MAX7456", "vcd_video_system = PAL", "osd_vtx_channel_pos = 2177"):
+                         "osd_displayport_device = MAX7456", "vcd_video_system = PAL", "osd_vtx_channel_pos = 2177",
+                         "osd_tim_1_pos = 2209"):
                 text = cli(sock, "set " + line)
                 check(f"transmitter element {line}", line.replace(" = ", " set to ") in text, text[-120:])
             for line in ("vtxtable bands 1", "vtxtable channels 8",
@@ -8866,6 +10512,14 @@ class Checks:
         try:
             check("OSD transmitter element shows the SmartAudio device's band, channel and power label",
                   screen_wait(store, "A:1:25 "), repr(screen_row(store, 4)))
+            check("transmitter channel 3 written over MSP", msp(sock, 89, bytes([2, 0, 1, 0])) == b"")
+            check("OSD transmitter element shows a channel written over MSP", screen_wait(store, "A:3:25 "),
+                  repr(screen_row(store, 4)))
+            counts, row = until(lambda: screen_row(store, 5), lambda r: ":" in r and "00:00" not in r, wait=5.0)
+            check("OSD timer element shows time since the start", counts, repr(row))
+            check("armed time selected for a timer over MSP", msp(sock, 85, bytes([254, 0, 1, 10])) == b"")
+            zero, row = until(lambda: screen_row(store, 5), lambda r: "00:00" in r, wait=5.0)
+            check("OSD timer element shows armed time after an MSP write", zero, repr(row))
         finally:
             vtx.stop.set()
             stop(proc)
@@ -9163,6 +10817,22 @@ class Checks:
             time.sleep(3.0)
             ok, shown = until(lambda: msp2(sock, 0x3005), lambda r: r == b"\x83\x0cLINK QUALITY", wait=5.0)
             check("MSP OSD warnings reply gives the warning line with its blink and severity", ok, repr(shown))
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            for line in ("feature -OSD", "set osd_warn_bitmask = 1", "aux 0 0 0 900 2100 0 0"):
+                text = cli(sock, line)
+            check("arm switch set over the whole range", "aux 0 0 0 900 2100 0 0" in text, text[-120:])
+            cli(sock, "save", wait=2.0)
+            proc.wait(timeout=10)
+        finally:
+            stop(proc)
+            sock.close()
+        # The board takes fresh readings for this reply, so it needs no OSD task.
+        proc, sock = start(image, store)
+        try:
+            time.sleep(3.0)
+            ok, shown = until(lambda: msp2(sock, 0x3005), lambda r: r == b"\x02\x06RXLOSS", wait=8.0)
+            check("MSP OSD warnings reply names the lost receiver with the OSD feature off", ok, repr(shown))
         finally:
             stop(proc)
             sock.close()
@@ -10134,6 +11804,15 @@ class Checks:
             check("motor writes with the 3D feature on read back as written",
                   read_back == [[1500] * 4, [1300] * 4], repr(read_back))
             msp(sock, 214, (1500).to_bytes(2, "little") * 8)
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            text = cli(sock, "motor 0 1500")
+            check("motor command at mid range stops a motor with the 3D feature on", "motor 0: 0\r\n" in text,
+                  text[-120:])
+            text = cli(sock, "motor 0 1300")
+            check("motor command below mid range asks for reverse with the 3D feature on", "motor 0: 446\r\n" in text,
+                  text[-120:])
+            cli(sock, "motor 0 1500")
         finally:
             stop(proc)
             sock.close()
@@ -10400,16 +12079,9 @@ class Checks:
             print("SKIP the checks of the MSP client: tools/msp is not built")
 
 
-# The parts and the runs of each in their order. A check group listed here starts from stores of its own, so it can go
-# in any part.
-PARTS = {"1": (Checks.first_store, Checks.first_store_storage),
-         "2": (Checks.sensors_and_plans,),
-         "3": (Checks.telemetry, rtc6705_checks, joystick_checks, attitude_rate_checks, status_led_checks,
-               boot_beep_checks, board_problem_checks, small_angle_save_checks, pid_disarm_checks),
-         "4": (Checks.displays,),
-         "5": (nand_flash_checks, failure_mode_checks, hott_checks, hott_menu_checks, menu_live_config_checks,
-               gyro_chip_checks, board_gyro_checks, acc_zero_restart_checks, ppm_checks, pwm_checks,
-               gyro_clock_checks, baro_chip_checks)}
+# The parts, of about equal length, and the runs of each in their order.
+PARTS = {"1": (Checks.first_store, Checks.first_store_storage), "2": (Checks.sensors_and_plans,),
+         "3": (Checks.telemetry,), "4": (Checks.displays,)}
 
 
 def main():

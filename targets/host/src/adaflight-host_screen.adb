@@ -30,6 +30,15 @@ package body Adaflight.Host_Screen is
       Name           : constant String := Ada.Environment_Variables.Value ("ADAFLIGHT_OSD_SCREEN", "adaflight-osd.txt");
       Unused_Renamed : Boolean;
    begin
+      Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Name & ".codes.part");
+      for Row in 0 .. 15 loop
+         for Col in 0 .. 29 loop
+            Ada.Text_IO.Put (File, Interfaces.Unsigned_8'Image (Display (Row * 30 + Col)));
+         end loop;
+         Ada.Text_IO.New_Line (File);
+      end loop;
+      Ada.Text_IO.Close (File);
+      GNAT.OS_Lib.Rename_File (Name & ".codes.part", Name & ".codes", Unused_Renamed);
       Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Name & ".part");
       for Row in 0 .. 15 loop
          for Col in 0 .. 29 loop

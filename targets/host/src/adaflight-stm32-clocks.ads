@@ -9,4 +9,6 @@ package Adaflight.STM32.Clocks is
    PID_Denom_Floor : constant := 1;
    --  Whether bidirectional DShot runs at DShot300 at most and at half an 8 kHz gyro rate.
    Limits_DShot_Telemetry : constant Boolean := True;
+   --  Whether the processor selects the source of its clock, which the status reports then.
+   Selects_Source : constant Boolean := True;
 end Adaflight.STM32.Clocks;
