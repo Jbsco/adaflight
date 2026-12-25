@@ -206,8 +206,6 @@ package body Adaflight.Failsafe with SPARK_Mode is
       --  The reference reprocesses until a stage holds; the stages form a
       --  chain of at most five within one pass, so eight is inert.
       for Pass in 1 .. Max_Passes loop
-         --  An invariant keeps GNATprove from unrolling this loop for proof.
-         pragma Loop_Invariant (S.Monitoring = S.Monitoring'Loop_Entry);
          Reprocess := False;
          case S.Current is
             when Idle =>
