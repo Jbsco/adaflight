@@ -36,6 +36,6 @@ package Adaflight.STM32.Soft_Serial is
    function Free (N : Port_Number) return Natural;
    function Transmit_Empty (N : Port_Number) return Boolean;
    --  The bytes received since the last take, up to Into's length, and
-   --  their count; the rest of Into is zero.
+   --  their count. Elements past that count are not set.
    procedure Take (N : Port_Number; Into : out Byte_Array; Count : out Natural);
 end Adaflight.STM32.Soft_Serial;

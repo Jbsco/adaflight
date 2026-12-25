@@ -70,7 +70,7 @@ package Adaflight.STM32.Soft_Serial_Logic is
    --  The bytes of Data a port's send buffer has room for, and their count.
    procedure Queue (N : Port_Number; Data : Byte_Array; Taken : out Natural);
    --  The bytes received since the last take, up to Into's length, and
-   --  their count; the rest of Into is zero.
+   --  their count. Elements past that count are not set.
    procedure Take (N : Port_Number; Into : out Byte_Array; Count : out Natural);
    --  The bytes that wait to be taken.
    function Waiting (N : Port_Number) return Natural;

@@ -141,7 +141,6 @@ package body Adaflight.STM32.Soft_Serial_Logic is
 
    procedure Take (N : Port_Number; Into : out Byte_Array; Count : out Natural) is
    begin
-      Into := (others => 0);
       Count := 0;
       if not Opened (N) then
          return;

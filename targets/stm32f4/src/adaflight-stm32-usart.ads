@@ -76,7 +76,7 @@ package Adaflight.STM32.USART is
    function Free (N : Number) return Natural;
    function Transmit_Empty (N : Number) return Boolean;
    --  The bytes received since the last take, up to Into's length, and
-   --  their count; the rest of Into is zero.
+   --  their count. Elements past that count are not set.
    procedure Take (N : Number; Into : out Byte_Array; Count : out Natural);
    --  The UART whose received bytes keep their arrival times from then on,
    --  one UART at a time: the serial receiver's.
