@@ -190,11 +190,12 @@ package body Adaflight.STM32.Motors is
 
    function Device return Adaflight.MSP_Motor_In.Device_Kind is (Kind);
 
-   --  Each motor's capture of its last reply, and the time the first motor
-   --  switched to input.
-   Captured : Adaflight.DShot.Captures;
-   Stamp    : Interfaces.Unsigned_32 := 0;
-   Base     : Interfaces.Unsigned_32 := 0;
+   --  Each motor's capture of its last reply with its edge times, and the
+   --  time the first motor switched to input.
+   Captured   : Adaflight.DShot.Captures;
+   Edge_Times : Adaflight.DShot.Input_Buffers := (others => (others => 0));
+   Stamp      : Interfaces.Unsigned_32 := 0;
+   Base       : Interfaces.Unsigned_32 := 0;
 
    GCR : constant array (Interfaces.Unsigned_32 range 0 .. 15) of Interfaces.Unsigned_32 :=
      (16#19#, 16#1B#, 16#12#, 16#13#, 16#1D#, 16#15#, 16#16#, 16#17#, 16#1A#, 16#09#, 16#0A#, 16#0B#, 16#1E#,
@@ -227,16 +228,16 @@ package body Adaflight.STM32.Motors is
          Count : Natural := 0;
          Ones  : Natural := 0;
       begin
-         Captured (M).Buffer := (others => 0);
+         Edge_Times (M) := (others => 0);
          for B in reverse 0 .. 20 loop
             if (Shift_Right (Bits, B) and 1) /= 0 then
-               Captured (M).Buffer (Count) := Base + Unsigned_32 (16 * (20 - B));
+               Edge_Times (M) (Count) := Base + Unsigned_32 (16 * (20 - B));
                Count := Count + 1;
                Ones := Ones + 1;
             end if;
          end loop;
          if Ones mod 2 = 1 then
-            Captured (M).Buffer (Count) := Base + 16 * 21;
+            Edge_Times (M) (Count) := Base + 16 * 21;
             Count := Count + 1;
          end if;
          Captured (M).Edges := Count;
@@ -252,21 +253,17 @@ package body Adaflight.STM32.Motors is
       Ended := 0;
    end Direction_Change;
 
-   procedure Captures (C : out Adaflight.DShot.Captures; Stamp_Us : out Interfaces.Unsigned_32) is
+   procedure Read_Captures
+     (T : in out Adaflight.DShot.Telemetry; Counts : in out Adaflight.DShot.Read_Counts;
+      Q : in out Adaflight.DShot.Qualities; Commands : Adaflight.DShot.Command_List;
+      Now_Ms : Interfaces.Unsigned_32; Done : out Boolean)
+   is
+      Ignored : Adaflight.DShot.Motor_Total;
    begin
-      C := Captured;
-      Stamp_Us := Stamp;
-   end Captures;
-
-   procedure Leave_Input (Processed : Natural; Done : Boolean) is
-   begin
-      for M in 0 .. Natural'Min (Processed, Captured'Length) - 1 loop
-         Captured (M).Input := False;
-      end loop;
-      if Done then
-         Stamp := 0;
-      end if;
-   end Leave_Input;
+      Adaflight.DShot.Read_Replies
+        (T, Counts, Q, Captured, Edge_Times, Driven, Bidir, Commands, Adaflight.STM32.Time.Micros, Now_Ms, Stamp,
+         Ignored, Done);
+   end Read_Captures;
 
    --  Each motor's frame loaded since the last transfers.
    type Frame is record

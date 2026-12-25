@@ -538,8 +538,8 @@ package body Adaflight.DShot with SPARK_Mode is
 
    procedure Read_Replies
      (T : in out Telemetry; Counts : in out Read_Counts; Q : in out Qualities; C : in out Captures;
-      Count : Motor_Total; Use_Telemetry : Boolean; Commands : Command_List; Now_Us : Time_Us; Now_Ms : Time_Ms;
-      Stamp_Us : in out Time_Us; Processed : out Motor_Total; Done : out Boolean)
+      Times : Input_Buffers; Count : Motor_Total; Use_Telemetry : Boolean; Commands : Command_List; Now_Us : Time_Us;
+      Now_Ms : Time_Ms; Stamp_Us : in out Time_Us; Processed : out Motor_Total; Done : out Boolean)
    is
       Elapsed : constant Unsigned_32 := Now_Us - Stamp_Us;
       Since   : constant Integer_32 :=
@@ -559,7 +559,7 @@ package body Adaflight.DShot with SPARK_Mode is
          end if;
          if C (M).Input and then C (M).Edges > Min_Edges then
             Counts.Reads := Counts.Reads + 1;
-            Raw := Decode_Edges (C (M).Buffer, C (M).Edges);
+            Raw := Decode_Edges (Times (M), C (M).Edges);
             if Raw /= Invalid_Value then
                if Raw = Extended_Acknowledge and then Commands (M) = Extended_Telemetry_Enable then
                   T.Motors (M).Received := State_Events_Bit;
@@ -569,7 +569,7 @@ package body Adaflight.DShot with SPARK_Mode is
             else
                Counts.Invalids := Counts.Invalids + 1;
                if M = 0 then
-                  Counts.Saved := C (M).Buffer;
+                  Counts.Saved := Times (M);
                end if;
             end if;
             Count_Packet (Q (M), Raw /= Invalid_Value, Now_Ms);

@@ -85,15 +85,15 @@ package Adaflight.STM32.Motors is
    --  configuration before the outputs start, and once they have.
    function Telemetry_Configured (C : Adaflight.Config_Groups.Configuration) return Boolean;
    function Telemetry_On return Boolean;
-   --  Each motor's capture after its last frame for the telemetry read, and
-   --  the time the first motor switched to input, zero before.
-   procedure Captures (C : out Adaflight.DShot.Captures; Stamp_Us : out Interfaces.Unsigned_32);
+   --  Each motor's reply decoded from its buffer after the last frame
+   --  (DShot.Read_Replies). Motors whose captures were read then leave input.
+   procedure Read_Captures
+     (T : in out Adaflight.DShot.Telemetry; Counts : in out Adaflight.DShot.Read_Counts;
+      Q : in out Adaflight.DShot.Qualities; Commands : Adaflight.DShot.Command_List;
+      Now_Ms : Interfaces.Unsigned_32; Done : out Boolean);
    --  The cycle counter at the last frame's end, and once that motor's channel
    --  had changed to input: both zero for the bit-banged driver.
    procedure Direction_Change (Began, Ended : out Interfaces.Unsigned_32);
-   --  The first Processed motors leave input, in order, and with Done the
-   --  channels go back to output and the switch time clears.
-   procedure Leave_Input (Processed : Natural; Done : Boolean);
    --  Whether the configuration chooses the bit-banged driver, whether the
    --  driver runs, and whether its setup gave every motor a group.
    function Bitbang_Active (C : Adaflight.Config_Groups.Configuration) return Boolean;
