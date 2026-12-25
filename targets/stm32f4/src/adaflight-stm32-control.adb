@@ -40,7 +40,8 @@ package body Adaflight.STM32.Control is
    Iterm_Reset  : Boolean := True;
    Anti_Gravity : Boolean := False;
    Current      : Inputs renames Next;
-   Sensed       : Adaflight.Arming.Inputs;
+   Sums         : Adaflight.Arming.Axis_Sums := (others => 0.0);
+   Rates        : Adaflight.Arming.Axis_Rates_Dps := (others => 0);
    Channels     : Adaflight.RC_Command.Channel_Values := (others => 1_500.0);
    Step_Changed : Boolean := False;
    --  The mixer's last tuning of the dynamic lowpass filters.
@@ -265,12 +266,12 @@ package body Adaflight.STM32.Control is
       Was_Armed : constant Boolean := Adaflight.STM32.Pilot.Armed;
    begin
       if Was_Armed then
-         Sensed.PID_Sums := PID_Sums;
+         Sums := PID_Sums;
          for A in Adaflight.Axes.Axis loop
-            Sensed.Gyro_Abs_Dps (A) := Adaflight.Gyro_Filters.Abs_Rate_Dps (Current.Gyro (A));
+            Rates (A) := Adaflight.Gyro_Filters.Abs_Rate_Dps (Current.Gyro (A));
          end loop;
       end if;
-      Adaflight.STM32.Pilot.Runaway_Check (Sensed, Channels, Current.Now_Us, Step);
+      Adaflight.STM32.Pilot.Runaway_Check (Sums, Rates, Channels, Current.Now_Us, Step);
       Current.Armed := Adaflight.STM32.Pilot.Armed;
       if Was_Armed and then not Current.Armed then
          Step_Written := True;
