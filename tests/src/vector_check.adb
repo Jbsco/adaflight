@@ -3223,6 +3223,27 @@ procedure Vector_Check is
             Failures := Failures + 1;
          end if;
       end Check_Fields;
+      --  With nothing listed, a pass leaves its state as Expire_Shown does,
+      --  and changes no profile.
+      procedure Check_Idle (Inp : Inputs) is
+         use type Adaflight.PID_Profile.Profile;
+         Full, Idle : State;
+         Rates      : Rate_Profiles := Adj_Rates;
+         PID        : Adaflight.PID_Profile.Profile := Adj_PID;
+         Res        : Outputs;
+      begin
+         Full := Adj_State;
+         Full.Step_Count := 0;
+         Full.Dial_Count := 0;
+         Idle := Full;
+         if Nothing_Listed (Full) then
+            Process (Full, Adj_Settings, Adj_Ranges, Rates, PID, Inp, Res);
+            Expire_Shown (Idle, Inp.Now_Ms);
+            Record_Int
+              ("adjstep.idle_pass", 1,
+               Boolean'Pos (Full = Idle and then Rates = Adj_Rates and then PID = Adj_PID and then Res = No_Requests));
+         end if;
+      end Check_Idle;
    begin
       if Name = "adjinit" then
          K := 4;
@@ -3282,6 +3303,7 @@ procedure Vector_Check is
             for Ch in Adaflight.Modes.Aux_Channel loop
                Inp.Aux (Ch) := Flt (6 + Ch);
             end loop;
+            Check_Idle (Inp);
             Process (Adj_State, Adj_Settings, Adj_Ranges, Adj_Rates, Adj_PID, Inp, Res);
             K := 20;
             Expect_Int ("rate_profile", Integer_64 (Adj_State.Selected.Rate_Profile));
@@ -5399,12 +5421,13 @@ procedure Vector_Check is
    Arming_Conditions : Adaflight.Modes.Conditions;
    --  The DShot sequences' inputs before each step and the step's outputs.
    Arm_DShot_Mode    : Boolean := False;
-   Arm_DShot_In      : Adaflight.Arming.Inputs;
+   Arm_DShot_In      : Adaflight.Arming.Readiness (Sensed => True);
    Arm_Last_Step     : Adaflight.Arming.Outputs;
    Arm_Dbg           : Adaflight.Debug.State;
    --  The GPS sequences' inputs before each step.
    Arm_GPS_Mode      : Boolean := False;
-   Arm_GPS_In        : Adaflight.Arming.Inputs;
+   Arm_GPS_In        : Adaflight.Arming.Readiness (Sensed => True);
+   Arm_GPS_Altitude  : Boolean := False;
    Arm_Plan_Mode     : Boolean := False;
    Arm_Plan_In       : Adaflight.Arming.Inputs;
    --  The hooks sequences' inputs before each step, and the command line
@@ -5556,55 +5579,54 @@ procedure Vector_Check is
             Now_Us   : constant Interfaces.Unsigned_32 := Interfaces.Unsigned_32 (Int (4));
             Channels : Adaflight.RC_Command.Channel_Values;
             Aux      : Adaflight.Modes.Aux_Values := (others => 1_500.0);
+            --  The first arming calibration's state is recorded before the
+            --  step's commands change it.
             Sensed   : constant Inputs :=
-              (Rx_Signal                  => Int (16) /= 0,
-               Failsafe_Receiving         => Int (17) /= 0,
+              (Failsafe_Receiving         => Int (17) /= 0,
                Failsafe_Active            => Int (18) /= 0,
-               Failsafe_Monitoring        => Int (19) /= 0,
-               Upright                    => Int (20) /= 0,
-               Gyro_Calibrated            => Int (21) /= 0,
-               Acc_Calibrated             => Int (22) /= 0,
-               Baro_Calibrated            => Int (23) /= 0,
-               Mag_Calibrated             => Int (24) /= 0,
-               Acc_Has_Calibration        => Int (25) /= 0,
-               First_Arm_Gyro_Cal_Running => Int (26) /= 0,
-               Motor_Protocol_Enabled     => Int (27) /= 0,
+               First_Arm_Gyro_Cal_Running => Int (NF - 6) /= 0,
                Headfree_Offset_Set        => Int (28) /= 0,
-               Late_Permille              => Interfaces.Unsigned_32 (Int (29)),
-               PID_Sums                   => (Adaflight.Axes.Roll => Flt (61), Adaflight.Axes.Pitch => Flt (62),
-                                              Adaflight.Axes.Yaw => Flt (63)),
-               Gyro_Abs_Dps               => (Adaflight.Axes.Roll  => Integer (Int (64)),
-                                              Adaflight.Axes.Pitch => Integer (Int (65)),
-                                              Adaflight.Axes.Yaw   => Integer (Int (66))),
-               Deflection_Abs             => (Adaflight.Axes.Roll => Flt (67), Adaflight.Axes.Pitch => Flt (68),
-                                              Adaflight.Axes.Yaw => Flt (69)),
-               DShot_Streaming            => not Arm_DShot_Mode or else Arm_DShot_In.DShot_Streaming,
-               Last_Beacon_Us             => (if Arm_DShot_Mode then Arm_DShot_In.Last_Beacon_Us else Now_Us + 1),
-               DShot_Telemetry            => Arm_DShot_Mode and then Arm_DShot_In.DShot_Telemetry,
-               DShot_Telemetry_Active     => not Arm_DShot_Mode or else Arm_DShot_In.DShot_Telemetry_Active,
-               Bitbang_Active             => Arm_DShot_Mode and then Arm_DShot_In.Bitbang_Active,
-               Bitbang_OK                 => not Arm_DShot_Mode or else Arm_DShot_In.Bitbang_OK,
-               GPS_Fix                    => Arm_GPS_Mode and then Arm_GPS_In.GPS_Fix,
-               GPS_Sats                   => (if Arm_GPS_Mode then Arm_GPS_In.GPS_Sats else 0),
-               Altitude_Available         => Arm_GPS_Mode and then Arm_GPS_In.Altitude_Available,
-               OSD_Needs_Acc              => Arm_GPS_Mode and then Arm_GPS_In.OSD_Needs_Acc,
+               Altitude_Available         => Arm_GPS_Mode and then Arm_GPS_Altitude,
                CMS_In_Menu                => Arm_Hooks_Mode and then Arm_Hooks_In.CMS_In_Menu,
                CLI_Mode                   => Arm_Prev_CLI,
                VTX_Can_Update             => not Arm_Hooks_Mode or else Arm_Hooks_In.VTX_Can_Update,
                Joystick_Active            => Arm_Joystick,
                GPS_Sensor                 => Arm_Plan_Mode and then Arm_Plan_In.GPS_Sensor,
+               GPS_Fix                    => Arm_GPS_Mode and then Arm_GPS_In.GPS_Fix,
                Channels_Valid             => not Arm_Plan_Mode or else Arm_Plan_In.Channels_Valid,
                Failsafe_Autopilot         => Arm_Plan_Mode and then Arm_Plan_In.Failsafe_Autopilot,
                Rescue_Plan_Stages         => Arm_Plan_Mode and then Arm_Plan_In.Rescue_Plan_Stages,
                Plan_Aborted               => Arm_Plan_Mode and then Arm_Plan_In.Plan_Aborted,
                Staged_Plan_Aborted        => Arm_Plan_Mode and then Arm_Plan_In.Staged_Plan_Aborted,
                Rescue_Plan_Active         => Arm_Plan_Mode and then Arm_Plan_In.Rescue_Plan_Active,
-               Rescue_Descent_Active      => Arm_Plan_Mode and then Arm_Plan_In.Rescue_Descent_Active,
-               Launch_Sensed              =>
+               Rescue_Descent_Active      => Arm_Plan_Mode and then Arm_Plan_In.Rescue_Descent_Active);
+            Ready    : constant Readiness :=
+              (Sensed                 => True,
+               Rx_Signal              => Int (16) /= 0,
+               Upright                => Int (20) /= 0,
+               Gyro_Calibrated        => Int (21) /= 0,
+               Acc_Calibrated         => Int (22) /= 0,
+               Baro_Calibrated        => Int (23) /= 0,
+               Mag_Calibrated         => Int (24) /= 0,
+               Acc_Has_Calibration    => Int (25) /= 0,
+               Motor_Protocol_Enabled => Int (27) /= 0,
+               Late_Permille          => Interfaces.Unsigned_32 (Int (29)),
+               DShot_Streaming        => not Arm_DShot_Mode or else Arm_DShot_In.DShot_Streaming,
+               Last_Beacon_Us         => (if Arm_DShot_Mode then Arm_DShot_In.Last_Beacon_Us else Now_Us + 1),
+               DShot_Telemetry        => Arm_DShot_Mode and then Arm_DShot_In.DShot_Telemetry,
+               DShot_Telemetry_Active => not Arm_DShot_Mode or else Arm_DShot_In.DShot_Telemetry_Active,
+               Bitbang_Active         => Arm_DShot_Mode and then Arm_DShot_In.Bitbang_Active,
+               Bitbang_OK             => not Arm_DShot_Mode or else Arm_DShot_In.Bitbang_OK,
+               GPS_Fix                => Arm_GPS_Mode and then Arm_GPS_In.GPS_Fix,
+               GPS_Sats               => (if Arm_GPS_Mode then Arm_GPS_In.GPS_Sats else 0),
+               OSD_Needs_Acc          => Arm_GPS_Mode and then Arm_GPS_In.OSD_Needs_Acc,
+               Launch_Sensed          =>
                  (Acc_Magnitude => (if Arm_Wing_Mode and then not Arm_Wing_At_Rest then 1.4 else 1.0), others => <>));
-            --  The calibration state the receiver pass reads, recorded before
-            --  the step's commands change it.
-            Sensed_Before : Inputs := Sensed;
+            --  The calibration state the modes pass reads, recorded before the
+            --  step's commands change it.
+            Ready_Before : Readiness := Ready;
+            Sums     : constant Axis_Sums := (Adaflight.Axes.Roll => Flt (61), Adaflight.Axes.Pitch => Flt (62),
+                                              Adaflight.Axes.Yaw => Flt (63));
             Step     : Outputs;
             K        : Positive := 30;
             Yaw_Reset : Boolean := False;
@@ -5659,7 +5681,10 @@ procedure Vector_Check is
             end Note_B;
             procedure Runaway is
             begin
-               Process_PID_Loop (Arming_State, Arming_Settings, Arming_Modes, Sensed, Channels, Now_Us, Step);
+               Process_PID_Loop
+                 (Arming_State, Arming_Settings, Arming_Modes, Sums,
+                  (Adaflight.Axes.Roll => Integer (Int (64)), Adaflight.Axes.Pitch => Integer (Int (65)),
+                   Adaflight.Axes.Yaw => Integer (Int (66))), Channels, Now_Us, Step);
                Adaflight.Arming_Debug.Record_Runaway_Loop (Arm_Dbg, Arming_State);
             end Runaway;
             package Pass is new Adaflight.Main_Loop
@@ -5697,15 +5722,22 @@ procedure Vector_Check is
                when others =>
                   null;
             end case;
-            Sensed_Before.Gyro_Calibrated := Int (NF - 11) /= 0;
-            Sensed_Before.Acc_Calibrated := Int (NF - 10) /= 0;
-            Sensed_Before.Baro_Calibrated := Int (NF - 9) /= 0;
-            Sensed_Before.Mag_Calibrated := Int (NF - 8) /= 0;
-            Sensed_Before.Acc_Has_Calibration := Int (NF - 7) /= 0;
-            Sensed_Before.First_Arm_Gyro_Cal_Running := Int (NF - 6) /= 0;
-            Process_Rx (Arming_State, Arming_Settings, Arming_Modes, Sensed_Before, Channels, Now_Us, Step);
+            Ready_Before.Gyro_Calibrated := Int (NF - 11) /= 0;
+            Ready_Before.Acc_Calibrated := Int (NF - 10) /= 0;
+            Ready_Before.Baro_Calibrated := Int (NF - 9) /= 0;
+            Ready_Before.Mag_Calibrated := Int (NF - 8) /= 0;
+            Ready_Before.Acc_Has_Calibration := Int (NF - 7) /= 0;
+            Process_Rx
+              (Arming_State, Arming_Settings, Arming_Modes, Failsafe_Monitoring => Int (19) /= 0, PID_Sums => Sums,
+               Deflection_Abs => (Adaflight.Axes.Roll => Flt (67), Adaflight.Axes.Pitch => Flt (68),
+                                  Adaflight.Axes.Yaw => Flt (69)),
+               Channels => Channels, Now_Us => Now_Us, Out_Step => Step);
             Adaflight.Arming_Debug.Record_Runaway_Rx (Arm_Dbg, Arming_State);
-            Process_Rx_Modes (Arming_State, Arming_Settings, Arming_Modes, Arming_Conditions, Aux, Sensed_Before,
+            --  A pass that cannot arm gets no readiness, as on a board.
+            if not May_Arm (Arming_State, Arming_Settings) then
+               Ready_Before := (Sensed => False);
+            end if;
+            Process_Rx_Modes (Arming_State, Arming_Settings, Arming_Modes, Arming_Conditions, Aux, Sensed, Ready_Before,
                               Channels, Now_Us, Natural (Int (5)), Step);
             Yaw_Reset :=
               Adaflight.Core_Loop.Resets_Yaw
@@ -5719,7 +5751,8 @@ procedure Vector_Check is
                 CLI_Open    => Int (NF - 5) /= 0,
                 PID_Audio   => Adaflight.Modes.Condition_Present (Arming_Conditions, Adaflight.Modes.PID_Audio)));
             Update_Status
-              (Arming_State, Arming_Settings, Arming_Modes, Arming_Conditions, Sensed, Channels, Now_Us, Step);
+              (Arming_State, Arming_Settings, Arming_Modes, Arming_Conditions,
+               (if Arming_State.Armed then (Sensed => False) else Ready), Channels, Now_Us, Step);
             Flags := Boolean'Pos (Arming_State.Armed) + 2 * Boolean'Pos (Arming_State.Was_Ever_Armed)
                      + 4 * Boolean'Pos (Arming_State.Armed_With_Prearm);
             Expect_Int ("flags", Flags);
@@ -5826,7 +5859,7 @@ procedure Vector_Check is
       elsif Name = "armgpsin" then
          Arm_GPS_In.GPS_Fix := Int (4) /= 0;
          Arm_GPS_In.GPS_Sats := Integer (Int (5));
-         Arm_GPS_In.Altitude_Available := Int (6) /= 0;
+         Arm_GPS_Altitude := Int (6) /= 0;
       elsif Name = "armgps" then
          Record_Int ("armgps.home_resets", Int (4), Integer_64 (Arm_Last_Step.GPS_Home_Resets));
          Record_Int ("armgps.heading_usable", Int (5), Boolean'Pos (not Arm_Last_Step.GPS_Heading_Blocked));
@@ -13305,7 +13338,7 @@ procedure Vector_Check is
    VC_State      : Adaflight.VTX.State;
    VC_Settings   : Adaflight.VTX.Settings;
    VC_Table      : Adaflight.VTX_Table.Table;
-   VC_Conditions : Adaflight.VTX.Conditions;
+   VC_Conditions : array (1 .. 10) of Adaflight.VTX.Condition;
    VC_Pending    : Pending_Bytes := (others => 0);
    VC_Count      : Pending_Count := 0;
    VC_Kind       : Adaflight.VTX.Device_Kind := Adaflight.VTX.SmartAudio_Device;
@@ -13365,7 +13398,7 @@ procedure Vector_Check is
             VC_Settings.Freq := Interfaces.Unsigned_16 (Int (94));
             VC_Settings.Pit_Mode_Freq := Interfaces.Unsigned_16 (Int (95));
             VC_Settings.Low_Power := Low_Power_Disarm'Val (Int (96));
-            for I in Condition_Index loop
+            for I in VC_Conditions'Range loop
                declare
                   F : constant Positive := 97 + (I - 1) * 6;
                begin
@@ -13457,7 +13490,10 @@ procedure Vector_Check is
                   null;
             end case;
             if Int (14) = 1 then
-               Update_Activated_Channel (VC_State, VC_Settings, VC_Conditions, Aux, Inp.Armed);
+               Lock_Channel (VC_State, Inp.Armed);
+               for C of VC_Conditions loop
+                  Apply_Condition (VC_State, VC_Settings, C, Aux);
+               end loop;
             end if;
             Update (VC_State, VC_Settings, VC_Table, Inp, Rx, E);
             VC_RTC_Ops := E.RTC_Ops;

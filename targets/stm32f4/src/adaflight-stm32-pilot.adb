@@ -124,25 +124,28 @@ package body Adaflight.STM32.Pilot is
    end Reload_Modes;
 
    procedure Receiver_Pass
-     (Sensed : Adaflight.Arming.Inputs; Channels : Adaflight.RC_Command.Channel_Values; Now_Us : Time_Us;
-      Step : in out Adaflight.Arming.Outputs) is
+     (Failsafe_Monitoring : Boolean; PID_Sums : Adaflight.Arming.Axis_Sums;
+      Channels : Adaflight.RC_Command.Channel_Values; Now_Us : Time_Us; Step : in out Adaflight.Arming.Outputs) is
    begin
-      Adaflight.Arming.Process_Rx (Arm, Arm_Settings, M, Sensed, Channels, Now_Us, Step);
+      Adaflight.Arming.Process_Rx
+        (Arm, Arm_Settings, M, Failsafe_Monitoring, PID_Sums, Deflections, Channels, Now_Us, Step);
       Adaflight.Arming_Debug.Record_Runaway_Rx (Adaflight.STM32.Debug_Values.State, Arm);
    end Receiver_Pass;
 
+   function May_Arm return Boolean is (Adaflight.Arming.May_Arm (Arm, Arm_Settings));
+
    procedure Modes_Pass
-     (Sensed : Adaflight.Arming.Inputs; Channels : Adaflight.RC_Command.Channel_Values;
-      Aux : Adaflight.Modes.Aux_Values; Now_Us : Time_Us; Delta_Us : Natural;
-      Step : in out Adaflight.Arming.Outputs) is
+     (Sensed : Adaflight.Arming.Inputs; Ready : Adaflight.Arming.Readiness;
+      Channels : Adaflight.RC_Command.Channel_Values; Aux : Adaflight.Modes.Aux_Values; Now_Us : Time_Us;
+      Delta_Us : Natural; Step : in out Adaflight.Arming.Outputs) is
    begin
-      Adaflight.Arming.Process_Rx_Modes (Arm, Arm_Settings, M, Conds, Aux, Sensed, Channels, Now_Us, Delta_Us, Step);
+      Adaflight.Arming.Process_Rx_Modes
+        (Arm, Arm_Settings, M, Conds, Aux, Sensed, Ready, Channels, Now_Us, Delta_Us, Step);
    end Modes_Pass;
 
-   procedure Update_Pass
-     (Sensed : Adaflight.Arming.Inputs; Channels : Adaflight.RC_Command.Channel_Values;
-      Inp : Adaflight.RC_Command.Command_Inputs; Att : in out Adaflight.Attitude.State; Now_Us : Time_Us;
-      Step : in out Adaflight.Arming.Outputs)
+   procedure Update_Commands
+     (Channels : Adaflight.RC_Command.Channel_Values; Inp : Adaflight.RC_Command.Command_Inputs;
+      Att : in out Adaflight.Attitude.State)
    is
       use Adaflight.Arming;
       Level_Or_Hold : constant Boolean :=
@@ -158,8 +161,14 @@ package body Adaflight.STM32.Pilot is
             Adaflight.RC_Command.Apply_Headfree (RC, Stick, Level_Or_Hold);
          end;
       end if;
-      Adaflight.Arming.Update_Status (Arm, Arm_Settings, M, Conds, Sensed, Channels, Now_Us, Step);
-   end Update_Pass;
+   end Update_Commands;
+
+   procedure Update_Status
+     (Ready : Adaflight.Arming.Readiness; Channels : Adaflight.RC_Command.Channel_Values; Now_Us : Time_Us;
+      Step : in out Adaflight.Arming.Outputs) is
+   begin
+      Adaflight.Arming.Update_Status (Arm, Arm_Settings, M, Conds, Ready, Channels, Now_Us, Step);
+   end Update_Status;
 
    procedure Update_Refresh_Rate (Now_Us : Time_Us; Receiving : Boolean; Frame_Time_Us : Time_Us) is
    begin
@@ -210,10 +219,10 @@ package body Adaflight.STM32.Pilot is
    end Reset_Yaw;
 
    procedure Runaway_Check
-     (Sensed : Adaflight.Arming.Inputs; Channels : Adaflight.RC_Command.Channel_Values; Now_Us : Time_Us;
-      Step : in out Adaflight.Arming.Outputs) is
+     (PID_Sums : Adaflight.Arming.Axis_Sums; Gyro_Abs_Dps : Adaflight.Arming.Axis_Rates_Dps;
+      Channels : Adaflight.RC_Command.Channel_Values; Now_Us : Time_Us; Step : in out Adaflight.Arming.Outputs) is
    begin
-      Adaflight.Arming.Process_PID_Loop (Arm, Arm_Settings, M, Sensed, Channels, Now_Us, Step);
+      Adaflight.Arming.Process_PID_Loop (Arm, Arm_Settings, M, PID_Sums, Gyro_Abs_Dps, Channels, Now_Us, Step);
       if Adaflight.STM32.Debug_Values.Recording then
          Adaflight.Arming_Debug.Record_Runaway_Loop (Adaflight.STM32.Debug_Values.State, Arm);
       end if;
@@ -297,6 +306,10 @@ package body Adaflight.STM32.Pilot is
    function Trying_To_Arm return Boolean is (Adaflight.Arming.Trying_To_Arm (Arm));
 
    function Disabled return Adaflight.Arming.Disable_Set is (Arm.Disabled);
+
+   function Reason_Active (Reason : Adaflight.Arming.Disable_Reason) return Boolean is (Arm.Disabled (Reason));
+
+   function Arming_Disabled return Boolean is (Adaflight.Arming.Arming_Disabled (Arm));
 
    function Flight_Modes return Adaflight.Arming.Mode_Set is (Arm.Flight_Modes);
 

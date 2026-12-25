@@ -17,6 +17,7 @@ with Adaflight.CRSF_Telemetry;
 with Adaflight.Failsafe;
 with Adaflight.GHST_Telemetry;
 with Adaflight.Jeti_Telemetry;
+with Adaflight.Modes;
 with Adaflight.MSP_Receiver;
 with Adaflight.Receiver;
 with Adaflight.RX_Bind;
@@ -193,6 +194,7 @@ package Adaflight.STM32.Radio is
    function Last_Frame_Us return Time_Us;
    function Channel_Count return Natural;
    function Channel (I : Adaflight.Receiver.Channel) return Float;
+   function Aux_Channels return Adaflight.Modes.Aux_Values;
    function Receiving return Boolean;
    --  What the flight log reads: the failsafe's phase, whether the flight
    --  channels are valid, and whether an RSSI source is set.

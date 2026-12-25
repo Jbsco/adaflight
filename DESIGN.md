@@ -19909,3 +19909,48 @@ Sizes of `code.bin` in bytes, before D1056 and with this entry. MATEKH743's size
 | BETAFPVF435 | 754,256 | 753,768 |
 
 No board has run these entries.
+
+## D1058. Receiver step inputs read where used (2026-12-25)
+
+A receiver task runs three steps for each frame: check, modes and update. Every step built all inputs of the arming
+logic at 466 instructions, armed or disarmed. Most of them only tell whether a disarmed craft may arm.
+
+`Arming.Inputs` now has only what the modes pass reads. `Arming.Readiness` has what a disarmed status update and an
+arming attempt read: calibrations, the motor protocol, GPS satellites, launch sensors and more. Its discriminant
+`Sensed` tells whether a board has filled it. Preconditions require a filled one where a pass may read it, and
+GNATprove proves that the core never reads an unfilled one. `Arming.May_Arm` tells a board when a modes pass may arm.
+That includes a craft armed by sticks with motor stop on, since a throttle timeout can disarm it earlier in that same
+pass.
+
+The runaway check (D966) takes PID sums and gyro rates as two parameters in place of an `Arming.Inputs` record.
+
+Other parts of these steps ran even when nothing was set up, or copied more than they read:
+
+- Each modes step converted ten VTX switch conditions, read VTX settings and wrote them back, even with no VTX. It now
+  skips all of that when there is no VTX or no condition with a range.
+- With no adjustment range set, each modes step refreshed and wrote back selected profiles, and built the PID profile
+  that D1002 describes. It now only clears a shown name two seconds after its last change. A postcondition of
+  `Adjustments.Process` states that a pass with nothing listed changes no profile and no selection, and requests
+  nothing.
+- Each step tested 23 stick commands one by one. They are now one packed set, compared with an empty one.
+- Tests for one arming reason, or for any, copied the whole set of reasons.
+- Each modes step copied its auxiliary channels one by one. It now copies them as one slice.
+
+Arming, VTX conditions, adjustments and stick commands act as before.
+
+Two OMNIBUSF4 images, one without this change and one with it, ran under Renode with a CRSF receiver on UART1.
+Instructions per step, median of 24 runs:
+
+| Step | Disarmed before | Disarmed after | Armed before | Armed after |
+|---|---|---|---|---|
+| Check | 3,179 | 2,585 | 3,283 | 2,689 |
+| Modes | 2,689 | 1,647 | 2,899 | 1,429 |
+| Update | 2,191 | 1,733 | 1,377 | 774 |
+
+HOBBYWING_XROTORF7CONV's image shrinks by 358 bytes, from 489,298 to 488,940, and GEPRCF411's by 2,101, from
+464,924 to 462,823.
+
+`tools/bench/bench.py` has a second budget, `--receiver-budget`, for the receiver task's instructions per run, averaged
+over all its runs. D1056's benchmark image takes 1,995 (2,717 before), and that budget is 2,060.
+
+No board has run this.
