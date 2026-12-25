@@ -92,6 +92,11 @@ if ! alr -n exec -- arm-eabi-nm -S "bin/adaflight_$CRATE" | grep -q " 00000134 T
     echo "target: memcpy is not the 308-byte routine from asm/"
     exit 1
 fi
+if alr -n exec -- arm-eabi-nm "bin/adaflight_$CRATE" \
+    | awk '$3 == "__itcm_start" { first = $1 } $3 == "__itcm_end" { past = $1 } END { exit first == "" || first != past }'; then
+    echo "target: no code in ITCM, since its procedures were inlined into their callers"
+    exit 1
+fi
 if [ "$ADAFLIGHT_FLIGHT_PLAN" = off ] \
     && alr -n exec -- arm-eabi-nm "bin/adaflight_$CRATE" | grep -q "waypoint_command\|osd_nav_map__\|flight_plan_nav__\|mavlink_mission__"; then
     echo "target: flight plan code in an image built without it"

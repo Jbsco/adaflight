@@ -40,7 +40,6 @@ package body Adaflight.STM32.Control is
    Disarmed     : Adaflight.Mixer.Motor_Outputs := (others => 0.0);
    Iterm_Reset  : Boolean := True;
    Anti_Gravity : Boolean := False;
-   Current      : Inputs renames Next;
    Sums         : Adaflight.Arming.Axis_Sums := (others => 0.0);
    Rates        : Adaflight.Arming.Axis_Rates_Dps := (others => 0);
    Channels     : Adaflight.RC_Command.Channel_Values := (others => 1_500.0);
@@ -167,78 +166,73 @@ package body Adaflight.STM32.Control is
 
    procedure Nothing is null;
 
-   --  The wing launch's pass, over the autopilot's angle targets the level
-   --  controller reads, as upstream's launch writes them.
-   --  A wing build's autopilot angle targets, which only the launch writes
-   --  and which stay between passes.
-   Wing_Angles : Adaflight.PID_Controller.Autopilot_Angles := (others => 0.0);
-
+   --  The wing launch's pass. A wing build's autopilot angle targets, which
+   --  the level controller reads, are written by the launch alone and stay
+   --  between passes.
    procedure Run_Launch is
-      Roll  : Adaflight.Wing_Launch.Angle_Deg := Wing_Angles (Adaflight.Axes.Roll);
-      Pitch : Adaflight.Wing_Launch.Angle_Deg := Wing_Angles (Adaflight.Axes.Pitch);
+      Roll  : Adaflight.Wing_Launch.Angle_Deg := Next.Autopilot_Angle (Adaflight.Axes.Roll);
+      Pitch : Adaflight.Wing_Launch.Angle_Deg := Next.Autopilot_Angle (Adaflight.Axes.Pitch);
    begin
-      Current.Launch.Launch_Mode := Adaflight.STM32.Pilot.Flight_Modes (Adaflight.Arming.Launch_Mode);
-      Adaflight.STM32.Pilot.Launch_Update (Current.Launch, Roll, Pitch);
-      Wing_Angles := (Adaflight.Axes.Roll => Roll, Adaflight.Axes.Pitch => Pitch);
-      Current.Autopilot_Angles := Wing_Angles;
+      Next_Launch.Launch_Mode := Adaflight.STM32.Pilot.Flight_Modes (Adaflight.Arming.Launch_Mode);
+      Adaflight.STM32.Pilot.Launch_Update (Next_Launch, Roll, Pitch);
+      Next.Autopilot_Angle := (Adaflight.Axes.Roll => Roll, Adaflight.Axes.Pitch => Pitch);
    end Run_Launch;
+
+   --  What the pass reads from the RC command, the arming and the wing
+   --  launch: once before the controller, and again before the mixer when the
+   --  pass disarmed.
+   procedure Read_Pilot is
+      Modes : constant Adaflight.Arming.Mode_Set := Adaflight.STM32.Pilot.Flight_Modes;
+   begin
+      for A in Adaflight.Axes.Axis loop
+         Next.Setpoint (A) := Within
+           (Adaflight.STM32.Pilot.Setpoint_Rate (A), -Adaflight.PID_Controller.Rate_Bound,
+            Adaflight.PID_Controller.Rate_Bound);
+         Next.Feedforward (A) := Within
+           (Adaflight.STM32.Pilot.Feedforward (A), -Adaflight.PID_Controller.Rate_Bound,
+            Adaflight.PID_Controller.Rate_Bound);
+         Next.Max_RC_Rate (A) := Within (Adaflight.STM32.Pilot.Max_Rate (A), 0.5, 2_000.0);
+         Next.Deflection (A) := Adaflight.STM32.Pilot.Deflection (A);
+         Next_Mix.Deflection_Abs (A) := Adaflight.STM32.Pilot.Deflection_Abs (A);
+      end loop;
+      Next.Max_Deflection := Adaflight.STM32.Pilot.Max_Deflection_Abs;
+      Next.Throttle_Raised := Adaflight.STM32.Pilot.Throttle_Raised;
+      Next.Angle_Mode := Modes (Adaflight.Arming.Angle_Mode);
+      Next.Horizon_Mode := Modes (Adaflight.Arming.Horizon_Mode);
+      Next.Chirp_Mode := Modes (Adaflight.Arming.Chirp_Mode);
+      Next.Passthru_Mode := Modes (Adaflight.Arming.Passthru_Mode);
+      Next.Alt_Hold_Mode := Modes (Adaflight.Arming.Alt_Hold_Mode);
+      Next.Pos_Hold_Mode := Modes (Adaflight.Arming.Pos_Hold_Mode);
+      Next.GPS_Rescue_Mode := Modes (Adaflight.Arming.GPS_Rescue_Mode);
+      Next.Launch_Mode := Modes (Adaflight.Arming.Launch_Mode);
+      Next.Launch_Handover := Adaflight.STM32.Pilot.Launch.Handover;
+      Next.Launch_Control_Active := Adaflight.STM32.Pilot.Launch_Control_Active;
+      Next_Mix.RC_Throttle := Within (Adaflight.STM32.Pilot.Throttle_Command, 1_000.0, 2_000.0);
+      Next_Mix.Motors_Reversed := Adaflight.STM32.Pilot.Motors_Reversed;
+      Next_Mix.Airmode := Adaflight.STM32.Pilot.Airmode_Enabled;
+      Next_Mix.Crash_Flip_Active := Adaflight.STM32.Pilot.Crash_Flip_Active;
+      Next_Mix.Launch_Throttle_Valid := Adaflight.Wing_Launch.Throttle_Valid (Adaflight.STM32.Pilot.Launch);
+      Next_Mix.Launch_Throttle := Within (Adaflight.STM32.Pilot.Launch.Throttle, 0.0, 1.0);
+   end Read_Pilot;
 
    --  The controller's loop over the rates, the RC command's setpoints and
    --  feedforward, the modes and the attitude.
-   --  PID task's two largest steps run from STM32F7 instruction tightly coupled memory.
-   procedure Run_Controller;
+   --  PID task's two largest steps run from STM32F7 instruction tightly coupled memory. Inlined into their caller, they
+   --  would lose that section.
+   procedure Run_Controller with No_Inline;
    pragma Linker_Section (Run_Controller, ".itcm_text");
    procedure Run_Controller is
       Timed : constant Boolean :=
         Adaflight.Debug.Selected (Adaflight.STM32.Debug_Values.State, Adaflight.Debug.PID_Loop);
       Controller_Start : constant Interfaces.Unsigned_32 := (if Timed then Adaflight.STM32.Time.Micros else 0);
-      Inp   : Adaflight.PID_Controller.Inputs;
-      Modes : constant Adaflight.Arming.Mode_Set := Adaflight.STM32.Pilot.Flight_Modes;
    begin
-      Inp.Gyro := Current.Gyro;
-      for A in Adaflight.Axes.Axis loop
-         Inp.Setpoint (A) := Within
-           (Adaflight.STM32.Pilot.Setpoint_Rate (A), -Adaflight.PID_Controller.Rate_Bound,
-            Adaflight.PID_Controller.Rate_Bound);
-         Inp.Feedforward (A) := Within
-           (Adaflight.STM32.Pilot.Feedforward (A), -Adaflight.PID_Controller.Rate_Bound,
-            Adaflight.PID_Controller.Rate_Bound);
-         Inp.Max_RC_Rate (A) := Within (Adaflight.STM32.Pilot.Max_Rate (A), 0.5, 2_000.0);
-      end loop;
-      Inp.Anti_Gravity_Enabled := Anti_Gravity;
-      Inp.Zero_Throttle_Iterm_Reset := Iterm_Reset;
-      Inp.Angle_Mode := Modes (Adaflight.Arming.Angle_Mode);
-      Inp.Horizon_Mode := Modes (Adaflight.Arming.Horizon_Mode);
-      Inp.Chirp_Mode := Modes (Adaflight.Arming.Chirp_Mode);
-      Inp.Attitude := Current.Attitude;
-      Inp.Trims := Current.Trims;
-      for A in Adaflight.PID_Controller.Level_Axis loop
-         Inp.Deflection (A) := Adaflight.STM32.Pilot.Deflection (A);
-      end loop;
-      Inp.Now_Us := Current.Now_Us;
-      Inp.Armed := Current.Armed;
-      Inp.Acc_Present := Current.Acc_Present;
-      Inp.Gyro_Overflow := Current.Gyro_Overflow;
-      Inp.Motor_Mix_Range := Mix.Mix_Range;
-      Inp.Launch_Control_Active := Adaflight.STM32.Pilot.Launch_Control_Active;
-      Inp.Yaw_Deflection := Adaflight.STM32.Pilot.Deflection (Adaflight.Axes.Yaw);
-      Inp.Yaw_Spin_Detected := Current.Yaw_Spin;
-      Inp.Throttle_Raised := Adaflight.STM32.Pilot.Throttle_Raised;
-      Inp.Max_Deflection := Adaflight.STM32.Pilot.Max_Deflection_Abs;
-      Inp.RC_Throttle := Mix.RC_Throttle;
-      Inp.Jerk_Magnitude := Within (Current.Jerk_Magnitude, 0.0, 1.0e30);
-      Inp.Passthru_Mode := Modes (Adaflight.Arming.Passthru_Mode);
-      Inp.Alt_Hold_Mode := Modes (Adaflight.Arming.Alt_Hold_Mode);
-      Inp.Pos_Hold_Mode := Modes (Adaflight.Arming.Pos_Hold_Mode);
-      Inp.GPS_Rescue_Mode := Modes (Adaflight.Arming.GPS_Rescue_Mode);
-      Inp.Autopilot_Angle := Current.Autopilot_Angles;
-      Inp.Autopilot_Max_Angle := Current.Autopilot_Max_Angle;
-      Inp.Autopilot_In_Control := Current.Autopilot_Control;
-      Inp.Below_Landing_Altitude := Current.Below_Landing;
-      Inp.Launch_Mode := Modes (Adaflight.Arming.Launch_Mode);
-      Inp.Launch_Handover := Adaflight.STM32.Pilot.Launch.Handover;
+      Read_Pilot;
+      Next.Anti_Gravity_Enabled := Anti_Gravity;
+      Next.Zero_Throttle_Iterm_Reset := Iterm_Reset;
+      Next.Motor_Mix_Range := Mix.Mix_Range;
+      Next.RC_Throttle := Mix.RC_Throttle;
       Adaflight.PID_Controller.Update
-        (Ctl, Adaflight.STM32.Pilot.Loop_Runtime.all, Adaflight.STM32.Pilot.Profile.all, Inp);
+        (Ctl, Adaflight.STM32.Pilot.Loop_Runtime.all, Adaflight.STM32.Pilot.Profile.all, Next);
       if Ctl.Crash_Disarm_Requested then
          Adaflight.STM32.Pilot.Set_Reason (Adaflight.Arming.Crash_Disarm, True);
          Step_Written := True;
@@ -253,7 +247,7 @@ package body Adaflight.STM32.Control is
       end if;
       if Adaflight.STM32.Debug_Values.Recording then
          Adaflight.PID_Debug.Record_Loop
-           (Adaflight.STM32.Debug_Values.State, Ctl, Adaflight.STM32.Pilot.Loop_Runtime.all, Inp,
+           (Adaflight.STM32.Debug_Values.State, Ctl, Adaflight.STM32.Pilot.Loop_Runtime.all, Next,
             Adaflight.STM32.Debug_Values.Axis);
       end if;
       if Timed then
@@ -269,27 +263,23 @@ package body Adaflight.STM32.Control is
       if Was_Armed then
          Sums := PID_Sums;
          for A in Adaflight.Axes.Axis loop
-            Rates (A) := Adaflight.Gyro_Filters.Abs_Rate_Dps (Current.Gyro (A));
+            Rates (A) := Adaflight.Gyro_Filters.Abs_Rate_Dps (Next.Gyro (A));
          end loop;
       end if;
-      Adaflight.STM32.Pilot.Runaway_Check (Sums, Rates, Channels, Current.Now_Us, Step);
-      Current.Armed := Adaflight.STM32.Pilot.Armed;
-      if Was_Armed and then not Current.Armed then
+      Adaflight.STM32.Pilot.Runaway_Check (Sums, Rates, Channels, Next.Now_Us, Step);
+      Next.Armed := Adaflight.STM32.Pilot.Armed;
+      if Was_Armed and then not Next.Armed then
          Step_Written := True;
       end if;
    end Runaway_Check;
 
-   --  The mixer's loop over the throttle, the arming and the modes, the
-   --  stick deflections, the rates, the tilt and the attitude, with the
-   --  autopilot's throttle under altitude hold or the GPS rescue. An EZ
-   --  landing mixer also takes the GPS speed. The throttle step is noted for
-   --  the gyro's dynamic lowpass.
-   procedure Run_Mixer;
+   --  The mixer's loop over the pass's inputs, with the motors' telemetry. An
+   --  EZ landing mixer also takes the GPS speed. The throttle step is noted
+   --  for the gyro's dynamic lowpass.
+   procedure Run_Mixer with No_Inline;
    pragma Linker_Section (Run_Mixer, ".itcm_text");
    procedure Run_Mixer is
       use type Adaflight.Mixer.Mixer_Kind;
-      Inp   : Adaflight.Mixer.Inputs;
-      Modes : constant Adaflight.Arming.Mode_Set := Adaflight.STM32.Pilot.Flight_Modes;
    begin
       if Adaflight.Debug.Selected (Adaflight.STM32.Debug_Values.State, Adaflight.Debug.Cycle_Time) then
          Motor_Start_Us := Adaflight.STM32.Time.Micros;
@@ -298,58 +288,30 @@ package body Adaflight.STM32.Control is
       elsif Adaflight.Debug.Selected (Adaflight.STM32.Debug_Values.State, Adaflight.Debug.PID_Loop) then
          Motor_Start_Us := Adaflight.STM32.Time.Micros;
       end if;
-      Inp.RC_Throttle := Within (Adaflight.STM32.Pilot.Throttle_Command, 1_000.0, 2_000.0);
-      Inp.RC_Data_Throttle := Current.RC_Data_Throttle;
-      Inp.Box_3D := Current.Box_3D;
-      Inp.Motors_Reversed := Adaflight.STM32.Pilot.Motors_Reversed;
-      Inp.Throttle_Angle_Correction := Integer'Max (-1_000, Integer'Min (1_000, Current.Throttle_Correction));
-      Inp.Time_Us := Current.Now_Us;
-      Inp.Armed := Current.Armed;
-      Inp.Airmode := Adaflight.STM32.Pilot.Airmode_Enabled;
-      Inp.Failsafe := Current.Failsafe;
-      Inp.Max_Deflection := Adaflight.STM32.Pilot.Max_Deflection_Abs;
-      if Mix_Config.Kind = Adaflight.Mixer.Ez_Landing then
-         Inp.Speed := Adaflight.STM32.GPS.Speed_3D_M_S;
+      if Step_Written then
+         Read_Pilot;
       end if;
-      Inp.Launch_Control_Active := Adaflight.STM32.Pilot.Launch_Control_Active;
-      Inp.Yaw_Spin_Detected := Current.Yaw_Spin;
-      Inp.Crash_Flip_Active := Adaflight.STM32.Pilot.Crash_Flip_Active;
-      Inp.Alt_Hold_Mode := Modes (Adaflight.Arming.Alt_Hold_Mode);
-      Inp.Pos_Hold_Mode := Modes (Adaflight.Arming.Pos_Hold_Mode);
-      Inp.GPS_Rescue_Mode := Modes (Adaflight.Arming.GPS_Rescue_Mode);
-      Inp.Autopilot_Throttle_Valid := True;
-      Inp.Autopilot_Throttle := Current.Autopilot_Throttle;
-      Inp.Launch_Mode := Modes (Adaflight.Arming.Launch_Mode);
-      Inp.Launch_Throttle_Valid := Adaflight.Wing_Launch.Throttle_Valid (Adaflight.STM32.Pilot.Launch);
-      Inp.Launch_Throttle := Within (Adaflight.STM32.Pilot.Launch.Throttle, 0.0, 1.0);
-      Inp.Launch_Handover := Adaflight.STM32.Pilot.Launch.Handover;
-      for A in Adaflight.Axes.Axis loop
-         Inp.Deflection (A) := Adaflight.STM32.Pilot.Deflection (A);
-         Inp.Deflection_Abs (A) := Adaflight.STM32.Pilot.Deflection_Abs (A);
-      end loop;
-      Inp.Gyro := Current.Gyro;
-      Inp.Acc_Present := Current.Acc_Present;
-      Inp.Cos_Tilt := Within (Current.Cos_Tilt, -1.0, 1.0);
-      Inp.Attitude := Current.Attitude;
-      Inp.Throttle_Raised := Adaflight.STM32.Pilot.Throttle_Raised;
-      Inp.Battery_Voltage := Current.Battery_Voltage;
-      Inp.Sag_Cell_Voltage := Current.Sag_Cell_Voltage;
-      Inp.Battery_Voltage_Latest := Current.Battery_Latest;
-      Inp.Motors_Enabled := Adaflight.STM32.Motors.Enabled;
-      Inp.DShot_Telemetry := Adaflight.STM32.Motors.Telemetry_On;
-      Inp.RPM_Average := Adaflight.STM32.DShot_Output.Rpm_Average;
-      Inp.Min_Motor_Frequency :=
-        (if Inp.DShot_Telemetry
+      if Mix_Config.Kind = Adaflight.Mixer.Ez_Landing then
+         Next_Mix.Speed := Adaflight.STM32.GPS.Speed_3D_M_S;
+      end if;
+      Next_Mix.DShot_Telemetry := Adaflight.STM32.Motors.Telemetry_On;
+      Next_Mix.RPM_Average := Adaflight.STM32.DShot_Output.Rpm_Average;
+      Next_Mix.Min_Motor_Frequency :=
+        (if Next_Mix.DShot_Telemetry
          then Float'Max (0.0, Float'Min (1.0e6, Adaflight.STM32.DShot_Output.Min_Frequency)) else 0.0);
-      for M in Inp.Motor_Enabled'Range loop
-         Inp.Motor_Enabled (M) := Adaflight.STM32.Motors.Motor_Enabled (M);
-      end loop;
+      if Adaflight.Build_Features.Wing then
+         Next_Mix.Motors_Enabled := Adaflight.STM32.Motors.Enabled;
+         for M in Next_Mix.Motor_Enabled'Range loop
+            Next_Mix.Motor_Enabled (M) := Adaflight.STM32.Motors.Motor_Enabled (M);
+         end loop;
+      end if;
       Adaflight.Mixer.Update
-        (Mix, Mix_Config, Ctl, Adaflight.STM32.Pilot.Loop_Runtime.all, Adaflight.STM32.Pilot.Profile.all, Inp);
+        (Mix, Mix_Config, Ctl, Adaflight.STM32.Pilot.Loop_Runtime.all, Adaflight.STM32.Pilot.Profile.all,
+         Next, Next_Mix);
       if Adaflight.STM32.Debug_Values.Recording then
          Adaflight.Mixer_Debug.Record_Update (Adaflight.STM32.Debug_Values.State, Mix);
       end if;
-      if not Inp.Armed then
+      if not Next.Armed then
          for M in 0 .. Mix_Config.Count - 1 loop
             Mix.Motors (M) := Disarmed (M);
          end loop;
@@ -384,7 +346,7 @@ package body Adaflight.STM32.Control is
       if not Adaflight.Build_Features.Servos then
          return;
       end if;
-      Inp.Armed := Current.Armed;
+      Inp.Armed := Next.Armed;
       Inp.Passthru := Adaflight.STM32.Pilot.Flight_Modes (Adaflight.Arming.Passthru_Mode);
       Inp.Servo_Box :=
         (Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Servo_1),
@@ -397,9 +359,9 @@ package body Adaflight.STM32.Control is
            Float'Max (-4_000.0, Float'Min (4_000.0, Ctl.Data (Adaflight.Axes.Axis'Val (A)).Sum));
       end loop;
       Inp.Roll := Interfaces.Integer_16
-        (Integer'Max (-32_768, Integer'Min (32_767, Current.Attitude (Adaflight.Axes.Roll))));
+        (Integer'Max (-32_768, Integer'Min (32_767, Next.Attitude (Adaflight.Axes.Roll))));
       Inp.Pitch := Interfaces.Integer_16
-        (Integer'Max (-32_768, Integer'Min (32_767, Current.Attitude (Adaflight.Axes.Pitch))));
+        (Integer'Max (-32_768, Integer'Min (32_767, Next.Attitude (Adaflight.Axes.Pitch))));
       Inp.Motor_Device := Adaflight.STM32.Motors.Count > 0;
       Inp.External_Motor :=
         Interfaces.Unsigned_16 (Adaflight.DShot.To_External (Mix.Motors (0), Servo_Settings.Three_D));

@@ -13,42 +13,6 @@ with Adaflight.RC_Command;
 with Adaflight.Servo_Mixer;
 with Adaflight.Wing_Launch;
 package Adaflight.STM32.Control is
-   subtype Time_Us is Interfaces.Unsigned_32;
-   --  What the pass reads from the board: the time, the arming, the
-   --  accelerometer, the failsafe and the 3D switch, the filtered rates with
-   --  the gyro's overflow and yaw spin detections, the attitude with the
-   --  level trims, the tilt and the throttle correction, the accelerometer's
-   --  jerk, the receiver's throttle channel, the autopilot's throttle with
-   --  whether the altitude estimate is below its landing altitude, and the
-   --  autopilot's angles with their limit and whether it holds the position.
-   type Inputs is record
-      Now_Us              : Time_Us := 0;
-      Armed               : Boolean := False;
-      Acc_Present         : Boolean := False;
-      Failsafe            : Boolean := False;
-      Box_3D              : Boolean := False;
-      Gyro                : Adaflight.PID_Controller.Axis_Rates := (others => 0.0);
-      Gyro_Overflow       : Boolean := False;
-      Yaw_Spin            : Boolean := False;
-      Attitude            : Adaflight.PID_Controller.Level_Angles := (others => 0);
-      Trims               : Adaflight.PID_Controller.Level_Trims := (others => 0);
-      Cos_Tilt            : Float := 1.0;
-      Throttle_Correction : Integer := 0;
-      Jerk_Magnitude      : Float := 0.0;
-      RC_Data_Throttle    : Adaflight.RC_Command.Channel_Value := 1_000.0;
-      Autopilot_Throttle  : Float range 0.0 .. 1.0 := 0.0;
-      Below_Landing       : Boolean := False;
-      Autopilot_Angles    : Adaflight.PID_Controller.Autopilot_Angles := (others => 0.0);
-      Autopilot_Max_Angle : Natural range 0 .. 90 := 50;
-      Autopilot_Control   : Boolean := False;
-      --  The battery's display voltage, sag-filtered cell voltage and latest
-      --  voltage in hundredths of a volt.
-      Battery_Voltage     : Interfaces.Unsigned_16 := 0;
-      Sag_Cell_Voltage    : Natural range 0 .. 65_535 := 0;
-      Battery_Latest      : Natural range 0 .. 65_535 := 0;
-      --  What the wing launch reads in a wing build.
-      Launch              : Adaflight.Wing_Launch.Inputs;
-   end record;
    --  Parts of the loop that start over with changed settings: the RC
    --  commands with the throttle curve and feedforward, the chirp series,
    --  the controller's filters, and the RPM limiter.
@@ -123,9 +87,15 @@ package Adaflight.STM32.Control is
    function Chirp_Repeat_Total return Natural;
    function Chirp_Repeat_Current return Natural;
    function Chirp_Series_Finished return Boolean;
-   --  The next pass's inputs, which the flight fills in place, and what
-   --  the runaway check asked on the last pass, which only a disarm writes.
-   Next : Inputs;
+   --  The next pass's inputs. The flight fills what the board senses in
+   --  place, and the pass what it reads from the pilot, the motors and the
+   --  mixer: the controller's inputs, which the mixer reads after it, the
+   --  mixer's own, and the wing launch's in a wing build.
+   Next        : Adaflight.PID_Controller.Inputs;
+   Next_Mix    : Adaflight.Mixer.Inputs;
+   Next_Launch : Adaflight.Wing_Launch.Inputs;
+   --  What the runaway check asked on the last pass, which only a disarm
+   --  writes.
    Step : Adaflight.Arming.Outputs;
    Step_Written : Boolean := False;
    --  One PID loop pass over Next: the yaw reset when the sticks ask for
