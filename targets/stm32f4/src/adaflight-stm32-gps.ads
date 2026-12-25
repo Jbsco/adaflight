@@ -78,6 +78,8 @@ package Adaflight.STM32.GPS is
    --  The fix and the satellite count of the current solution.
    function Has_Fix return Boolean;
    function Satellites return Interfaces.Unsigned_8;
+   --  The 3D speed in meters per second, zero without a fix.
+   function Speed_3D_M_S return Float;
    --  The home position from the current fix with enough satellites, unless
    --  it is kept once set, with a u-blox module's satellite reports turned
    --  off.
