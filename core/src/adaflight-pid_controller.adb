@@ -338,7 +338,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
    --  Attenuates the I term error while the setpoint moves fast.
    procedure Apply_Iterm_Relax
      (S : in out State; A : Axis; R : Runtime; Previous_Iterm : Iterm; Gyro_Rate : Rate;
-      Iterm_Error_Rate : in out Signal; Current_Setpoint : Rate; Angle_Mode : Boolean)
+      Iterm_Error_Rate : in out Signal; Current_Setpoint : Rate; Angle_Mode, Recording : Boolean)
    is
       Setpoint_Lpf : Signal;
       Setpoint_Hpf : Deadband_Width_F;
@@ -365,7 +365,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
                   Iterm_Error_Rate :=
                     Apply_Deadband_F (Saturate (Setpoint_Lpf - Gyro_Rate), Setpoint_Hpf);
                end if;
-               if A = Roll then
+               if Recording and then A = Roll then
                   S.Taps.Relax_Set := True;
                   S.Taps.Relax_Hpf := Setpoint_Hpf;
                   S.Taps.Relax_Factor := Factor;
@@ -918,6 +918,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
    procedure Update (S : in out State; R : Runtime; P : Profile; Inp : Inputs) is
       External   : constant Boolean := Inp.GPS_Rescue_Mode or else Inp.Alt_Hold_Mode or else Inp.Pos_Hold_Mode
         or else (R.Wing_Build and then Inp.Launch_Mode);
+      Recording  : constant Boolean := Recorded (Inp);
       Gyro_Dterm : Axis_Signals;
       Level      : Level_Kind := Level_Off;
       H          : Strength := 0.0;
@@ -951,17 +952,20 @@ package body Adaflight.PID_Controller with SPARK_Mode is
          S.Iterm_Accelerator := 0.0;
       end if;
       S.Taps.Iterm_Accelerator := S.Iterm_Accelerator;
-      S.Taps.Level_Ran := (others => False);
-      S.Taps.Yaw_Attenuated_Set := False;
-      S.Taps.Relax_Set := False;
-      S.Taps.D_Max_Set := (others => False);
-      S.Taps.Acro_Set := False;
-      for A in Axis loop
-         PID_Filters.Apply_Dterm (S.Filters, A, Inp.Gyro (A), Gyro_Dterm (A));
-         if A /= Yaw then
+      if Recording then
+         S.Taps.Level_Ran := (others => False);
+         S.Taps.Yaw_Attenuated_Set := False;
+         S.Taps.Relax_Set := False;
+         S.Taps.D_Max_Set := (others => False);
+         S.Taps.P_Boost := 1.0;
+         S.Taps.Acro_Set := False;
+         for A in Level_Axis loop
             S.Taps.D_Raw_Delta (A) := (S.Taps.Previous_Raw_Gyro (A) - Inp.Gyro (A)) * R.PID_Frequency / 25.0;
             S.Taps.Previous_Raw_Gyro (A) := Inp.Gyro (A);
-         end if;
+         end loop;
+      end if;
+      for A in Axis loop
+         PID_Filters.Apply_Dterm (S.Filters, A, Inp.Gyro (A), Gyro_Dterm (A));
       end loop;
       if R.Iterm_Rotation then
          Rotate_Iterm (S, R, Inp.Gyro);
@@ -1000,14 +1004,17 @@ package body Adaflight.PID_Controller with SPARK_Mode is
                Attenuate_Yaw (S, R, Inp, H, Setpoint);
             end if;
             Unscaled_Setpoint := Setpoint;
-            S.Taps.Wing_Setpoint_In (A) := Setpoint;
-            if R.Wing_Build and then not S.Axis_In_Angle_Mode (A)
-              and then S.TPA_Factor_S (A) > 0.0 and then S.TPA_Factor > 0.0
-              and then not (A = Yaw and then P.Yaw_Type = Diff_Thrust)
-            then
-               Setpoint := Wing_Setpoint (Setpoint, S.TPA_Factor_S (A), S.TPA_Factor);
+            if R.Wing_Build then
+               if not S.Axis_In_Angle_Mode (A) and then S.TPA_Factor_S (A) > 0.0 and then S.TPA_Factor > 0.0
+                 and then not (A = Yaw and then P.Yaw_Type = Diff_Thrust)
+               then
+                  Setpoint := Wing_Setpoint (Setpoint, S.TPA_Factor_S (A), S.TPA_Factor);
+               end if;
+               if Recording then
+                  S.Taps.Wing_Setpoint_In (A) := Unscaled_Setpoint;
+                  S.Taps.Wing_Setpoint_Out (A) := Setpoint;
+               end if;
             end if;
-            S.Taps.Wing_Setpoint_Out (A) := Setpoint;
             if A /= Yaw and then S.Acro_Trainer_Active and then not S.In_Crash_Recovery
               and then not Inp.Launch_Control_Active
             then
@@ -1028,7 +1035,8 @@ package body Adaflight.PID_Controller with SPARK_Mode is
             Previous_Iterm := S.Data (A).I;
             Iterm_Error := Error_Rate;
             if not Inp.Launch_Control_Active and then not S.In_Crash_Recovery then
-               Apply_Iterm_Relax (S, A, R, Previous_Iterm, Gyro_Rate, Iterm_Error, Setpoint, Inp.Angle_Mode);
+               Apply_Iterm_Relax
+                 (S, A, R, Previous_Iterm, Gyro_Rate, Iterm_Error, Setpoint, Inp.Angle_Mode, Recording);
                Error_Rate := Setpoint - Gyro_Rate;
             end if;
             Term := R.Coefficient (A).Kp * Error_Rate;
@@ -1078,21 +1086,23 @@ package body Adaflight.PID_Controller with SPARK_Mode is
                         Multiplier := Multiplier + (R.D_Max_Percent (A) - 1.0) * Boost;
                         PT2_Apply (S.Filters.D_Max_Lowpass (A), Saturate (Multiplier), Smoothed);
                         Multiplier := Float'Min (Smoothed, R.D_Max_Percent (A));
-                        S.Taps.D_Max_Set (A) := True;
-                        S.Taps.D_Max_Gyro_Factor (A) := Gyro_Factor;
-                        S.Taps.D_Max_Setpoint_Factor (A) := Setpoint_Factor;
-                        S.Taps.D_Max_Multiplier (A) := Multiplier;
+                        if Recording then
+                           S.Taps.D_Max_Set (A) := True;
+                           S.Taps.D_Max_Gyro_Factor (A) := Gyro_Factor;
+                           S.Taps.D_Max_Setpoint_Factor (A) := Setpoint_Factor;
+                           S.Taps.D_Max_Multiplier (A) := Multiplier;
+                        end if;
                      end;
                   end if;
                   Pre_TPA_D := Pre_TPA_D * Multiplier;
-                  if A /= Yaw then
+                  if Recording and then A /= Yaw then
                      S.Taps.D_Pre_TPA (A) := Pre_TPA_D;
                   end if;
                   S.Data (A).D := Saturate (Pre_TPA_D * TPA_Factor_Of (S, R, P.TPA_Terms, A, Term_D));
                end;
             else
                S.Data (A).D := 0.0;
-               if A /= Yaw then
+               if Recording and then A /= Yaw then
                   S.Taps.D_Pre_TPA (A) := 0.0;
                end if;
             end if;
@@ -1116,7 +1126,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
                     1.0 + (S.Anti_Gravity_Throttle_D / Attenuator) * R.Anti_Gravity_P_Gain;
                begin
                   S.Data (A).P := Saturate (S.Data (A).P * Boost);
-                  if A = Pitch then
+                  if Recording and then A = Pitch then
                      S.Taps.P_Boost := Boost;
                   end if;
                end;
@@ -1125,8 +1135,10 @@ package body Adaflight.PID_Controller with SPARK_Mode is
                S.Data (A).S := S_Term_Of
                  (Unscaled_Setpoint, Inp.Max_RC_Rate (A), P.Gains (A).S,
                   (if P.TPA_Terms = PDS then S.TPA_Factor_S (A) else 1.0));
-               S.Taps.S_Base (A) := S_Term_Of (Unscaled_Setpoint, Inp.Max_RC_Rate (A), P.Gains (A).S, 1.0);
-               S.Taps.S_After (A) := S.Data (A).S;
+               if Recording then
+                  S.Taps.S_Base (A) := S_Term_Of (Unscaled_Setpoint, Inp.Max_RC_Rate (A), P.Gains (A).S, 1.0);
+                  S.Taps.S_After (A) := S.Data (A).S;
+               end if;
                Apply_SPA (S.Data (A), (if S.Axis_In_Angle_Mode (A) then Off else P.SPA_Mode (A)), S.SPA (A));
             else
                S.Data (A).S := 0.0;
