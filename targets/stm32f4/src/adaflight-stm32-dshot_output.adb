@@ -129,20 +129,14 @@ package body Adaflight.STM32.DShot_Output is
    end Read_Ports;
 
    procedure Read_Captures (Done : out Boolean) is
-      C         : Adaflight.DShot.Captures;
-      Stamp     : Interfaces.Unsigned_32;
-      Commands  : Adaflight.DShot.Command_List;
-      Processed : Adaflight.DShot.Motor_Total;
-      Now_Ms    : constant Interfaces.Unsigned_32 := Adaflight.STM32.Time.Millis;
+      Commands : Adaflight.DShot.Command_List;
+      Now_Ms   : constant Interfaces.Unsigned_32 := Adaflight.STM32.Time.Millis;
    begin
-      Adaflight.STM32.Motors.Captures (C, Stamp);
       for M in Motor_Index loop
          Commands (M) := Get_Current (Queue, M);
       end loop;
-      Adaflight.DShot.Read_Replies
-        (Telemetry_State, Read_Counts, Quality, C, Driven, Adaflight.STM32.Motors.Telemetry_On, Commands,
-         Adaflight.STM32.Time.Micros, Now_Ms, Stamp, Processed, Done);
-      Adaflight.STM32.Motors.Leave_Input (Processed, Done);
+      Adaflight.STM32.Motors.Read_Captures
+        (Telemetry_State, Read_Counts, Quality, Commands, Now_Ms, Done);
    end Read_Captures;
 
    procedure Read_Telemetry (Done : out Boolean) is

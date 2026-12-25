@@ -43391,6 +43391,7 @@ procedure Vector_Check is
    DR_Counts : Adaflight.DShot.Read_Counts;
    DR_Q      : Adaflight.DShot.Qualities;
    DR_C      : Adaflight.DShot.Captures;
+   DR_Times  : Adaflight.DShot.Input_Buffers := (others => (others => 0));
 
    procedure Check_DShot_Read_Line is
       package D renames Adaflight.DShot;
@@ -43432,6 +43433,7 @@ procedure Vector_Check is
          DR_Counts := (others => <>);
          DR_Q := (others => <>);
          DR_C := (others => <>);
+         DR_Times := (others => (others => 0));
       end if;
       for M in 0 .. N - 1 loop
          declare
@@ -43443,12 +43445,12 @@ procedure Vector_Check is
             DR_C (M).Input := Head (0) /= 0;
             DR_C (M).Deadtime := Interfaces.Integer_32 (Head (1));
             DR_C (M).Edges := D.Input_Count (D.Input_Length - Natural (Head (2)));
-            DR_C (M).Buffer := Values;
+            DR_Times (M) := Values;
             Commands (M) := Interfaces.Unsigned_8 (Head (3));
          end;
       end loop;
-      D.Read_Replies (DR_T, DR_Counts, DR_Q, DR_C, N, Int (6) /= 0, Commands, Interfaces.Unsigned_32 (Int (7)),
-                      Interfaces.Unsigned_32 (Int (8)), Stamp, Processed, Done);
+      D.Read_Replies (DR_T, DR_Counts, DR_Q, DR_C, DR_Times, N, Int (6) /= 0, Commands,
+                      Interfaces.Unsigned_32 (Int (7)), Interfaces.Unsigned_32 (Int (8)), Stamp, Processed, Done);
       Record_Int ("dshotread.result", Int (10 + N), Boolean'Pos (Done));
       Record_Int ("dshotread.reads", Int (11 + N), Integer_64 (DR_Counts.Reads));
       Record_Int ("dshotread.invalids", Int (12 + N), Integer_64 (DR_Counts.Invalids));

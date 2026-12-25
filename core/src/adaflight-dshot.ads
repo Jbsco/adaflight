@@ -263,15 +263,15 @@ package Adaflight.DShot with SPARK_Mode, Pure is
    State_Events_Bit          : constant := 2 ** 7;
 
    --  A motor's channel after its frame: whether it switched to input, the
-   --  time its reply needs from the switch, the edges its DMA stream captured
-   --  and their times.
+   --  time its reply needs from the switch, and the edges its DMA stream
+   --  captured. Their times are in that motor's buffer.
    type Capture is record
       Input    : Boolean := False;
       Deadtime : Integer_32 := 0;
       Edges    : Input_Count := 0;
-      Buffer   : Input_Buffer := (others => 0);
    end record;
    type Captures is array (Motor_Index) of Capture;
+   type Input_Buffers is array (Motor_Index) of Input_Buffer;
    type Command_List is array (Motor_Index) of Unsigned_8;
    type Qualities is array (Motor_Index) of Quality;
 
@@ -303,8 +303,8 @@ package Adaflight.DShot with SPARK_Mode, Pure is
    --  left input, in order from the first.
    procedure Read_Replies
      (T : in out Telemetry; Counts : in out Read_Counts; Q : in out Qualities; C : in out Captures;
-      Count : Motor_Total; Use_Telemetry : Boolean; Commands : Command_List; Now_Us : Time_Us; Now_Ms : Time_Ms;
-      Stamp_Us : in out Time_Us; Processed : out Motor_Total; Done : out Boolean)
+      Times : Input_Buffers; Count : Motor_Total; Use_Telemetry : Boolean; Commands : Command_List; Now_Us : Time_Us;
+      Now_Ms : Time_Ms; Stamp_Us : in out Time_Us; Processed : out Motor_Total; Done : out Boolean)
      with Post => Processed <= Count and then (if Done and then Use_Telemetry then Processed = Count);
 
    ---------------------------------------------------------------------------
