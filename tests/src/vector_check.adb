@@ -43573,9 +43573,12 @@ procedure Vector_Check is
          end loop;
          CLI.Process_Line (Reply, Config, "timer show", Ports, Env, False, Board, Sched, Changes);
          Record_Text ("bbsetup.timer_show", Str (129), Bars (Ada.Strings.Unbounded.To_String (Reply.Target.Text)));
-         Reply.Target.Text := Ada.Strings.Unbounded.Null_Unbounded_String;
-         CLI.Process_Line (Reply, Config, "dma show", Ports, Env, False, Board, Sched, Changes);
-         Record_Text ("bbsetup.dma_show", Str (130), Bars (Ada.Strings.Unbounded.To_String (Reply.Target.Text)));
+         --  AT32F435 vectors have no DMA listing: that family lists channels.
+         if Str (130) /= "" then
+            Reply.Target.Text := Ada.Strings.Unbounded.Null_Unbounded_String;
+            CLI.Process_Line (Reply, Config, "dma show", Ports, Env, False, Board, Sched, Changes);
+            Record_Text ("bbsetup.dma_show", Str (130), Bars (Ada.Strings.Unbounded.To_String (Reply.Target.Text)));
+         end if;
       end;
    end Check_BB_Setup_Line;
 
@@ -46083,8 +46086,10 @@ procedure Vector_Check is
                   Check_BB_Out_Line;
                elsif Kind = "bbread" then
                   Check_BB_Read_Line;
-               elsif Kind = "bbsetup" then
+               elsif Kind = "bbsetup" or else Kind = "bbsetup-stm32h7" then
                   Check_BB_Setup_Line (Has_TIM8 => True, Needs_Channel => True);
+               elsif Kind = "bbsetup-at32f4" then
+                  Check_BB_Setup_Line (Has_TIM8 => True, Needs_Channel => False);
                elsif Kind = "bbsetup-stm32f411" then
                   Check_BB_Setup_Line (Has_TIM8 => False, Needs_Channel => True);
                else
@@ -46097,10 +46102,42 @@ procedure Vector_Check is
       Put_Line (Path & ":" & Natural'Image (Lines) & " lines");
    end Run;
 
+   --  The tallies and the verdict.
+   procedure Report is
+   begin
+      New_Line;
+      Put_Line ("case                      cases    exact  max_ulp  tol");
+      for C in Tallies.Iterate loop
+         declare
+            T : constant Tally := Tally_Maps.Element (C);
+            N : constant String := Tally_Maps.Key (C);
+         begin
+            Put_Line (Ada.Strings.Fixed.Head (N, 24) & Natural'Image (T.Cases)
+                      & Ada.Strings.Fixed.Tail (Natural'Image (T.Exact), 9)
+                      & Ada.Strings.Fixed.Tail (Integer_64'Image (T.Max_Ulp), 9)
+                      & Ada.Strings.Fixed.Tail (Integer_64'Image (T.Tolerance), 5));
+         end;
+      end loop;
+      New_Line;
+      if Failures = 0 then
+         Put_Line ("vector_check: all cases within tolerance");
+      else
+         Put_Line ("vector_check: FAILURES" & Natural'Image (Failures));
+         Ada.Command_Line.Set_Exit_Status (1);
+      end if;
+   end Report;
+
    Dir : constant String :=
      (if Ada.Command_Line.Argument_Count >= 1 then Ada.Command_Line.Argument (1) else "vectors");
 
 begin
+   --  With an MCU family's name after the folder, only that family's setup
+   --  vectors run. The checker is then built with that family's timer tables.
+   if Ada.Command_Line.Argument_Count = 2 then
+      Run (Dir & "/bbsetup-" & Ada.Command_Line.Argument (2) & ".csv", "bbsetup-" & Ada.Command_Line.Argument (2));
+      Report;
+      return;
+   end if;
    Run (Dir & "/maths.csv", "maths");
    Run (Dir & "/filters.csv", "filters");
    Run (Dir & "/common.csv", "common");
@@ -46907,24 +46944,5 @@ begin
    Check_Saturation;
    Check_Board_Reset (Wing => False, Gyros => 1);
    Check_Board_Reset (Wing => True, Gyros => 2);
-   New_Line;
-   Put_Line ("case                      cases    exact  max_ulp  tol");
-   for C in Tallies.Iterate loop
-      declare
-         T : constant Tally := Tally_Maps.Element (C);
-         N : constant String := Tally_Maps.Key (C);
-      begin
-         Put_Line (Ada.Strings.Fixed.Head (N, 24) & Natural'Image (T.Cases)
-                   & Ada.Strings.Fixed.Tail (Natural'Image (T.Exact), 9)
-                   & Ada.Strings.Fixed.Tail (Integer_64'Image (T.Max_Ulp), 9)
-                   & Ada.Strings.Fixed.Tail (Integer_64'Image (T.Tolerance), 5));
-      end;
-   end loop;
-   New_Line;
-   if Failures = 0 then
-      Put_Line ("vector_check: all cases within tolerance");
-   else
-      Put_Line ("vector_check: FAILURES" & Natural'Image (Failures));
-      Ada.Command_Line.Set_Exit_Status (1);
-   end if;
+   Report;
 end Vector_Check;

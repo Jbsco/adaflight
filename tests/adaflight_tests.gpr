@@ -20,7 +20,13 @@ project Adaflight_Tests is
                for Exec_Dir use "bin/release";
          end case;
       when others =>
-         for Exec_Dir use "bin";
+         --  A core with another MCU family's timer and DMA tables gets a checker of its own.
+         case Adaflight_Core.MCU_Family is
+            when "stm32f4" =>
+               for Exec_Dir use "bin";
+            when "stm32h7" | "at32f4" =>
+               for Exec_Dir use "bin/" & Adaflight_Core.MCU_Family;
+         end case;
    end case;
    for Main use ("vector_check.adb");
 

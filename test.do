@@ -31,6 +31,13 @@ alr -n build >/dev/null 2>&1 || { alr -n build; exit 1; }
 # The checker's tables fill most of a default 8 MB stack, so it runs with a larger one where a host allows it.
 ulimit -s 65536 2>/dev/null || :
 ./bin/vector_check vectors || exit 1
+# The tables of the other MCU families, each in a core and a checker of its own.
+for family in stm32h7 at32f4; do
+    export ADAFLIGHT_MCU_FAMILY=$family
+    alr -n build >/dev/null 2>&1 || { alr -n build; exit 1; }
+    "./bin/$family/vector_check" vectors "$family" || exit 1
+done
+unset ADAFLIGHT_MCU_FAMILY
 cd ../tools/dfu/tests || exit 1
 alr -n build >/dev/null 2>&1 || { alr -n build; exit 1; }
 ./bin/dfu_check || exit 1
