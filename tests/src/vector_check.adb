@@ -33502,6 +33502,37 @@ procedure Vector_Check is
       Record_Int ("axisdev.yaw_reversed", Int (8), Boolean'Pos (C.Mixer_Config.Yaw_Motors_Reversed));
    end Check_Axis_Device_Line;
 
+   --  A board's motor protocol, burst output, telemetry and bit-banged
+   --  driver in a reset configuration with the rest of its motor output
+   --  settings, as the reference's reset writes them from the board's and
+   --  its MCU's defines.
+   procedure Check_Motor_Device_Line is
+      use Adaflight.Config_Groups;
+      C     : Configuration;
+      Board : Adaflight.Board_Info.State;
+      H     : Adaflight.Board_Info.Hardware_Defaults renames Board.Hardware;
+      M     : Motor_Config_Record renames C.Motor_Config;
+   begin
+      H.Motor_Protocol := Byte (Int (4));
+      H.DShot_Burst := Byte (Int (7));
+      H.DShot_Telemetry := Byte (Int (8));
+      H.DShot_Bitbang := Byte (Int (10));
+      Adaflight.Config_Reset.Reset (Board, False, 1, C);
+      Record_Int ("motordev.protocol", Int (4), Integer_64 (M.Dev.Motor_Protocol));
+      Record_Int ("motordev.pwm_rate", Int (5), Integer_64 (M.Dev.Motor_Pwm_Rate));
+      Record_Int ("motordev.continuous", Int (6), Integer_64 (M.Dev.Use_Continuous_Update));
+      Record_Int ("motordev.burst", Int (7), Integer_64 (M.Dev.Use_Burst_Dshot));
+      Record_Int ("motordev.telemetry", Int (8), Integer_64 (M.Dev.Use_Dshot_Telemetry));
+      Record_Int ("motordev.extended", Int (9), Integer_64 (M.Dev.Use_Dshot_Edt));
+      Record_Int ("motordev.bitbang", Int (10), Integer_64 (M.Dev.Use_Dshot_Bitbang));
+      Record_Int ("motordev.bitbang_timer", Int (11), Integer_64 (M.Dev.Use_Dshot_Bitbanged_Timer));
+      Record_Int ("motordev.idle", Int (12), Integer_64 (M.Motor_Idle));
+      for I in M.Dev.Motor_Output_Reordering'Range loop
+         Record_Int ("motordev.order", Int (13 + I - M.Dev.Motor_Output_Reordering'First),
+                     Integer_64 (M.Dev.Motor_Output_Reordering (I)));
+      end loop;
+   end Check_Motor_Device_Line;
+
    --  Task numbers by build: the options of the build a line names, the
    --  tasks they build, and each task's number among them.
    Task_Build_Options : Adaflight.Task_Init.Options;
@@ -45938,6 +45969,8 @@ procedure Vector_Check is
                   Check_Port_Device_Line;
                elsif Kind = "axisdev" then
                   Check_Axis_Device_Line;
+               elsif Kind = "motordev" then
+                  Check_Motor_Device_Line;
                elsif Kind = "settings" or else Kind = "settingswing" or else Kind = "settingsnoplan"
                  or else Kind = "settingswingnoplan" or else Kind = "settingsgyro2" or else Kind = "settingsnoservo"
                  or else Kind = "settingsnoled" or else Kind = "settingsnogps" or else Kind = "settingsnoledgps"
@@ -46419,6 +46452,7 @@ begin
    Run (Dir & "/adcdev.csv", "adcdev");
    Run (Dir & "/portdev.csv", "portdev");
    Run (Dir & "/axisdev.csv", "axisdev");
+   Run (Dir & "/motordev.csv", "motordev");
    Run (Dir & "/tasknum.csv", "tasknum");
    Run (Dir & "/settings.csv", "settings");
    Run (Dir & "/confgroups.csv", "confgroups");
