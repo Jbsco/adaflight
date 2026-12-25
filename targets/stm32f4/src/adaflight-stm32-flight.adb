@@ -3319,6 +3319,7 @@ package body Adaflight.STM32.Flight is
       loop
          Adaflight.Dispatch.Take_Due (Delayed, Now, T, Due);
          exit when not Due;
+         Adaflight.STM32.Control.Inputs_Changed := True;
          if T = Target_Of (Write_Stats) then
             Save_Stats;
          elsif T = Target_Of (MSP_Reboot) then
@@ -3687,31 +3688,19 @@ package body Adaflight.STM32.Flight is
         (Adaflight.Blackbox_Info.Sysinfo_Of (Config, Log_Facts, Wing => Adaflight.Build_Features.Wing));
    end Set_Log_Info;
 
-   procedure Run_Control (Before : Unsigned_32) is
+   --  What a control loop reads from other tasks: arming, receiver and modes,
+   --  attitude and acceleration, autopilot, battery and settings.
+   procedure Read_Task_Results with No_Inline is
       Channels : constant Adaflight.RC_Command.Channel_Values := Flight_Channels;
       Mode     : constant Adaflight.Mixer_Init.Mixer_Mode := Adaflight.STM32.Pilot.Mixer_Mode;
       I        : Adaflight.PID_Controller.Inputs renames Adaflight.STM32.Control.Next;
       M        : Adaflight.Mixer.Inputs renames Adaflight.STM32.Control.Next_Mix;
       Trims    : Adaflight.Config_Groups.Integer_16_List_2 renames Config.Accelerometer_Config.Accelerometer_Trims;
    begin
-      if not Adaflight.STM32.Blackbox.Idle then
-         Update_Log_Facts;
-         Adaflight.STM32.Blackbox.Set_Facts (Facts_Now);
-         if Adaflight.STM32.Blackbox.Needs_Info then
-            Set_Log_Info;
-         end if;
-      end if;
-      I.Now_Us := Before;
       I.Armed := Adaflight.STM32.Pilot.Armed;
       I.Acc_Present := Gyro_Report.Acc_Found;
       M.Failsafe := Adaflight.STM32.Radio.Failsafe_Active;
       M.Box_3D := Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Three_D);
-      for A in Adaflight.Axes.Axis loop
-         I.Gyro (A) := Adaflight.STM32.Limits.Within
-           (Gyro_State.Filtered (A), -Adaflight.PID_Controller.Rate_Bound, Adaflight.PID_Controller.Rate_Bound);
-      end loop;
-      I.Gyro_Overflow := Gyro_State.Overflow_Detected;
-      I.Yaw_Spin_Detected := Gyro_State.Yaw_Spin_Detected;
       I.Attitude := (Adaflight.Axes.Roll => Att_State.Euler.Roll, Adaflight.Axes.Pitch => Att_State.Euler.Pitch);
       I.Trims := (Adaflight.Axes.Roll  => Integer'Max (-300, Integer'Min (300, Integer (Trims (0)))),
                   Adaflight.Axes.Pitch => Integer'Max (-300, Integer'Min (300, Integer (Trims (1)))));
@@ -3719,9 +3708,7 @@ package body Adaflight.STM32.Flight is
       M.Cos_Tilt := Adaflight.STM32.Limits.Within (Adaflight.Attitude.Cos_Tilt (Att_State), -1.0, 1.0);
       M.Throttle_Angle_Correction := Integer'Max (-1_000, Integer'Min (1_000, Att_State.Throttle_Correction));
       M.RC_Data_Throttle := Channels (Adaflight.RC_Command.Throttle_Channel);
-      if Adaflight.Build_Features.Wing then
-         Adaflight.STM32.Control.Next_Launch := Launch_Inputs (Channels);
-      elsif Adaflight.Build_Features.GPS then
+      if Adaflight.Build_Features.GPS and then not Adaflight.Build_Features.Wing then
          I.Autopilot_Angle := (Adaflight.Axes.Roll  => Pos_Hold_State.Control.Angle_Roll,
                                Adaflight.Axes.Pitch => Pos_Hold_State.Control.Angle_Pitch);
          I.Autopilot_In_Control := Adaflight.Position_Hold.In_Control (Pos_Hold_State);
@@ -3737,7 +3724,7 @@ package body Adaflight.STM32.Flight is
       if Adaflight.STM32.Control.Uses_Servos then
          Adaflight.STM32.Control.Set_Servo_Config (Config);
       end if;
-      Adaflight.STM32.Control.Pass
+      Adaflight.STM32.Control.Set_Conditions
         (Channels,
          Resets_Yaw  => Adaflight.Core_Loop.Resets_Yaw
                           (Adaflight.STM32.Pilot.Sticks_Arm, Channels (Adaflight.RC_Command.Throttle_Channel),
@@ -3745,6 +3732,32 @@ package body Adaflight.STM32.Flight is
          Log_Device  => Adaflight.STM32.Blackbox.Device_Set,
          CLI_Open    => Session.Open,
          PID_Audio   => Adaflight.STM32.Pilot.PID_Audio_Present);
+   end Read_Task_Results;
+
+   procedure Run_Control (Before : Unsigned_32) is
+      I : Adaflight.PID_Controller.Inputs renames Adaflight.STM32.Control.Next;
+   begin
+      if not Adaflight.STM32.Blackbox.Idle then
+         Update_Log_Facts;
+         Adaflight.STM32.Blackbox.Set_Facts (Facts_Now);
+         if Adaflight.STM32.Blackbox.Needs_Info then
+            Set_Log_Info;
+         end if;
+      end if;
+      I.Now_Us := Before;
+      for A in Adaflight.Axes.Axis loop
+         I.Gyro (A) := Adaflight.STM32.Limits.Within
+           (Gyro_State.Filtered (A), -Adaflight.PID_Controller.Rate_Bound, Adaflight.PID_Controller.Rate_Bound);
+      end loop;
+      I.Gyro_Overflow := Gyro_State.Overflow_Detected;
+      I.Yaw_Spin_Detected := Gyro_State.Yaw_Spin_Detected;
+      if Adaflight.STM32.Control.Inputs_Changed then
+         Read_Task_Results;
+      end if;
+      if Adaflight.Build_Features.Wing then
+         Adaflight.STM32.Control.Next_Launch := Launch_Inputs (Flight_Channels);
+      end if;
+      Adaflight.STM32.Control.Pass;
       if Adaflight.STM32.Control.Step_Written then
          Apply (Adaflight.STM32.Control.Step);
       end if;
@@ -6740,6 +6753,11 @@ package body Adaflight.STM32.Flight is
          end;
       else
          Run_Body (Id);
+         --  These tasks change nothing that a control loop reads. Run_Delayed
+         --  sets the flag for each delayed call.
+         if Id not in Scheduler.System | Scheduler.Main | Scheduler.Dispatch | Scheduler.LED_Strip then
+            Adaflight.STM32.Control.Inputs_Changed := True;
+         end if;
       end if;
    end Run_Selected;
 
@@ -7324,10 +7342,12 @@ package body Adaflight.STM32.Flight is
                else
                   Write_Configuration;
                end if;
+               Adaflight.STM32.Control.Inputs_Changed := True;
             end if;
          end;
          if Scheduler.Failsafe_Due (Sched, Adaflight.STM32.Time.Millis) then
             Check_Failsafe;
+            Adaflight.STM32.Control.Inputs_Changed := True;
             Scheduler.Failsafe_Checked (Sched, Adaflight.STM32.Time.Millis);
          end if;
          Scheduler.End_Realtime
