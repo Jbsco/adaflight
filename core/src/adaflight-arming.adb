@@ -650,12 +650,11 @@ package body Adaflight.Arming with SPARK_Mode is
       Now_Us       : Time_Us;
       Out_Step     : in out Outputs
    ) is
-      Three_D_Switch  : constant Boolean := Modes.Is_Active (M, Modes.Three_D);
-      Throttle_Active : constant Boolean := Throttle_Status (C, Channels, Three_D_Switch) /= Throttle_Low;
    begin
       if S.Armed and then not C.Fixed_Wing and then C.Runaway_Prevention and then not S.Runaway_Check_Disabled
         and then not S.Crash_Flip_Active and then not S.Flight_Modes (GPS_Rescue_Mode)
-        and then (not C.Motor_Stop or else M.Airmode_Enabled or else Throttle_Active)
+        and then (not C.Motor_Stop or else M.Airmode_Enabled
+                  or else Throttle_Status (C, Channels, Modes.Is_Active (M, Modes.Three_D)) /= Throttle_Low)
       then
          if (abs PID_Sums (Axes.Pitch) >= Runaway_Sum_Threshold
              or else abs PID_Sums (Axes.Roll) >= Runaway_Sum_Threshold
