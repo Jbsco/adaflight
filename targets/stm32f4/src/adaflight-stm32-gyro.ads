@@ -11,14 +11,16 @@ package Adaflight.STM32.Gyro is
    --  The accelerometer's count for one g on most chips.
    Acc_One_G : constant := 2048;
    --  What a gyro's detection and start found: the gyro hardware code and the chip's sensor
-   --  code, the scale in degrees per second per count, the sample rates, the
-   --  overflow protection of the hardware, whether the initialization read
-   --  failed, and the accelerometer hardware with its count for one g.
+   --  code, whether that chip has the ICM-456xx register map, the scale in
+   --  degrees per second per count, the sample rates, the overflow protection
+   --  of the hardware, whether the initialization read failed, and the
+   --  accelerometer hardware with its count for one g.
    type Report is record
       Found              : Boolean := False;
       Init_Failed        : Boolean := False;
       Hardware           : Byte := 0;
       Sensor             : Byte := 0;
+      ICM456xx           : Boolean := False;
       Scale              : Float := 0.0;
       Sample_Rate_Hz     : Natural := 0;
       Acc_Sample_Rate_Hz : Natural := 0;
@@ -41,6 +43,14 @@ package Adaflight.STM32.Gyro is
    procedure Read_Gyro (Position : Natural; Raw : out Axis_Values; OK : out Boolean);
    procedure Read_Acc (Raw : out Axis_Values; OK : out Boolean);
    function Mode return Read_Mode;
+   --  A gyro's link: its SPI bus by number, zero for a gyro without one, the
+   --  devices on that bus, and the gyro's own read mode.
+   type Link is record
+      Bus     : Natural := 0;
+      Devices : Natural := 0;
+      Mode    : Read_Mode := Interrupt_Init;
+   end record;
+   function Link_Of (Position : Natural) return Link;
    --  What the scheduler's gyro lock reads: the interrupt count, the cycle
    --  count of the last sync and whether the chip syncs to a short period.
    function Interrupt_Count return Interfaces.Unsigned_32;

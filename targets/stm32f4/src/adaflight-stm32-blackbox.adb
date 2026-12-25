@@ -106,6 +106,8 @@ package body Adaflight.STM32.Blackbox is
 
    function Holds (N : USART.Number) return Boolean is (Open_Port and then Held and then N = Which);
 
+   function Logs_To (N : USART.Number) return Boolean is (Open_Port and then N = Which and then L.Opens /= L.Closes);
+
    procedure Set_Facts (F : Facts) is
    begin
       In_Flight.Now_Ms := F.Now_Ms;

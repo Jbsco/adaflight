@@ -1,3 +1,4 @@
+with Adaflight.DShot_Bitbang;
 with Adaflight.PWM_Output;
 with Adaflight.Timer_Tables;
 with Adaflight.STM32.Memory;
@@ -41,10 +42,39 @@ package body Adaflight.STM32.Timers is
       S := (T.Controller, T.Stream, T.Channel);
    end Option_Stream;
 
-   procedure Load (Map : Adaflight.Config_Groups.Timer_Io_Config_Record_List_21) is
+   --  The configured channel of a pin, zero for none.
+   function Channel_Of (Tag : Unsigned_8) return Adaflight.Timer_Allocation.Channel_Index is
+     (if Tagged_Pin (Tag) then Adaflight.Timer_Allocation.Configured_Channel (Table, Tag) else 0);
+
+   --  The channels kept for the motors in use, zero for none.
+   Motor_Channels : array (0 .. 7) of Adaflight.Timer_Allocation.Channel_Index := (others => 0);
+
+   procedure Load (C : Adaflight.Config_Groups.Configuration; Motors : Natural) is
+      Dev       : Adaflight.Config_Groups.Motor_Dev_Config_Record renames C.Motor_Config.Dev;
+      On_Timers : constant Boolean :=
+        Dev.Motor_Protocol in Adaflight.PWM_Output.Protocol
+        or else (Dev.Motor_Protocol in 5 .. 7
+                 and then not Adaflight.DShot_Bitbang.Active
+                   (Dev.Use_Dshot_Bitbang, Dev.Use_Dshot_Telemetry /= 0, Dev.Motor_Protocol, Platform.F4));
    begin
-      Adaflight.Timer_Allocation.Load (Table, Map);
+      Adaflight.Timer_Allocation.Load (Table, C.Timer_Io_Config);
+      for M in Motor_Channels'Range loop
+         Motor_Channels (M) :=
+           (if On_Timers and then M < Motors
+            then Channel_Of (Dev.Io_Tags (Natural (Dev.Motor_Output_Reordering (M)) mod 8)) else 0);
+      end loop;
    end Load;
+
+   --  Whether a channel waits for a motor in use, and goes to no other owner.
+   function Kept_From (Who : Adaflight.CLI_Resources.Owner; K : Positive) return Boolean is
+      use type Adaflight.CLI_Resources.Owner;
+      use Adaflight.Timer_Tables;
+   begin
+      return Who /= Adaflight.CLI_Resources.Motor
+        and then (for some M of Motor_Channels =>
+                    M /= 0 and then Channel (M).Timer = Channel (K).Timer
+                    and then Channel (M).Channel = Channel (K).Channel);
+   end Kept_From;
 
    function Owners return Adaflight.CLI_Resources.Timer_Owner_List is (Table.Owners);
    function Allocation return Adaflight.Timer_Allocation.Table is (Table);
@@ -70,9 +100,14 @@ package body Adaflight.STM32.Timers is
      (Tag : Unsigned_8; Who : Adaflight.CLI_Resources.Owner; E : out Timer_Entry; Slot : out Natural;
       Found : out Boolean; Ordinal : Natural := 0)
    is
-      K : Adaflight.Timer_Allocation.Channel_Index;
+      K : Adaflight.Timer_Allocation.Channel_Index := Channel_Of (Tag);
    begin
       E := (TIM1, 1, False, (Port_A, 0), 1);
+      if K /= 0 and then Kept_From (Who, K) then
+         Slot := Adaflight.Timer_Allocation.Slot'Last + 1;
+         Found := False;
+         return;
+      end if;
       Adaflight.Timer_Allocation.Allocate (Table, Tag, Who, Natural'Min (Ordinal, 16), K, Slot);
       Found := K /= 0 and then Tagged_Pin (Tag);
       if Found then
@@ -97,8 +132,7 @@ package body Adaflight.STM32.Timers is
      (Tag : Unsigned_8; Who : Adaflight.CLI_Resources.Owner) return Adaflight.Timer_Allocation.Channel_Index
    is
       use type Adaflight.CLI_Resources.Owner;
-      K : constant Adaflight.Timer_Allocation.Channel_Index :=
-        (if Tagged_Pin (Tag) then Adaflight.Timer_Allocation.Configured_Channel (Table, Tag) else 0);
+      K : constant Adaflight.Timer_Allocation.Channel_Index := Channel_Of (Tag);
    begin
       if K /= 0 then
          declare
@@ -113,11 +147,10 @@ package body Adaflight.STM32.Timers is
    end Held_By;
 
    function Can_Take (Tag : Unsigned_8; Who : Adaflight.CLI_Resources.Owner) return Boolean is
-      K : constant Adaflight.Timer_Allocation.Channel_Index :=
-        (if Tagged_Pin (Tag) then Adaflight.Timer_Allocation.Configured_Channel (Table, Tag) else 0);
+      K : constant Adaflight.Timer_Allocation.Channel_Index := Channel_Of (Tag);
    begin
-      return K /= 0
-        and then (not Adaflight.Timer_Allocation.Channel_Owner (Table, K).Held or else Held_By (Tag, Who) /= 0);
+      return K /= 0 and then not Kept_From (Who, K)
+        and then (not Adaflight.Timer_Allocation.Register_Held (Table, K) or else Held_By (Tag, Who) /= 0);
    end Can_Take;
 
    procedure Take (Tag : Unsigned_8; Who : Adaflight.CLI_Resources.Owner; E : out Timer_Entry; Found : out Boolean)
@@ -134,8 +167,7 @@ package body Adaflight.STM32.Timers is
    end Take;
 
    procedure Peek (Tag : Unsigned_8; E : out Timer_Entry; Found : out Boolean) is
-      K : constant Adaflight.Timer_Allocation.Channel_Index :=
-        (if Tagged_Pin (Tag) then Adaflight.Timer_Allocation.Configured_Channel (Table, Tag) else 0);
+      K : constant Adaflight.Timer_Allocation.Channel_Index := Channel_Of (Tag);
    begin
       Found := K /= 0;
       E := (if Found then Entry_Of (K, Tag) else (TIM1, 1, False, (Port_A, 0), 1));

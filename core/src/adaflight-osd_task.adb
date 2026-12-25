@@ -83,7 +83,8 @@ package body Adaflight.OSD_Task with SPARK_Mode is
 
    procedure Set_Clocks (O : OSD; C : in out Context; Clock_Us : Unsigned_32)
      with Global => null,
-          Post   => Context_Valid (C) = Context_Valid (C)'Old and then C.Draw.Inputs.Motors = C.Draw.Inputs.Motors'Old
+          Post   => Context_Valid (C) = Context_Valid (C)'Old
+                    and then C.Draw.Inputs.Motors.Count = C.Draw.Inputs.Motors.Count'Old
    is
    begin
       C.Draw.Inputs.Clocks := Clocks (O, C, Clock_Us);
@@ -99,12 +100,25 @@ package body Adaflight.OSD_Task with SPARK_Mode is
    is
    begin
       Adaflight.Scheduler.Ignore_Task_Exec_Time (Sched);
-      Adaflight.OSD_Elements.Add_Active_Elements (O.Active, C.Positions, 1, C.Element_Inputs);
+      Adaflight.OSD_Elements.Add_Active_Elements (O.Active, C.Positions, O.Profile, C.Element_Inputs);
       Set_Clocks (O, C, Clock_Us);
       Adaflight.OSD_Draw.Draw_Backgrounds
         (O.Cycle, O.Active, C.Positions, O.Blink, O.Render, C.Draw, O.Craft, Draw_List);
       Add_Draw_Ops (Result, Draw_List);
    end Analyze;
+
+   procedure Change_Profile (O : in out OSD; C : in out Context; Index : Unsigned_8) is
+      use Adaflight.OSD_Elements;
+   begin
+      if Index <= Profile_Count then
+         O.Profile := Profile_Of (Natural (Index));
+         O.Analysis_Due := True;
+         C.Draw.Settings.OSD_Profile_Index := Positive'Max (1, Natural (Index));
+      end if;
+      C.Page_Settings.Aux_Visible := Visible (C.Positions (Aux_Value), O.Profile);
+      C.Page_Settings.G_Force_Visible := Visible (C.Positions (G_Force), O.Profile);
+      C.Page_Settings.Warnings_Visible := Visible (C.Positions (Warnings), O.Profile);
+   end Change_Profile;
 
    procedure Add_Boot_Screen (C : Context; Result : in out Ops)
      with Global => null,
@@ -136,6 +150,7 @@ package body Adaflight.OSD_Task with SPARK_Mode is
       Adaflight.OSD_Render.Init (O.Render, C.Draw.Settings);
       Adaflight.OSD_Draw.Init (O.Cycle, O.Background_Layer);
       O.Active := (others => <>);
+      O.Analysis_Due := False;
       Analyze (O, C, Clock_Us, Sched, Draw_List, Result);
    end Complete_Initialization;
    pragma No_Inline (Complete_Initialization);
@@ -167,11 +182,10 @@ package body Adaflight.OSD_Task with SPARK_Mode is
      (if not C.Page_Inputs.Armed and then C.Show_Spec then Refresh_Prearm else Commit);
 
    procedure Update
-     (O : in out OSD; C : in out Context; Now_Us, Clock_Us, Draw_End_Us : Unsigned_32; Answers : Display_Answers;
-      Sched : in out Adaflight.Scheduler.State; Draw_List : in out Adaflight.OSD_Draw.Ops; Result : in out Ops)
+     (O : in out OSD; C : in out Context; Now_Us, Clock_Us : Unsigned_32; Answers : Display_Answers;
+      Sched : in out Adaflight.Scheduler.State; Draw_List : in out Adaflight.OSD_Draw.Ops; Result : in out Ops;
+      Timed : out Boolean)
    is
-      Current : constant Task_State := O.State;
-
       --  These states run in frames of their own.
       procedure Run_Stats_1;
       pragma No_Inline (Run_Stats_1);
@@ -205,6 +219,11 @@ package body Adaflight.OSD_Task with SPARK_Mode is
          W         : Adaflight.OSD_Page.Writes;
          Completed : Boolean := True;
       begin
+         C.Page.Clocks := Clocks (O, C, Clock_Us);
+         C.Page.RTC_Variant := C.RTC_Variant;
+         C.Page.Has_Time := C.Has_Time;
+         C.Page.Date := C.Date;
+         C.Page.Zone := C.Zone;
          if Adaflight.OSD_Page.Page_Ready (O.Stats, C.Page) then
             Adaflight.OSD_Page.Refresh_Stats (O.Page, C.Page_Settings, O.Stats, C.Page, W, Completed);
             Add_Page_Writes (Result, W);
@@ -215,19 +234,12 @@ package body Adaflight.OSD_Task with SPARK_Mode is
       end Run_Refresh_Stats;
 
       procedure Run_Draw_Element is
-         Element : constant Natural := O.Cycle.Active_Number;
-         Exec    : constant Unsigned_32 := Draw_End_Us - Clock_Us;
       begin
          Set_Clocks (O, C, Clock_Us);
          Adaflight.OSD_Draw.Draw_Next
            (O.Cycle, O.Active, C.Positions, O.Blink, C.Device_Blink, O.Render, O.Warnings, C.Draw, O.Craft,
             O.More_Elements, Draw_List);
          Add_Draw_Ops (Result, Draw_List);
-         if Exec > Interfaces.Shift_Right (O.Element_Time (Element), Exec_Time_Shift) then
-            O.Element_Time (Element) := Interfaces.Shift_Left (Exec, Exec_Time_Shift);
-         elsif O.Element_Time (Element) > 0 then
-            O.Element_Time (Element) := O.Element_Time (Element) - 1;
-         end if;
          if Adaflight.OSD_Draw.Render_Pending (O.Cycle) then
             O.State := Display_Element;
          elsif not O.More_Elements then
@@ -246,6 +258,7 @@ package body Adaflight.OSD_Task with SPARK_Mode is
       end Run_Display_Element;
 
    begin
+      Timed := True;
       Result.Count := 0;
       Result.Reported := (others => <>);
       if O.State /= Update_Canvas then
@@ -259,6 +272,7 @@ package body Adaflight.OSD_Task with SPARK_Mode is
                else
                   Adaflight.Scheduler.Ignore_Task_Exec_Time (Sched);
                end if;
+               Timed := False;
                return;
             end if;
             Complete_Initialization (O, C, Clock_Us, Sched, Draw_List, Result);
@@ -271,6 +285,7 @@ package body Adaflight.OSD_Task with SPARK_Mode is
          when Update_Heartbeat =>
             Add (Result, (Kind => Heartbeat, others => <>));
             if Answers.Heartbeat_Taken then
+               Timed := False;
                return;
             end if;
             O.State := Process_Stats_1;
@@ -315,7 +330,8 @@ package body Adaflight.OSD_Task with SPARK_Mode is
                else
                   Add (Result, (Kind => Clear, Attr => 0, others => <>));
                end if;
-               if O.Last_GPS /= C.Element_Inputs.GPS_Present then
+               if O.Analysis_Due or else O.Last_GPS /= C.Element_Inputs.GPS_Present then
+                  O.Analysis_Due := False;
                   O.Last_GPS := C.Element_Inputs.GPS_Present;
                   Analyze (O, C, Clock_Us, Sched, Draw_List, Result);
                end if;
@@ -353,16 +369,26 @@ package body Adaflight.OSD_Task with SPARK_Mode is
          when Idle =>
             null;
       end case;
+   end Update;
+
+   procedure Record_Times
+     (O : in out OSD; From : Task_State; Element : Natural; Draw_Us, Step_Us : Unsigned_32;
+      Sched : in out Adaflight.Scheduler.State)
+   is
+   begin
+      if From = Draw_Element then
+         if Draw_Us > Interfaces.Shift_Right (O.Element_Time (Element), Exec_Time_Shift) then
+            O.Element_Time (Element) := Interfaces.Shift_Left (Draw_Us, Exec_Time_Shift);
+         elsif O.Element_Time (Element) > 0 then
+            O.Element_Time (Element) := O.Element_Time (Element) - 1;
+         end if;
+      end if;
       if not Adaflight.Scheduler.Ignoring_Task_Exec_Time (Sched) then
-         declare
-            Exec : constant Unsigned_32 := (if Current = Draw_Element then Draw_End_Us else Clock_Us) - Now_Us;
-         begin
-            if Exec > Unsigned_32 (Interfaces.Shift_Right (O.State_Time (Current), Exec_Time_Shift)) then
-               O.State_Time (Current) := Unsigned_16 (Interfaces.Shift_Left (Exec, Exec_Time_Shift) and 16#FFFF#);
-            elsif O.State_Time (Current) > 0 then
-               O.State_Time (Current) := O.State_Time (Current) - 1;
-            end if;
-         end;
+         if Step_Us > Unsigned_32 (Interfaces.Shift_Right (O.State_Time (From), Exec_Time_Shift)) then
+            O.State_Time (From) := Unsigned_16 (Interfaces.Shift_Left (Step_Us, Exec_Time_Shift) and 16#FFFF#);
+         elsif O.State_Time (From) > 0 then
+            O.State_Time (From) := O.State_Time (From) - 1;
+         end if;
       end if;
       Adaflight.Scheduler.Set_Next_State_Time
         (Sched,
@@ -373,6 +399,6 @@ package body Adaflight.OSD_Task with SPARK_Mode is
               + Element_Margin,
             when others =>
               Interfaces.Integer_32 (Interfaces.Shift_Right (O.State_Time (O.State), Exec_Time_Shift)) + Task_Margin));
-   end Update;
+   end Record_Times;
 
 end Adaflight.OSD_Task;
