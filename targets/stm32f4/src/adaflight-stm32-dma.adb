@@ -1,5 +1,6 @@
 with Ada.Interrupts.Names;
 with System;
+with Adaflight.STM32.NVIC;
 package body Adaflight.STM32.DMA is
    use Adaflight.STM32.Timers;
    package Names renames Ada.Interrupts.Names;
@@ -12,15 +13,13 @@ package body Adaflight.STM32.DMA is
    DIR     : constant Unsigned_32 := 2#11# * 2 ** 6;
    Shifts  : constant array (0 .. 3) of Natural := (0, 6, 16, 22);
 
-   Slots : constant array (Slot_Index) of Stream :=
-     ((1, 0, 0), (1, 1, 0), (1, 2, 0), (1, 3, 0), (1, 4, 0), (1, 5, 0), (1, 6, 0), (1, 7, 0),
-      (2, 1, 0), (2, 2, 0), (2, 3, 0), (2, 4, 0), (2, 6, 0), (2, 7, 0));
-   Vectors : constant array (Slot_Index) of Ada.Interrupts.Interrupt_ID :=
-     (Names.DMA1_Stream0_Interrupt, Names.DMA1_Stream1_Interrupt, Names.DMA1_Stream2_Interrupt,
-      Names.DMA1_Stream3_Interrupt, Names.DMA1_Stream4_Interrupt, Names.DMA1_Stream5_Interrupt,
-      Names.DMA1_Stream6_Interrupt, Names.DMA1_Stream7_Interrupt, Names.DMA2_Stream1_Interrupt,
-      Names.DMA2_Stream2_Interrupt, Names.DMA2_Stream3_Interrupt, Names.DMA2_Stream4_Interrupt,
-      Names.DMA2_Stream6_Interrupt, Names.DMA2_Stream7_Interrupt);
+   Vectors : constant array (1 .. 2, 0 .. 7) of Ada.Interrupts.Interrupt_ID :=
+     ((Names.DMA1_Stream0_Interrupt, Names.DMA1_Stream1_Interrupt, Names.DMA1_Stream2_Interrupt,
+       Names.DMA1_Stream3_Interrupt, Names.DMA1_Stream4_Interrupt, Names.DMA1_Stream5_Interrupt,
+       Names.DMA1_Stream6_Interrupt, Names.DMA1_Stream7_Interrupt),
+      (Names.DMA2_Stream0_Interrupt, Names.DMA2_Stream1_Interrupt, Names.DMA2_Stream2_Interrupt,
+       Names.DMA2_Stream3_Interrupt, Names.DMA2_Stream4_Interrupt, Names.DMA2_Stream5_Interrupt,
+       Names.DMA2_Stream6_Interrupt, Names.DMA2_Stream7_Interrupt));
 
    procedure Enable (S : Stream) renames Timers.Enable_DMA;
 
@@ -146,8 +145,9 @@ package body Adaflight.STM32.DMA is
         or (if Complete_IRQ then TCIE else 0);
    end Set_Toward;
 
-   function Slot_Stream (K : Slot_Index) return Stream is (Slots (K));
-
-   function Slot_Vector (K : Slot_Index) return Ada.Interrupts.Interrupt_ID is (Vectors (K));
+   procedure Enable_Interrupt (S : Stream) is
+   begin
+      NVIC.Enable (Vectors (S.Controller, S.Stream));
+   end Enable_Interrupt;
 
 end Adaflight.STM32.DMA;
