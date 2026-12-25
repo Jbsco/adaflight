@@ -20540,3 +20540,54 @@ MHz until a clock register changes again. That image prescales for 200 MHz, as i
 
 SPRACINGH7EVO's image grows from 751,056 to 751,128 bytes and MATEKH743's from 753,912 to 753,980, both flash parts
 together. No STM32H7 board has run one.
+
+## D1075. MPU gyro data ready pulses during polled reads (2026-12-26)
+
+MPU6000, MPU6500, MPU9250 and ICM20689 family drivers no longer let every register read clear a gyro's data ready
+status. With bit-banged DShot and a 4 kHz PID loop, a Mini Magnum 2 (OMNIBUSF4, MPU6000) had lost about 1.8 % of its
+gyro interrupts in each of twelve starts. With this change it lost none in twelve starts.
+
+Before this change those drivers set bit 4 of an MPU's interrupt pin register (16#37#), as Betaflight's do. Any
+register read then clears that status. It seems that an update during such a read raises no pulse. The AK8963 driver
+writes that register as well, to switch an MPU's bus bypass. All five drivers now leave that bit off. The MPU6000
+and MPU9250 register maps say that only a read of the status register then clears the status. This replaces the
+any-read interrupt clear of D325, D327 and D329.
+
+The effect on loop times was read from source. A gyro read by DMA starts at its interrupt and ends long before the next
+update (D1012), so no update falls into it. A polled read starts with the gyro task. The scheduler takes its loop
+period from 25,000 counted interrupts, as Betaflight's does, and removes its skew to them every 50 (D38).
+
+A lost interrupt makes that period too long. Gyro tasks then drift against updates, and a later read overlaps an update
+again. With interrupts lost, that period read 127.8 to 128.1 µs on this board, and 125.4 µs without.
+
+Some starts lose interrupts in each count of 25,000, and others lose almost none. Gyro task runs were counted over 9 s,
+from about 26 s after a start. They came to 7,979 to 7,995 per second in starts without that loss and to 7,820 to 7,860
+with it. One of Betaflight's bidirectional starts lies between these groups, at 7,965 per second. It is counted as one
+without loss, and its cause is unknown. This table lists how many starts lost interrupts:
+
+| Image | Bit 4 | DSHOT300 bidirectional, 4 kHz PID loop | DSHOT600, 4 kHz PID loop | DSHOT600, 8 kHz PID loop |
+| --- | --- | --- | --- | --- |
+| adaflight before this change | on | 6 of 6 | 6 of 6 | 0 of 6 |
+| adaflight after | off | 0 of 6 | 0 of 6 | 0 of 6 |
+| Betaflight af0638839 | on | 0 of 14 | not run | 7 of 20 |
+| Betaflight, one byte changed | off | 0 of 14 | not run | 0 of 14 |
+
+DShot was bit-banged in each setting, so DMA2 is kept for motors and this gyro is polled (D1007). The ESC had no power,
+so no DShot reply came. Betaflight and adaflight lost interrupts in different settings, for an unknown reason.
+
+A read started 10 µs later did not help. One start with that delay had 7,838 interrupts per second, and one without it
+7,829. D991 reports 7,849 to 7,886 loops per second on this board, D992 a gyro period of 127 µs, and D1010 about 7,800
+loops per second with 7,974 in one round. D1011 reports 7,812 to 7,880 per second before its change and 7,974 to 8,065
+after. It seems plausible that runs of these entries were in these two states, and that D1011's change did not raise
+its loop rate.
+
+STM32F411, STM32F7, STM32H7 and AT32F435 boards poll every gyro (D1012), and STM32F405 and STM32F446 boards poll one
+that shares its SPI bus. Such boards can lose interrupts with any motor setting. None of them has run this change, and
+no gyro but an MPU6000 has.
+
+PX4's drivers for MPU6000, MPU6500, MPU9250, ICM20689 and ICM20608-G run on data ready interrupts with that bit off. Its
+ICM20602 driver sets the bit, with a latched pin and data ready interrupts off. InvenSense's Linux driver leaves an
+ICM20602's interrupt pin register at its reset value.
+
+Vectors for these five drivers come from a host build of Betaflight's drivers with that bit off. Image sizes do not
+change.
