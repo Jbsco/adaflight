@@ -7183,7 +7183,6 @@ package body Adaflight.STM32.Flight is
    end Feed_SPI_Receiver;
 
    procedure Pass is
-      G        : Scheduler.Gyro_Status;
       Poll     : Boolean;
       Proceed  : Boolean;
       Selected : Boolean;
@@ -7239,11 +7238,12 @@ package body Adaflight.STM32.Flight is
             Check_Failsafe;
             Scheduler.Failsafe_Checked (Sched, Adaflight.STM32.Time.Millis);
          end if;
-         G := (Interrupts   => Adaflight.STM32.Gyro.Mode /= Adaflight.STM32.Gyro.No_Interrupt,
-               Detected     => Adaflight.STM32.Gyro.Interrupt_Count,
-               Sync_Cycles  => Adaflight.STM32.Gyro.Sync_Cycles,
-               Short_Period => Adaflight.STM32.Gyro.Short_Period);
-         Scheduler.End_Realtime (Sched, Sched_Settings, Now, G);
+         Scheduler.End_Realtime
+           (Sched, Sched_Settings, Now,
+            (Interrupts   => Adaflight.STM32.Gyro.Mode /= Adaflight.STM32.Gyro.No_Interrupt,
+             Detected     => Adaflight.STM32.Gyro.Interrupt_Count,
+             Sync_Cycles  => Adaflight.STM32.Gyro.Sync_Cycles,
+             Short_Period => Adaflight.STM32.Gyro.Short_Period));
       end if;
       Now := Adaflight.STM32.Time.Cycle_Count;
       Scheduler.Begin_Selection (Sched, Sched_Settings, Now, Adaflight.STM32.Time.Micros, Proceed);
