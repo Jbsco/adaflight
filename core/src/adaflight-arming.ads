@@ -68,7 +68,8 @@ package Adaflight.Arming with SPARK_Mode is
       Mag_Calibration, Rate_Profile_1, Rate_Profile_2, Rate_Profile_3, Rate_Profile_4,
       Dashboard_Cycling_Off, Dashboard_Cycling_On, VTX_Band_Up, VTX_Band_Down, VTX_Channel_Up, VTX_Channel_Down,
       Camera_Enter, Camera_Left, Camera_Up, Camera_Right, Camera_Down, Camera_Up_Hold);
-   type Command_Set is array (Stick_Command) of Boolean;
+   type Command_Set is array (Stick_Command) of Boolean with Pack;
+   No_Commands : constant Command_Set := (others => False);
    subtype VTX_Command is Stick_Command range VTX_Band_Up .. VTX_Channel_Down;
 
    subtype Trim_Delta is Integer range -1 .. 1;
@@ -99,7 +100,7 @@ package Adaflight.Arming with SPARK_Mode is
    --  What one pass asks of the other units.
    type Outputs is record
       Beeper                    : Beeps;
-      Commands                  : Command_Set := (others => False);
+      Commands                  : Command_Set := No_Commands;
       Saves                     : Small_Count := 0;
       Trim_Roll                 : Trim_Delta := 0;
       Trim_Pitch                : Trim_Delta := 0;
