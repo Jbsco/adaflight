@@ -83,14 +83,17 @@ package Adaflight.DShot_Bitbang with SPARK_Mode is
    --  The driver's setup
    ---------------------------------------------------------------------------
 
-   --  The bit-banged driver runs when its setting is on, or automatic with a
-   --  protocol other than ProShot and, on the F4, the telemetry.
+   --  The bit-banged driver runs when its setting is on. The automatic
+   --  setting runs it with every protocol except ProShot. With
+   --  Needs_Telemetry it also needs telemetry.
    Setting_On      : constant := 1;
    Setting_Auto    : constant := 2;
    ProShot         : constant := 8;
-   function Active (Setting : Unsigned_8; Telemetry : Boolean; Protocol : Unsigned_8; F4 : Boolean) return Boolean is
-     (Setting = Setting_On
-      or else (Setting = Setting_Auto and then (Telemetry or else not F4) and then Protocol /= ProShot));
+   function Active
+     (Setting : Unsigned_8; Telemetry : Boolean; Protocol : Unsigned_8; Needs_Telemetry : Boolean) return Boolean
+   is (Setting = Setting_On
+       or else (Setting = Setting_Auto and then (Telemetry or else not Needs_Telemetry)
+                and then Protocol /= ProShot));
 
    --  A port group's pacer: its place from 1 in the MCU family's list of
    --  pacer channels, its timer and channel, its DMA stream numbered from 1

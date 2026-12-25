@@ -582,7 +582,7 @@ package body Adaflight.STM32.Motors is
 
    function Bitbang_Active (C : Adaflight.Config_Groups.Configuration) return Boolean is
      (BB.Active (C.Motor_Config.Dev.Use_Dshot_Bitbang, C.Motor_Config.Dev.Use_Dshot_Telemetry /= 0,
-                 C.Motor_Config.Dev.Motor_Protocol, Adaflight.STM32.Platform.F4));
+                 C.Motor_Config.Dev.Motor_Protocol, Adaflight.STM32.Platform.Bitbang_Needs_Telemetry));
 
    function Bitbang_On return Boolean is (BB_On);
 
@@ -615,10 +615,10 @@ package body Adaflight.STM32.Motors is
    procedure Set_Bitbang_Pin (P : Pin; Inverted : Boolean; Low : Boolean) is
       Port  : GPIO.Port_Registers with Import, Address => GPIO.Port_Base (P.Port);
       Shift : constant Natural := 2 * Natural (P.Number);
-      Speed : constant Unsigned_32 := (if Adaflight.STM32.Platform.F4 then 2 else 0);
    begin
       GPIO.Set_Output (P);
-      Port.OSPEEDR := (Port.OSPEEDR and not Shift_Left (3, Shift)) or Shift_Left (Speed, Shift);
+      Port.OSPEEDR := (Port.OSPEEDR and not Shift_Left (3, Shift))
+        or Shift_Left (Adaflight.STM32.Platform.Bitbang_Pin_Speed, Shift);
       Port.PUPDR := (Port.PUPDR and not Shift_Left (3, Shift)) or Shift_Left ((if Inverted then 2 else 1), Shift);
       if Low then
          GPIO.Set_Low (P);
