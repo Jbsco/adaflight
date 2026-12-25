@@ -19954,3 +19954,39 @@ HOBBYWING_XROTORF7CONV's image shrinks by 358 bytes, from 489,298 to 488,940, an
 over all its runs. D1056's benchmark image takes 1,995 (2,717 before), and that budget is 2,060.
 
 No board has run this.
+
+## D1069. Board time from boot (2026-12-25)
+
+D652 says that the runtime clock's tick count starts at zero at boot. That was wrong. The pinned toolchain's runtime
+starts it at 2^32 ticks, which is 25.6 s at 168 MHz, and `Millis` and `Micros` returned that count. Waits that count
+from boot had therefore passed at start, among them:
+
+- arming grace time, 5 s by default
+- start of failsafe monitoring, 5 s
+- receiver failure period, 1.5 s by default
+- arming delay after a DShot beacon, 1.2 s
+- delay before a sticky switch mode can act, 5 s
+- first ESC telemetry request, 5 s
+- first HoTT alarm, 5 s by default
+- zero altitude in FrSky hub telemetry, 5 s
+
+`status` showed an uptime 25.6 s too long. Host images count from their own start, so host checks did not show this
+fault.
+
+Board time now counts from the runtime clock's value when the time unit starts. That value takes eight bytes of main
+RAM.
+
+The flight loop benchmark now compares an image's clock with its time since reset. It fails when that clock is ahead, or
+more than 0.1 s behind. At 3.010 s after reset, an image without this change reads 28.573 s and fails. With this change
+its clock reads 3.007 s at that time.
+
+A Mini Magnum 2 (OMNIBUSF4) restarted with an image without this change and with one that has it, twice per motor
+protocol. Times count from the moment its USB port was gone, about 0.1 s after its reset.
+
+| Reading | Without | With |
+|---|---|---|
+| Arming grace flag clears, ONESHOT125 | 1.3 s | 4.9 s |
+| Arming grace flag clears, DSHOT600 | 4.3 s | 4.9 s |
+| Uptime in `status` at 9.6 s | 35 s | 9 s |
+
+With DShot, that flag also stays set until DShot's command stream runs (D274).
