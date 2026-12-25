@@ -707,11 +707,14 @@ class Camera(threading.Thread):
 
 
 class Receiver(threading.Thread):
-    """Sends CRSF frames on UART3's port at 50 Hz: roll, pitch and yaw at mid, throttle low."""
+    """Sends CRSF frames on UART3's port at 50 Hz: roll, pitch and yaw at mid, throttle low. A number in left limits how
+    many more frames it sends, None sets no limit, and sent is the last frame's time."""
 
     def __init__(self):
         super().__init__(daemon=True)
         self.channels = [992, 992, 172, 992] + [992] * 12
+        self.left = None
+        self.sent = 0.0
         self.stop = threading.Event()
         self.frames = {}
         self.pending = b""
@@ -753,7 +756,12 @@ class Receiver(threading.Thread):
             sock.settimeout(0.005)
         while sock is not None and not self.stop.is_set():
             try:
-                sock.sendall(crsf_frame(self.channels))
+                left = self.left
+                if left != 0:
+                    sock.sendall(crsf_frame(self.channels))
+                    self.sent = time.time()
+                    if left is not None:
+                        self.left = left - 1
                 if self.outbox:
                     sock.sendall(self.outbox.pop(0))
             except OSError:
@@ -2566,6 +2574,72 @@ def roll_corrections(sock, seconds):
     while time.time() < end:
         seen.append(roll_correction(sock))
     return min(seen), max(seen)
+
+
+def single_frame_checks(image, work):
+    """Sticks of the current receiver frame, over a configuration store of its own. One frame raises throttle on an armed
+    craft, and no frame follows it. In one of up to five tries, the runaway takeoff check has to count stable flight
+    within 140 ms of that frame. A signal counts as lost after 150 ms, and a board reads its sticks again then."""
+    store = os.path.join(work, "single-frame.bin")
+    lines = ("set rx_uart = UART3", "aux 0 0 0 1700 2100 0 0", "set debug_mode = RUNAWAY_TAKEOFF",
+             "set runaway_takeoff_deactivate_delay = 1000")
+    proc, sock = start(image, store)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in lines]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("single frame checks have their settings",
+          all((line[4:].replace(" = ", " set to ") if line.startswith("set ") else line) in reply
+              for line, reply in zip(lines, replies)), repr(replies))
+    proc, sock = start(image, store)
+    receiver = Receiver()
+
+    def stable():
+        """Whether the runaway takeoff check counts stable flight, by one quick read of its debug value."""
+        sock.sendall(msp_frame(254))
+        data, end = b"", time.time() + 0.1
+        while time.time() < end:
+            try:
+                data += sock.recv(4096)
+            except socket.timeout:
+                continue
+            found, values = whole_reply(data, 254)
+            if found:
+                return bool(values) and int.from_bytes(values[4:6], "little") == 1
+        return False
+
+    receiver.start()
+    try:
+        free, reasons = arming_free(sock)
+        receiver.channels[4] = 1811
+        armed, _ = arm_flag(sock)
+        rest = stable()
+        sock.settimeout(0.01)
+        delays = []
+        while armed and len(delays) < 5 and not any(d < 0.14 for d in delays):
+            receiver.left = 0
+            time.sleep(0.04)
+            receiver.channels[2] = 1000
+            receiver.left = 1
+            began = time.time()
+            while not stable() and time.time() < began + 0.4:
+                pass
+            delays.append(round(time.time() - receiver.sent, 3))
+            receiver.channels[2] = 172
+            receiver.left = None
+            time.sleep(0.5)
+        check("one receiver frame's throttle counts in that frame's runaway takeoff check",
+              armed and not rest and bool(delays) and min(delays) < 0.14, repr((free, reasons, armed, rest, delays)))
+    finally:
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
 
 
 def settings_in_flight_checks(image, work):
@@ -8732,6 +8806,7 @@ class Checks:
         acro_trainer_checks(image, work)
         chirp_checks(image, work)
         settings_in_flight_checks(image, work)
+        single_frame_checks(image, work)
         saved_settings_checks(image, work)
         if contains("Compass"):
             heading_hold_checks(image, work)
