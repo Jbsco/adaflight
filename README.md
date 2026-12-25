@@ -71,7 +71,7 @@ Host image simulator link (flight dynamics in, sticks in, motors out, clock rate
 - Continuous integration runs an OMNIBUSF4 image with a CRSF receiver under Renode (`tools/bench/bench.py`). It fails when gyro, filter and PID tasks and interrupt handlers together exceed their instruction budget per gyro sample, or when the receiver task's average per run exceeds its own. It also fails on wrong gyro values, on a clock that does not count from reset, on a lost receiver byte, on frames that the receiver task misses and on an overrun that stops the flight loop. STM32H7 and AT32F435 bring-up images also run there, and each has to return every byte that UART1 receives (`tools/bench/echo.py`).
 - Ported functions keep the operation order of their Betaflight originals, so the host build reproduces their results bit for bit. The vector checker reports the distance in representable values for every case, and each deliberate difference has a declared tolerance and a line in `DIVERGENCES.md`.
 - Vectors under `tests/vectors` were recorded from a host build of Betaflight at commit af0638839 by a tool outside this repository.
-- Continuous integration runs vectors on a core with run-time checks and assertions, and on release cores with link-time optimization. Both are native builds.
+- Continuous integration runs vectors on a core with run-time checks and assertions, and on release cores with link-time optimization. Both are native builds. Bit-banged DShot setup vectors also run on cores with STM32H7's and AT32F435's timer and DMA tables.
 
 ## Repository layout
 
