@@ -5,6 +5,7 @@ with Interfaces;
 with Adaflight.Axes; use Adaflight.Axes;
 with Adaflight.PID_Profile; use Adaflight.PID_Profile;
 with Adaflight.PWL;
+with Adaflight.Wing_Build;
 
 package Adaflight.PID_Config with SPARK_Mode, Pure is
 
@@ -151,6 +152,10 @@ package Adaflight.PID_Config with SPARK_Mode, Pure is
       Fixed_Wing                 : Boolean := False;
       TPA_Speed                  : TPA_Speed_Model;
    end record;
+
+   --  True for a wing build. Always False in a build without wing control
+   --  code.
+   function In_Wing_Build (R : Runtime) return Boolean is (Adaflight.Wing_Build.Enabled and then R.Wing_Build);
 
    --  Derives the runtime constants. Has_Acc enables the launch control
    --  angle limit; Serial_Rx_Is_CRSF selects feedforward interpolation; a
