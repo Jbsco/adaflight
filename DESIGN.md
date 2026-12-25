@@ -19480,6 +19480,27 @@ A unit that a pull request deletes counted in its selection with no source and n
 shard, such a unit could get that shard alone, and its job failed on an empty unit list. A selection now leaves
 deleted units out.
 
+## D1043. Gyro calibration end on boards (2026-12-25)
+
+When a gyro calibration ended, a board asked for the calibration beep in every case and kept its gyro task's
+statistics. Those statistics included every calibration cycle. `Scheduler.Reset_Task_Statistics` had no caller on a
+board.
+
+A board's gyro task now resets its own statistics when `Gyro_Filters.Accumulate` reports a calibration's end: its
+anticipated run time, moving sum of intervals, total run time and both peak run times. Core `Gyro_Calibration_End.Beeps`
+decides the beep. Every calibration beeps until a first arming calibration was started. After that, a calibration
+beeps only while no reason but `Calibrating` blocks arming.
+
+Gyro vectors start the boot calibration as a first arming calibration in every other sequence, with six sets of arming
+reasons, and compare beep and reset counts after that calibration and after each flight step. Half of the
+recalibrations in flight ask for a first arming calibration, which does not start after a boot calibration of that
+kind. In half of the sequences with a recalibration, samples stay still from its start, so that calibration ends in
+flight, and half of those ends beep. Scheduler vectors reset a running task's statistics in one run of thirty.
+
+Host smoke calibrates by sticks. Its gyro task's run time total falls at that calibration's end, and a beep follows
+before a first arming calibration. After one, no beep comes while an MSP link keeps arming off, and a beep comes again
+once that link allows arming.
+
 ## D1044. Host smoke in five parts (2026-12-24)
 
 D915 divided the host smoke into four parts, each on a runner of its own. In target run 51566935645 part 1 took
