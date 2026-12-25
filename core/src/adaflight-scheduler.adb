@@ -63,6 +63,17 @@ package body Adaflight.Scheduler with SPARK_Mode is
 
    function Static (Id : Task_Id) return Static_Priority is (Defaults (Id).Priority);
 
+   --  How a queued task becomes due: by the time since its last run, or by its
+   --  check function. Realtime tasks use neither.
+   type Turn_Source is (By_Time, By_Check, No_Turn);
+   type Turn_Sources is array (Task_Id) of Turn_Source;
+   Turns : constant Turn_Sources :=
+     (Rx | Alt_Hold | Pos_Hold | OSD => By_Check, Gyro | Filter | PID => No_Turn, others => By_Time);
+   pragma Assert
+     (for all Id in Task_Id =>
+        Turns (Id) = (if Defaults (Id).Priority = Realtime then No_Turn
+                      elsif Defaults (Id).Has_Check then By_Check else By_Time));
+
    function Contains (S : State; Id : Task_Id) return Boolean is
      (for some Q in 0 .. S.Queue_Size - 1 => S.Queue (Q) = Id);
 
@@ -625,8 +636,7 @@ package body Adaflight.Scheduler with SPARK_Mode is
    function Queued (S : State; Q : Queue_Index) return Task_Id is (S.Queue (Q));
 
    function Needs_Check (S : State; Q : Queue_Index) return Boolean is
-     (Static (S.Queue (Q)) /= Realtime and then Defaults (S.Queue (Q)).Has_Check
-      and then S.Tasks (S.Queue (Q)).Dynamic = 0);
+     (Turns (S.Queue (Q)) = By_Check and then S.Tasks (S.Queue (Q)).Dynamic = 0);
 
    function Check_Delta (S : State; Q : Queue_Index) return Time_Delta is
      (Clock.Elapsed (S.Pass.Current_Time_Us, S.Tasks (S.Queue (Q)).Last_Executed_Us));
@@ -726,11 +736,26 @@ package body Adaflight.Scheduler with SPARK_Mode is
    ------------------------
 
    procedure Consider_Unchecked (S : in out State; C : Settings; Q : in out Queue_Count) is
+      Now : constant Time_Us := S.Pass.Current_Time_Us;
    begin
-      while Q < S.Queue_Size and then not Needs_Check (S, Q) loop
+      while Q < S.Queue_Size loop
          pragma Loop_Invariant (S.Queue_Size = S.Queue_Size'Loop_Entry and then Q >= Q'Loop_Entry);
          pragma Loop_Variant (Increases => Q);
-         Consider_Task (S, C, Q, False, 0);
+         declare
+            Id : constant Task_Id := S.Queue (Q);
+         begin
+            --  A timed task that is not waiting to run and ran less than one
+            --  period ago has age 0.
+            if Turns (Id) = By_Time and then S.Tasks (Id).Dynamic = 0
+              and then Now - S.Tasks (Id).Last_Executed_Us < Unsigned_32 (S.Tasks (Id).Period)
+            then
+               pragma Assert (Clock.Elapsed (Now, S.Tasks (Id).Last_Executed_Us) / S.Tasks (Id).Period = 0);
+               S.Tasks (Id).Age_Periods := 0;
+            elsif Turns (Id) /= No_Turn then
+               exit when Needs_Check (S, Q);
+               Consider_Task (S, C, Q, False, 0);
+            end if;
+         end;
          Q := Q + 1;
       end loop;
    end Consider_Unchecked;
