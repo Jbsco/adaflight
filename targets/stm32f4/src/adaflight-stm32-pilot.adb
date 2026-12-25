@@ -307,6 +307,10 @@ package body Adaflight.STM32.Pilot is
 
    function Disabled return Adaflight.Arming.Disable_Set is (Arm.Disabled);
 
+   function Reason_Active (Reason : Adaflight.Arming.Disable_Reason) return Boolean is (Arm.Disabled (Reason));
+
+   function Arming_Disabled return Boolean is (Adaflight.Arming.Arming_Disabled (Arm));
+
    function Flight_Modes return Adaflight.Arming.Mode_Set is (Arm.Flight_Modes);
 
    function Active_Boxes return Adaflight.Modes.Mask is (M.Active_Mask);

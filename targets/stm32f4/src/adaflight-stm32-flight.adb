@@ -3231,7 +3231,7 @@ package body Adaflight.STM32.Flight is
       Ready.Bitbang_Active := Adaflight.STM32.Motors.Bitbang_Active (Config);
       Ready.Bitbang_OK := Adaflight.STM32.Motors.Bitbang_OK;
       Ready.Late_Permille := Scheduler.CPU_Percentage_Late (Sched);
-      if Adaflight.STM32.Pilot.Disabled (Adaflight.Arming.Boot_Grace)
+      if Adaflight.STM32.Pilot.Reason_Active (Adaflight.Arming.Boot_Grace)
         and then Adaflight.STM32.Time.Millis >= Unsigned_32 (Config.System_Config.Power_On_Arming_Grace_Time) * 1_000
         and then Adaflight.STM32.DShot_Output.Protocol_Is_DShot
       then
@@ -4102,7 +4102,7 @@ package body Adaflight.STM32.Flight is
                declare
                   Call : Adaflight.Warning_LED.LED_Call;
                begin
-                  if (for some R in Adaflight.Arming.Disable_Reason => Adaflight.STM32.Pilot.Disabled (R)) then
+                  if Adaflight.STM32.Pilot.Arming_Disabled then
                      Adaflight.Warning_LED.Flash (Warning);
                   else
                      Adaflight.Warning_LED.Disable (Warning);
@@ -6368,7 +6368,7 @@ package body Adaflight.STM32.Flight is
       I.Led_Low := Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.LED_Low);
       I.Beeper_Box := Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Beeper_On);
       I.Armed := Adaflight.STM32.Pilot.Armed;
-      I.Arming_Disabled := (for some Reason of Adaflight.STM32.Pilot.Disabled => Reason);
+      I.Arming_Disabled := Adaflight.STM32.Pilot.Arming_Disabled;
       I.Failsafe := Adaflight.STM32.Radio.Failsafe_Active;
       I.Crash_Flip := Adaflight.STM32.Pilot.Crash_Flip_Active;
       I.Beeper_On := Adaflight.Beeper.Is_On (Beep);
