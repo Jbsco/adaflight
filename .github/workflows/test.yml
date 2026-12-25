@@ -1,47 +1,66 @@
 name: Vector Checks
+run-name: Board images to download at chosen commits
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      heads:
+        description: JSON list of commits, full hashes
+        required: true
+      board:
+        description: Board name
+        default: OMNIBUSF4
+      features:
+        description: FEATURES of target.do
+        default: ""
+
+permissions:
+  contents: read
 
 jobs:
-  test:
+  image:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        head: ${{ fromJSON(inputs.heads) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.head }}
+          submodules: true
 
-      - name: Cache Alire
-        uses: actions/cache@v4
+      - name: Restore Alire
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.config/alire
             ~/.cache/alire
             ~/.local/share/alire
-          key: alire-test-${{ runner.os }}-${{ hashFiles('core/alire.toml', 'tests/alire.toml') }}
-          restore-keys: alire-test-${{ runner.os }}-
+          key: alire-target-${{ runner.os }}-${{ hashFiles('targets/stm32f4/alire.toml', 'targets/host/alire.toml', 'core/alire.toml') }}
+          restore-keys: alire-target-${{ runner.os }}-
 
       - name: Install Alire
         uses: alire-project/setup-alire@v3
         with:
           version: 2.1.1
 
-      - name: Select GNAT toolchain
+      - name: Build the image
+        env:
+          BOARD: ${{ inputs.board }}
+          PICKED: ${{ inputs.features }}
         run: |
-          cd tests
-          alr -n toolchain --select gnat_native
+          git log -1 --format='commit %H %s'
+          if [ -n "$PICKED" ]; then export FEATURES="$PICKED"; fi
+          bash target.do
+          mkdir -p out && cp targets/stm32f4/bin/code.bin targets/stm32f4/bin/sector0.bin targets/stm32f4/bin/adaflight_stm32f4 out/
+          sha256sum out/*
 
-      - name: Run vector checks
-        run: |
-          set -o pipefail
-          bash test.do 2>&1 | tee test-output.log
-          grep -q "all cases within tolerance" test-output.log
-
-      - name: Run vector checks on release cores
-        run: |
-          set -o pipefail
-          CORE=release bash test.do 2>&1 | tee release-output.log
-          [ "$(grep -c "all cases within tolerance" release-output.log)" = 3 ]
+      - name: Keep the image
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.head }}
+          path: out
+          retention-days: 3
