@@ -22,6 +22,7 @@ package Adaflight.VTX with SPARK_Mode is
    use type Interfaces.Unsigned_8;
    use type Interfaces.Unsigned_16;
    use type Interfaces.Unsigned_32;
+   use type VTX_Settings.Settings;
 
    subtype Unsigned_8 is Interfaces.Unsigned_8;
    subtype Unsigned_16 is Interfaces.Unsigned_16;
@@ -32,9 +33,6 @@ package Adaflight.VTX with SPARK_Mode is
 
    --  A switch condition: within the range of the aux channel, a band, a
    --  channel and a power above zero are applied.
-   Max_Conditions : constant := 10;
-   subtype Condition_Index is Positive range 1 .. Max_Conditions;
-
    type Condition is record
       Aux     : Modes.Aux_Channel := 0;
       Band    : Unsigned_8 := 0;
@@ -42,8 +40,6 @@ package Adaflight.VTX with SPARK_Mode is
       Power   : Unsigned_8 := 0;
       Span    : Modes.Channel_Range := (0, 0);
    end record;
-
-   type Conditions is array (Condition_Index) of Condition;
 
    type Parameter is (Power_Param, Band_Channel_Param, Pit_Mode_Param, Confirm_Param);
 
@@ -125,10 +121,13 @@ package Adaflight.VTX with SPARK_Mode is
    procedure Increment_Channel (V : in out State; S : in out Settings; T : VTX_Table.Table; Armed : Boolean);
    procedure Decrement_Channel (V : in out State; S : in out Settings; T : VTX_Table.Table; Armed : Boolean);
 
-   --  Every active condition applies in order, the later one winning a
-   --  field; band and channel only until the first arm.
-   procedure Update_Activated_Channel (V : in out State; S : in out Settings; C : Conditions; Aux : Modes.Aux_Values;
-                                       Armed : Boolean);
+   --  The first arm locks the band and channel.
+   procedure Lock_Channel (V : in out State; Armed : Boolean);
+
+   --  Sets an active condition's power, and its band and channel until the
+   --  first arm. Conditions apply in order, so a later one wins a field.
+   procedure Apply_Condition (V : State; S : in out Settings; C : Condition; Aux : Modes.Aux_Values)
+     with Post => (if not V.Device_Present or else not Modes.Usable (C.Span) then S = S'Old);
 
    --  The next band or channel from the device's, wrapping within the
    --  table; the next power index, wrapping below the level count.
