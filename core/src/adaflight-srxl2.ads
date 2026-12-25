@@ -154,4 +154,7 @@ package Adaflight.SRXL2 with SPARK_Mode is
    --  plus the pulse offset.
    function Read_Raw (S : State; Ch : Channel) return Float is (Float (S.Data (Ch) / 4) / 16.0 + Float (Pulse_Offset));
 
+   --  Every channel's raw value.
+   procedure Read_Raw_Values (S : State; Raw : out Receiver.Raw_Values);
+
 end Adaflight.SRXL2;

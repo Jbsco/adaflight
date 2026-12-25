@@ -188,4 +188,15 @@ package body Adaflight.IBUS with SPARK_Mode is
       S.Bytes_To_Ignore := Count;
    end Ignore_Echo;
 
+   ---------------------
+   -- Read_Raw_Values --
+   ---------------------
+
+   procedure Read_Raw_Values (S : State; Raw : out Receiver.Raw_Values) is
+   begin
+      for Ch in Raw'Range loop
+         Raw (Ch) := Read_Raw (S, Ch);
+      end loop;
+   end Read_Raw_Values;
+
 end Adaflight.IBUS;

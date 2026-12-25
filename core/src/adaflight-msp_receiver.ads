@@ -50,4 +50,7 @@ package Adaflight.MSP_Receiver with SPARK_Mode is
 
    function Read_Raw (S : State; Ch : Channel) return Float is (Float (S.Data (Ch)));
 
+   --  Every channel's raw value.
+   procedure Read_Raw_Values (S : State; Raw : out Receiver.Raw_Values);
+
 end Adaflight.MSP_Receiver;
