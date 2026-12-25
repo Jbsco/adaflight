@@ -2479,6 +2479,74 @@ def acro_trainer_checks(image, work):
           repr(turned))
 
 
+def horizon_stick_checks(image, work):
+    """Stick deflection in horizon mode over the simulator link, over a configuration store of its own: a craft that
+    leans 40 degrees is armed in horizon mode with RC smoothing at 1 Hz. While its pitch stick swings from end to end
+    the smoothed deflection stays near zero, so roll goes on levelling. Roll stops levelling once that stick stays at
+    one end. An iterm relax debug value shows the roll setpoint."""
+    store = os.path.join(work, "horizon-stick.bin")
+    sim_link = {"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1"}
+    proc, sock = start(image, store, extra=sim_link)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in ("set rx_uart = UART3", "aux 0 0 0 1700 2100 0 0",
+                                                "aux 1 2 1 1700 2100 0 0", "set runaway_takeoff_prevention = OFF",
+                                                "set small_angle = 180", "set rc_smoothing_setpoint_cutoff = 1",
+                                                "set debug_mode = ITERM_RELAX")]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("horizon stick checks have horizon mode on AUX2 and a 1 Hz setpoint cutoff",
+          "aux 1 2 1 1700 2100 0 0" in replies[2] and "set to 1" in replies[5]
+          and "debug_mode set to ITERM_RELAX" in replies[6], repr(replies))
+    proc, sock = start(image, store, extra=sim_link)
+    receiver = Receiver()
+    receiver.start()
+    sim = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    done = threading.Event()
+    swinging = threading.Event()
+    lean = math.radians(40.0)
+
+    def leaning_feed():
+        tick = 0
+        while not done.is_set():
+            if swinging.is_set() and tick % 4 == 0:
+                receiver.channels[1] = 172 if tick % 8 else 1811
+            sim.sendto(struct.pack("<18d", tick * 0.01, 0.0, 0.0, 0.0, 0.0, 9.80665 * math.sin(lean),
+                                   -9.80665 * math.cos(lean), math.cos(lean / 2), math.sin(lean / 2), 0.0, 0.0,
+                                   0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), ("127.0.0.1", 9003))
+            tick += 1
+            time.sleep(0.01)
+    threading.Thread(target=leaning_feed, daemon=True).start()
+    try:
+        time.sleep(8.0)
+        arming_free(sock)
+        receiver.channels = [992, 992, 172, 992, 1811, 1811] + [992] * 10
+        time.sleep(1.0)
+        armed, status = arm_flag(sock)
+        swinging.set()
+        time.sleep(1.5)
+        levels, swung = until(lambda: debug_values(sock), lambda d: len(d) == 8 and abs(d[2]) > 60, wait=4.0)
+        swinging.clear()
+        time.sleep(0.1)
+        receiver.channels[1] = 1811
+        time.sleep(1.0)
+        stops, kept = until(lambda: debug_values(sock), lambda d: len(d) == 8 and abs(d[2]) < 10, wait=3.0)
+    finally:
+        done.set()
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+        sim.close()
+    check("a leaning craft arms in horizon mode", armed, repr(status))
+    check("horizon mode levels roll while a smoothed pitch stick swings from end to end", levels, repr(swung))
+    check("horizon mode stops levelling roll once its pitch stick stays at one end", stops, repr(kept))
+
+
 def chirp_checks(image, work):
     """Chirp excitation over the simulator link, over a configuration store of its own: armed in acro with the chirp
     debug values, its box on AUX2 off names no axis, on it sweeps roll with a rising frequency and an excitation, and
@@ -8908,6 +8976,7 @@ class Checks:
         small_angle_save_checks(image, work)
         pid_disarm_checks(image, work)
         acro_trainer_checks(image, work)
+        horizon_stick_checks(image, work)
         chirp_checks(image, work)
         settings_in_flight_checks(image, work)
         single_frame_checks(image, work)
