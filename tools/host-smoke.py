@@ -193,7 +193,8 @@ def ubx_frame(kind, payload):
 class UbloxGPS(GPS):
     """A u-blox module that sends its version, a solution a second after the last one, a report of four
     satellites with signals of 10, 25, 40 and 54 dBHz and a frame whose second checksum is wrong, in turn. It
-    falls silent from four seconds after its start for 3.6 seconds."""
+    falls silent from four seconds after its start for 3.6 seconds. Its speeds down and over ground are in mm/s."""
+    speed_down = ground_speed = 0
 
     def frames(self, tick):
         if 20 <= tick < 38:
@@ -205,6 +206,7 @@ class UbloxGPS(GPS):
         struct.pack_into("<HBBBBBB", solution, 4, 2026, 11, 12, 12, (tick // 60) % 60, tick % 60, 7)
         solution[20], solution[21], solution[23] = 3, 1, 10
         struct.pack_into("<iiii", solution, 24, 115166666, 481173000, 545400, 545400)
+        struct.pack_into("<ii", solution, 56, self.speed_down, self.ground_speed)
         struct.pack_into("<H", solution, 76, 150)
         satellites = bytearray(8 + 12 * 4)
         satellites[4], satellites[5] = 1, 4
@@ -3396,6 +3398,45 @@ def arming_request_checks(image, work):
           and "rpm_limit set to ON" in replies[5] and "rpm_limit_value set to 4000" in replies[6]
           and "debug_mode set to RPM_LIMIT" in replies[7], repr(replies))
     flight(limiter_steps, ESC(), RateFeed())
+
+
+def ez_landing_checks(image, work):
+    """Speed limit of the EZ landing mixer, over a configuration store of its own. A u-blox module reports 4 m/s down
+    and 3 m/s over ground, a speed of 5 m/s, and the limit is full at twice the landing speed of 5 m/s. The debug
+    values show half of it with a fix, and zero once the module has been silent for long enough to lose its fix."""
+    if not built("GPS"):
+        return
+    store = os.path.join(work, "ez-landing.bin")
+    lines = ("feature GPS", "set gps_provider = UBLOX", "set gps_auto_config = OFF", "set gps_uart = UART4",
+             "set mixer_type = EZLANDING", "set ez_landing_speed = 50", "set debug_mode = EZLANDING")
+    proc, sock = start(image, store)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in lines]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("EZ landing checks have their mixer, its landing speed and its debug values",
+          "mixer_type set to EZLANDING" in replies[4] and "ez_landing_speed set to 50" in replies[5]
+          and "debug_mode set to EZLANDING" in replies[6], repr(replies))
+    proc, sock = start(image, store)
+    gps = UbloxGPS()
+    gps.speed_down, gps.ground_speed = 4000, 3000
+    gps.start()
+    try:
+        moving, values = until(lambda: debug_values(sock), lambda d: len(d) == 8 and d[5] == 5000, wait=10.0)
+        check("GPS speed of 5 m/s brings the EZ landing speed limit to one half", moving, repr(values))
+        gps.stop.set()
+        lost, values = until(lambda: debug_values(sock), lambda d: len(d) == 8 and d[5] == 0, wait=10.0)
+        check("lost GPS fix takes the EZ landing speed limit back to zero", moving and lost, repr(values))
+    finally:
+        gps.stop.set()
+        stop(proc)
+        sock.close()
 
 
 def rangefinder_altitude_checks(image, work):
@@ -8810,6 +8851,7 @@ class Checks:
         saved_settings_checks(image, work)
         if contains("Compass"):
             heading_hold_checks(image, work)
+        ez_landing_checks(image, work)
         rangefinder_altitude_checks(image, work)
         optical_flow_velocity_checks(image, work)
         battery_profile_checks(image, work)
