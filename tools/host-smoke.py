@@ -788,16 +788,19 @@ def sa_crc(data):
 
 
 class SmartAudio(threading.Thread):
-    """A SmartAudio V2 transmitter on UART6's port, or the port it is given: it answers the settings request
-    with channel A1 at the first power level, the pit mode frequency request with 5584 MHz, and every other
-    command with its value, and records each command with its value."""
+    """A SmartAudio transmitter on UART6's port, or the port it is given: it answers the settings request with
+    the channel or the frequency it was last told, channel A1 at first, at its first power level. It answers the
+    pit mode frequency request with 5584 MHz and every other command with its value, and records each command with
+    its value. Version 1 reports no pit mode."""
 
-    def __init__(self, port=LOG_PORT):
+    def __init__(self, port=LOG_PORT, version=2):
         super().__init__(daemon=True)
         self.stop = threading.Event()
         self.commands = []
         self.pending = b""
         self.port = port
+        self.version = version
+        self.channel, self.frequency, self.by_frequency = 0, 5865, 0
 
     def take(self, sock):
         while True:
@@ -813,12 +816,17 @@ class SmartAudio(threading.Thread):
             value = int.from_bytes(payload, "big") if payload else 0
             self.commands.append((code, value))
             if code == 1:
-                body = bytes([0x09, 0x05, 0, 0, 0, 0x16, 0xE9])
+                code, power = (0x01, 7) if self.version == 1 else (0x09, 0)
+                body = bytes([code, 0x05, self.channel, power, self.by_frequency, *self.frequency.to_bytes(2, "big")])
             elif code == 4:
                 freq = (5584 | 0x4000) if value & 0x4000 else value
+                if not value & 0xC000:
+                    self.frequency, self.by_frequency = value, 1
                 body = bytes([0x04, 0x03, freq >> 8, freq & 0xFF, 0x01])
             else:
-                body = bytes([code, 0x03, payload[0] if payload else 0, 0x01])
+                if code == 3:
+                    self.channel, self.by_frequency = payload[0], 0
+                body = bytes([code, 0x02, payload[0] if payload else 0, 0x01])
             sock.sendall(b"\xaa\x55" + body + bytes([sa_crc(body)]))
 
     def run(self):
@@ -6152,6 +6160,53 @@ def cli(sock, line, wait=0.8):
     return read_all(sock, wait).decode(errors="replace")
 
 
+def overlay_led_checks(image, work):
+    """An LED with a VTX overlay on a black color, with a SmartAudio transmitter set to 5769 MHz by frequency and then
+    with one on a race band channel that reports no pit mode. The LED reaches that frequency's green and stays lit."""
+    store = os.path.join(work, "overlay.bin")
+
+    def lit():
+        return [line[2] for line in led_lines(store) if line[1] == "0"]
+
+    for version, what, lines in (
+            (2, "set by frequency",
+             ("feature LED_STRIP", "led 0 0,0::CV:0", "vtxtable bands 1", "vtxtable channels 8",
+              "vtxtable band 1 RACEBAND R FACTORY 5658 5695 5732 5769 5806 5843 5880 5917",
+              "vtxtable powerlevels 2", "vtxtable powervalues 7 16", "vtxtable powerlabels 25 200",
+              "set vtx_uart = UART6", "set vtx_type = SMARTAUDIO", "set vtx_band = 0", "set vtx_channel = 0",
+              "set vtx_freq = 5769")),
+            (1, "that reports no pit mode", ("set vtx_band = 1", "set vtx_channel = 4", "set vtx_power = 1"))):
+        proc, sock = start(image, store)
+        try:
+            time.sleep(2.5)
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            for line in lines:
+                text = cli(sock, line, 0.4)
+            last = lines[-1].split()
+            check(f"overlay LED's transmitter {what}: {last[1]}", f"{last[1]} set to {last[3]}" in text, text[-120:])
+            cli(sock, "save", wait=2.0)
+            proc.wait(timeout=10)
+        finally:
+            stop(proc)
+            sock.close()
+        before = len(lit())
+        vtx = SmartAudio(version=version)
+        proc, sock = start(image, store)
+        vtx.start()
+        try:
+            reached, colors = until(lambda: lit()[before:], lambda c: c[-1:] == ["00FF6A"], wait=15.0)
+            check(f"an overlay LED shows the frequency of a transmitter {what}", reached,
+                  repr((colors[-6:], vtx.commands[-4:])))
+            time.sleep(1.5)
+            check(f"an overlay LED stays lit with a transmitter {what}", reached and lit()[before:] == colors,
+                  repr(lit()[before:][-6:]))
+        finally:
+            vtx.stop.set()
+            stop(proc)
+            sock.close()
+
+
 def simulator_pair_checks(image, work):
     """Simulator packets that a busy host delivers in pairs: two packets 0.3 ms apart look like a simulator more than
     thirty times as fast as real time. The image's clock follows real time after one pair, and with a pair every 60 ms
@@ -11172,6 +11227,7 @@ class Checks:
             finally:
                 stop(proc)
                 sock.close()
+            overlay_led_checks(image, work)
         store = os.path.join(work, "laps.bin")
         proc, sock = start(image, store)
         try:
