@@ -118,6 +118,8 @@ package Adaflight.STM32.Pilot is
    function Last_Disarm_Us return Time_Us;
    function Trying_To_Arm return Boolean;
    function Disabled return Adaflight.Arming.Disable_Set;
+   function Reason_Active (Reason : Adaflight.Arming.Disable_Reason) return Boolean;
+   function Arming_Disabled return Boolean;
    function Flight_Modes return Adaflight.Arming.Mode_Set;
    function Active_Boxes return Adaflight.Modes.Mask;
    function Box_Active (B : Adaflight.Modes.Box) return Boolean;
