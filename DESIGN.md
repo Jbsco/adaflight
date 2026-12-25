@@ -20628,3 +20628,33 @@ outputs have the same stream, except motors on one timer with bursts. Vectors co
 the `dma show` listing with Betaflight's motor setup for STM32F405, and they match.
 
 No STM32F7 board has run bursts, and no motor has turned with them. Sizes are in D1077.
+
+## D1077. Motor driver board defaults (2026-12-26)
+
+Board configurations name a DShot speed, burst output, bidirectional DShot and whether motors use the bit-banged driver.
+Betaflight's `motor_pwm_protocol`, `dshot_burst`, `dshot_bidir` and `dshot_bitbang` start from them. adaflight started
+every board with DSHOT600, no bursts, no bidirectional DShot and an automatic driver choice.
+
+The board generator now writes these values as board constants, and board defaults set all four from them. A value that
+the generator does not know stops the build. Every STM32F411 board starts with DSHOT300, as in Betaflight, and so do
+six boards that name it. 21 boards start with bidirectional DShot.
+
+Nine of those 21 are STM32F7 boards whose files name no speed. The configuration check sets DSHOT300 on them, and
+`pid_process_denom` to at least 2 where a gyro runs above 4 kHz (D1015).
+
+FLASHHOBBYF722, IFLIGHT_BLITZ_F722_X1 and SPEDIXF722 now drive motors by timers. TUNERCF405, DARWINF411, DAKEFPVF411
+and GEMEF411 now use the bit-banged driver.
+
+Bursts are on by default on 116 STM32F4 and STM32F7 boards. On 24 of them two of motors 1 to 4 would share a stream
+without bursts, so D1076 alone would start no motor there. Nine boards still start none by default:
+
+- EMAX_F405_ELRS_AIO, FLYFISHRCF405, FLAOF405X8, SPARKY2, ELLE0, REVONANO and VGOODRCF405_DJI name no bursts. Their
+  motors start with `dshot_burst = ON`.
+- UAVPNG030MINI and COLIBRI start none with or without bursts.
+
+These counts come from board files and timer tables. None of these boards has run this change.
+
+A configuration saved before keeps its four settings until `defaults`.
+
+With D1076 and this change together, code past sector 0 goes from 762,376 to 763,888 bytes on OMNIBUSF4, from 707,816
+to 709,148 on KAKUTEF7 and from 489,059 to 490,025 on HOBBYWING_XROTORF7CONV.
