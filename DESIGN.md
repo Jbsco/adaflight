@@ -20135,3 +20135,44 @@ each. Its PID loop ran at 8 kHz without a receiver. Task times of an image agree
 | PID task per run | 44.60 µs | 42.95 µs |
 | Late runs, all tasks except gyro loop | 0.93 % | 0.61 % |
 | CPU load | 60 to 61 % | 57 to 58 % |
+
+## D1070. Control loop inputs read after task runs (2026-12-25)
+
+Each control loop pass read all of its inputs again: arming, modes, receiver, attitude, autopilot, battery and settings.
+Other tasks write them, and most passes got the values that the pass before had read.
+
+A new flag, `Control.Inputs_Changed`, is set when something that can change them has run. A pass reads these inputs only
+when that flag is set. It is set after:
+
+- runs of every task except gyro, filter, PID, System, Main, Dispatch, LED strip and display
+- every delayed call that Dispatch makes
+- each failsafe check
+- settings saves that a receiver asks for after its bind
+- passes that disarmed
+
+Every pass still reads gyro rates, time, setpoints, feedforward and throttle. In horizon mode every pass also reads roll
+and pitch deflections. In a wing build every pass reads all pilot inputs and its launch inputs. A pass that disarms
+still reads pilot inputs again before the mixer (D1062).
+
+This replaces D509's read of servo settings in every pass. Settings change in tasks that set the flag, so a servo change
+still takes effect in the next pass.
+
+Box states for MSP override, failsafe and 3D reached the receiver in every gyro loop. They change only in a modes pass,
+so the receiver task now passes them on after it.
+
+In D1056's benchmark a PID task run takes 3,574 instructions, compared to 3,623 before. A gyro sample takes 3,807,
+compared to 3,832 before, and its budget is now 3,920. That benchmark runs its PID loop at 4 kHz. In a trace at 8 kHz a
+gyro loop's work takes 6,501 instructions, compared to 6,672 before. Over both flash regions, OMNIBUSF4's image grows
+from 774,642 to 774,968 bytes, and BETAFPVF435's shrinks from 758,932 to 758,844.
+
+Image sizes in D1058 to D1068 are those of `code.bin`, an image's second flash region. Over both regions, KAKUTEF7's
+image shrinks by 256 bytes with D1062. Its `code.bin` alone grows by 88 bytes. OMNIBUSF4's image shrinks by 684 bytes
+with D1059, by 532 with D1062, by 396 with D1066 and by 770 with D1067. It grows by 388 with D1064. Other differences in
+these entries stay the same over both regions.
+
+For one full host smoke, a changed host image read every input again after each step of its main loop and compared it
+with the kept one. No image had a stale input. With the flag left out after the receiver, attitude or serial task, or
+after the failsafe check, that comparison reported differences. It does not reach wing builds, delayed calls, a
+receiver's bind, or inputs that change when a pass disarms.
+
+No board has run this change.
