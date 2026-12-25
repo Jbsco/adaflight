@@ -85,11 +85,14 @@ package body Adaflight.STM32.Time is
       Restore_Interrupts (Was);
    end Init;
 
-   --  The runtime clock counts ticks from zero at boot, in the 64-bit word
-   --  of the pinned toolchain's runtime.
+   --  The runtime clock counts ticks in the 64-bit word of the pinned
+   --  toolchain's runtime. Its count does not start at zero, so Ticks
+   --  subtracts its value at elaboration.
    pragma Warnings (Off, "representation of ""Time"" values may change between GNAT versions");
-   function Ticks is new Ada.Unchecked_Conversion (Ada.Real_Time.Time, Unsigned_64);
+   function Word_Of is new Ada.Unchecked_Conversion (Ada.Real_Time.Time, Unsigned_64);
    pragma Warnings (On, "representation of ""Time"" values may change between GNAT versions");
+   Boot : constant Unsigned_64 := Word_Of (Clock);
+   function Ticks (T : Ada.Real_Time.Time) return Unsigned_64 is (Word_Of (T) - Boot);
    Ticks_Per_Us : constant Unsigned_32 := Unsigned_32 (Microseconds (1) / Time_Span_Unit);
 
    --  N divided by D below 2 ** 16: a long division in 16-bit digits, each
