@@ -1,7 +1,6 @@
 --  DMA for the drivers: a stream's clock and request, its flags, and its
 --  stop, reset, setup, start and transfer count, on the stream registers of
 --  an STM32F4, F7 or H7, or on an AT32F435's channels.
-with Ada.Interrupts;
 with System;
 with Interfaces; use Interfaces;
 with Adaflight.STM32.Timers;
@@ -65,12 +64,8 @@ package Adaflight.STM32.DMA is
    --  complete interrupt, the rest of its setup kept.
    procedure Set_Toward (S : Stream; Toward : Direction; Complete_IRQ : Boolean) with Inline;
 
-   --  The streams whose interrupts the motor outputs take, in the order of
-   --  their handlers, and each one's interrupt.
-   Slot_Count : constant := 14;
-   subtype Slot_Index is Positive range 1 .. Slot_Count;
-   function Slot_Stream (K : Slot_Index) return Stream with Inline;
-   function Slot_Vector (K : Slot_Index) return Ada.Interrupts.Interrupt_ID;
+   --  A stream's interrupt enabled at the lowest interrupt priority.
+   procedure Enable_Interrupt (S : Stream);
 
 private
 

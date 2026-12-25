@@ -57,13 +57,17 @@ project Adaflight_At32f4 is
    --  The STM32F4 crate's linker script: the memory layout and RAM sections it includes come from this
    --  crate's gen/ directory.
    package Linker is
-      for Switches ("Ada") use
+      Common :=
         ("-flto", "-Os", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
          "-Wl,--undefined=memcpy",
          "-Wl,--enable-non-contiguous-regions", "-Wl,--no-warn-rwx-segments",
          "-L" & Project'Project_Dir & "gen",
          "-T", Project'Project_Dir & "../stm32f4/ld/adaflight-stm32f4.ld",
          "-Wl,-Map=" & Project'Project_Dir & "obj/adaflight_at32f4.map");
+      for Switches ("Ada") use Common;
+      --  This image drives no motor, so motor vectors keep the run-time library's entry.
+      for Switches ("adaflight_at32f4_bring_up.adb") use
+        Common & ("-Wl,--defsym=adaflight_motor_trap=__gnat_irq_trap");
    end Linker;
 
 end Adaflight_At32f4;
