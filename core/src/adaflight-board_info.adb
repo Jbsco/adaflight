@@ -255,6 +255,10 @@ package body Adaflight.Board_Info with SPARK_Mode is
       for I in Motor_Bytes'Range loop
          G.Dev.Io_Tags (I) := H.Motor_Tags (I);
       end loop;
+      G.Dev.Motor_Protocol := H.Motor_Protocol;
+      G.Dev.Use_Burst_Dshot := H.DShot_Burst;
+      G.Dev.Use_Dshot_Telemetry := H.DShot_Telemetry;
+      G.Dev.Use_Dshot_Bitbang := H.DShot_Bitbang;
    end Reset_Motors;
 
    procedure Reset_PWM_Inputs (G : in out Pwm_Config_Record; H : Hardware_Defaults)

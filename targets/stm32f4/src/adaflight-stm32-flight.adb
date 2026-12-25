@@ -396,6 +396,10 @@ package body Adaflight.STM32.Flight is
       Align_Yaw             => Adaflight.Board.Default_Align_Yaw,
       Mixer                 => Adaflight.Board.Default_Mixer,
       Yaw_Motors_Reversed   => Adaflight.Board.Yaw_Motors_Reversed,
+      Motor_Protocol        => Adaflight.Board.Default_Motor_Protocol,
+      DShot_Burst           => Adaflight.Board.Default_DShot_Burst,
+      DShot_Telemetry       => Adaflight.Board.Default_DShot_Telemetry,
+      DShot_Bitbang         => Adaflight.Board.Default_DShot_Bitbang,
       PID_Denom             =>
         Unsigned_8'Max (Adaflight.Board.Default_PID_Process_Denom, Adaflight.STM32.Clocks.PID_Denom_Floor));
 
