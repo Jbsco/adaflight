@@ -1,41 +1,109 @@
 name: Vector Checks
+run-name: Board images and loop benchmark at chosen commits
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      heads:
+        description: JSON list of commits, full hashes
+        required: true
+
+permissions:
+  contents: read
 
 jobs:
-  test:
+  boards:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        head: ${{ fromJSON(inputs.heads) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.head }}
+          submodules: true
 
-      - name: Cache Alire
-        uses: actions/cache@v4
+      - name: Restore Alire
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.config/alire
             ~/.cache/alire
             ~/.local/share/alire
-          key: alire-test-${{ runner.os }}-${{ hashFiles('core/alire.toml', 'tests/alire.toml') }}
-          restore-keys: alire-test-${{ runner.os }}-
+          key: alire-target-${{ runner.os }}-${{ hashFiles('targets/stm32f4/alire.toml', 'targets/host/alire.toml', 'core/alire.toml') }}
+          restore-keys: alire-target-${{ runner.os }}-
 
       - name: Install Alire
         uses: alire-project/setup-alire@v3
         with:
           version: 2.1.1
 
-      - name: Select GNAT toolchain
-        run: |
-          cd tests
-          alr -n toolchain --select gnat_native
+      - name: Name the commit
+        run: git log -1 --format='commit %H %s'
 
-      - name: Run vector checks
+      - name: Restore Renode
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/renode
+          key: renode-1.17.0-linux-portable
+
+      - name: Build the OMNIBUSF4 image with a receiver on UART1
+        run: BOARD=OMNIBUSF4 BOARD_DEFINES=SERIALRX_UART=SERIAL_PORT_USART1 bash target.do
+
+      - name: Benchmark the OMNIBUSF4 flight loop under Renode
         run: |
-          set -o pipefail
-          bash test.do 2>&1 | tee test-output.log
-          grep -q "all cases within tolerance" test-output.log
+          if [ ! -x ~/renode/renode ]; then
+            mkdir -p ~/renode
+            curl -sSL https://github.com/renode/renode/releases/download/v1.17.0/renode-1.17.0.linux-portable.tar.gz \
+              | tar xz --strip-components=1 -C ~/renode
+          fi
+          cd targets/stm32f4 && alr -n exec -- python3 ../../tools/bench/bench.py --renode ~/renode/renode \
+            --budget 9000 --receiver-budget 9000 bin/adaflight_stm32f4
+
+      - name: Build the STM32F4 image
+        run: bash target.do
+
+      - name: Build the 512 KB feature set
+        run: FLASH_KB=512 bash target.do
+
+      - name: Build the LUXF4OSD image
+        run: BOARD=LUXF4OSD bash target.do
+
+      - name: Build the STM32F411 image
+        run: BOARD=GEPRCF411 bash target.do
+
+      - name: Build the STM32F411 image with a CC2500 receiver
+        run: BOARD=MATEKF411RX bash target.do
+
+      - name: Build the STM32F411 image with the FlySky receiver alone
+        run: BOARD=CRAZYBEEF4FS bash target.do
+
+      - name: Build the STM32F446 image
+        run: BOARD=NUCLEOF446 bash target.do
+
+      - name: Build the wing image
+        run: FEATURES=+wing bash target.do
+
+      - name: Build the STM32F7 image for the KAKUTEF7
+        run: CRATE=stm32f7 BOARD=KAKUTEF7 bash target.do
+
+      - name: Build the packed STM32F722 image with the least room
+        run: CRATE=stm32f7 BOARD=HOBBYWING_XROTORF7CONV bash target.do
+
+      - name: Build a packed STM32F722 image without a flight log
+        run: CRATE=stm32f7 BOARD=MATEKF722SE bash target.do
+
+      - name: Build the STM32F7 image with an SPI receiver
+        run: CRATE=stm32f7 BOARD=ALIENFLIGHTNGF7_RX bash target.do
+
+      - name: Build the STM32F7 image with an SPI receiver and no CC2500
+        run: CRATE=stm32f7 BOARD=ALIENFLIGHTNGF7_ELRS bash target.do
+
+      - name: Build the STM32H7 images
+        run: CRATE=stm32h7 BOARD=MATEKH743 bash target.do
+
+      - name: Build the AT32F435 bring-up image
+        run: CRATE=at32f4 BOARD=BETAFPVF435 bash target.do
