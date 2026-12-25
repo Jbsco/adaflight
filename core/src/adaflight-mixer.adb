@@ -750,7 +750,7 @@ package body Adaflight.Mixer with SPARK_Mode is
          if Ctl_Inp.GPS_Rescue_Mode and then Inp.Autopilot_Throttle_Valid then
             Throttle := Inp.Autopilot_Throttle;
          end if;
-         if R.Wing_Build and then Ctl_Inp.Launch_Mode and then Inp.Launch_Throttle_Valid then
+         if In_Wing_Build (R) and then Ctl_Inp.Launch_Mode and then Inp.Launch_Throttle_Valid then
             Throttle := Constrain_F
               (Inp.Launch_Throttle * (1.0 - Ctl_Inp.Launch_Handover) + Throttle * Ctl_Inp.Launch_Handover, -1.0, 1.0);
          end if;
@@ -786,7 +786,7 @@ package body Adaflight.Mixer with SPARK_Mode is
                      then S.Motors (J) in Float'Min (C.Disarm_Output, C.Output_Low) .. C.Output_High));
                S.Motors (M) := C.Disarm_Output;
             end loop;
-            if R.Wing_Build then
+            if In_Wing_Build (R) then
                S.Motor_Output_RMS := 0.0;
             end if;
          else
@@ -825,7 +825,7 @@ package body Adaflight.Mixer with SPARK_Mode is
                   S.Motors (M) := C.Disarm_Output;
                end loop;
             end if;
-            if R.Wing_Build then
+            if In_Wing_Build (R) then
                S.Motor_Output_RMS := Output_RMS (S.Motors, C, Inp);
             end if;
          end if;

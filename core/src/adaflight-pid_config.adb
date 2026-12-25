@@ -354,9 +354,9 @@ package body Adaflight.PID_Config with SPARK_Mode is
       R.Use_Ez_Disarm := P.Landing_Disarm_Threshold > 0;
       R.Landing_Disarm_Threshold := Float (P.Landing_Disarm_Threshold) * 10.0;
       R.Throttle_Boost := Float (P.Throttle_Boost) * 0.1;
-      R.Wing_Build := Wing.Build;
+      R.Wing_Build := Adaflight.Wing_Build.Enabled and then Wing.Build;
       R.Fixed_Wing := Wing.Fixed_Wing;
-      if Wing.Build then
+      if In_Wing_Build (R) then
          R.TPA_Speed.Max_Voltage := Float (P.TPA_Speed_Max_Voltage) / 100.0;
          R.TPA_Speed.Pitch_Offset := Float (P.TPA_Speed_Pitch_Offset) * Pi / 10.0 / 180.0;
          case P.TPA_Speed_Type is

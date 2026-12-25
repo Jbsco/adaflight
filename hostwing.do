@@ -13,8 +13,8 @@ set -e
 cd "$(dirname "$0")/targets/host"
 # Neither build has the flight plan, so the core project leaves it out here.
 export ADAFLIGHT_FLIGHT_PLAN=off
-ADAFLIGHT_SERVOS=off ADAFLIGHT_LED_STRIP=off ADAFLIGHT_SD_CARD=off ADAFLIGHT_FLASH_CHIP=off ADAFLIGHT_COMPASS=off \
-    ADAFLIGHT_BAROMETER=off ADAFLIGHT_RANGEFINDER=off \
+ADAFLIGHT_WING=off ADAFLIGHT_SERVOS=off ADAFLIGHT_LED_STRIP=off ADAFLIGHT_SD_CARD=off ADAFLIGHT_FLASH_CHIP=off \
+    ADAFLIGHT_COMPASS=off ADAFLIGHT_BAROMETER=off ADAFLIGHT_RANGEFINDER=off \
     FEATURES=-flash_chip,-servos,-led_strip,-sd_card,-compass,-barometer,-rangefinder alr -n build
 python3 ../../tools/host-plan-off-check.py bin/adaflight_host
 python3 ../../tools/host-servo-off-check.py bin/adaflight_host
@@ -25,9 +25,9 @@ python3 ../../tools/host-compass-off-check.py bin/adaflight_host
 python3 ../../tools/host-baro-off-check.py bin/adaflight_host
 python3 ../../tools/host-rangefinder-off-check.py bin/adaflight_host
 cp bin/adaflight_host bin/adaflight_host_gps
-ADAFLIGHT_GPS=off ADAFLIGHT_SD_CARD=off ADAFLIGHT_BLACKBOX=off ADAFLIGHT_PITOT=off ADAFLIGHT_DASHBOARD=off \
-    ADAFLIGHT_TRANSPONDER=off ADAFLIGHT_GIMBAL=off ADAFLIGHT_SOFT_SERIAL=off ADAFLIGHT_IBUS_TELEMETRY=off \
-    ADAFLIGHT_MAVLINK_TELEMETRY=off \
+ADAFLIGHT_WING=off ADAFLIGHT_GPS=off ADAFLIGHT_SD_CARD=off ADAFLIGHT_BLACKBOX=off ADAFLIGHT_PITOT=off \
+    ADAFLIGHT_DASHBOARD=off ADAFLIGHT_TRANSPONDER=off ADAFLIGHT_GIMBAL=off ADAFLIGHT_SOFT_SERIAL=off \
+    ADAFLIGHT_IBUS_TELEMETRY=off ADAFLIGHT_MAVLINK_TELEMETRY=off \
     FEATURES=-gps,-blackbox,-pitot,-dashboard,-transponder,-gimbal,-soft_serial,-ibus_telemetry,-mavlink_telemetry \
     alr -n build
 python3 ../../tools/host-gps-off-check.py bin/adaflight_host bin/adaflight_host_gps

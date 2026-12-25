@@ -16,9 +16,9 @@ package body Adaflight.PID_Controller with SPARK_Mode is
    --  A wing build takes the yaw axis's factor from the yaw factor and also
    --  scales P with the S term's mode.
    function TPA_Factor_Of (S : State; R : Runtime; A : Axis) return Signal is
-     (if R.Wing_Build and then A = Yaw then S.TPA_Factor_Yaw else S.TPA_Factor);
+     (if In_Wing_Build (R) and then A = Yaw then S.TPA_Factor_Yaw else S.TPA_Factor);
    function Scales_P (R : Runtime; Mode : TPA_Mode) return Boolean is
-     (Mode = PD or else (R.Wing_Build and then Mode = PDS));
+     (Mode = PD or else (In_Wing_Build (R) and then Mode = PDS));
 
    ----------
    -- Init --
@@ -220,7 +220,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
       PT2_Apply (S.Filters.Anti_Gravity, Derivative, Filtered);
       S.Taps.Throttle_D_Smooth := Filtered;
       S.Anti_Gravity_Throttle_D := Constrain_F (Filtered, 0.0, Throttle_D_Bound);
-      if R.Wing_Build and then R.Fixed_Wing then
+      if In_Wing_Build (R) and then R.Fixed_Wing then
          Wing_TPA_Argument (S, R, Wing, Argument);
          S.Taps.Wing_TPA_Ran := True;
       end if;
@@ -230,7 +230,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
          when Classic =>
             Classic_TPA (R, Argument, S.TPA_Low_Faded, S.TPA_Factor);
       end case;
-      if R.Wing_Build then
+      if In_Wing_Build (R) then
          case P.Yaw_Type is
             when Diff_Thrust =>
                Classic_TPA (R, Argument, S.TPA_Low_Faded, S.TPA_Factor_Yaw);
@@ -467,7 +467,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
       Filtered    : Signal;
    begin
       PT3_Apply (S.Filters.Angle_Feedforward (A), Raw_FF, Feedforward);
-      if R.Wing_Build and then A = Pitch then
+      if In_Wing_Build (R) and then A = Pitch then
          Wanted := Offset_Pitch (Wanted, P.Angle_Pitch_Offset);
       end if;
       if Inp.GPS_Rescue_Mode then
@@ -475,7 +475,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
          Limit := Float (Inp.Autopilot_Max_Angle);
          Feedforward := 0.0;
       end if;
-      if Inp.Pos_Hold_Mode and then not R.Wing_Build then
+      if Inp.Pos_Hold_Mode and then not In_Wing_Build (R) then
          Feedforward := 0.0;
          if Inp.Autopilot_In_Control then
             Wanted := Inp.Autopilot_Angle (A);
@@ -483,7 +483,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
          end if;
          Limit := Float'Min (Float (Inp.Autopilot_Max_Angle), Limit);
       end if;
-      if R.Wing_Build and then Inp.Launch_Mode then
+      if In_Wing_Build (R) and then Inp.Launch_Mode then
          declare
             Launch_Target : constant Float range -3_532.0 .. 3_532.0 :=
               Launch_Target_Of (Inp.Autopilot_Angle (A), P.Angle_Pitch_Offset, A = Pitch);
@@ -909,7 +909,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
 
    procedure Update (S : in out State; R : Runtime; P : Profile; Inp : Inputs) is
       External   : constant Boolean := Inp.GPS_Rescue_Mode or else Inp.Alt_Hold_Mode or else Inp.Pos_Hold_Mode
-        or else (R.Wing_Build and then Inp.Launch_Mode);
+        or else (In_Wing_Build (R) and then Inp.Launch_Mode);
       Recording  : constant Boolean := Recorded (Inp);
       --  Outside chirp mode one more step resets the excitation, which then stays zero.
       Chirping   : constant Boolean := Inp.Chirp_Mode or else S.Chirp.Axis_Toggle;
@@ -920,7 +920,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
       Chirp_Filtered : Signal := 0.0;
       Detecting  : Boolean;
    begin
-      if R.Wing_Build then
+      if In_Wing_Build (R) then
          for A in Axis loop
             S.SPA (A) := SPA_Of (Inp.Setpoint (A), P.SPA_Center (A), P.SPA_Width (A));
          end loop;
@@ -1004,7 +1004,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
                Attenuate_Yaw (S, R, Inp, H, Setpoint);
             end if;
             Unscaled_Setpoint := Setpoint;
-            if R.Wing_Build then
+            if In_Wing_Build (R) then
                if not S.Axis_In_Angle_Mode (A) and then S.TPA_Factor_S (A) > 0.0 and then S.TPA_Factor > 0.0
                  and then not (A = Yaw and then P.Yaw_Type = Diff_Thrust)
                then
@@ -1059,7 +1059,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
             end if;
             Iterm_Change := (Ki + S.Iterm_Accelerator) * R.Dt;
             Iterm_Change := Iterm_Change * Iterm_Error;
-            if R.Wing_Build and then P.SPA_Mode (A) /= Off then
+            if In_Wing_Build (R) and then P.SPA_Mode (A) /= Off then
                Iterm_Change := Iterm_Change * S.SPA (A);
             end if;
             S.Data (A).I := Adaflight.Maths.Saturation.Saturate_Within (Previous_Iterm + Iterm_Change, Iterm_Limit);
@@ -1132,7 +1132,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
                   end if;
                end;
             end if;
-            if R.Wing_Build then
+            if In_Wing_Build (R) then
                S.Data (A).S := S_Term_Of
                  (Unscaled_Setpoint, Inp.Max_RC_Rate (A), P.Gains (A).S,
                   (if P.TPA_Terms = PDS then S.TPA_Factor_S (A) else 1.0));
@@ -1149,7 +1149,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
          end;
       end loop;
       if not S.Stabilisation_Enabled or else Inp.Gyro_Overflow
-        or else (R.Wing_Build and then R.Fixed_Wing and then Inp.Passthru_Mode)
+        or else (In_Wing_Build (R) and then R.Fixed_Wing and then Inp.Passthru_Mode)
       then
          for A in Axis loop
             S.Data (A) := (others => 0.0);
