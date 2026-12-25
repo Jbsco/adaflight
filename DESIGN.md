@@ -20591,3 +20591,40 @@ ICM20602's interrupt pin register at its reset value.
 
 Vectors for these five drivers come from a host build of Betaflight's drivers with that bit off. Image sizes do not
 change.
+
+## D1076. Burst DShot output with refusal of shared streams (2026-12-26)
+
+DShot on timers gave each motor a DMA stream and never checked whether two motors shared one. Where they did, the later
+motor's setup overwrote the earlier one's, so the earlier motor got no frames. This is read from source, and no board
+run has shown it. 252 STM32F4 board files run their motors on timers by default. On 33 of them, two of motors 1 to 4
+share a stream or a motor has none. `dshot_burst` is meant for such boards. It was stored and had no effect.
+
+Motor start now assigns every stream before it touches a pin. Where a motor has no stream or two motors share one, no
+motor starts and arming stays off with MOTOR_PROTO. Betaflight starts no motor there either. Its `dma show` still lists
+streams taken before that refusal, and adaflight's lists none.
+
+On STM32F4 and STM32F7, `dshot_burst` ON now sends each timer's frames in bursts, as does AUTO without bidirectional
+DShot. One stream per timer then writes all four compare registers at each update, paced by that timer's update
+request. This gives 31 of those 33 boards a stream for each output. Timer tables of STM32F4 and STM32F7 now also list
+update streams. `dma show` names such a stream TIMUP with its timer number.
+
+An STM32H7 can route any request to any stream, so its motors keep a stream each and that setting has no effect. Channel
+4 of its TIM4 has no request, so timer DShot starts no motor there where one uses that channel. STM32H7 boards use the
+bit-banged driver by default. An AT32F435 has no bursts in Betaflight either.
+
+A timer counts burst writes itself, so a frame that stops inside a burst leaves that count between registers. We
+tested this on TIM4 of an STM32F405, without pins, by stopping 2,000 frames at many points. 261 of them stopped inside
+a burst, and the next frame's values then went to the wrong registers. With a write to the burst control register before each
+frame, 245 stopped inside a burst and no next frame was wrong. The driver writes that register at each frame's start,
+as Betaflight's does.
+
+A Mini Magnum 2 (OMNIBUSF4) ran four outputs on two timers with DSHOT600, with bursts and with a stream each. Pin
+levels were sampled through one frame per motor. Those frames had wrong checksums, so an ESC would drop them. All four
+frames read back right in both forms, with 1.64 to 1.72 µs per bit. Writing frames for four motors took 857
+cycles with bursts and 673 with a stream each. At an 8 kHz PID loop, `status` read 66 % CPU load in both forms.
+
+`Adaflight.DShot_Streams` is in SPARK, since a wrong assignment stops a motor in flight. Its contract says that no two
+outputs have the same stream, except motors on one timer with bursts. Vectors compare stream assignment, refusal and
+the `dma show` listing with Betaflight's motor setup for STM32F405, and they match.
+
+No STM32F7 board has run bursts, and no motor has turned with them. Sizes are in D1077.
