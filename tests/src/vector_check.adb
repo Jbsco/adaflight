@@ -3223,6 +3223,27 @@ procedure Vector_Check is
             Failures := Failures + 1;
          end if;
       end Check_Fields;
+      --  With nothing listed, a pass leaves its state as Expire_Shown does,
+      --  and changes no profile.
+      procedure Check_Idle (Inp : Inputs) is
+         use type Adaflight.PID_Profile.Profile;
+         Full, Idle : State;
+         Rates      : Rate_Profiles := Adj_Rates;
+         PID        : Adaflight.PID_Profile.Profile := Adj_PID;
+         Res        : Outputs;
+      begin
+         Full := Adj_State;
+         Full.Step_Count := 0;
+         Full.Dial_Count := 0;
+         Idle := Full;
+         if Nothing_Listed (Full) then
+            Process (Full, Adj_Settings, Adj_Ranges, Rates, PID, Inp, Res);
+            Expire_Shown (Idle, Inp.Now_Ms);
+            Record_Int
+              ("adjstep.idle_pass", 1,
+               Boolean'Pos (Full = Idle and then Rates = Adj_Rates and then PID = Adj_PID and then Res = No_Requests));
+         end if;
+      end Check_Idle;
    begin
       if Name = "adjinit" then
          K := 4;
@@ -3282,6 +3303,7 @@ procedure Vector_Check is
             for Ch in Adaflight.Modes.Aux_Channel loop
                Inp.Aux (Ch) := Flt (6 + Ch);
             end loop;
+            Check_Idle (Inp);
             Process (Adj_State, Adj_Settings, Adj_Ranges, Adj_Rates, Adj_PID, Inp, Res);
             K := 20;
             Expect_Int ("rate_profile", Integer_64 (Adj_State.Selected.Rate_Profile));
