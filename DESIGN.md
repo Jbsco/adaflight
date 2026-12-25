@@ -19772,3 +19772,22 @@ controller's feedforward term. A nightly run of that day had proved all three wi
 
 The workflow now fetches what the lock file names. A move to another GNATprove release is an edit of that file, so
 it gets a pull request and proofs of its own.
+
+## D1053. Sticks of the current receiver frame (2026-12-25)
+
+The receiver task runs one step per call: check, modes, then update. A board read its stick channels at the start of
+each call, before the check step took in a new frame. That step judges throttle status, airmode, runaway takeoff and
+launch control, so each of them used the previous frame's sticks. Those are 20 ms old at 50 Hz.
+
+The check step reads stick channels after its frame check. The modes and update steps read them at their start. Only the
+modes step fills the auxiliary values that modes, adjustments and transmitter switches use. The update step's joystick
+report (D317) reads its channels itself.
+
+Host smoke sends an armed craft one frame with raised throttle and none after it. The runaway takeoff check has to count
+stable flight within 140 ms of that frame, as its debug value shows, in one of up to five tries. Six runs on a
+GitHub-hosted machine counted it after 1 to 10 ms, each in its first try. In the old order it counted only after 150 ms,
+when a signal counts as lost and that step runs again.
+
+Check and update steps take fewer instructions without those auxiliary values. Under Renode, an OMNIBUSF4 image set up
+for a CRSF receiver runs its check step in 3,195 instructions (3,353 before) and its update step in 2,199 (2,385
+before). Its modes step takes 2,701 (2,703 before). Each figure is the shortest of 24 runs.
