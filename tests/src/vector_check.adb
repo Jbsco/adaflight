@@ -1656,7 +1656,7 @@ procedure Vector_Check is
       end if;
       if NF >= 68 then
          Inp.Launch_Control_Active := Int (66) /= 0;
-         Inp.Yaw_Deflection := Flt (67);
+         Inp.Deflection (Yaw) := Flt (67);
       end if;
       Update_Throttle_Terms
         (Step_State, Step_Runtime, Step_Profile, Flt (17),
@@ -1830,7 +1830,7 @@ procedure Vector_Check is
    Mix_Flip     : Boolean := False;
    Mix_Flip_Acc : Boolean := False;
    Mix_Tilt     : Float := 1.0;
-   Mix_Defl     : Adaflight.Mixer.Axis_Deflections := (others => 0.0);
+   Mix_Defl     : Adaflight.PID_Controller.Axis_Deflections := (others => 0.0);
    Mix_Defl_Abs : Adaflight.Mixer.Axis_Magnitudes := (others => 0.0);
    Mix_Failsafe : Boolean := False;
    Mix_Sag_Cell : Natural := 0;
@@ -1954,47 +1954,40 @@ procedure Vector_Check is
             Inp.Max_RC_Rate := Mix_Max_Rate;
             Inp.Attitude := Mix_Attitude;
             Inp.Max_Deflection := Mix_Max_Defl;
+            Inp.Now_Us := Interfaces.Unsigned_32 ((Step + 1) * Loop_Time);
+            Inp.Armed := Mix_Armed;
+            Inp.Deflection := Mix_Defl;
+            Inp.Launch_Handover := Mix_Launch.Handover;
+            Inp.Throttle_Raised := Mix_Raised;
             Update (Mix_Ctl, Mix_Runtime, Mix_Profile, Inp);
             Adaflight.PID_Debug.Record_Loop (Mix_Debug, Mix_Ctl, Mix_Runtime, Inp, Mix_Debug_Axis);
+            --  Recorded sequences set the accelerometer and the launch mode for the mixer alone.
+            Inp.Acc_Present := Mix_Flip_Acc;
+            Inp.Launch_Mode := (Mix_AP.Flags / 2 ** 13) mod 2 = 1;
             MInp.RC_Throttle := Flt (14);
             MInp.RC_Data_Throttle := (if Mix_Raw_Set then Mix_Raw else Flt (14));
             MInp.Box_3D := Mix_Box_3D;
             MInp.Motors_Reversed := Mix_Reversed;
             Mix_Raw_Set := False;
-            MInp.Time_Us := Interfaces.Unsigned_32 ((Step + 1) * Loop_Time);
-            MInp.Armed := Mix_Armed;
             MInp.Airmode := Mix_Airmode;
-            MInp.Launch_Control_Active := Mix_AP.Launch;
-            MInp.Yaw_Spin_Detected := Mix_Spin;
             MInp.DShot_Telemetry := Mix_DShot;
             MInp.RPM_Average := Mix_RPM;
             MInp.Battery_Voltage := Mix_Vbat;
             MInp.Crash_Flip_Active := Mix_Flip;
-            MInp.Deflection := Mix_Defl;
             MInp.Deflection_Abs := Mix_Defl_Abs;
-            MInp.Gyro := Inp.Gyro;
-            MInp.Acc_Present := Mix_Flip_Acc;
             MInp.Cos_Tilt := Mix_Tilt;
             MInp.Failsafe := Mix_Failsafe;
             MInp.Sag_Cell_Voltage := Mix_Sag_Cell;
             MInp.Battery_Voltage_Latest := Mix_Vbat_Latest;
-            MInp.Attitude := Mix_Attitude;
-            MInp.Launch_Mode := (Mix_AP.Flags / 2 ** 13) mod 2 = 1;
             MInp.Launch_Throttle_Valid := Mix_Launch.Valid;
             MInp.Launch_Throttle := Mix_Launch.Throttle;
-            MInp.Launch_Handover := Mix_Launch.Handover;
             MInp.Min_Motor_Frequency := Mix_Min_Hz;
-            MInp.Throttle_Raised := Mix_Raised;
-            MInp.Max_Deflection := Mix_Max_Defl;
             MInp.Speed := Mix_Speed;
-            MInp.Alt_Hold_Mode := Inp.Alt_Hold_Mode;
-            MInp.Pos_Hold_Mode := Inp.Pos_Hold_Mode;
-            MInp.GPS_Rescue_Mode := Inp.GPS_Rescue_Mode;
             MInp.Autopilot_Throttle_Valid := Mix_AP.Valid;
             MInp.Autopilot_Throttle := Mix_AP.Throttle;
             Mix_Config.Motor_Stop := Mix_AP.Motor_Stop;
             Mix_Config.Min_Check := Mix_AP.Min_Check;
-            Adaflight.Mixer.Update (Mix_State, Mix_Config, Mix_Ctl, Mix_Runtime, Mix_Profile, MInp);
+            Adaflight.Mixer.Update (Mix_State, Mix_Config, Mix_Ctl, Mix_Runtime, Mix_Profile, Inp, MInp);
             Adaflight.Mixer_Debug.Record_Update (Mix_Debug, Mix_State);
             for A in Adaflight.Axes.Axis loop
                Expect_Float ("p", Mix_Ctl.Data (A).P); Expect_Float ("i", Mix_Ctl.Data (A).I);

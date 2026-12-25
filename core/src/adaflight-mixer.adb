@@ -359,7 +359,8 @@ package body Adaflight.Mixer with SPARK_Mode is
    --  the roll or pitch stick, of the diagonal between them, or of the yaw
    --  stick when it leads, with less drive as the craft turns.
    procedure Apply_Crash_Flip
-     (S : in out State; C : Config; Inp : Inputs; Output_Min : Motor_Value; Output_Far : Motor_Value)
+     (S          : in out State; C : Config; Ctl_Inp : PID_Controller.Inputs; Inp : Inputs;
+      Output_Min : Motor_Value; Output_Far : Motor_Value)
      with Global => null,
           Pre    => (if not C.Feature_3D then C.Output_Low <= Output_Min and then Output_Min < Output_Far),
           Post   =>
@@ -369,10 +370,10 @@ package body Adaflight.Mixer with SPARK_Mode is
       Pitch_Abs  : constant Unit_Interval := Inp.Deflection_Abs (Pitch);
       Roll_Abs   : constant Unit_Interval := Inp.Deflection_Abs (Roll);
       Yaw_Abs    : constant Unit_Interval := Inp.Deflection_Abs (Yaw);
-      Sign_Pitch : Float range -1.0 .. 1.0 := (if Inp.Deflection (Pitch) < 0.0 then 1.0 else -1.0);
-      Sign_Roll  : Float range -1.0 .. 1.0 := (if Inp.Deflection (Roll) < 0.0 then 1.0 else -1.0);
+      Sign_Pitch : Float range -1.0 .. 1.0 := (if Ctl_Inp.Deflection (Pitch) < 0.0 then 1.0 else -1.0);
+      Sign_Roll  : Float range -1.0 .. 1.0 := (if Ctl_Inp.Deflection (Roll) < 0.0 then 1.0 else -1.0);
       Sign_Yaw   : Float range -1.0 .. 1.0 :=
-        (if Inp.Deflection (Yaw) < 0.0 then 1.0 else -1.0) * (if C.Yaw_Reversed then 1.0 else -1.0);
+        (if Ctl_Inp.Deflection (Yaw) < 0.0 then 1.0 else -1.0) * (if C.Yaw_Reversed then 1.0 else -1.0);
       Length     : Root_Signal := Sqrt_Bounded (Pitch_Abs * Pitch_Abs + Roll_Abs * Roll_Abs);
       Cos_Phi    : Float;
       Power      : Root_Signal;
@@ -397,9 +398,9 @@ package body Adaflight.Mixer with SPARK_Mode is
          declare
             Attitude_Attenuator : Unit_Interval := 1.0;
             Rate_Attenuator     : constant Unit_Interval :=
-              Flip_Rate_Attenuator (Float'Max (abs Inp.Gyro (Roll), abs Inp.Gyro (Pitch)), C.Crashflip_Rate);
+              Flip_Rate_Attenuator (Float'Max (abs Ctl_Inp.Gyro (Roll), abs Ctl_Inp.Gyro (Pitch)), C.Crashflip_Rate);
          begin
-            if Inp.Acc_Present then
+            if Ctl_Inp.Acc_Present then
                if not S.Flip_Tilt_Set then
                   S.Flip_Tilt_Start := Inp.Cos_Tilt;
                   S.Flip_Tilt_Set := True;
@@ -519,11 +520,11 @@ package body Adaflight.Mixer with SPARK_Mode is
    --  slowest motor's frequency below its target, the D term on the delayed
    --  frequency, the I term and the sum held between zero and the largest
    --  increase, which before takeoff is the motor idle.
-   procedure Update_Dyn_Idle (S : in out State; Inp : Inputs)
+   procedure Update_Dyn_Idle (S : in out State; Throttle_Raised : Boolean; Inp : Inputs)
      with Global => null
    is
       Max_Increase : constant Float range 0.0 .. 0.26 :=
-        (if Inp.Throttle_Raised then S.Dyn_Idle_Max_Increase else S.Dyn_Idle_Start_Increase);
+        (if Throttle_Raised then S.Dyn_Idle_Max_Increase else S.Dyn_Idle_Start_Increase);
       Error        : Float range -1.0e6 .. 334.0 := S.Dyn_Idle_Min_Rps - Inp.Min_Motor_Frequency;
       Delayed      : constant Signal :=
         Constrain_F (S.Dyn_Idle_Prev_Min_Rps + S.Dyn_Idle_Delay_K * (Inp.Min_Motor_Frequency - S.Dyn_Idle_Prev_Min_Rps),
@@ -570,7 +571,8 @@ package body Adaflight.Mixer with SPARK_Mode is
    --  from, or on the reversed side while the RC command reverses the
    --  motors. The I terms stay at zero within 250 ms of a change of side.
    procedure Endpoints_3D
-     (S           : in out State; C : Config; Ctl : in out PID_Controller.State; Inp : Inputs;
+     (S           : in out State; C : Config; Ctl : in out PID_Controller.State;
+      Ctl_Inp     : PID_Controller.Inputs; Inp : Inputs;
       Range_Min   : out Motor_Value; Range_Max : out Motor_Value;
       Output_Min  : out Motor_Value; Output_Far : out Motor_Value;
       Throttle_In : out Float; Input_Range : out Integer)
@@ -584,7 +586,7 @@ package body Adaflight.Mixer with SPARK_Mode is
       Sign       : Integer range -1 .. 1;
       use type Interfaces.Integer_32;
    begin
-      if not Inp.Armed then
+      if not Ctl_Inp.Armed then
          S.RC_Throttle_Previous := C.Mid_RC;
       end if;
       if Inp.RC_Throttle <= Float (Low) or else Inp.Crash_Flip_Active then
@@ -623,10 +625,10 @@ package body Adaflight.Mixer with SPARK_Mode is
          Output_Far := C.Output_High;
       end if;
       if S.Mix_Sign /= Sign then
-         S.Reversal_Time_Us := Inp.Time_Us;
+         S.Reversal_Time_Us := Ctl_Inp.Now_Us;
       end if;
       S.Mix_Sign := Sign;
-      if Clock.Elapsed (Inp.Time_Us, S.Reversal_Time_Us) < 250_000 then
+      if Clock.Elapsed (Ctl_Inp.Now_Us, S.Reversal_Time_Us) < 250_000 then
          for A in Axis loop
             Ctl.Data (A).I := 0.0;
          end loop;
@@ -635,7 +637,7 @@ package body Adaflight.Mixer with SPARK_Mode is
 
    procedure Update
      (S   : in out State; C : Config; Ctl : in out PID_Controller.State;
-      R   : Runtime; P : Profile; Inp : Inputs)
+      R   : Runtime; P : Profile; Ctl_Inp : PID_Controller.Inputs; Inp : Inputs)
    is
       Range_Min   : Motor_Value;
       Range_Max   : Motor_Value;
@@ -646,10 +648,11 @@ package body Adaflight.Mixer with SPARK_Mode is
       Attenuation : Attenuation_Value;
    begin
       if C.Feature_3D then
-         Endpoints_3D (S, C, Ctl, Inp, Range_Min, Range_Max, Output_Min, Output_Far, Throttle_In, Input_Range);
+         Endpoints_3D
+           (S, C, Ctl, Ctl_Inp, Inp, Range_Min, Range_Max, Output_Min, Output_Far, Throttle_In, Input_Range);
       else
          if S.Dyn_Idle_Min_Rps > 0.0 then
-            Update_Dyn_Idle (S, Inp);
+            Update_Dyn_Idle (S, Ctl_Inp.Throttle_Raised, Inp);
          else
             S.Range_Min_Increase := 0.0;
          end if;
@@ -675,8 +678,8 @@ package body Adaflight.Mixer with SPARK_Mode is
               and then Range_Max <= C.Output_High and then Output_Min = Range_Min and then Output_Far = Range_Max
               and then (if Inp.Crash_Flip_Active then Range_Max = C.Output_High));
       declare
-         Airmode  : constant Boolean := Inp.Airmode or else Inp.Launch_Control_Active;
-         Launch_Pitch : constant Boolean := Inp.Launch_Control_Active and then R.Launch_Control = Pitch_Only;
+         Airmode  : constant Boolean := Inp.Airmode or else Ctl_Inp.Launch_Control_Active;
+         Launch_Pitch : constant Boolean := Ctl_Inp.Launch_Control_Active and then R.Launch_Control = Pitch_Only;
          function Active (M : Motor_Index) return Motor_Weights is
            (if Launch_Pitch then C.Launch_Table (M) else C.Table (M));
          Throttle : Float := Throttle_In;
@@ -684,7 +687,7 @@ package body Adaflight.Mixer with SPARK_Mode is
          Scaled_Roll : constant Scaled_Sum := Scale_Sum (Ctl.Data (Roll).Sum, Float (P.PID_Sum_Limit));
          Scaled_Pitch : constant Scaled_Sum := Scale_Sum (Ctl.Data (Pitch).Sum, Float (P.PID_Sum_Limit));
          Scaled_Yaw : Scaled_Sum :=
-           Scale_Sum (Ctl.Data (Yaw).Sum, (if Inp.Yaw_Spin_Detected then 1000.0 else Float (P.PID_Sum_Limit_Yaw)));
+           Scale_Sum (Ctl.Data (Yaw).Sum, (if Ctl_Inp.Yaw_Spin_Detected then 1000.0 else Float (P.PID_Sum_Limit_Yaw)));
          Mix : Mix_Values := (others => 0.0);
          Mix_Min : Mix_Value := 0.0;
          Mix_Max : Mix_Value := 0.0;
@@ -694,7 +697,7 @@ package body Adaflight.Mixer with SPARK_Mode is
          Throttle := (if Input_Range = 0 then 0.0 else Constrain_F (Throttle / Float (Input_Range), 0.0, 1.0));
          S.RC_Throttle := Throttle;
          if Inp.Crash_Flip_Active then
-            Apply_Crash_Flip (S, C, Inp, Output_Min, Output_Far);
+            Apply_Crash_Flip (S, C, Ctl_Inp, Inp, Output_Min, Output_Far);
             return;
          end if;
          S.Flip_Tilt_Set := False;
@@ -707,8 +710,8 @@ package body Adaflight.Mixer with SPARK_Mode is
          PID_Controller.Update_Throttle_Terms
            (Ctl, R, P, Throttle,
             (Motor_Output_RMS => S.Motor_Output_RMS, Battery_Latest => Inp.Battery_Voltage_Latest,
-             Roll => Inp.Attitude (Roll), Pitch => Inp.Attitude (Pitch)));
-         if Inp.Time_Us - S.Dyn_LPF_Last_Update_Us >= Dyn_LPF_Update_Delay_Us then
+             Roll => Ctl_Inp.Attitude (Roll), Pitch => Ctl_Inp.Attitude (Pitch)));
+         if Ctl_Inp.Now_Us - S.Dyn_LPF_Last_Update_Us >= Dyn_LPF_Update_Delay_Us then
             declare
                Quantized : constant Throttle_Step :=
                  Round_Half_Even (Throttle * Float (Dyn_LPF_Throttle_Steps));
@@ -717,7 +720,7 @@ package body Adaflight.Mixer with SPARK_Mode is
                   PID_Filters.Update_Dynamic_Lowpass
                     (Ctl.Filters, R, Float (Quantized) / Float (Dyn_LPF_Throttle_Steps));
                   S.Dyn_LPF_Previous_Step := Quantized;
-                  S.Dyn_LPF_Last_Update_Us := Inp.Time_Us;
+                  S.Dyn_LPF_Last_Update_Us := Ctl_Inp.Now_Us;
                end if;
             end;
          end if;
@@ -734,7 +737,7 @@ package body Adaflight.Mixer with SPARK_Mode is
             Throttle := Float'Max (Throttle, 0.01);
          end if;
          Throttle := PID_Controller.Compensate_Thrust_Linearization (R, Throttle);
-         if C.RPM_Limit and then Inp.DShot_Telemetry and then Inp.Armed then
+         if C.RPM_Limit and then Inp.DShot_Telemetry and then Ctl_Inp.Armed then
             Apply_RPM_Limiter (S, C, R, Inp, Throttle);
          end if;
          for M in 0 .. C.Count - 1 loop
@@ -750,21 +753,21 @@ package body Adaflight.Mixer with SPARK_Mode is
                Mix (M) := Value;
             end;
          end loop;
-         if Inp.Yaw_Spin_Detected and then not Airmode then
+         if Ctl_Inp.Yaw_Spin_Detected and then not Airmode then
             Throttle := 0.5;
          end if;
-         if Inp.Launch_Control_Active then
+         if Ctl_Inp.Launch_Control_Active then
             Throttle := 0.0;
          end if;
-         if Inp.Alt_Hold_Mode and then Inp.Autopilot_Throttle_Valid then
+         if Ctl_Inp.Alt_Hold_Mode and then Inp.Autopilot_Throttle_Valid then
             Throttle := Inp.Autopilot_Throttle;
          end if;
-         if Inp.GPS_Rescue_Mode and then Inp.Autopilot_Throttle_Valid then
+         if Ctl_Inp.GPS_Rescue_Mode and then Inp.Autopilot_Throttle_Valid then
             Throttle := Inp.Autopilot_Throttle;
          end if;
-         if R.Wing_Build and then Inp.Launch_Mode and then Inp.Launch_Throttle_Valid then
+         if R.Wing_Build and then Ctl_Inp.Launch_Mode and then Inp.Launch_Throttle_Valid then
             Throttle := Constrain_F
-              (Inp.Launch_Throttle * (1.0 - Inp.Launch_Handover) + Throttle * Inp.Launch_Handover, -1.0, 1.0);
+              (Inp.Launch_Throttle * (1.0 - Ctl_Inp.Launch_Handover) + Throttle * Ctl_Inp.Launch_Handover, -1.0, 1.0);
          end if;
          Mix_Range := Mix_Max - Mix_Min;
          Range_Out := Mix_Range;
@@ -775,7 +778,8 @@ package body Adaflight.Mixer with SPARK_Mode is
                Adjust_Linear (Mix, C, Mix_Range, Airmode, Throttle);
             when Ez_Landing =>
                Adjust_Ez_Landing
-                 (Mix, C, P, Mix_Min, Mix_Max, Mix_Range, Range_Out, Inp.Max_Deflection, Inp.Speed, Throttle, S.Taps);
+                 (Mix, C, P, Mix_Min, Mix_Max, Mix_Range, Range_Out, Ctl_Inp.Max_Deflection, Inp.Speed, Throttle,
+                  S.Taps);
          end case;
          S.Taps.Throttle_Set := True;
          S.Taps.Final_Throttle := Throttle;
@@ -785,9 +789,9 @@ package body Adaflight.Mixer with SPARK_Mode is
             and then (if not C.Feature_3D
                       then Range_Min >= C.Output_Low and then Range_Max <= C.Output_High
                            and then Output_Min = Range_Min and then Output_Far = Range_Max));
-         if C.Motor_Stop and then Inp.Armed and then not C.Feature_3D and then not Airmode
-           and then not (Inp.GPS_Rescue_Mode or else Inp.Alt_Hold_Mode or else Inp.Pos_Hold_Mode
-                         or else Inp.Launch_Mode)
+         if C.Motor_Stop and then Ctl_Inp.Armed and then not C.Feature_3D and then not Airmode
+           and then not (Ctl_Inp.GPS_Rescue_Mode or else Ctl_Inp.Alt_Hold_Mode or else Ctl_Inp.Pos_Hold_Mode
+                         or else Ctl_Inp.Launch_Mode)
            and then Inp.RC_Data_Throttle < Float (C.Min_Check)
          then
             for M in 0 .. C.Count - 1 loop
@@ -821,7 +825,7 @@ package body Adaflight.Mixer with SPARK_Mode is
                   end if;
                end;
             end loop;
-            if not Inp.Armed then
+            if not Ctl_Inp.Armed then
                for M in 0 .. C.Count - 1 loop
                   pragma Loop_Invariant
                     (for all J in 0 .. M - 1 =>

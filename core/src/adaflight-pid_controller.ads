@@ -61,12 +61,14 @@ package Adaflight.PID_Controller with SPARK_Mode, Pure is
    subtype Autopilot_Degrees is Float range -255.0 .. 255.0;
    type Level_Angles is array (Level_Axis) of Decidegrees;
    type Level_Trims is array (Level_Axis) of Trim;
-   type Level_Deflections is array (Level_Axis) of Deflection;
+   type Axis_Deflections is array (Axis) of Deflection;
    type Axis_Max_Rates is array (Axis) of Max_Rate;
    type Level_Targets is array (Level_Axis) of Angle_Degrees;
    type Autopilot_Angles is array (Level_Axis) of Autopilot_Degrees;
    type Axis_Flags is array (Axis) of Boolean;
 
+   --  One loop's inputs. After the controller, the mixer reads time, arming,
+   --  modes, sticks, rates and attitude from the same record.
    type Inputs is record
       Gyro                      : Axis_Rates := (others => 0.0);
       Setpoint                  : Axis_Rates := (others => 0.0);
@@ -77,7 +79,7 @@ package Adaflight.PID_Controller with SPARK_Mode, Pure is
       Horizon_Mode              : Boolean := False;
       Attitude                  : Level_Angles := (others => 0);
       Trims                     : Level_Trims := (others => 0);
-      Deflection                : Level_Deflections := (others => 0.0);
+      Deflection                : Axis_Deflections := (others => 0.0);
       Max_RC_Rate               : Axis_Max_Rates := (others => 670.0);
       Now_Us                    : Interfaces.Unsigned_32 := 0;
       --  The crash recovery reads the arming state, the accelerometer's
@@ -86,11 +88,9 @@ package Adaflight.PID_Controller with SPARK_Mode, Pure is
       Acc_Present               : Boolean := False;
       Gyro_Overflow             : Boolean := False;
       Motor_Mix_Range           : Signal := 0.0;
-      --  Launch control holds the setpoints to the stick's small deflections
-      --  while the craft sits on the ground; the yaw deflection joins the
-      --  level axes' for its full mode.
+      --  Launch control takes the setpoints from the sticks' deflections while
+      --  the craft sits on the ground, on the yaw axis too in its full mode.
       Launch_Control_Active     : Boolean := False;
-      Yaw_Deflection            : Float range -1.0 .. 1.0 := 0.0;
       --  The modes an autopilot drives, with its roll and pitch angles in
       --  degrees, its largest angle, and whether it holds the position
       --  itself.
