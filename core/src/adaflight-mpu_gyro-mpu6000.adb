@@ -22,7 +22,8 @@ package body Adaflight.MPU_Gyro.MPU6000 with SPARK_Mode is
    I2C_Disable            : constant Byte := 16#10#;
    Full_Scale_2000        : constant Byte := 3 * 8;
    Full_Scale_16G         : constant Byte := 3 * 8;
-   Any_Read_Clears        : constant Byte := 16#10#;
+   --  Interrupt pin: a pulse at each update, during a read as well.
+   Pulse_Each_Update      : constant Byte := 16#00#;
    Data_Ready_Enable      : constant Byte := 16#01#;
    Max_SPI_Clock_Hz       : constant := 20_000_000;
    Short_Threshold_Us     : constant := 82;
@@ -75,7 +76,7 @@ package body Adaflight.MPU_Gyro.MPU6000 with SPARK_Mode is
       Delay_Us (D, 15);
       Write_Register (D, Accel_Config_Register, Full_Scale_16G);
       Delay_Us (D, 15);
-      Write_Register (D, Pin_Config_Register, Any_Read_Clears);
+      Write_Register (D, Pin_Config_Register, Pulse_Each_Update);
       Delay_Us (D, 15);
       Write_Register (D, Interrupt_Register, Data_Ready_Enable);
       Delay_Us (D, 15);

@@ -16,7 +16,8 @@ package body Adaflight.MPU_Gyro.ICM20689 with SPARK_Mode is
    Clock_PLL             : constant Byte := 16#01#;
    Full_Scale_2000       : constant Byte := 3 * 8;
    Full_Scale_16G        : constant Byte := 3 * 8;
-   Any_Read_Clears       : constant Byte := 16#10#;
+   --  Interrupt pin: a pulse at each update, during a read as well.
+   Pulse_Each_Update     : constant Byte := 16#00#;
    Data_Ready_Enable     : constant Byte := 16#01#;
    Max_SPI_Clock_Hz      : constant := 8_000_000;
    Clock_Settle_Us       : constant := 120;
@@ -62,7 +63,7 @@ package body Adaflight.MPU_Gyro.ICM20689 with SPARK_Mode is
       Write_Register (D, Accel_Config_Register, Full_Scale_16G);
       Write_Register (D, Config_Register, Gyro_DLPF (S));
       Write_Register (D, Sample_Rate_Register, Divider_Drops);
-      Write_Register (D, Pin_Config_Register, Any_Read_Clears);
+      Write_Register (D, Pin_Config_Register, Pulse_Each_Update);
       Write_Register (D, Interrupt_Register, Data_Ready_Enable);
       S.Temp_Scale := 0.003;
       S.Temp_Zero := 25.0;

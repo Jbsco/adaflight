@@ -13,8 +13,8 @@ package body Adaflight.MPU_Gyro.MPU9250 with SPARK_Mode is
    Clock_PLL             : constant Byte := 16#01#;
    Full_Scale_2000       : constant Byte := 3;
    Full_Scale_16G        : constant Byte := 3;
-   --  Interrupt status cleared by any read, I2C bypass on.
-   Pin_Config            : constant Byte := 16#12#;
+   --  Interrupt pin: a pulse at each update, during a read as well. I2C bypass on.
+   Pin_Config            : constant Byte := 16#02#;
    Raw_Ready_Enable      : constant Byte := 16#01#;
    Read_Flag             : constant Byte := 16#80#;
    Attempts              : constant := 21;
