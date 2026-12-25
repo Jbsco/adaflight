@@ -676,8 +676,7 @@ package body Adaflight.STM32.OSD is
       for I in Adaflight.OSD_Elements.Item loop
          Context.Positions (I) := C.Osd_Element_Config.Item_Pos (Adaflight.OSD_Elements.Item'Pos (I));
       end loop;
-      Context.Draw.Settings :=
-        Adaflight.Config_Runtime.OSD_Render_Settings_Of (O, C.Vtx_Settings_Config, C.Osd_Nav_Map_Config);
+      Context.Draw.Settings := Adaflight.Config_Runtime.OSD_Render_Settings_Of (O, C.Osd_Nav_Map_Config);
       Context.Draw.Warn_Settings := Adaflight.Config_Runtime.OSD_Warnings_Settings_Of (O);
       Context.Draw.Craft_Name_Messages := O.Osd_Craftname_Msgs /= 0;
       Context.Draw.Inputs.Rescue_Min_Sats := C.Gps_Rescue_Config.Min_Sats;

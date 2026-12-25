@@ -321,10 +321,10 @@ package Adaflight.Config_Runtime with SPARK_Mode is
    --  display supports a logo. OSD_Task sets the flags of three elements.
    function OSD_Page_Settings_Of (O : Osd_Config_Record; Logo_Supported : Boolean) return OSD_Page.Settings;
 
-   --  The OSD render settings from the stored OSD and VTX settings groups;
-   --  a profile name is the stored text up to its first NUL.
+   --  The OSD render settings from the stored OSD groups. A profile name is
+   --  the stored text up to its first NUL, and OSD_Task selects one.
    function OSD_Render_Settings_Of
-     (O : Osd_Config_Record; V : Vtx_Settings_Config_Record; N : Osd_Nav_Map_Config_Record) return OSD_Render.Settings;
+     (O : Osd_Config_Record; N : Osd_Nav_Map_Config_Record) return OSD_Render.Settings;
 
    --  The OSD specification settings from the stored mixer and motor
    --  groups, the current rate, PID and battery profiles.
@@ -1118,8 +1118,7 @@ private
       Aux_Visible | G_Force_Visible | Warnings_Visible => False);
 
    function OSD_Render_Settings_Of
-     (O : Osd_Config_Record; V : Vtx_Settings_Config_Record; N : Osd_Nav_Map_Config_Record)
-      return OSD_Render.Settings is
+     (O : Osd_Config_Record; N : Osd_Nav_Map_Config_Record) return OSD_Render.Settings is
      (Units                => Unit_System_Of (O.Units),
       Alt_Alarm            => O.Alt_Alarm,
       Cap_Alarm            => O.Cap_Alarm,
@@ -1139,11 +1138,6 @@ private
       RC_Channels          => RC_Channels_Of (O.Rc_Channels),
       Camera_Frame_Width   => O.Camera_Frame_Width,
       Camera_Frame_Height  => O.Camera_Frame_Height,
-      VTX_Band             => V.Band,
-      VTX_Channel          => V.Channel,
-      VTX_Frequency        => V.Freq,
-      VTX_Power            => V.Power,
-      VTX_Low_Power_Disarm => V.Low_Power_Disarm,
       Nav_Map              =>
         (Heading_Up => N.Mode = 1, Centre_Craft => N.Centre = 1, Min_Scale_M => N.Min_Scale_M,
          Units      => Unit_System_Of (O.Units)));

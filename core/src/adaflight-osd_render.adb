@@ -995,13 +995,13 @@ package body Adaflight.OSD_Render with SPARK_Mode is
       end if;
    end RC_Channels_Element;
 
-   procedure VTX_Element (Variant : Element_Type; C : Settings; Inp : Inputs; O : in out Output)
+   procedure VTX_Element (Variant : Element_Type; Inp : Inputs; O : in out Output)
      with Global => null
    is
       use Adaflight.VTX_Table;
-      Band      : Natural := Natural (C.VTX_Band);
-      Channel   : Natural := Natural (C.VTX_Channel);
-      Power     : Unsigned_8 := C.VTX_Power;
+      Band      : Natural := Natural (Inp.VTX.Band);
+      Channel   : Natural := Natural (Inp.VTX.Channel);
+      Power     : Unsigned_8 := Inp.VTX.Power;
       Status    : Unsigned_8 := 0;
       Indicator : Character := Character'Val (0);
       B         : Band_Count;
@@ -1009,7 +1009,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
    begin
       if Band = 0 then
          if Inp.VTX.Present then
-            Band_Channel_Of (Inp.VTX.Table, C.VTX_Frequency, B, Ch);
+            Band_Channel_Of (Inp.VTX.Table, Inp.VTX.Frequency, B, Ch);
             Band := B;
             Channel := Ch;
          else
@@ -1020,7 +1020,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
          if Inp.VTX.Status_OK then
             Status := Inp.VTX.Status;
          end if;
-         if C.VTX_Low_Power_Disarm /= 0 and then Inp.VTX.Power_OK then
+         if Inp.VTX.Low_Power_Disarm /= 0 and then Inp.VTX.Power_OK then
             Power := Inp.VTX.Power_Index;
          end if;
       end if;
@@ -1424,7 +1424,7 @@ package body Adaflight.OSD_Render with SPARK_Mode is
          when RC_Channels =>
             RC_Channels_Element (S, C, Inp, O);
          when VTX_Channel =>
-            VTX_Element (Variant, C, Inp, O);
+            VTX_Element (Variant, Inp, O);
          when others =>
             O.Draw := False;
       end case;
