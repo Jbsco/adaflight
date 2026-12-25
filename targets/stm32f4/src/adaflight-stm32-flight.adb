@@ -4022,10 +4022,6 @@ package body Adaflight.STM32.Flight is
          Scheduler.Ignore_Task_Exec_Rate (Sched);
       end if;
       Sync_Reasons;
-      Channels := Flight_Channels;
-      for A in Adaflight.Modes.Aux_Channel loop
-         Aux (A) := Adaflight.STM32.Radio.Channel (A + Adaflight.Receiver.Flight_Channel_Count);
-      end loop;
       case Step is
          when Adaflight.RX_Task.Check =>
             Receiver_Step
@@ -4037,12 +4033,17 @@ package body Adaflight.STM32.Flight is
                Run_Display_Command;
             end if;
             if Ready then
+               Channels := Flight_Channels;
                Adaflight.STM32.Pilot.Update_Refresh_Rate
                  (Before, Adaflight.STM32.Radio.Receiving, Adaflight.STM32.Radio.Last_Frame_Us);
                Adaflight.STM32.Pilot.Receiver_Pass (Sense (Channels), Channels, Before, Asked);
                Adaflight.STM32.Control.Set_Stabilisation (Asked.Stabilisation_On, Asked.Iterm_Reset);
             end if;
          when Adaflight.RX_Task.Modes =>
+            Channels := Flight_Channels;
+            for A in Adaflight.Modes.Aux_Channel loop
+               Aux (A) := Adaflight.STM32.Radio.Channel (A + Adaflight.Receiver.Flight_Channel_Count);
+            end loop;
             if Plan_Built then
                Run_Plan_Modes (Channels, Aux, Before, Delta_Us, Asked);
             else
@@ -4062,6 +4063,7 @@ package body Adaflight.STM32.Flight is
               (Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Acro_Trainer) and then Gyro_Report.Acc_Found);
             Adaflight.STM32.Control.Set_Anti_Gravity (Asked.Anti_Gravity);
          when Adaflight.RX_Task.Update =>
+            Channels := Flight_Channels;
             Adaflight.STM32.Pilot.Update_Pass
               (Sense (Channels), Channels,
                (Box_3D => Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Three_D),
