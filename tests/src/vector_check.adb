@@ -2254,6 +2254,8 @@ procedure Vector_Check is
    --  The autopilot sequences' yaw: held or not, its rate and the stick
    --  deadband.
    RC_Autopilot : Adaflight.RC_Command.Autopilot_Yaw;
+   --  The horizon mode of the next step.
+   RC_Horizon   : Boolean := False;
 
    procedure Check_RC_Line is
       use Adaflight.RC_Command;
@@ -2274,6 +2276,7 @@ procedure Vector_Check is
          RC_Headfree := False;
          RC_Level := False;
          RC_Autopilot := (others => <>);
+         RC_Horizon := False;
          declare
             use Adaflight.Rates;
             use Adaflight.PID_Config;
@@ -2355,6 +2358,13 @@ procedure Vector_Check is
          RC_Turned := (X => Flt (6), Y => Flt (7), Z => Flt (8));
       elsif Name = "rcapin" then
          RC_Autopilot := (Active => Str (4) = "1", Rate_Dps => Flt (5), Deadband => Integer (Int (6)));
+      elsif Name = "rchzin" then
+         RC_Horizon := Str (4) = "1";
+      elsif Name = "rchz" then
+         for A in Adaflight.Axes.Axis loop
+            Record_Result ("rchz.deflection", Bits (4 + Adaflight.Axes.Axis'Pos (A)),
+                           To_Bits (Stick_Deflection (RC_State, RC_Config, A)));
+         end loop;
       elsif Name = "rchf" then
          Record_Int ("rchf.turned", Int (4), Boolean'Pos (RC_Did_Turn));
          if RC_Did_Turn then
@@ -2389,9 +2399,9 @@ procedure Vector_Check is
                RC_Stick := Headfree_Vector (RC_State, RC_Level);
                Apply_Headfree (RC_State, RC_Turned, RC_Level);
             end if;
-            Process (RC_State, RC_Config, RC_Runtime, RC_Autopilot);
+            Process (RC_State, RC_Config, RC_Runtime, RC_Horizon, RC_Autopilot);
             for J in 2 .. Loops loop
-               Process (RC_State, RC_Config, RC_Runtime, RC_Autopilot);
+               Process (RC_State, RC_Config, RC_Runtime, RC_Horizon, RC_Autopilot);
             end loop;
             for Ch in Channel loop
                Expect_Float ("command", RC_State.Command (Ch));
@@ -46188,6 +46198,7 @@ begin
    Run (Dir & "/rchf.csv", "rc");
    Run (Dir & "/rcap.csv", "rc");
    Run (Dir & "/rcreload.csv", "rc");
+   Run (Dir & "/rchz.csv", "rc");
    Run (Dir & "/gyro.csv", "gyro");
    Run (Dir & "/gyromulti.csv", "gyro");
    Run (Dir & "/gyrosel.csv", "gyro");

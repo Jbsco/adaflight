@@ -196,7 +196,7 @@ package body Adaflight.STM32.Pilot is
         or else Arm.Flight_Modes (Mag_Mode) or else Arm.Flight_Modes (GPS_Rescue_Mode);
    begin
       Adaflight.RC_Command.Process
-        (RC, RC_Config, Runtime,
+        (RC, RC_Config, Runtime, Arm.Flight_Modes (Horizon_Mode),
          (Active => AP_Yaw_Held and then Served, Rate_Dps => AP_Yaw_Rate, Deadband => AP_Deadband));
       if Adaflight.STM32.Debug_Values.Recording then
          Adaflight.RC_Debug.Record_Pass
@@ -261,7 +261,8 @@ package body Adaflight.STM32.Pilot is
 
    function Feedforward (A : Adaflight.Axes.Axis) return Float is (Adaflight.RC_Command.Feedforward (RC, RC_Config, A));
 
-   function Deflection (A : Adaflight.Axes.Axis) return Stick_Deflection is (RC.Deflection (A));
+   function Deflection (A : Adaflight.Axes.Axis) return Stick_Deflection is
+     (Adaflight.RC_Command.Stick_Deflection (RC, RC_Config, A));
 
    function Deflection_Abs (A : Adaflight.Axes.Axis) return Stick_Magnitude is (RC.Deflection_Abs (A));
 
