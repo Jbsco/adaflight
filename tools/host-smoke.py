@@ -6275,6 +6275,51 @@ def overlay_led_checks(image, work):
             sock.close()
 
 
+def strip_change_checks(image, work):
+    """Two LEDs with fixed colors: the LED low switch darkens both and lights them again. An LED taken out of the layout
+    goes dark, and the other one stays lit."""
+    store = os.path.join(work, "stripchange.bin")
+
+    def shown():
+        colors = {}
+        for line in led_lines(store):
+            colors[line[1]] = line[2]
+        return colors.get("0"), colors.get("1")
+
+    proc, sock = start(image, store)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        for line in ("feature -RX_SERIAL", "feature RX_MSP", "feature LED_STRIP", "led 0 0,0::C:2", "led 1 1,0::C:1",
+                     "aux 0 15 0 1700 2100 0 0"):
+            text = cli(sock, line)
+        check("LED low is on AUX1 for the strip change checks", "aux 0 15 0 1700 2100 0 0" in text, repr(text))
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    proc, sock = start(image, store)
+    try:
+        for switch, colors, what in ((1000, ("FF0000", "FFFFFF"), "light in their colors"),
+                                     (2000, ("000000", "000000"), "go dark with LED low"),
+                                     (1000, ("FF0000", "FFFFFF"), "light again after LED low")):
+            def seen(switch=switch):
+                rc_stream(sock, [1500, 1500, 1000, 1500, switch, 1000, 1500, 1500], 25)
+                return shown()
+            done, last = until(seen, lambda s, colors=colors: s == colors, wait=8.0)
+            check(f"both LEDs {what}", done, repr(last))
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        cli(sock, "led 1 0,0::C:0")
+        done, last = until(shown, lambda s: s == ("FF0000", "000000"), wait=8.0)
+        check("an LED taken out of the layout goes dark and the other one stays lit", done, repr(last))
+    finally:
+        stop(proc)
+        sock.close()
+
+
 def simulator_pair_checks(image, work):
     """Simulator packets that a busy host delivers in pairs: two packets 0.3 ms apart look like a simulator more than
     thirty times as fast as real time. The image's clock follows real time after one pair, and with a pair every 60 ms
@@ -11282,6 +11327,7 @@ class Checks:
                 stop(proc)
                 sock.close()
             overlay_led_checks(image, work)
+            strip_change_checks(image, work)
         store = os.path.join(work, "laps.bin")
         proc, sock = start(image, store)
         try:
