@@ -54,8 +54,11 @@ package body Adaflight.Mixer with SPARK_Mode is
       return Adaflight.Maths.Saturation.Saturate_Within (Sum, Limit) / PID_Mixer_Scaling;
    end Scale_Sum;
 
+   --  Largest mix value at full controller sums.
+   Full_Mix : constant := 6.0;
+
    function Mix_Of (W : Motor_Weights; R : Scaled_Sum; P : Scaled_Sum; Y : Scaled_Sum) return Mix_Value
-     with Post => abs Mix_Of'Result <= 6.0
+     with Post => abs Mix_Of'Result <= Full_Mix
    is
    begin
       return R * W.Roll + P * W.Pitch + Y * W.Yaw;
@@ -87,7 +90,8 @@ package body Adaflight.Mixer with SPARK_Mode is
    procedure Adjust_Legacy
      (Mix : in out Mix_Values; C : Config; Mix_Min : Mix_Value; Mix_Max : Mix_Value;
       Mix_Range : Mix_Span; Airmode : Boolean; Throttle : in out Float)
-     with Pre => Throttle in -1.0 .. 1.0, Post => Throttle in Adjusted_Throttle
+     with Pre  => Throttle in -1.0 .. 1.0 and then (for all M in 0 .. C.Count - 1 => abs Mix (M) <= Full_Mix),
+          Post => Throttle in Adjusted_Throttle
    is
       Transition : Float := 1.0;
       Normalization : Float;
@@ -98,7 +102,8 @@ package body Adaflight.Mixer with SPARK_Mode is
       Normalization := (if Mix_Range > 1.0 then Transition / Mix_Range else Transition);
       pragma Assert (Normalization in -0.5 .. 1.5);
       for M in 0 .. C.Count - 1 loop
-         Mix (M) := Constrain_F (Mix (M) * Normalization, -64.0, 64.0);
+         pragma Loop_Invariant (for all J in M .. C.Count - 1 => abs Mix (J) <= Full_Mix);
+         Mix (M) := Mix (M) * Normalization;
       end loop;
       declare
          Norm_Min : constant Float := Mix_Min * Normalization;
@@ -740,6 +745,7 @@ package body Adaflight.Mixer with SPARK_Mode is
          end if;
          for M in 0 .. C.Count - 1 loop
             pragma Loop_Invariant (Mix_Max in 0.0 .. 64.0 and then Mix_Min in -64.0 .. 0.0);
+            pragma Loop_Invariant (for all J in 0 .. M - 1 => abs S.Mix (J) <= Full_Mix);
             declare
                Value : constant Mix_Value := Mix_Of (Active (M), Scaled_Roll, Scaled_Pitch, Scaled_Yaw);
             begin
