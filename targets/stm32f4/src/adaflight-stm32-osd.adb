@@ -870,6 +870,7 @@ package body Adaflight.STM32.OSD is
          use type Adaflight.OSD_Render.Input_Group;
          use type Adaflight.OSD_Elements.Item;
       begin
+         Dimensions (Context.Page_Settings.Cols, Context.Page_Settings.Rows);
          for R of Adaflight.OSD_Task.Records_Of (State) loop
             if R /= Adaflight.OSD_Task.None then
                Read_Record (R, Now_Us, Context);
@@ -892,8 +893,8 @@ package body Adaflight.STM32.OSD is
                   Read_Warnings (Context.Draw.Warn_Inputs);
                end if;
             end;
-            Context.Draw.Inputs.Screen_Rows := Port.Rows;
-            Context.Draw.Inputs.Screen_Cols := Port.Cols;
+            Context.Draw.Inputs.Screen_Rows := Context.Page_Settings.Rows;
+            Context.Draw.Inputs.Screen_Cols := Context.Page_Settings.Cols;
          end if;
       end Read_Step;
 
