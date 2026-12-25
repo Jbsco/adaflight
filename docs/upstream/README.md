@@ -186,3 +186,4 @@ Each document describes a Betaflight bug that adaflight fixes: the Betaflight ve
 - [VTX overlay on the LED strip blinks for a transmitter without a pit mode](led-vtx-unknown-pit-mode.md)
 - [VTX overlay on the LED strip shows an unknown power as the highest](led-vtx-unknown-power.md)
 - [Satellite bar on the LED strip flashes like a GPS LED](led-function-layers.md)
+- [LED strip turned off during an update leaves LEDs lit](led-strip-partial-conversion.md)
