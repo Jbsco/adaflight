@@ -19946,3 +19946,46 @@ stick swings from end to end, and stops levelling once that stick stays at one e
 
 In D1056's benchmark, which has no horizon mode, a PID task run takes 4,074 instructions, compared to 4,045 before.
 OMNIBUSF4's image grows from 762,884 to 763,108 bytes. No board has run this in horizon mode.
+
+## D1064. Control loop terms computed only where used (2026-12-25)
+
+Several values of a PID loop had no reader, or no effect, in most loops. Each is now computed only where it has one:
+
+- Controller debug values: only in a debug mode that shows the controller (`PID_Debug.Shows_Controller`). A board sets
+  `Inputs.Recording` with its debug mode at start, and a build without debug values leaves that code out. Plain copies
+  of values that a loop has anyway stay in every loop. So does the I term accelerator, which the OSD shows (D1045).
+- Chirp excitation: only in chirp mode, and for one more step after it, which resets its state.
+- Anti-gravity P boost: only when throttle derivative times anti-gravity gain is above 2^-20. Up to that, the boost
+  rounds to one at any P gain. A filter smooths that derivative, and after a throttle change it only approaches zero.
+- Attenuation of that boost: only above a setpoint of 50 deg/s, where it differs from one.
+- TPA factor on P: only in TPA modes that scale P.
+- Crash detection: its conditions are tested once per loop in place of once per axis.
+- Sum of terms: the S term is added only in wing builds. Other builds added a zero (D280).
+- Thrust linearization: only with a setting above zero.
+- Throttle status in the runaway check: only with motor stop on and airmode off, the only case where it matters.
+
+I term and axis sums are compared by magnitude with their limits, in one comparison in place of two. The mixer's mix
+values are now part of its state, which saves clearing them in each loop. A contract bounds each of them, so the legacy
+mixer scales them without a limit.
+
+No output changes. New arming sequences run the runaway check with 3D mode, motor stop and no airmode. In earlier
+sequences the 3D switch never changed that check's result.
+
+In D1056's benchmark a PID task run takes 3,700 instructions, compared to 4,074 before. A gyro sample takes 3,988,
+compared to 4,176 before, and its budget is now 4,110. That benchmark selects debug mode PIDLOOP, which shows no
+controller value. One second after a throttle change, a PID task run takes 3,717. With a bound of zero in place of
+2^-20 it takes 3,757. OMNIBUSF4's image grows from 763,108 to 763,676 bytes and its zeroed RAM by 32 bytes.
+
+On a Mini Magnum 2 (OMNIBUSF4) with an 8 kHz PID loop and no receiver, a PID task run takes 44.3 µs, compared to
+50.6 µs in an image without D1043 to D1064. CPU load is 61 %, compared to 64 to 66 % before. Late task runs, as a share
+of each task's runs:
+
+| Task | Before | After |
+| --- | --- | --- |
+| Receiver | 97 to 98 % | 33 to 34 % |
+| LED strip | 99 to 100 % | 69 to 71 % |
+| Display | 100 % | 6 % |
+| All except gyro loop | 2.2 % | 1.4 % |
+
+The `LOAD` flag blocks arming while that last share, taken over one second, is above `cpu_late_limit_permille`, by
+default 1 % (D202). This board ran D1064 only together with those other entries.
