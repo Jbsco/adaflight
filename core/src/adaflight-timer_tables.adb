@@ -78,6 +78,12 @@ package body Adaflight.Timer_Tables with SPARK_Mode is
    Pacers : constant Pacer_List (1 .. 9) :=
      ((8, 1, 1), (8, 2, 1), (8, 3, 1), (8, 4, 0), (1, 1, 1), (1, 1, 2), (1, 2, 1), (1, 3, 1), (1, 4, 0));
 
+   --  The streams of the timers' update requests.
+   type Update_List is array (Timer_Number range 1 .. 8) of DMA_Stream;
+   Updates : constant Update_List :=
+     (1 => (2, 5, 6), 2 => (1, 7, 3), 3 => (1, 2, 5), 4 => (1, 6, 2), 5 => (1, 0, 6), 6 => (1, 1, 7), 7 => (1, 4, 1),
+      8 => (2, 1, 7));
+
    function Channel_Count return Natural is (Channels'Last);
    function Channel (K : Positive) return Timer_Channel is (Channels (K));
    function Timer_Count return Natural is (Timers'Last);
@@ -85,6 +91,10 @@ package body Adaflight.Timer_Tables with SPARK_Mode is
    function Request_Multiplexed return Boolean is (False);
    function Pacer_Count return Natural is (Pacers'Last);
    function Pacer (I : Positive) return Pacer_Channel is (Pacers (I));
+
+   function Lists_Update_Streams return Boolean is (True);
+   function Has_Update_Stream (Timer : Timer_Number) return Boolean is (Timer in Updates'Range);
+   function Update_Stream (Timer : Timer_Number) return DMA_Stream is (Updates (Timer));
 
    function By_Tag_And_Index (Tag : Unsigned_8; Index : Natural) return Natural is
       Seen : Natural := 0;
