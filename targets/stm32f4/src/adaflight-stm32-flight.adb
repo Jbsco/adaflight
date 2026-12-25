@@ -1685,8 +1685,8 @@ package body Adaflight.STM32.Flight is
         MSP_Reboot_Required or else (Adaflight.Build_Features.Menus and then Adaflight.STM32.Menu.Reboot_Required);
    end Report_Status;
 
-   --  The OSD's settings taken again after a change from MSP or the menu, with
-   --  this time left out of the scheduler's estimate of the asking task.
+   --  Takes the OSD's settings again after a change over MSP or in the menu.
+   --  The scheduler ignores the time that this takes.
    procedure Reload_OSD is
    begin
       Adaflight.STM32.OSD.Configure (Config, Version_Text);
@@ -1825,7 +1825,7 @@ package body Adaflight.STM32.Flight is
       if Effects.Font.Write then
          Adaflight.STM32.OSD.Write_Font (Effects.Font.Address, Effects.Font.Data);
       end if;
-      if Effects.OSD.OSD_Elements or else Effects.Text.OSD_Elements or else Effects.OSD.Profile_Change then
+      if Effects.OSD_Settings then
          Reload_OSD;
       end if;
       if Effects.Receiver.Modes_Init then
@@ -4859,7 +4859,7 @@ package body Adaflight.STM32.Flight is
       if R.PID_Profile or else R.Rate_Profile or else R.PID_Init then
          Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
       end if;
-      if R.Elements or else R.OSD_Profile or else R.PID_Profile or else R.Rate_Profile then
+      if R.Page_Change or else R.PID_Profile or else R.Rate_Profile then
          Reload_OSD;
       end if;
       if R.Save then

@@ -448,6 +448,22 @@ package body Adaflight.MSP_CLI_Setting with SPARK_Mode is
       R := Ack;
    end Process;
 
+   ------------
+   -- Writes --
+   ------------
+
+   function Writes (Request : Byte_Array) return Boolean is
+   begin
+      for B of Request loop
+         if B = 0 then
+            return False;
+         elsif B = Character'Pos ('=') then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Writes;
+
    --  A setting's description, as much of it as fits.
    type Description is record
       Length : Natural range 0 .. Max_Info := 0;

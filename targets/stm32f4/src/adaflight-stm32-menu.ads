@@ -30,17 +30,17 @@ package Adaflight.STM32.Menu is
    end record;
 
    --  The requests a pass made: the calibrations, the lap timer's gate
-   --  setting started and ended, the OSD's elements analyzed again, its
-   --  profile changed in the configuration, the PID and rate profiles changed
-   --  to the ones asked for, the PID configuration set up again, the stored
-   --  charge restored, the configuration saved and the board reset.
+   --  setting started and ended, and the PID and rate profiles changed to
+   --  the ones asked for. Others set up the PID configuration again, restore
+   --  the stored charge, save the configuration and reset the board.
+   --  Page_Change says that the menu opened, closed or went to another page
+   --  since the last pass. A page stores its changes when it is left.
    type Requests is record
       Acc_Calibration  : Boolean := False;
       Gyro_Calibration : Boolean := False;
       Gate_Start       : Boolean := False;
       Gate_End         : Boolean := False;
-      Elements         : Boolean := False;
-      OSD_Profile      : Boolean := False;
+      Page_Change      : Boolean := False;
       PID_Profile      : Boolean := False;
       PID_Profile_Idx  : Interfaces.Unsigned_8 := 0;
       Rate_Profile     : Boolean := False;
