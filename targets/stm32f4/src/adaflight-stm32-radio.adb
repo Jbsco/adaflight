@@ -1481,6 +1481,8 @@ package body Adaflight.STM32.Radio is
 
    function Channel (I : Adaflight.Receiver.Channel) return Float is (Rx.Data (I));
 
+   function Aux_Channels return Adaflight.Modes.Aux_Values is (Adaflight.Receiver.Aux_Channels (Rx));
+
    function Receiving return Boolean is (Adaflight.Receiver.Receiving_Signal (Rx));
 
    function Failsafe_Phase return Adaflight.Failsafe.Phase is (FS.Current);
