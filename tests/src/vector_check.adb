@@ -13316,7 +13316,7 @@ procedure Vector_Check is
    VC_State      : Adaflight.VTX.State;
    VC_Settings   : Adaflight.VTX.Settings;
    VC_Table      : Adaflight.VTX_Table.Table;
-   VC_Conditions : Adaflight.VTX.Conditions;
+   VC_Conditions : array (1 .. 10) of Adaflight.VTX.Condition;
    VC_Pending    : Pending_Bytes := (others => 0);
    VC_Count      : Pending_Count := 0;
    VC_Kind       : Adaflight.VTX.Device_Kind := Adaflight.VTX.SmartAudio_Device;
@@ -13376,7 +13376,7 @@ procedure Vector_Check is
             VC_Settings.Freq := Interfaces.Unsigned_16 (Int (94));
             VC_Settings.Pit_Mode_Freq := Interfaces.Unsigned_16 (Int (95));
             VC_Settings.Low_Power := Low_Power_Disarm'Val (Int (96));
-            for I in Condition_Index loop
+            for I in VC_Conditions'Range loop
                declare
                   F : constant Positive := 97 + (I - 1) * 6;
                begin
@@ -13468,7 +13468,10 @@ procedure Vector_Check is
                   null;
             end case;
             if Int (14) = 1 then
-               Update_Activated_Channel (VC_State, VC_Settings, VC_Conditions, Aux, Inp.Armed);
+               Lock_Channel (VC_State, Inp.Armed);
+               for C of VC_Conditions loop
+                  Apply_Condition (VC_State, VC_Settings, C, Aux);
+               end loop;
             end if;
             Update (VC_State, VC_Settings, VC_Table, Inp, Rx, E);
             VC_RTC_Ops := E.RTC_Ops;
