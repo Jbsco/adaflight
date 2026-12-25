@@ -4064,6 +4064,10 @@ package body Adaflight.STM32.Flight is
             else
                Run_Modes_Pass (Sense, Channels, Aux, Before, Delta_Us, Asked);
             end if;
+            Adaflight.STM32.Radio.Set_MSP_Override (Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.MSP_Override));
+            Adaflight.STM32.Radio.Set_Boxes
+              (Failsafe => Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Failsafe),
+               Three_D  => Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Three_D));
             if Asked.Attitude_Fast then
                Adaflight.STM32.Status_LED.Set (1, True);
                Scheduler.Reschedule (Sched, Sched_Settings, Scheduler.Attitude, Attitude_Period_Fast_Us);
@@ -7310,10 +7314,6 @@ package body Adaflight.STM32.Flight is
             if Adaflight.Build_Features.SPI_Receiver then
                Feed_SPI_Receiver;
             end if;
-            Adaflight.STM32.Radio.Set_MSP_Override (Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.MSP_Override));
-            Adaflight.STM32.Radio.Set_Boxes
-              (Failsafe => Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Failsafe),
-               Three_D  => Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Three_D));
             Adaflight.STM32.Radio.Frame_Check
               (Now_Us, Adaflight.Clock.Elapsed (Now_Us, Sched.Tasks (Scheduler.Rx).Last_Executed_Us),
                Adaflight.RX_Task.In_Progress (RX_State));
