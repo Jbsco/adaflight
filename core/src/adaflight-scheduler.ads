@@ -360,9 +360,10 @@ package Adaflight.Scheduler with SPARK_Mode is
    function Failsafe_Due (S : State; Now_Ms : Time_Ms) return Boolean;
    procedure Failsafe_Checked (S : in out State; Now_Ms : Time_Ms);
 
-   --  After the realtime tasks: the gyro cycle statistics with the timing
-   --  window, the target advances, and the scheduler locks onto the gyro's
-   --  measured rate and removes the skew to its interrupts.
+   --  After the realtime tasks: the timing window, with the gyro cycle
+   --  statistics in the debug modes that show them. The target advances, and
+   --  the scheduler locks onto the gyro's measured rate and removes the skew to
+   --  its interrupts.
    procedure End_Realtime (S : in out State; C : Settings; Now_Cycles : Cycles; G : Gyro_Status);
 
    --  The second cycle reading opens the selection when the time to the
