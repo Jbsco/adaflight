@@ -19791,3 +19791,27 @@ when a signal counts as lost and that step runs again.
 Check and update steps take fewer instructions without those auxiliary values. Under Renode, an OMNIBUSF4 image set up
 for a CRSF receiver runs its check step in 3,195 instructions (3,353 before) and its update step in 2,199 (2,385
 before). Its modes step takes 2,701 (2,703 before). Each figure is the shortest of 24 runs.
+
+## D1054. Serial takes without buffer clears (2026-12-25)
+
+A serial receiver's bytes wait in a ring that an interrupt fills, and each gyro loop takes them out. Each take entered a
+protected object and set its caller's byte and time buffers to zero there, even with no byte waiting. A CRSF receiver at
+420,000 baud that sends 150 frames per second leaves about nine of ten takes at 8 kHz empty.
+
+For a UART, `USART.Take` first reads a count of waiting bytes, one atomic word per UART, and ends when it is zero. A
+take with bytes sets one element for each byte. Later elements are not set, and no caller reads them. Software serial
+ports do not set later elements either. A take without arrival times needs no time array on the stack.
+
+A UART's take in the host image fills later elements with 16#A5#, so a caller that reads past the count gets wrong
+bytes.
+
+Interrupts and takes change that count under one protected object's lock. A byte that arrives just after a take reads
+zero waits for the next take, 125 µs later at 8 kHz.
+
+Every pass of the flight loop also filled a gyro status with default values, but only a pass with a gyro sample used it.
+Only such a pass builds one, in its call to `Scheduler.End_Realtime`.
+
+Two OMNIBUSF4 images, one without this change and one with it, ran under Renode with such a receiver and accepted all 24
+of its frames. The receiver check in each gyro loop takes 299 instructions, 786 before. A pass without a gyro sample
+takes 32 fewer. The receiver task's steps take as many as before. HOBBYWING_XROTORF7CONV's image shrinks by 112 bytes,
+from 489,849 to 489,737.
