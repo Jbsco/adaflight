@@ -5,6 +5,7 @@
 --  whose harmonic carries a weight.
 with Adaflight.Maths; use Adaflight.Maths;
 with Adaflight.Filters; use Adaflight.Filters;
+with Adaflight.DShot;
 with Adaflight.PID_Config;
 with Adaflight.Mixer;
 
@@ -28,9 +29,8 @@ package Adaflight.RPM_Filter with SPARK_Mode, Pure is
 
    subtype Motor_Count is Mixer.Motor_Count;
    subtype Motor_Index is Mixer.Motor_Index;
-   --  A motor's rotation frequency as the telemetry lowpass reports it.
-   subtype Motor_Frequency is Float range 0.0 .. 2.0 ** 16;
-   type Motor_Frequencies is array (Motor_Index) of Motor_Frequency;
+   --  Each motor's rotation frequency as the telemetry lowpass reports it.
+   subtype Motor_Frequencies is DShot.Frequencies;
    --  The loop's measured period over its configured period.
    subtype Cycle_Multiplier is Float range 0.25 .. 4.0;
 
