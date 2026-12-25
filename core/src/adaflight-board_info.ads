@@ -192,6 +192,12 @@ package Adaflight.Board_Info with SPARK_Mode is
       Align_Yaw             : Interfaces.Integer_32 := 0;
       Mixer                 : Interfaces.Unsigned_8 := 3;
       Yaw_Motors_Reversed   : Boolean := False;
+      --  The motor protocol, DShot burst output, bidirectional telemetry and
+      --  bit-banged driver mode, by the numbers their settings store.
+      Motor_Protocol        : Interfaces.Unsigned_8 := 7;
+      DShot_Burst           : Interfaces.Unsigned_8 := 0;
+      DShot_Telemetry       : Interfaces.Unsigned_8 := 0;
+      DShot_Bitbang         : Interfaces.Unsigned_8 := 2;
       --  The PID loop's divider of the gyro rate.
       PID_Denom             : Interfaces.Unsigned_8 := 1;
    end record;

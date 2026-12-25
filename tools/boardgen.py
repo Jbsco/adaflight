@@ -202,6 +202,41 @@ def mixer(text) -> int:
     return MIXERS[text]
 
 
+# Motor defaults by the numbers their settings store: DShot speeds, burst output, telemetry and the bit-banged driver.
+DSHOT_SPEEDS = {f"{prefix}_DSHOT{speed}": number for prefix in ("PWM_TYPE", "MOTOR_PROTOCOL")
+                for speed, number in ((150, 5), (300, 6), (600, 7))}
+DSHOT_BURSTS = {"DSHOT_DMAR_OFF": 0, "DSHOT_DMAR_ON": 1, "DSHOT_DMAR_AUTO": 2}
+DSHOT_TELEMETRY = {"DSHOT_TELEMETRY_OFF": 0, "DSHOT_TELEMETRY_ON": 1}
+DSHOT_BITBANGS = {"DSHOT_BITBANG_OFF": 0, "DSHOT_BITBANG_ON": 1, "DSHOT_BITBANG_AUTO": 2}
+# Motor defaults that no board names and no constant takes.
+OTHER_MOTOR_DEFAULTS = {"DEFAULT_MOTOR_PROTOCOL", "DEFAULT_MOTOR_PWM_RATE", "DEFAULT_DSHOT_EDT",
+                        "DSHOT_BITBANGED_TIMER_DEFAULT"}
+
+
+def motor_defaults(defines: dict) -> list:
+    """The constants of a board's motor protocol, burst output, telemetry and bit-banged driver: DShot600 with its
+    driver chosen automatically where the board names nothing, DShot300 on every STM32F411, and no burst output on an
+    AT32F435. A name or a motor default that is not known stops the run."""
+    others = sorted(OTHER_MOTOR_DEFAULTS & set(defines))
+    if others:
+        raise SystemExit(f"boardgen: no constant for {' '.join(others)}")
+
+    def by_name(define: str, numbers: dict, default: int) -> int:
+        if define not in defines:
+            return default
+        if defines[define] not in numbers:
+            raise SystemExit(f"boardgen: unknown {define} {defines[define]}")
+        return numbers[defines[define]]
+
+    mcu = defines.get("FC_TARGET_MCU", "")
+    speed = by_name("DEFAULT_MOTOR_DSHOT_SPEED", DSHOT_SPEEDS, DSHOT_SPEEDS["PWM_TYPE_DSHOT600"])
+    burst = by_name("DEFAULT_DSHOT_BURST", DSHOT_BURSTS, 0)
+    return [("Default_Motor_Protocol", DSHOT_SPEEDS["PWM_TYPE_DSHOT300"] if mcu == "STM32F411" else speed),
+            ("Default_DShot_Burst", 0 if mcu.startswith("AT32") else burst),
+            ("Default_DShot_Telemetry", by_name("DEFAULT_DSHOT_TELEMETRY", DSHOT_TELEMETRY, 0)),
+            ("Default_DShot_Bitbang", by_name("DEFAULT_DSHOT_BITBANG", DSHOT_BITBANGS, 2))]
+
+
 def vtx_port(defines: dict) -> tuple:
     """The kind of video transmitter a board wires to a serial port, SmartAudio before Tramp before MSP, and that
     port; no kind and -1 for none."""
@@ -440,8 +475,9 @@ def generate(config: Path, overrides: dict) -> str:
     out.append("   --  receiver, the GPS, the ESC sensor and the video transmitter with the")
     out.append("   --  receiver's protocol and the transmitter's kind, the default receiver")
     out.append("   --  feature and the default features besides it, the mounting angles in")
-    out.append("   --  degrees, the mixer, whether the yaw motors are reversed and whether a")
-    out.append("   --  BMI270's axes are turned onto an ICM42688's,")
+    out.append("   --  degrees, the mixer, whether the yaw motors are reversed, whether a")
+    out.append("   --  BMI270's axes are turned onto an ICM42688's, the motor protocol, the")
+    out.append("   --  DShot burst output, telemetry and bit-banged driver modes,")
     out.append("   --  the host defaults where the board names none.")
     ALIGNMENTS = {"ALIGN_DEFAULT": 0, "CW0_DEG": 1, "CW90_DEG": 2, "CW180_DEG": 3, "CW270_DEG": 4, "CW0_DEG_FLIP": 5,
                   "CW90_DEG_FLIP": 6, "CW180_DEG_FLIP": 7, "CW270_DEG_FLIP": 8}
@@ -572,7 +608,8 @@ def generate(config: Path, overrides: dict) -> str:
            ("Default_Mixer", mixer(defines.get("DEFAULT_MIXER"))),
            ("Yaw_Motors_Reversed", "True" if whole_number(defines, "YAW_MOTORS_REVERSED", 0) else "False"),
            ("BMI270_Align_As_ICM",
-            "True" if whole_number(defines, "ENABLE_BMI270_ALIGN_AS_ICM", 0) else "False")]
+            "True" if whole_number(defines, "ENABLE_BMI270_ALIGN_AS_ICM", 0) else "False")] \
+        + motor_defaults(defines)
     column = max(len(n) for n, _ in tags + defaults)
     for name, define in tags:
         out.append(f"   {name.ljust(column)} : constant := {pin_tag(define)};")
