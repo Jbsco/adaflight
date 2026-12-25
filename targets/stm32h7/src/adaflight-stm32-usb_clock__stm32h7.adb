@@ -1,6 +1,6 @@
 with Interfaces; use Interfaces;
 with System;
---  The STM32H743's USB clock: the 48 MHz internal oscillator as the USB
+--  The STM32H7's USB clock: the 48 MHz internal oscillator as the USB
 --  kernel clock, trimmed by the clock recovery unit from the full-speed
 --  controller's start of frame, and the USB supply's voltage detector on.
 package body Adaflight.STM32.USB_Clock is
