@@ -92,6 +92,16 @@ if ! alr -n exec -- arm-eabi-nm -S "bin/adaflight_$CRATE" | grep -q " 00000134 T
     echo "target: memcpy is not the 308-byte routine from asm/"
     exit 1
 fi
+# Where an image has ITCM, both loop procedures are in it. A procedure inlined into its caller leaves ITCM.
+if ! alr -n exec -- arm-eabi-nm "bin/adaflight_$CRATE" | awk '
+    $3 == "__itcm_start" { first = "0x" $1 }
+    $3 == "__itcm_end" { past = "0x" $1 }
+    $3 ~ /__control__run_controller(\.|$)/ { controller = "0x" $1 }
+    $3 ~ /__control__run_mixer(\.|$)/ { mixer = "0x" $1 }
+    END { exit first != "" && !(controller >= first && controller < past && mixer >= first && mixer < past) }'; then
+    echo "target: Run_Controller or Run_Mixer is not in ITCM"
+    exit 1
+fi
 if [ "$ADAFLIGHT_FLIGHT_PLAN" = off ] \
     && alr -n exec -- arm-eabi-nm "bin/adaflight_$CRATE" | grep -q "waypoint_command\|osd_nav_map__\|flight_plan_nav__\|mavlink_mission__"; then
     echo "target: flight plan code in an image built without it"
