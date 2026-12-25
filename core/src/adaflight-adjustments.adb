@@ -387,19 +387,23 @@ package body Adaflight.Adjustments with SPARK_Mode is
       end if;
    end Select_Position;
 
-   --  The display takes a value other than a rate or OSD profile's, and
-   --  clears its name two seconds after the last change.
+   procedure Expire_Shown (S : in out State; Now_Ms : Time_Ms) is
+      use type Interfaces.Integer_32;
+   begin
+      if Clock.Elapsed (Now_Ms, S.Shown.Changed_Ms + Display_Latency_Ms) >= 0 then
+         S.Shown.Kind := None;
+      end if;
+   end Expire_Shown;
+
+   --  The display takes a value other than a rate or OSD profile's.
    procedure Show (S : in out State; Value : Shown_Value; K : Function_Kind; Now_Ms : Time_Ms)
      with Post => S.Step_Count = S.Step_Count'Old and then S.Dial_Count = S.Dial_Count'Old
    is
-      use type Interfaces.Integer_32;
    begin
       if Value /= -1 and then K not in Rate_Profile | OSD_Profile then
          S.Shown := (Kind => K, Value => Value, Changed_Ms => Now_Ms);
       end if;
-      if Clock.Elapsed (Now_Ms, S.Shown.Changed_Ms + Display_Latency_Ms) >= 0 then
-         S.Shown.Kind := None;
-      end if;
+      Expire_Shown (S, Now_Ms);
    end Show;
 
    --  Every range that is set joins the step list when it steps from a zero
@@ -569,11 +573,13 @@ package body Adaflight.Adjustments with SPARK_Mode is
       if not S.Listed then
          List_Ranges (S, R);
       end if;
-      Process_Steps;
-      if Inp.Rx_Signal then
+      if S.Step_Count > 0 then
+         Process_Steps;
+      end if;
+      if S.Dial_Count > 0 and then Inp.Rx_Signal then
          Process_Dials;
       end if;
-      Show (S, -1, None, Inp.Now_Ms);
+      Expire_Shown (S, Inp.Now_Ms);
    end Process;
 
 end Adaflight.Adjustments;
