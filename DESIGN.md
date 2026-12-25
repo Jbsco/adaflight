@@ -20087,6 +20087,26 @@ compared to 4,218 before. OMNIBUSF4's image shrinks from 763,540 to 762,884 byte
 
 No board has run this change alone.
 
+## D1063. Smoothed stick deflection in horizon mode (2026-12-26)
+
+In horizon mode roll and pitch deflections pass smoothing filters of their own, at the setpoint filters' cutoff.
+`Adaflight.RC_Command` set those filters up and never ran them. Its smoothed deflections were a copy of the raw ones,
+and nothing read that copy. Horizon strength, launch control's setpoint and crash flip direction got a raw deflection,
+which steps with each receiver frame.
+
+`RC_Command.Process` now takes horizon mode as a parameter and runs both filters in it. `RC_Command.Stick_Deflection`
+returns a filtered roll or pitch deflection in horizon mode with RC smoothing on, and a raw one otherwise. Crash flip
+strength comes from magnitudes, which are not filtered. D270 describes crash flip direction as smoothed whenever RC
+smoothing is on. It is smoothed in horizon mode only.
+
+`rchz.csv` has recorded sequences that switch horizon mode with a receiver frame and between two frames, half of them
+with RC smoothing on. The checker compares all three deflections bit for bit. No earlier sequence compared smoothed
+deflections. A host check flies a leaning craft in horizon mode over the simulator link. Roll levels while the pitch
+stick swings from end to end, and stops levelling once that stick stays at one end.
+
+In D1056's benchmark, which has no horizon mode, a PID task run takes 4,074 instructions, compared to 4,045 before.
+OMNIBUSF4's image grows from 762,884 to 763,108 bytes. No board has run this in horizon mode.
+
 ## D1069. Board time from boot (2026-12-25)
 
 D652 says that the runtime clock's tick count starts at zero at boot. That was wrong. The pinned toolchain's runtime
