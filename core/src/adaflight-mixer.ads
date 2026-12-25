@@ -96,11 +96,10 @@ package Adaflight.Mixer with SPARK_Mode, Pure is
 
    subtype RC_Throttle_Value is Float range 1000.0 .. 2000.0;
 
-   subtype Deflection_Value is Float range -1.0 .. 1.0;
-   type Axis_Deflections is array (Axis) of Deflection_Value;
    type Axis_Magnitudes is array (Axis) of Unit_Interval;
    type Motor_Flags is array (Motor_Index) of Boolean;
 
+   --  What the mixer reads beside the controller's inputs of the same loop.
    type Inputs is record
       RC_Throttle               : RC_Throttle_Value := 1000.0;
       --  The receiver's throttle channel, which the motor stop compares with
@@ -110,25 +109,14 @@ package Adaflight.Mixer with SPARK_Mode, Pure is
       Box_3D                    : Boolean := False;
       Motors_Reversed           : Boolean := False;
       Throttle_Angle_Correction : Integer range -1000 .. 1000 := 0;
-      Time_Us                   : Unsigned_32 := 0;
-      Armed                     : Boolean := False;
       Airmode                   : Boolean := False;
       Failsafe                  : Boolean := False;
-      Max_Deflection            : Unit_Interval := 0.0;
+      --  The speed in meters per second, which the EZ landing mixer reads.
       Speed                     : Float range 0.0 .. 1000.0 := 0.0;
-      --  Launch control mixes pitch-only launches through the launch table,
-      --  holds the throttle at zero and counts as airmode; altitude hold and
-      --  GPS rescue take the autopilot's throttle when it has one; these
-      --  and position hold keep the motors from stopping.
-      Launch_Control_Active     : Boolean := False;
-      GPS_Rescue_Mode           : Boolean := False;
-      Alt_Hold_Mode             : Boolean := False;
-      Pos_Hold_Mode             : Boolean := False;
+      --  Altitude hold and GPS rescue take the autopilot's throttle when it
+      --  has one.
       Autopilot_Throttle_Valid  : Boolean := False;
       Autopilot_Throttle        : Unit_Interval := 0.0;
-      --  The gyro's yaw spin detection lifts the yaw sum limit to its
-      --  largest and, without airmode, sets half throttle.
-      Yaw_Spin_Detected         : Boolean := False;
       --  The RPM limiter reads whether the motors report DShot telemetry,
       --  their averaged RPM, and the battery voltage in centivolts.
       DShot_Telemetry           : Boolean := False;
@@ -140,29 +128,20 @@ package Adaflight.Mixer with SPARK_Mode, Pure is
       --  rates, and with the accelerometer the cosine of the tilt, take the
       --  drive off as the craft turns over.
       Crash_Flip_Active         : Boolean := False;
-      Deflection                : Axis_Deflections := (others => 0.0);
       Deflection_Abs            : Axis_Magnitudes := (others => 0.0);
-      Gyro                      : PID_Controller.Axis_Rates := (others => 0.0);
-      Acc_Present               : Boolean := False;
       Cos_Tilt                  : Cosine := 1.0;
       --  The battery's sag-filtered cell voltage in hundredths of a volt.
       Sag_Cell_Voltage          : Natural range 0 .. 65_535 := 0;
       --  A wing's airspeed TPA reads the battery's latest voltage in
-      --  hundredths of a volt and the roll and pitch in decidegrees.
+      --  hundredths of a volt.
       Battery_Voltage_Latest    : Natural range 0 .. 65_535 := 0;
-      Attitude                  : PID_Controller.Level_Angles := (others => 0);
       --  A wing launch's throttle, while valid, blends into the throttle by
-      --  the handover in the launch mode, which also keeps the motors from
-      --  stopping. The RMS output counts the enabled motors of an enabled
-      --  motor device.
-      Launch_Mode               : Boolean := False;
+      --  the handover in the launch mode. A wing's RMS output counts the
+      --  enabled motors of an enabled motor device.
       Launch_Throttle_Valid     : Boolean := False;
       Launch_Throttle           : Unit_Interval := 0.0;
-      Launch_Handover           : Unit_Interval := 0.0;
-      --  The dynamic idle reads the slowest motor's frequency in hertz and
-      --  whether the throttle has risen since arming.
+      --  The dynamic idle reads the slowest motor's frequency in hertz.
       Min_Motor_Frequency       : Float range 0.0 .. 1.0e6 := 0.0;
-      Throttle_Raised           : Boolean := False;
       Motors_Enabled            : Boolean := True;
       Motor_Enabled             : Motor_Flags := (others => True);
    end record;
@@ -273,12 +252,17 @@ package Adaflight.Mixer with SPARK_Mode, Pure is
       Motor_Idle : Natural)
      with Pre => Motor_Idle <= 2_000;
 
-   --  One loop of the mixer after the controller, with the throttle-side
-   --  updates the controller and filters take from the mixer. The crash flip
-   --  drives the motors by itself and leaves the throttle-side updates out.
+   --  One loop of the mixer after the controller, over the controller's
+   --  inputs and its own, with the throttle-side updates the controller and
+   --  filters take from the mixer. Launch control mixes pitch-only launches
+   --  through the launch table, keeps the throttle at zero and counts as
+   --  airmode. The autopilot's modes and the wing launch keep the motors from
+   --  stopping. A yaw spin lifts the yaw sum limit to its largest and,
+   --  without airmode, sets half throttle. The crash flip drives the motors
+   --  by itself and leaves the throttle-side updates out.
    procedure Update
      (S   : in out State; C : Config; Ctl : in out PID_Controller.State;
-      R   : Runtime; P : Profile; Inp : Inputs)
+      R   : Runtime; P : Profile; Ctl_Inp : PID_Controller.Inputs; Inp : Inputs)
      with Post =>
        (if not C.Feature_3D then
           (for all M in 0 .. C.Count - 1 =>
