@@ -20099,3 +20099,39 @@ compared to 3,988 before. It saves 113 instructions where the gyro task saves 12
 interrupts take a few more. The budget is now 3,990. OMNIBUSF4's image shrinks from 763,368 to 762,664 bytes.
 
 No board has run this change alone.
+
+## D1068. Wing control code in wing builds alone (2026-12-25)
+
+Controller and mixer tested a wing build's flag in every loop. Each multirotor image also contained the control code
+that this flag selects, including airspeed TPA, S term, setpoint attenuation, differential thrust on yaw and launch
+throttle.
+
+The core project now has a switch for that code, `ADAFLIGHT_WING`. `target.do` sets it from the `Wing` feature, while
+`host.do` and `hostwing.do` turn it off for multirotor host images. A build without that code takes another spec of
+`Adaflight.Wing_Build`, as with other core parts. Wing builds and the vector checker keep the flag, so one checker still
+runs vectors of both craft kinds. Launch arming (D284) and debug values of airspeed TPA have no such switch.
+
+Wing level mode vectors were recorded again. Every second sequence now selects one of four debug modes: TPA, S term,
+setpoint attenuation or wing setpoint. D1064's list of modes that show controller values contains these four, and the
+checker now fails when one of them is taken out.
+
+No output changes. In D1056's benchmark a PID task run takes 3,623 instructions, compared to 3,709 before. A gyro
+sample takes 3,832, compared to 3,875 before, and its budget is now 3,950.
+
+| Image size in bytes | Before | After |
+| --- | --- | --- |
+| OMNIBUSF4 | 762,664 | 758,792 |
+| 512 KB feature set | 510,707 | 508,199 |
+| HOBBYWING_XROTORF7CONV, packed | 488,352 | 486,428 |
+| Wing build of CLRACINGF4 | 731,916 | 731,916 |
+
+A Mini Magnum 2 (OMNIBUSF4) ran an image with D1067 and this change, and one without either, in turn, three rounds
+each. Its PID loop ran at 8 kHz without a receiver. Task times of an image agree within 0.01 µs between rounds.
+
+| Board figure | Without either | With both |
+| --- | --- | --- |
+| Gyro task per run | 8.94 µs | 7.52 µs |
+| Filter task per run | 20.77 µs | 20.57 µs |
+| PID task per run | 44.60 µs | 42.95 µs |
+| Late runs, all tasks except gyro loop | 0.93 % | 0.61 % |
+| CPU load | 60 to 61 % | 57 to 58 % |
