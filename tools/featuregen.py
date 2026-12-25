@@ -235,7 +235,8 @@ SMALL_F4 = ("STM32F411", "STM32F446")
 
 # Zeroed objects a packed build moves from the main RAM to the core coupled memory, for the main RAM the packed
 # data and code take. None of them is a DMA target.
-CCM_OBJECTS = ["adaflight__stm32__usart__receivers", "adaflight__stm32__flight__config",
+CCM_OBJECTS = ["adaflight__stm32__usart__queues", "adaflight__stm32__usart__sends", "adaflight__stm32__usart__stamps",
+               "adaflight__stm32__flight__config",
                "adaflight__stm32__flight__ctx", "adaflight__stm32__osd__context", "adaflight__stm32__flight__sched",
                "adaflight__stm32__flight__lines", "adaflight__stm32__flight__env", "adaflight__stm32__rx_spi_cc2500__ops",
                "adaflight__stm32__esc_serial_port__p", "adaflight__stm32__blackbox__in_flight",

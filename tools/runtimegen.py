@@ -12,7 +12,8 @@ An STM32H743 or STM32H730 board's runtime starts from the same F7 copy. targets/
 clock setup and MCU parameters, and H7_MCUS gives its interrupt names and vector table. Its start-up leaves the
 caches to the image, since the F7 copy finds the MCU by a register that an H7 has elsewhere.
 
-In each vector table the external interrupt lines' vectors name the image's own entry, adaflight_exti_trap.
+In each vector table the external interrupt lines' vectors name the image's own entry, adaflight_exti_trap, and each
+UART's vector an entry of its own, adaflight_uart1_trap to adaflight_uart6_trap.
 
 A copy whose stamp names the same source, parameters, replacements and generator is kept, so a build regenerates
 nothing. The toolchain is found through arm-eabi-gcc on the path.
@@ -111,9 +112,13 @@ H7_MCUS = {"STM32H743": (INTERRUPTS_H743, H7_INTERRUPT_COUNT, 5, 1, 2),
 VECTORS = {mcu: values[:2] for mcu, values in H7_MCUS.items()} | {
     "AT32F435G": (INTERRUPTS_AT32, 115), "AT32F435M": (INTERRUPTS_AT32, 115)}
 
-# Each external interrupt vector's lines, by its exception number, and the entry its word names.
-LINE_VECTORS = {22: "0", 23: "1", 24: "2", 25: "3", 26: "4", 39: "9_5", 56: "15_10"}
+# Each vector that enters the image itself, by its exception number: a pattern of its name in the vector tables, and the
+# entry its word names.
 LINE_ENTRY = "adaflight_exti_trap"
+OWN_VECTORS = {number: (f"EX(?:TI|INT){lines}", LINE_ENTRY) for number, lines in
+               {22: "0", 23: "1", 24: "2", 25: "3", 26: "4", 39: "9_5", 56: "15_10"}.items()} | {
+                   number: (name, f"adaflight_uart{name[-1]}_trap") for number, name in
+                   {53: "USART1", 54: "USART2", 55: "USART3", 68: "UART4", 69: "UART5", 87: "USART6"}.items()}
 
 
 def toolchain_runtime(source_runtime: str) -> Path:
@@ -152,14 +157,14 @@ def h7_vectors(f7_handler: str, mcu: str) -> str:
                      + lines[lines.index("\t.text", last):]) + "\n"
 
 
-def line_entry(handler: Path) -> None:
-    """Names the image's own entry in each external interrupt vector's word."""
+def own_entries(handler: Path) -> None:
+    """Names the image's own entry in the word of each vector of OWN_VECTORS."""
     text = handler.read_text()
-    for number, lines in LINE_VECTORS.items():
-        word = rf"^(\s*\.word )__gnat_irq_trap(\s+/\* {number} EX(?:TI|INT){lines}(?:_IRQ)? \*/)$"
-        text, n = re.subn(word, rf"\g<1>{LINE_ENTRY}\g<2>", text, flags=re.M)
+    for number, (name, entry) in OWN_VECTORS.items():
+        word = rf"^(\s*\.word )__gnat_irq_trap(\s+/\* {number} {name}(?:_IRQ)? \*/)$"
+        text, n = re.subn(word, rf"\g<1>{entry}\g<2>", text, flags=re.M)
         if n != 1:
-            raise SystemExit(f"runtimegen: no vector {number} for external interrupt line {lines} in {handler}")
+            raise SystemExit(f"runtimegen: no vector {number} for {entry} in {handler}")
     handler.write_text(text)
 
 
@@ -306,7 +311,7 @@ def main() -> None:
             if n != 1:
                 raise SystemExit(f"runtimegen: {name} not found once in {params}")
         params.write_text(p)
-    line_entry(out / "gnarl" / "handler.S")
+    own_entries(out / "gnarl" / "handler.S")
     subprocess.run([sys.executable, "build.py"], cwd=out, check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     if not (out / "adalib" / "libgnat.a").exists():
