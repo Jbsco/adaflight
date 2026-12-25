@@ -410,6 +410,7 @@ package body Adaflight.Receiver with SPARK_Mode is
    --  fresh, else the provider's channel, both as whole microseconds.
    function Override_Sample (C : Settings; Provider : Raw_Value; Override : Override_Report; Ch : Channel)
      return Raw_Value
+     with Pre => Override.Read
    is
       MSP : constant Raw_Value :=
         Float'Max (Float (C.Min_Usec), Float'Min (Override.Raw (Ch), Float (C.Max_Usec)));
@@ -420,7 +421,9 @@ package body Adaflight.Receiver with SPARK_Mode is
       return Whole (Provider);
    end Override_Sample;
 
-   procedure Read_Channels (S : in out State; C : Settings; Raw : Raw_Values; Override : Override_Report) is
+   procedure Read_Channels (S : in out State; C : Settings; Raw : Raw_Values; Override : Override_Report)
+     with Pre => (if Override_Configured (C) then Override.Read)
+   is
       Configured : constant Boolean := Override_Configured (C);
    begin
       for Ch in 0 .. S.Channels - 1 loop

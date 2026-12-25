@@ -4030,8 +4030,8 @@ procedure Vector_Check is
                Expect_Float_Next ("offset", Rx_State.Scales (F).Offset);
             end loop;
             Rx_Override_Fields := K <= NF;
-            Rx_Override := (others => <>);
-            Rx_Settings.Override_Channels := (others => False);
+            Rx_Override := (Read => False, others => <>);
+            Rx_Settings.Override_Channels := No_Channels;
             Rx_Settings.Override_Failsafe := False;
             if Rx_Override_Fields then
                declare
@@ -4110,18 +4110,24 @@ procedure Vector_Check is
                K := K + 1;
             end loop;
             if Rx_Override_Fields then
-               Rx_Override.Box := Next /= 0;
-               Rx_Override.Complete := Next mod 2 = 1;
-               for Ch in Channel loop
-                  Rx_Override.Raw (Ch) := Raw_Field (K);
-                  K := K + 1;
-               end loop;
                declare
-                  Fresh : constant Integer_64 := Next;
+                  Full  : Override_Report (Read => True);
+                  Fresh : Integer_64;
                begin
+                  Full.Box := Next /= 0;
+                  Full.Complete := Next mod 2 = 1;
                   for Ch in Channel loop
-                     Rx_Override.Fresh (Ch) := (Fresh / 2 ** Ch) mod 2 = 1;
+                     Full.Raw (Ch) := Raw_Field (K);
+                     K := K + 1;
                   end loop;
+                  Fresh := Next;
+                  for Ch in Channel loop
+                     Full.Fresh (Ch) := (Fresh / 2 ** Ch) mod 2 = 1;
+                  end loop;
+                  --  A board reads these channels only where some are set.
+                  Rx_Override :=
+                    (if Override_Configured (Rx_Settings) then Full
+                     else (Read => False, Box => Full.Box, Complete => Full.Complete));
                end;
             end if;
             if Rx_Settings.Source = UDP then

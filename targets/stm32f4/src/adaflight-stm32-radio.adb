@@ -1236,11 +1236,25 @@ package body Adaflight.STM32.Radio is
       end case;
    end Read_Source;
 
+   --  The MSP receiver as a channel pass reads it for the override.
+   function MSP_Report (Now_Ms : Time_Ms) return Adaflight.Receiver.Override_Report is
+   begin
+      if not Adaflight.Receiver.Override_Configured (Rx_Settings) then
+         return (Read => False, Box => MSP_Override, Complete => False);
+      end if;
+      return Report : Adaflight.Receiver.Override_Report (Read => True) do
+         Report.Box := MSP_Override;
+         Adaflight.MSP_Receiver.Read_Raw_Values (MSP_Rx, Report.Raw);
+         for Ch in Report.Fresh'Range loop
+            Report.Fresh (Ch) := Adaflight.MSP_Receiver.Is_Channel_Fresh (MSP_Rx, Ch, Now_Ms);
+         end loop;
+      end return;
+   end MSP_Report;
+
    procedure Process (Now_Us : Time_Us; Now_Ms : Time_Ms; ADC_Sample : Natural; Processed : out Boolean) is
       use type Adaflight.GHST.MSP_Kind;
       procedure SPI_Process_Frame is new Adaflight.STM32.RX_SPI.Process_Frame (Answer, SmartPort_Values);
       Raw             : Adaflight.Receiver.Raw_Values;
-      Override        : Adaflight.Receiver.Override_Report;
       Frame_Processed : Boolean;
       Valid           : Adaflight.Receiver.Validity;
 
@@ -1378,15 +1392,9 @@ package body Adaflight.STM32.Radio is
          SPI_Process_Frame;
       end if;
       Read_Source (Raw);
-      Override.Box := MSP_Override;
-      if Adaflight.Receiver.Override_Configured (Rx_Settings) then
-         for Ch in Adaflight.MSP_Receiver.Channel loop
-            Override.Raw (Ch) := Adaflight.MSP_Receiver.Read_Raw (MSP_Rx, Ch);
-            Override.Fresh (Ch) := Adaflight.MSP_Receiver.Is_Channel_Fresh (MSP_Rx, Ch, Now_Ms);
-         end loop;
-      end if;
       Adaflight.Receiver.Calculate_Channels
-        (Rx, Rx_Settings, Now_Us, Now_Ms, Raw, Override, Box_Failsafe => Box_Failsafe, Box_3D => Box_3D,
+        (Rx, Rx_Settings, Now_Us, Now_Ms, Raw, MSP_Report (Now_Ms),
+         Box_Failsafe => Box_Failsafe, Box_3D => Box_3D,
          Failsafe_Active => FS.Active, Processed => Processed, Frame_Processed => Frame_Processed, Valid => Valid);
       Adaflight.Receiver_Debug.Record_Channels (Adaflight.STM32.Debug_Values.State, Rx);
       case Valid is
