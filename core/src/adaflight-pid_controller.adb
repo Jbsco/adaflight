@@ -9,20 +9,16 @@ package body Adaflight.PID_Controller with SPARK_Mode is
 
    function Saturate (X : Float) return Signal renames Adaflight.Maths.Saturation.Saturate;
 
-   type Term_Kind is (Term_P, Term_D);
+   --  Up to this throttle derivative the anti-gravity boost of P rounds to one at any gain. The derivative's filter
+   --  only approaches zero after a throttle change.
+   Small_Throttle_D : constant := 2.0 ** (-20);
 
    --  A wing build takes the yaw axis's factor from the yaw factor and also
    --  scales P with the S term's mode.
-   function TPA_Factor_Of (S : State; R : Runtime; Mode : TPA_Mode; A : Axis; Term : Term_Kind) return Float
-     with Post => TPA_Factor_Of'Result in Signal
-   is
-      Factor : constant Signal := (if R.Wing_Build and then A = Yaw then S.TPA_Factor_Yaw else S.TPA_Factor);
-   begin
-      case Term is
-         when Term_P => return (if Mode = PD or else (R.Wing_Build and then Mode = PDS) then Factor else 1.0);
-         when Term_D => return Factor;
-      end case;
-   end TPA_Factor_Of;
+   function TPA_Factor_Of (S : State; R : Runtime; A : Axis) return Signal is
+     (if R.Wing_Build and then A = Yaw then S.TPA_Factor_Yaw else S.TPA_Factor);
+   function Scales_P (R : Runtime; Mode : TPA_Mode) return Boolean is
+     (Mode = PD or else (R.Wing_Build and then Mode = PDS));
 
    ----------
    -- Init --
@@ -710,7 +706,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
      with Pre  => Error_Rate in -2.0 * Rate_Bound .. 2.0 * Rate_Bound,
           Post => Error_Rate in -2.0 * Rate_Bound .. 2.0 * Rate_Bound
    is
-      Since : constant Interfaces.Integer_32 := Clock.Elapsed (Inp.Now_Us, S.Crash_Detected_Us);
+      function Since return Interfaces.Integer_32 is (Clock.Elapsed (Inp.Now_Us, S.Crash_Detected_Us));
    begin
       if not S.In_Crash_Recovery or else Since <= R.Crash_Time_Delay_Us then
          return;
@@ -759,13 +755,9 @@ package body Adaflight.PID_Controller with SPARK_Mode is
    procedure Detect_Crash
      (S : in out State; R : Runtime; Mode : Crash_Recovery_Mode; Inp : Inputs; A : Axis;
       Delta_Rate : Signal; Error_Rate : Float)
-     with Post => (if not Inp.Armed and then (Mode /= Off or else Inp.GPS_Rescue_Mode) and then not Inp.Gyro_Overflow
-                   then not S.In_Crash_Recovery)
+     with Post => (if not Inp.Armed then not S.In_Crash_Recovery)
    is
    begin
-      if (Mode = Off and then not Inp.GPS_Rescue_Mode) or else Inp.Gyro_Overflow then
-         return;
-      end if;
       if Inp.Armed then
          if Inp.Motor_Mix_Range >= 1.0 and then not S.In_Crash_Recovery
            and then abs Delta_Rate > R.Crash_Dterm_Threshold
@@ -919,10 +911,14 @@ package body Adaflight.PID_Controller with SPARK_Mode is
       External   : constant Boolean := Inp.GPS_Rescue_Mode or else Inp.Alt_Hold_Mode or else Inp.Pos_Hold_Mode
         or else (R.Wing_Build and then Inp.Launch_Mode);
       Recording  : constant Boolean := Recorded (Inp);
+      --  Outside chirp mode one more step resets the excitation, which then stays zero.
+      Chirping   : constant Boolean := Inp.Chirp_Mode or else S.Chirp.Axis_Toggle;
+      P_Scaled   : constant Boolean := Scales_P (R, P.TPA_Terms);
       Gyro_Dterm : Axis_Signals;
       Level      : Level_Kind := Level_Off;
       H          : Strength := 0.0;
-      Chirp_Filtered : Signal;
+      Chirp_Filtered : Signal := 0.0;
+      Detecting  : Boolean;
    begin
       if R.Wing_Build then
          for A in Axis loop
@@ -943,6 +939,8 @@ package body Adaflight.PID_Controller with SPARK_Mode is
          S.Level_Mode_Start_Us := 0;
       end if;
       S.Previous_External := External;
+      Detecting := (P.Crash_Recovery /= Off or else Inp.GPS_Rescue_Mode) and then not Inp.Gyro_Overflow
+        and then Clock.Elapsed (Inp.Now_Us, S.Level_Mode_Start_Us) > Crash_Detection_Delay_Us;
       if Inp.Anti_Gravity_Enabled then
          S.Anti_Gravity_Throttle_D := Constrain_F
            (S.Anti_Gravity_Throttle_D * Float (R.Anti_Gravity_Gain), 0.0, Throttle_D_Bound * 251.0);
@@ -973,7 +971,9 @@ package body Adaflight.PID_Controller with SPARK_Mode is
       if R.Landing_Disarm_Threshold > 0.0 then
          Disarm_On_Impact (S, R, Inp);
       end if;
-      Chirp_Step (S.Chirp, S.Taps, R, Inp, Level, Chirp_Filtered);
+      if Chirping then
+         Chirp_Step (S.Chirp, S.Taps, R, Inp, Level, Chirp_Filtered);
+      end if;
       for A in Axis loop
          declare
             Setpoint       : Rate := Inp.Setpoint (A);
@@ -991,9 +991,9 @@ package body Adaflight.PID_Controller with SPARK_Mode is
             if R.Max_Velocity (A) /= 0.0 then
                Acceleration_Limit (S, A, R, Setpoint);
             end if;
-            Setpoint := Constrain_F
-              (Setpoint + (if A = S.Chirp.Active_Axis then R.Chirp_Amplitude (A) * Chirp_Filtered else 0.0),
-               -Rate_Bound, Rate_Bound);
+            if Chirping and then A = S.Chirp.Active_Axis then
+               Setpoint := Constrain_F (Setpoint + R.Chirp_Amplitude (A) * Chirp_Filtered, -Rate_Bound, Rate_Bound);
+            end if;
             S.Axis_In_Angle_Mode (A) := False;
             if A /= Yaw then
                if Level = Level_Roll_Pitch or else (Level = Level_Roll and then A = Roll) then
@@ -1040,7 +1040,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
                Error_Rate := Setpoint - Gyro_Rate;
             end if;
             Term := R.Coefficient (A).Kp * Error_Rate;
-            S.Data (A).P := Saturate (Term * TPA_Factor_Of (S, R, P.TPA_Terms, A, Term_P));
+            S.Data (A).P := Saturate (if P_Scaled then Term * TPA_Factor_Of (S, R, A) else Term);
             if A = Yaw then
                declare
                   Filtered : Signal;
@@ -1073,7 +1073,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
                   Range_Out  : Signal;
                   Smoothed   : Signal;
                begin
-                  if Clock.Elapsed (Inp.Now_Us, S.Level_Mode_Start_Us) > Crash_Detection_Delay_Us then
+                  if Detecting then
                      Detect_Crash (S, R, P.Crash_Recovery, Inp, A, Gyro_Delta, Error_Rate);
                   end if;
                   if R.D_Max_Percent (A) > 1.0 then
@@ -1098,7 +1098,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
                   if Recording and then A /= Yaw then
                      S.Taps.D_Pre_TPA (A) := Pre_TPA_D;
                   end if;
-                  S.Data (A).D := Saturate (Pre_TPA_D * TPA_Factor_Of (S, R, P.TPA_Terms, A, Term_D));
+                  S.Data (A).D := Saturate (Pre_TPA_D * TPA_Factor_Of (S, R, A));
                end;
             else
                S.Data (A).D := 0.0;
@@ -1119,11 +1119,12 @@ package body Adaflight.PID_Controller with SPARK_Mode is
             if Inp.Launch_Control_Active then
                Hold_Launch_Terms (S, R.Launch_Control);
             end if;
-            if A /= Yaw then
+            if A /= Yaw and then S.Anti_Gravity_Throttle_D > Small_Throttle_D then
                declare
-                  Attenuator : constant Float := Float'Max (abs Setpoint / 50.0, 1.0);
-                  Boost      : constant Float :=
-                    1.0 + (S.Anti_Gravity_Throttle_D / Attenuator) * R.Anti_Gravity_P_Gain;
+                  Attenuated : constant Float range 0.0 .. Throttle_D_Bound * 251.0 :=
+                    (if abs Setpoint <= 50.0 then S.Anti_Gravity_Throttle_D
+                     else S.Anti_Gravity_Throttle_D / Float'Max (abs Setpoint / 50.0, 1.0));
+                  Boost      : constant Float := 1.0 + Attenuated * R.Anti_Gravity_P_Gain;
                begin
                   S.Data (A).P := Saturate (S.Data (A).P * Boost);
                   if Recording and then A = Pitch then
@@ -1140,11 +1141,11 @@ package body Adaflight.PID_Controller with SPARK_Mode is
                   S.Taps.S_After (A) := S.Data (A).S;
                end if;
                Apply_SPA (S.Data (A), (if S.Axis_In_Angle_Mode (A) then Off else P.SPA_Mode (A)), S.SPA (A));
+               S.Data (A).Sum :=
+                 Saturate (S.Data (A).P + S.Data (A).I + S.Data (A).D + S.Data (A).F + S.Data (A).S);
             else
-               S.Data (A).S := 0.0;
+               S.Data (A).Sum := Saturate (S.Data (A).P + S.Data (A).I + S.Data (A).D + S.Data (A).F);
             end if;
-            S.Data (A).Sum :=
-              Saturate (S.Data (A).P + S.Data (A).I + S.Data (A).D + S.Data (A).F + S.Data (A).S);
          end;
       end loop;
       if not S.Stabilisation_Enabled or else Inp.Gyro_Overflow
