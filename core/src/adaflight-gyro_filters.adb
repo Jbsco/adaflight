@@ -187,6 +187,11 @@ package body Adaflight.Gyro_Filters with SPARK_Mode is
          Centered := Vectors.Apply_Rotation (Centered, G.Rotation);
       else
          Centered := Sensor_Alignment.Align (Centered, Placement.Alignment);
+         if Sensor_Alignment.Standard_Board (C.Board) then
+            --  Quarter turns and flips keep the counts' magnitude.
+            G.Aligned := (Roll => Centered.X, Pitch => Centered.Y, Yaw => Centered.Z);
+            return;
+         end if;
       end if;
       if not Sensor_Alignment.Standard_Board (C.Board) then
          --  A sensor-aligned count is within 2 ** 19; the bound is stated for
