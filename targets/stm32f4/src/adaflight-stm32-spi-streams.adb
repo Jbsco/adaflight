@@ -31,8 +31,8 @@ package body Adaflight.STM32.SPI.Streams is
       Owned     : Boolean;
       Transmit  : DMA.Stream;
       Receive   : DMA.Stream;
-      Sending   : DMA.Restart_Handle;
-      Receiving : DMA.Restart_Handle;
+      Sending   : DMA.Handle;
+      Receiving : DMA.Handle;
    end record;
    Pairs : array (Stream_Bus) of Stream_Pair with Suppress_Initialization;
 
@@ -87,7 +87,7 @@ package body Adaflight.STM32.SPI.Streams is
       R.CR2 := Receive_Requests or Transmit_Requests;
    end Start;
 
-   function Complete (B : Bus) return Boolean is (DMA.Transfer_Complete (Pairs (B).Receive));
+   function Complete (B : Bus) return Boolean is (DMA.Transfer_Complete (Pairs (B).Receiving));
 
    procedure Finish (B : Bus) is
       R : Registers with Import, Address => Family.Base (B);

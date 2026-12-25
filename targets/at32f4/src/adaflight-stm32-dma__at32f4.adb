@@ -1,5 +1,6 @@
 with Ada.Interrupts.Names;
 with System;
+with System.Storage_Elements;
 with Adaflight.STM32.Memory;
 with Adaflight.STM32.NVIC;
 package body Adaflight.STM32.DMA is
@@ -69,19 +70,6 @@ package body Adaflight.STM32.DMA is
       CLR := Clear_Value (S);
    end Clear_Flags;
 
-   procedure Stop (S : Stream; Spins : Positive; Stopped : out Boolean) is
-      R : Channel_Registers with Import, Address => Channel_Address (S);
-   begin
-      Halt (S);
-      Stopped := False;
-      for Spin in 1 .. Spins loop
-         if (R.CTRL and CHEN) = 0 then
-            Stopped := True;
-            exit;
-         end if;
-      end loop;
-   end Stop;
-
    procedure Stop (S : Stream; Spins : Positive) is
    begin
       Halt (S);
@@ -113,17 +101,33 @@ package body Adaflight.STM32.DMA is
 
    --  These channels have no FIFO setting. With a FIFO selected, memory is
    --  written at the peripheral's size.
-   procedure Configure (S : Stream; Form : Setup; Count : Natural; Peripheral : Unsigned_32; Memory : Unsigned_32)
-   is
-      R    : Channel_Registers with Import, Address => Channel_Address (S);
+   function Transfer_Of (S : Stream; Form : Setup; Count : Natural; Peripheral : Unsigned_32) return Transfer is
+      pragma Unreferenced (S);
       Size : constant Data_Size := (if Form.FIFO then Form.Peripheral_Size else Form.Memory_Size);
    begin
-      R.CTRL := CHPL (Form.Priority) or MWIDTH (Size) or PWIDTH (Form.Peripheral_Size)
-        or (if Form.Memory_Increment then MINCM else 0) or (if Form.Circular then LM else 0)
-        or (if Form.Toward = To_Peripheral then DTD else 0) or (if Form.Complete_IRQ then FDTIEN else 0);
-      R.DTCNT := Unsigned_32 (Count);
-      R.PADDR := Peripheral;
+      return
+        (Control    => CHPL (Form.Priority) or MWIDTH (Size) or PWIDTH (Form.Peripheral_Size)
+           or (if Form.Memory_Increment then MINCM else 0) or (if Form.Circular then LM else 0)
+           or (if Form.Toward = To_Peripheral then DTD else 0) or (if Form.Complete_IRQ then FDTIEN else 0),
+         FIFO       => 0,
+         Count      => Unsigned_32 (Count),
+         Peripheral => Peripheral);
+   end Transfer_Of;
+
+   procedure Load (R : in out Channel_Registers; T : Transfer; Memory : Unsigned_32) with Inline;
+   procedure Load (R : in out Channel_Registers; T : Transfer; Memory : Unsigned_32) is
+   begin
+      R.CTRL := T.Control;
+      R.DTCNT := T.Count;
+      R.PADDR := T.Peripheral;
       R.MADDR := Memory;
+   end Load;
+
+   procedure Configure (S : Stream; Form : Setup; Count : Natural; Peripheral : Unsigned_32; Memory : Unsigned_32)
+   is
+      R : Channel_Registers with Import, Address => Channel_Address (S);
+   begin
+      Load (R, Transfer_Of (S, Form, Count, Peripheral), Memory);
    end Configure;
 
    procedure Start (S : Stream) is
@@ -138,10 +142,60 @@ package body Adaflight.STM32.DMA is
       R.DTCNT := Unsigned_32 (Count);
    end Set_Count;
 
-   function Handle_Of (S : Stream) return Restart_Handle is
-     (Registers => Channel_Address (S), Clear => Clear_Address (S), Flags => Clear_Value (S));
+   function Handle_Of (S : Stream) return Handle is
+     (Registers => Channel_Address (S), Clear => Clear_Address (S), Flags => Clear_Value (S),
+      Complete  => Shift_Left (2#0010#, Shift (S)));
 
-   procedure Restart (H : Restart_Handle; Count : Natural; Spins : Positive) is
+   --  The status register is the word below the one that clears its flags.
+   function Status (H : Handle) return Unsigned_32 with Inline;
+   function Status (H : Handle) return Unsigned_32 is
+      STS : Unsigned_32 with Volatile, Import, Address => System.Storage_Elements."-" (H.Clear, 4);
+   begin
+      return STS;
+   end Status;
+
+   function Transfer_Complete (H : Handle) return Boolean is ((Status (H) and H.Complete) /= 0);
+
+   --  The transfer error flag is two bits above the transfer complete flag.
+   procedure Take_Flags (H : Handle; Failed : out Boolean) is
+      Clear : Unsigned_32 with Volatile, Import, Address => H.Clear;
+   begin
+      Failed := (Status (H) and Shift_Left (H.Complete, 2)) /= 0;
+      Clear := H.Flags;
+   end Take_Flags;
+
+   procedure Halt (H : Handle) is
+      R : Channel_Registers with Import, Address => H.Registers;
+   begin
+      R.CTRL := R.CTRL and not CHEN;
+   end Halt;
+
+   procedure Stop (H : Handle; Spins : Positive; Stopped : out Boolean) is
+      R : Channel_Registers with Import, Address => H.Registers;
+   begin
+      Halt (H);
+      Stopped := False;
+      for Spin in 1 .. Spins loop
+         if (R.CTRL and CHEN) = 0 then
+            Stopped := True;
+            exit;
+         end if;
+      end loop;
+   end Stop;
+
+   procedure Load (H : Handle; T : Transfer; Memory : Unsigned_32) is
+      R : Channel_Registers with Import, Address => H.Registers;
+   begin
+      Load (R, T, Memory);
+   end Load;
+
+   procedure Start (H : Handle; T : Transfer) is
+      R : Channel_Registers with Import, Address => H.Registers;
+   begin
+      R.CTRL := T.Control or CHEN;
+   end Start;
+
+   procedure Restart (H : Handle; Count : Natural; Spins : Positive) is
       R       : Channel_Registers with Import, Address => H.Registers;
       Clear   : Unsigned_32 with Volatile, Import, Address => H.Clear;
       Stopped : constant Unsigned_32 := R.CTRL and not CHEN;
@@ -168,16 +222,6 @@ package body Adaflight.STM32.DMA is
    begin
       return Natural (R.DTCNT and 16#FFFF#);
    end Remaining;
-
-   function Status (S : Stream) return Unsigned_32 is
-      STS : Unsigned_32 with Volatile, Import, Address => System'To_Address (Base (S));
-   begin
-      return Shift_Right (STS, Shift (S));
-   end Status;
-
-   function Transfer_Complete (S : Stream) return Boolean is ((Status (S) and 2#0010#) /= 0);
-
-   function Transfer_Error (S : Stream) return Boolean is ((Status (S) and 2#1000#) /= 0);
 
    procedure Set_Toward (S : Stream; Toward : Direction; Complete_IRQ : Boolean) is
       R : Channel_Registers with Import, Address => Channel_Address (S);
