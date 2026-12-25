@@ -325,6 +325,10 @@ project Adaflight_Core is
                     Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
                   for Switches ("adaflight-rc_command.adb") use
                     Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                  for Switches ("adaflight-dshot.adb") use
+                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
+                  for Switches ("adaflight-dshot_bitbang.adb") use
+                    Adaflight_Core_Config.Ada_Compiler_Switches & ("-gnatyM120", "-O2");
                when "off" =>
                   null;
             end case;
