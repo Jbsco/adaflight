@@ -146,7 +146,7 @@ package Adaflight.RC_Command with SPARK_Mode, Pure is
       Setpoint_Rate         : Axis_Values := (others => 0.0);
       Deflection            : Axis_Deflections := (others => 0.0);
       Deflection_Abs        : Axis_Magnitudes := (others => 0.0);
-      Deflection_Smoothed   : Axis_Values := (others => 0.0);
+      Deflection_Smoothed   : Axis_Deflections := (others => 0.0);
       Max_Deflection_Abs    : Float range 0.0 .. 1.0 := 0.0;
       Feedforward_Raw       : Axis_Values := (others => 0.0);
       Feedforward_Smoothed  : Axis_Values := (others => 0.0);
@@ -216,13 +216,21 @@ package Adaflight.RC_Command with SPARK_Mode, Pure is
    --  Deflections, raw setpoints, feedforward, and the smoothing filters; runs
    --  every loop and does the receiver-side work when the data is new. The
    --  autopilot's rate takes the yaw setpoint while it holds the yaw and the
-   --  yaw stick stays inside its deadband, with no yaw deflection.
-   procedure Process (S : in out State; C : Config; R : Runtime; Autopilot : Autopilot_Yaw := (others => <>));
+   --  yaw stick stays inside its deadband, with no yaw deflection. In horizon
+   --  mode with RC smoothing on, roll and pitch deflections pass smoothing
+   --  filters of their own.
+   procedure Process
+     (S : in out State; C : Config; R : Runtime; Horizon : Boolean; Autopilot : Autopilot_Yaw := (others => <>));
 
    function Setpoint_Rate (S : State; C : Config; A : Axis) return Signal is
      (if C.Receiver.Smoothing then S.Setpoint_Rate (A) else S.Raw_Setpoint (A));
 
    function Feedforward (S : State; C : Config; A : Axis) return Signal is
      (if C.Receiver.Smoothing then S.Feedforward_Smoothed (A) else S.Feedforward_Raw (A));
+
+   --  Signed deflection that controller and mixer read.
+   function Stick_Deflection (S : State; C : Config; A : Axis) return Float is
+     (if C.Receiver.Smoothing then S.Deflection_Smoothed (A) else S.Deflection (A))
+     with Post => Stick_Deflection'Result in -1.0 .. 1.0;
 
 end Adaflight.RC_Command;
