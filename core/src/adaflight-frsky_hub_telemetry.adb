@@ -278,6 +278,13 @@ package body Adaflight.FrSky_Hub_Telemetry with SPARK_Mode is
       Frame (O, Id_Altitude_AP, Wrap (Integer (Alt rem 100)));
    end Send_Altitude;
 
+   ---------
+   -- Due --
+   ---------
+
+   function Due (S : Stream; Now_Us : Unsigned_32) return Boolean is
+     (To_Signed (Now_Us - S.Last_Cycle_Us) >= Cycle_Us);
+
    ------------
    -- Update --
    ------------
@@ -286,7 +293,7 @@ package body Adaflight.FrSky_Hub_Telemetry with SPARK_Mode is
       Cycle : Natural;
    begin
       O := (others => <>);
-      if To_Signed (Inp.Now_Us - S.Last_Cycle_Us) < Cycle_Us then
+      if not Due (S, Inp.Now_Us) then
          return;
       end if;
       S.Last_Cycle_Us := Inp.Now_Us;
