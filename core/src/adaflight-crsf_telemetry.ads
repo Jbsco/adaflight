@@ -411,6 +411,12 @@ package Adaflight.CRSF_Telemetry with SPARK_Mode is
    procedure Process_Command (T : in out Telemetry; Payload : Byte_Array)
      with Pre => Payload'Length >= 7;
 
+   --  A fall back to the default speed drops a negotiation and ends
+   --  version 3 frames until the next negotiation finishes.
+   procedure Set_Default_Speed (T : in out Telemetry)
+     with Post => not Negotiation_In_Progress (T) and then not T.V3_Running
+       and then Desired_Speed (T) = Default_Baud and then T.Speed.Confirmation_Time = 0;
+
    --  Answers a pending proposal, applies an accepted rate after the confirm
    --  delay (New_Baud non-zero), sends a heartbeat while telemetry is off
    --  and the negotiated rate is in use, or pings an unknown link at most
