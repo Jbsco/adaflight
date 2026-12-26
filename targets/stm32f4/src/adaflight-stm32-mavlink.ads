@@ -47,7 +47,8 @@ package Adaflight.STM32.MAVLink is
    --  The stream pass that ends a run. Inputs gives every reading, and only
    --  a pass that sends a stream message calls it. A due pass that sends none
    --  reads the disable reasons alone, and a pass that is not due reads
-   --  nothing and builds no output.
+   --  nothing and builds no output. Each call first moves unsent bytes into
+   --  this port's ring, and a due pass waits while any are left.
    generic
       with function Inputs return Adaflight.MAVLink_Telemetry.Inputs;
    procedure Send_Streams (Now_Us, Now_Ms : Interfaces.Unsigned_32; Disable_Flags : Adaflight.Arming.Disable_Set);
@@ -57,6 +58,7 @@ package Adaflight.STM32.MAVLink is
    procedure Send (Data : Adaflight.MAVLink_Frames.Byte_Buffer; Sequence_After : Interfaces.Unsigned_8);
    --  Whether the telemetry started on its port since the last call.
    procedure Take_Started (Started : out Boolean);
-   --  Waits up to 100 ms for the port's queued bytes to leave.
+   --  Waits until every written byte has left this port, for up to 300 ms
+   --  after its ring last took one.
    procedure Finish_Transmit;
 end Adaflight.STM32.MAVLink;
