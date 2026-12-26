@@ -3093,15 +3093,21 @@ procedure Vector_Check is
       Name : constant String := Str (1);
       procedure Expect_State (Prefix : String; First : Positive) is
          K : Positive := First;
+         --  Record_Result measures zeros of either sign as equal, so a word's sign is a case of its own.
+         procedure Expect_Word (Name : String; Actual : Float) is
+         begin
+            Record_Result (Name, Bits (K), To_Bits (Actual));
+            Record_Result
+              (Name & ".sign", Interfaces.Shift_Right (Bits (K), 31), Interfaces.Shift_Right (To_Bits (Actual), 31));
+            K := K + 1;
+         end Expect_Word;
       begin
          for C in Component loop
-            Record_Result (Prefix & ".x", Bits (K), To_Bits (Pos_Filter.X (C)));
-            K := K + 1;
+            Expect_Word (Prefix & ".x", Pos_Filter.X (C));
          end loop;
          for Row in Component loop
             for Col in Component loop
-               Record_Result (Prefix & ".p", Bits (K), To_Bits (Pos_Filter.P (Row, Col)));
-               K := K + 1;
+               Expect_Word (Prefix & ".p", Pos_Filter.P (Row, Col));
             end loop;
          end loop;
          if K /= NF + 1 then
@@ -3120,6 +3126,15 @@ procedure Vector_Check is
          Pos_R := Flt (7);
          Predict (Pos_Filter, Flt (4));
          Expect_State ("posstep", 8);
+      elsif Name = "posload" then
+         for C in Component loop
+            Pos_Filter.X (C) := Flt (4 + Component'Pos (C));
+         end loop;
+         for Row in Component loop
+            for Col in Component loop
+               Pos_Filter.P (Row, Col) := Flt (7 + 3 * Component'Pos (Row) + Component'Pos (Col));
+            end loop;
+         end loop;
       elsif Name = "posupd" then
          case Pos_Op is
             when 0 | 1 | 2 => Update_Position (Pos_Filter, Pos_Meas, Pos_R);
@@ -8325,7 +8340,17 @@ procedure Vector_Check is
             Negotiate (CT_State, Now, CRSF_Out, S, New_Baud);
             Mid := S.Next;
             Ready := Adaflight.CRSF_Display_Port.Ready (CT_Screen, Unsigned_32 (Int (K + 14)), CT_In_Menu, CT_Current);
-            Update (CT_State, Now, Src, CT_Screen, Ready, CRSF_Out, S);
+            declare
+               Frame : Source_Frame;
+            begin
+               Start_Pass
+                 (CT_State, Now,
+                  (Armed => Src.Flight.Armed, Date_Valid => Src.GPS.Date_Valid, Solution => Src.GPS.Time),
+                  CT_Screen, Ready, CRSF_Out, S, Frame);
+               if Frame /= No_Frame then
+                  Send_Frame (CT_State, Now, Frame, Src, CRSF_Out, S);
+               end if;
+            end;
             Record_Int (Name & ".ready", Int (K + 15), Boolean'Pos (Ready));
             Record_Int (Name & ".updated", Int (K + 16), Boolean'Pos (CT_Screen.Updated));
             Record_Int (Name & ".reset", Int (K + 17), Boolean'Pos (CT_Screen.Reset));
@@ -17331,6 +17356,7 @@ procedure Vector_Check is
    package MVT renames Adaflight.MAVLink_Telemetry;
    MV_Seq    : Integer_64 := -1;
    MV_State  : Adaflight.MAVLink_Telemetry.State;
+   MV_Before : Adaflight.MAVLink_Telemetry.State;
    MV_Config : Adaflight.MAVLink_Telemetry.Settings;
    MV_Dbg    : Adaflight.Debug.State;
 
@@ -17419,8 +17445,29 @@ procedure Vector_Check is
             end loop;
             MV_Config.MAh_Heading_Divisor := Interfaces.Unsigned_16 (Int (59));
             MV_Config.Report_Cell_Voltage := Int (60) = 1;
+            MV_Before := MV_State;
             MVT.Handle (MV_State, MV_Config, Inp, Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)),
                     Int (57) = 1, Int (58) = 1, O);
+            --  What a target relies on to leave work out of a pass: a pass that
+            --  is not due equals a skipped one, and a due pass without a stream
+            --  message reads the disable reasons alone.
+            if not MVT.Pass_Due (MV_Before, Interfaces.Unsigned_32 (Int (3)), Int (57) = 1, Int (58) = 1) then
+               MVT.Skip_Pass (MV_Before);
+               Record_Int
+                 ("mvhandle.skipped-pass", 1, Boolean'Pos (MVT."=" (MV_Before, MV_State) and then O.Length = 0));
+            elsif not MVT.Stream_Due (MV_Before, Interfaces.Unsigned_32 (Int (4))) then
+               declare
+                  Bare : MVT.Output;
+               begin
+                  MVT.Handle
+                    (MV_Before, MV_Config, (Disable_Flags => Inp.Disable_Flags, others => <>),
+                     Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)), Int (57) = 1, Int (58) = 1,
+                     Bare);
+                  Record_Int
+                    ("mvhandle.reasons-only-pass", 1,
+                     Boolean'Pos (MVT."=" (MV_Before, MV_State) and then MVT."=" (Bare, O)));
+               end;
+            end if;
             Adaflight.MAVLink_Debug.Record_Telemetry (MV_Dbg, MV_State, Int (57) = 1, Int (58) = 1);
             Record_Int (Name & ".lastsend", Int (61), Integer_64 (MV_State.Last_Message_Us));
             MV_Record_Streams (Name, 62);

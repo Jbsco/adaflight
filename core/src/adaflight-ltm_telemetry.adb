@@ -151,7 +151,7 @@ package body Adaflight.LTM_Telemetry with SPARK_Mode is
       if not Enabled then
          return;
       end if;
-      if Now_Ms - S.Last_Cycle_Ms >= Cycle_Ms then
+      if Due (S, Now_Ms) then
          Attitude_Frame (F, Inp);
          if (S.Step and 1) /= 0 then
             GPS_Frame (F, Inp);

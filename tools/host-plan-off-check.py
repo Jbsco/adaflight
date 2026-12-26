@@ -2,7 +2,7 @@
 """Checks a multirotor build of the host image without the flight plan over its UART1 TCP port: the MSP box ids
 leave out the autopilot and the waypoint capture and keep the holds, the build options leave the flight plan out,
 the command line knows no waypoint command in its help and dumps, and a failsafe with the GPS rescue procedure flies
-the rescue flight mode.
+the rescue flight mode. MAVLink telemetry sends its streams and answers requests.
 
 usage: host-plan-off-check.py <host image>"""
 import importlib.util
@@ -112,6 +112,44 @@ def rescue_failsafe_checks(image, work):
         sock.close()
 
 
+# MAVLink telemetry in a build without the flight plan: stream messages on its port, then two version requests,
+# with a pause between them.
+def mavlink_checks(image, work):
+    store = os.path.join(work, "mavoff.bin")
+    proc, sock = hs.start(image, store)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        hs.read_all(sock, 0.8)
+        hs.cli(sock, "feature TELEMETRY")
+        hs.cli(sock, "set telemetry_1_protocol = MAVLINK")
+        text = hs.cli(sock, "set telemetry_1_uart = UART3")
+        hs.check("MAVLink port assigned without the flight plan", "telemetry_1_uart set to UART3" in text,
+                 text[-120:])
+        hs.cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        hs.stop(proc)
+        sock.close()
+    proc, sock = hs.start(image, store)
+    try:
+        time.sleep(2.5)
+        mav = socket.create_connection(("127.0.0.1", hs.RX_PORT), timeout=1)
+        mav.settimeout(0.3)
+        ids = [m for m, _ in hs.mavlink_frames(hs.read_all(mav, 3.0))]
+        hs.check("MAVLink sends heartbeats without the flight plan", ids.count(0) >= 2, repr(ids[:40]))
+        hs.check("MAVLink sends attitude messages without the flight plan", ids.count(30) >= 4, repr(ids[:40]))
+        for name in ("an autopilot version request", "a second request after runs without received bytes"):
+            mav.sendall(hs.mavlink_command_long(512, 148.0))
+            ids = [m for m, _ in hs.mavlink_frames(hs.read_all(mav, 1.5))]
+            hs.check("MAVLink answers %s without the flight plan" % name, 148 in ids and 77 in ids, repr(ids[:40]))
+            hs.check("MAVLink streams go on beside its reply to %s" % name, 0 in ids and 30 in ids, repr(ids[:40]))
+        mav.close()
+    finally:
+        hs.stop(proc)
+        sock.close()
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         raise SystemExit(__doc__)
@@ -174,6 +212,7 @@ def main() -> int:
             hs.stop(proc)
             sock.close()
         rescue_failsafe_checks(sys.argv[1], work)
+        mavlink_checks(sys.argv[1], work)
     print("host-plan-off-check: failures", len(hs.failures))
     return 1 if hs.failures else 0
 

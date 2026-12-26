@@ -2318,10 +2318,13 @@ package body Adaflight.STM32.Flight is
       Failed := Result = MSP.Error;
    end Telemetry_Request;
 
-   procedure Telemetry_Step is new Adaflight.STM32.Radio.Telemetry_Step (Telemetry_Request);
+   function Telemetry_Timed return Adaflight.CRSF_Telemetry.Timed_Inputs;
+   function Telemetry_Sources return Adaflight.CRSF_Telemetry.Sources;
+   procedure Telemetry_Step is new Adaflight.STM32.Radio.Telemetry_Step
+     (Telemetry_Request, Telemetry_Timed, Telemetry_Sources);
    function SmartPort_Inputs return Adaflight.SmartPort_Telemetry.Inputs;
    procedure Receiver_Step is new Adaflight.STM32.Radio.Process (Telemetry_Request, SmartPort_Inputs);
-   procedure SmartPort_Run is new Adaflight.STM32.SmartPort.Run (Telemetry_Request);
+   procedure SmartPort_Run is new Adaflight.STM32.SmartPort.Run (Telemetry_Request, SmartPort_Inputs);
 
    --  The receiver's frame rate and the RC smoothing's running cutoffs, with
    --  whether a setting fixed each, for rc_smoothing_info and status.
@@ -5791,6 +5794,8 @@ package body Adaflight.STM32.Flight is
       Adaflight.STM32.MAVLink.Send (O.Data (1 .. O.Length), Seq);
    end Mission_Message;
 
+   procedure Send_MAVLink_Streams is new Adaflight.STM32.MAVLink.Send_Streams (MAVLink_Inputs);
+
    --  A telemetry pass with the mission protocol. A session of it starts
    --  when the telemetry starts on its port. The drain goes in steps: each
    --  step's requests are served before the message that ended it reaches
@@ -5798,10 +5803,8 @@ package body Adaflight.STM32.Flight is
    --  it. A reboot the drain accepted follows it, then the mission's
    --  timeouts and reports, then the streams.
    procedure Run_MAVLink_Mission is
-      Requests : Adaflight.MAVLink_Commands.Requests;
-      Other    : Boolean;
-      Msg      : Adaflight.MAVLink.Message;
-      Started  : Boolean;
+      Started : Boolean;
+      Any     : Boolean;
    begin
       Adaflight.STM32.MAVLink.Take_Started (Started);
       if Started then
@@ -5811,33 +5814,63 @@ package body Adaflight.STM32.Flight is
       if not Adaflight.STM32.MAVLink.Running then
          return;
       end if;
+      Adaflight.STM32.MAVLink.Take_Input (Any);
+      if Any then
+         declare
+            Requests : Adaflight.MAVLink_Commands.Requests;
+            Other    : Boolean;
+            Msg      : Adaflight.MAVLink.Message;
+         begin
+            Adaflight.STM32.MAVLink.Begin_Drain;
+            loop
+               Adaflight.STM32.MAVLink.Drain_Step
+                 ((Armed  => Adaflight.STM32.Pilot.Armed, GPS_Fix => Adaflight.STM32.GPS.Current.Fix,
+                   Now_Us => Adaflight.STM32.Time.Micros, Now_Ms => Adaflight.STM32.Time.Millis),
+                  Requests, Other, Msg);
+               Serve_MAVLink_Requests (Requests);
+               exit when not Other;
+               Mission_Message (Msg);
+            end loop;
+            Adaflight.STM32.MAVLink.End_Drain (Requests);
+            Serve_MAVLink_Requests (Requests);
+         end;
+      end if;
       declare
-         Inp : constant Adaflight.MAVLink_Telemetry.Inputs := MAVLink_Inputs;
+         Stored : constant Adaflight.Flight_Plan.Plan :=
+           Adaflight.Config_Runtime.Flight_Plan_Of (Config.Flight_Plan_Config);
+         O      : Adaflight.MAVLink_Mission.Output;
+         Seq    : Interfaces.Unsigned_8 := Adaflight.STM32.MAVLink.Sequence;
       begin
-         Adaflight.STM32.MAVLink.Begin_Drain;
-         loop
-            Adaflight.STM32.MAVLink.Drain_Step
+         Adaflight.MAVLink_Mission.Update (Mission_State, Stored, Mission_Inputs, Seq, O);
+         Adaflight.STM32.MAVLink.Send (O.Data (1 .. O.Length), Seq);
+      end;
+      Send_MAVLink_Streams (Adaflight.STM32.Time.Micros, Adaflight.STM32.Time.Millis, Adaflight.STM32.Pilot.Disabled);
+   end Run_MAVLink_Mission;
+
+   --  A telemetry pass without the mission protocol: the ground station's
+   --  messages when it sent any, the stream pass, then the requests those
+   --  messages made.
+   procedure Run_MAVLink is
+      Any : Boolean;
+   begin
+      Adaflight.STM32.MAVLink.Take_Input (Any);
+      if Any then
+         declare
+            Requests : Adaflight.MAVLink_Commands.Requests;
+         begin
+            Adaflight.STM32.MAVLink.Run
               ((Armed  => Adaflight.STM32.Pilot.Armed, GPS_Fix => Adaflight.STM32.GPS.Current.Fix,
                 Now_Us => Adaflight.STM32.Time.Micros, Now_Ms => Adaflight.STM32.Time.Millis),
-               Requests, Other, Msg);
+               Requests);
+            Send_MAVLink_Streams
+              (Adaflight.STM32.Time.Micros, Adaflight.STM32.Time.Millis, Adaflight.STM32.Pilot.Disabled);
             Serve_MAVLink_Requests (Requests);
-            exit when not Other;
-            Mission_Message (Msg);
-         end loop;
-         Adaflight.STM32.MAVLink.End_Drain (Requests);
-         Serve_MAVLink_Requests (Requests);
-         declare
-            Stored : constant Adaflight.Flight_Plan.Plan :=
-              Adaflight.Config_Runtime.Flight_Plan_Of (Config.Flight_Plan_Config);
-            O      : Adaflight.MAVLink_Mission.Output;
-            Seq    : Interfaces.Unsigned_8 := Adaflight.STM32.MAVLink.Sequence;
-         begin
-            Adaflight.MAVLink_Mission.Update (Mission_State, Stored, Mission_Inputs, Seq, O);
-            Adaflight.STM32.MAVLink.Send (O.Data (1 .. O.Length), Seq);
          end;
-         Adaflight.STM32.MAVLink.Send_Streams (Adaflight.STM32.Time.Micros, Adaflight.STM32.Time.Millis, Inp);
-      end;
-   end Run_MAVLink_Mission;
+      else
+         Send_MAVLink_Streams
+           (Adaflight.STM32.Time.Micros, Adaflight.STM32.Time.Millis, Adaflight.STM32.Pilot.Disabled);
+      end if;
+   end Run_MAVLink;
 
    --  What the LTM stream reads: the attitude, the flight modes, the arming
    --  and the failsafe, the battery, the signal, the GPS solution with its
@@ -6222,8 +6255,15 @@ package body Adaflight.STM32.Flight is
          Fix_Home      => G.Fix_Home);
    end LTM_Inputs;
 
+   --  What a telemetry pass reads to choose its timed GPS frames.
+   function Telemetry_Timed return Adaflight.CRSF_Telemetry.Timed_Inputs is
+     ((Armed      => Adaflight.STM32.Pilot.Armed,
+       Date_Valid => Adaflight.STM32.GPS.Time.Valid,
+       Solution   => Adaflight.STM32.GPS.Solution_Ms));
+
    --  What the telemetry reads: the GPS solution with its date, the battery,
-   --  the attitude, the flight state, the inertial sample and the craft name.
+   --  the climb rate, the attitude, the flight state, the inertial sample and
+   --  the craft name.
    function Telemetry_Sources return Adaflight.CRSF_Telemetry.Sources is
       Src      : Adaflight.CRSF_Telemetry.Sources;
       G        : constant Adaflight.STM32.GPS.Readings := Adaflight.STM32.GPS.Current;
@@ -6353,16 +6393,14 @@ package body Adaflight.STM32.Flight is
 
    procedure Run_Telemetry (Now_Us : Scheduler.Time_Us) is
    begin
-      if Adaflight.STM32.Radio.Is_CRSF or else Adaflight.Build_Features.SPI_Receiver then
-         declare
-            Src : constant Adaflight.CRSF_Telemetry.Sources := Telemetry_Sources;
-         begin
-            Telemetry_Step (Now_Us, Src);
-            if Adaflight.Build_Features.SPI_Receiver then
-               Adaflight.STM32.RX_SPI.Set_Telemetry_Sources (Src);
-               Serve_ExpressLRS_MSP;
-            end if;
-         end;
+      if Adaflight.STM32.Radio.Is_CRSF then
+         Telemetry_Step (Now_Us);
+      end if;
+      if Adaflight.Build_Features.SPI_Receiver then
+         if Adaflight.STM32.RX_SPI.Takes_Telemetry_Sources then
+            Adaflight.STM32.RX_SPI.Set_Telemetry_Sources (Telemetry_Sources);
+         end if;
+         Serve_ExpressLRS_MSP;
       end if;
    end Run_Telemetry;
 
@@ -6520,7 +6558,7 @@ package body Adaflight.STM32.Flight is
    procedure Run_Port_Telemetry with No_Inline is
    begin
       if not Session.Open and then (Runtime_Features and Adaflight.Config_Fix.Feature_Telemetry) /= 0 then
-         if Adaflight.STM32.FrSky_Hub.Enabled then
+         if Adaflight.STM32.FrSky_Hub.Due (Adaflight.STM32.Time.Micros) then
             Adaflight.STM32.FrSky_Hub.Run (FrSky_Hub_Inputs);
          end if;
          if Adaflight.Build_Features.HoTT_Telemetry and then Adaflight.STM32.HoTT.Enabled then
@@ -6541,10 +6579,16 @@ package body Adaflight.STM32.Flight is
             end;
          end if;
          if Adaflight.STM32.SmartPort.Enabled then
-            SmartPort_Run (SmartPort_Inputs);
+            SmartPort_Run;
          end if;
-         if Adaflight.Build_Features.LTM_Telemetry and then Adaflight.STM32.LTM.Enabled then
-            Adaflight.STM32.LTM.Run (Adaflight.STM32.Time.Millis, LTM_Inputs);
+         if Adaflight.Build_Features.LTM_Telemetry then
+            declare
+               Now_Ms : constant Unsigned_32 := Adaflight.STM32.Time.Millis;
+            begin
+               if Adaflight.STM32.LTM.Due (Now_Ms) then
+                  Adaflight.STM32.LTM.Run (Now_Ms, LTM_Inputs);
+               end if;
+            end;
          end if;
          if Adaflight.Build_Features.Jeti_EX_Bus and then Adaflight.STM32.Radio.Jeti_Telemetry_On then
             Adaflight.STM32.Radio.Jeti_Telemetry_Step (Jeti_Inputs, Adaflight.STM32.Time.Micros);
@@ -6555,16 +6599,7 @@ package body Adaflight.STM32.Flight is
          if Mission_Built then
             Run_MAVLink_Mission;
          elsif Adaflight.Build_Features.MAVLink_Telemetry and then Adaflight.STM32.MAVLink.Running then
-            declare
-               Requests : Adaflight.MAVLink_Commands.Requests;
-            begin
-               Adaflight.STM32.MAVLink.Run
-                 (Adaflight.STM32.Time.Micros, Adaflight.STM32.Time.Millis, MAVLink_Inputs,
-                  (Armed  => Adaflight.STM32.Pilot.Armed, GPS_Fix => Adaflight.STM32.GPS.Current.Fix,
-                   Now_Us => Adaflight.STM32.Time.Micros, Now_Ms => Adaflight.STM32.Time.Millis),
-                  Requests);
-               Serve_MAVLink_Requests (Requests);
-            end;
+            Run_MAVLink;
          end if;
       end if;
    end Run_Port_Telemetry;

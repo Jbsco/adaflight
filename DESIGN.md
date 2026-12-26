@@ -427,15 +427,15 @@ suppression of it, come with the GPS port. No recorded vector reaches the guard.
 ## D32. The position filter with bounded gains and covariances (2026-10-09)
 
 `Adaflight.Position_Filter` is a three-state Kalman filter for one axis: the constant-jerk
-prediction through the two matrix accumulations, the position and acceleration updates on their
+prediction through its two covariance products, the position and acceleration updates on their
 own diagonal entries, and the velocity and position updates through their shared covariance in
 Joseph form. Proof covers the floating point of every path: the state is held to 2 to the 24
-centimeters, the covariance entries to 2 to the 40, each gain to 2 to the 16, and the two
-accumulations to typed intermediates, so no product can overflow whatever the sequence of
+centimeters, the covariance entries to 2 to the 40, each gain to 2 to the 16, and the first
+products to typed intermediates, so no product can overflow whatever the sequence of
 updates. The gains stay within one for a consistent covariance and within the ratio of two
 variances otherwise, and the covariance of a flight stays within a few million, so the guards
 sit far from the values the filter produces. The early return on an innovation covariance below
-a nanobillionth is kept. The altitude estimator that feeds this filter from the barometer and
+a billionth is kept. The altitude estimator that feeds this filter from the barometer and
 the accelerometer comes next. No recorded vector reaches a guard.
 
 ## D33. The altitude estimator from the barometer and the accelerometer (2026-10-09)
@@ -20786,3 +20786,209 @@ Over both flash regions, images grow by 64 to 190 bytes:
 | BETAFPVF435 | 758,844 bytes | 758,908 bytes |
 
 No board has run this change.
+
+## D1081. Telemetry runs without work (2026-12-26)
+
+A telemetry task runs 250 times a second, or 500 with a CRSF or Jeti EX Bus receiver (D704). A FrSky hub, LTM,
+SmartPort or MAVLink run read every value its protocol can send before it asked whether a frame was due. A MAVLink run
+also cleared a 1,792-byte reply buffer, a 640-byte stream buffer and a list of 32 requests, whether or not its ground
+station had sent a byte. CRSF, HoTT, Jeti EX Bus, SRXL, Ghost and iBus runs still read their inputs each time.
+
+- FrSky hub and LTM: `Due` says whether a cycle's time has passed, and a board reads inputs only then. `Due` replaces
+  `Enabled` (D993) in that test and checks its port first.
+- SmartPort: a board reads inputs only on a run with received bytes, since a reply needs a poll.
+- MAVLink commands: `Take_Input` joins a port's received bytes to those waiting and says whether any wait. Command
+  processing, with its reply buffer and request list, runs only then.
+- MAVLink streams: a pass that is not due calls `Skip_Pass` and builds no output. A due pass without a stream message
+  gets only disable reasons, since its arming report needs them. A pass that sends a stream message reads every input.
+
+A board reads MAVLink inputs after command processing, right before a stream pass. Before, it read them ahead of
+command processing. Those inputs include the clock (D428), so every build reads it later than before. In a build
+without the mission protocol (D730), a stream pass also gets its times after command processing.
+
+In a build without that protocol, requests are served after the stream pass, so every other stream value is equal in
+both orders. In a build with it, a drain serves requests as it goes. A stream message in that pass then shows state
+after a disarm or a new home that this drain served.
+
+A board asks `FrSky_Hub.Due` with a time that it read before gathering inputs. `Update` then checks that cycle again
+with the time in those inputs. A cycle that comes due after that first read goes out on the next run.
+
+Vectors compare each recorded MAVLink pass that is not due with a skipped pass. Each due pass without a stream message
+is compared with a pass that got only disable reasons. Recorded passes include ones 19,999, 20,000 and 20,001 µs after
+the last pass, and ones a millisecond before, on and after the earliest stream time. Host checks read frames of all
+four protocols from host ports. MAVLink's frames are read from an image with flight plan and from one without.
+
+A telemetry run that sends nothing takes this many instructions for protocols on serial ports of their own. CRSF
+telemetry in that task run is not counted. Each count is a median over a 0.32 s Renode trace of OMNIBUSF4's image with
+an 8 kHz PID loop, a CRSF receiver on UART1 and that protocol on UART6:
+
+| Protocol | Before | After |
+| --- | --- | --- |
+| MAVLink | 6,144 | 257 |
+| SmartPort | 1,057 | 442 |
+| FrSky hub | 687 | 113 |
+| LTM | 494 | 112 |
+
+A scheduler defers a task whose expected time does not fit before the next gyro sample (D38). In the MAVLink trace
+before this change, the telemetry task ran 67 times, most often 36 gyro samples apart. Every run had a gyro data ready
+interrupt inside it. That interrupt takes 197 instructions, and 185 of them are in the table's 6,144. After this
+change, the task ran 140 times, most often 17 samples apart, and 3 runs had a gyro interrupt inside. Its period in
+both traces is 16 samples.
+
+Over both flash regions, images grow by 268 to 1,048 bytes:
+
+| Board | Before | After |
+| --- | --- | --- |
+| OMNIBUSF4 | 775,048 bytes | 776,096 bytes |
+| GEPRCF411 | 475,786 bytes | 476,054 bytes |
+| KAKUTEF7 | 738,396 bytes | 739,420 bytes |
+| HOBBYWING_XROTORF7CONV | 503,020 bytes | 503,314 bytes |
+| MATEKH743 | 751,592 bytes | 752,516 bytes |
+| BETAFPVF435 | 758,908 bytes | 759,840 bytes |
+
+No board has run this change.
+
+## D1082. Position filter products by transition shape (2026-12-26)
+
+The position filter (D32) predicted its covariance and applied a Joseph update through two generic three by three
+accumulations, with a clamp after every term. `Predict` and `Joseph_Update` compute each product from its transition's
+nonzero entries. State updates, gains, and position and acceleration updates on their own entries are unchanged.
+
+- Prediction: its transition is the identity with `Dt` beside its diagonal and `Half_Dt2` in its corner. A first
+  product entry has three terms in the position row, two in the velocity row and one in the acceleration row. In a
+  second product, the same numbers apply by column.
+- Joseph update: its transition is the identity matrix, with the measured component's column computed from the gains.
+  A first product entry has one term in that component's row and two elsewhere. A second product entry has one term in
+  that component's column and two elsewhere.
+- Zero terms: each term left out is a product with a zero in a transition, and such a term never changes a sum that
+  starts at zero. `From_Zero` adds each final sum to zero, so a zero covariance entry stays positive. In `Predict`
+  that matters only for a period or jerk density of negative zero, since process noise is added next. Boards pass
+  neither, and no vector has one.
+- Clamps: first products have a type bound of 2 to the 58 in place of a clamp after each term. Proof shows that bound
+  from covariances up to 2 to the 40, periods up to 100 and factors up to 2 to the 17. `Joseph_Update` keeps its clamp
+  at 2 to the 60 ahead of its gain term. `Predict` needs none ahead of `Held_Covariance`: process noise stays below 2
+  to the 55, so a sum beyond 2 to the 60 ends at a bound of 2 to the 40 with or without it.
+
+A host program ran both versions through the same drawn operations and compared a hash of every state: 5,000,000
+operations for each of six seeds, with zeros of either sign and values at each bound. No hash differed. Hashes differ
+without `From_Zero` in `Predict`, since that program draws periods and densities of negative zero. It rounds each
+multiplication and addition separately, as board images do with D1078.
+
+Sequences 30 to 47 of the position vectors reach zeros of either sign:
+
+- at least one measurement in three is exact
+- one prediction in seven has no elapsed time
+- one sequence in three has no process noise
+- one update in four starts from a drawn state with covariances of either sign
+
+The position check compares each state word's sign as a case of its own, since its distance measure takes zeros of
+either sign as equal. Both versions agree with every recorded state. Without `From_Zero` in `Joseph_Update`, sign
+cases fail.
+
+A position estimate run takes this many instructions on a disarmed OMNIBUSF4, where each run predicts its vertical
+axis alone. Each count is a median over a 0.64 s Renode trace of its image with an 8 kHz PID loop, a CRSF receiver on
+UART1 and GPS solutions over MSP on UART6 every 100 ms:
+
+| Before | After |
+| --- | --- |
+| 3,076 | 1,410 |
+
+Over both flash regions, five images shrink by 8 to 32 bytes. GEPRCF411's image leaves out the position estimate
+(D668), and outside boot code (D664) it differs only in its build time. In boot code, the linker places the same
+veneers in another order, and the packed range takes 12,943 bytes, compared to 12,858 before. What sets that order is
+not known.
+
+| Board | Before | After |
+| --- | --- | --- |
+| OMNIBUSF4 | 776,096 bytes | 776,064 bytes |
+| GEPRCF411 | 476,054 bytes | 476,139 bytes |
+| KAKUTEF7 | 739,420 bytes | 739,412 bytes |
+| HOBBYWING_XROTORF7CONV | 503,314 bytes | 503,296 bytes |
+| MATEKH743 | 752,516 bytes | 752,508 bytes |
+| BETAFPVF435 | 759,840 bytes | 759,832 bytes |
+
+Counts and sizes are from builds without D1069 and D1071 to D1079. Those builds still join a multiplication and an
+addition into one instruction. No board has run this change.
+
+## D1083. CRSF receiver telemetry sources gathered per frame (2026-12-26)
+
+With a CRSF receiver, a telemetry task runs 500 times a second (D704). Each run gathered every value that CRSF
+telemetry can send before its pass checked whether a frame was due: GPS solution and date, battery, climb rate,
+attitude, flight state, inertial sample and craft name. Gathering took a median 1,100 instructions per run in the
+OMNIBUSF4 trace below.
+
+An SPI receiver build gathered those values on every run for any receiver protocol, since ExpressLRS on an SPI
+receiver sends them too. D993 limited gathering to a CRSF receiver or an SPI receiver build, and D1081 left CRSF runs
+as they were.
+
+`Start_Pass` and `Send_Frame` replace `Update` in `Adaflight.CRSF_Telemetry`. `Start_Pass` takes no sources. It does
+everything that a pass does without them, then returns which frame to send from them, or `No_Frame`. `Send_Frame`
+writes that frame and records its times. A board gathers sources only for a pass with a frame.
+
+- Pass start: nothing during a speed negotiation or behind a closed event gate, then a display clear frame or a
+  display chunk. These read no source.
+- Frame choice: `Next_Frame` keeps the earlier order of GPS time, extended GPS, GPS, barometer, next slot of the
+  schedule and inertial sample. A device info reply still comes ahead of the event gate.
+- Timed GPS frames: these depend on whether the craft is armed, whether a GPS date is valid, and when the current
+  solution arrived. A board reads those three values on each pass, and again when it gathers sources in that same task
+  run.
+- State: `Send_Frame` records what `Update` recorded for each frame. A pass without a frame clears its pending
+  response in `Start_Pass`.
+- SPI receiver: `Takes_Telemetry_Sources` says whether that receiver runs ExpressLRS. A board copies sources to it
+  only then, so an ExpressLRS receiver on SPI still gets them on every run.
+
+Recorded `crsfstep` vectors run both calls as a board does, with timed values taken from each line's sources. Earlier
+vectors still pass with no edit. Three groups of sequences are added:
+
+- passes on a slot interval's end and a microsecond before it. No earlier pass landed there, and a slot sent a
+  microsecond late went unseen.
+- passes a microsecond before, on and after the end of a GPS time frame's 30 s interval and of a barometer frame's 100
+  ms interval, with a GPS solution that stays through most passes. No earlier sequence lasted 30 s.
+- inertial frames with a schedule of no slot, one slot or two. Every earlier schedule had two slots or more.
+
+Wrong versions of both procedures ran against those vectors. Each one changes one frame condition, one interval end by
+a microsecond, or one recorded time or flag. All fail except two that change no result. One does not set the GPS time
+flag after a GPS frame. `Init` sets that flag, and nothing clears it. The other sets that flag and the extended GPS
+flag after a GPS frame without checking that speed negotiation has finished. Only an extended GPS frame clears a flag.
+It is sent only after negotiation, and once negotiation has finished, that does not change.
+
+Proof covers both procedures for every state and input with room for one pass's frames: no frame overruns its buffer,
+and when `Start_Pass` returns a frame, it has written nothing.
+
+A telemetry pass takes this many instructions on a disarmed OMNIBUSF4. Each figure is from a 0.64 s Renode trace of
+its image with an 8 kHz PID loop, a CRSF receiver on UART1 and GPS solutions over MSP on UART6 every 100 ms. Neither
+trace has a GPS frame. CRSF telemetry sends one when a solution's stamp changes, and a board stamps only solutions
+from a u-blox or NMEA module. A pass is one telemetry step with its source gathering:
+
+| | Before | After |
+| --- | --- | --- |
+| Passes in a trace | 284 | 278 |
+| Passes that gather sources | 284 | 30 |
+| Median pass | 1,236 instructions | 149 instructions |
+| Mean pass | 1,406 instructions | 431 instructions |
+
+Before, a median step took 136 instructions and its gathering 1,100, which add to 1,236. All 284 steps took 85,830
+instructions, and gathering for them took 313,586. After, 278 steps with their gathering take 119,713. Sums and means
+count UART and gyro interrupt routines that ran inside a pass. Medians 136, 1,100 and 149 each equal their trace's
+shortest run and count none.
+
+A step that sends nothing reads three timed values and takes 149 instructions, compared to 136. A pass that sends a
+frame from its sources takes 29 to 32 instructions more at its median than a step and its gathering took before for a
+frame of equal length. For a frame with six checksummed bytes, that is 2,711 instructions, compared to 1,582 plus
+1,100. Both 2,711 and 1,582 count 345 instructions in nine entries of a UART interrupt routine. Why the trace
+after has 278 passes and the one before 284, in equal time, is not measured.
+
+Over both flash regions, image sizes change by -205 to +96 bytes:
+
+| Board | Before | After |
+| --- | --- | --- |
+| OMNIBUSF4 | 776,064 bytes | 776,136 bytes |
+| GEPRCF411 | 476,139 bytes | 475,934 bytes |
+| KAKUTEF7 | 739,412 bytes | 739,504 bytes |
+| HOBBYWING_XROTORF7CONV | 503,296 bytes | 503,392 bytes |
+| MATEKH743 | 752,508 bytes | 752,600 bytes |
+| BETAFPVF435 | 759,832 bytes | 759,912 bytes |
+| GEPRCF411SX1280 | 491,409 bytes | 491,396 bytes |
+| BETAFPVF4SX1280 | 489,076 bytes | 489,030 bytes |
+
+Counts and sizes are from builds without D1069 and D1071 to D1079. No board has run this change.

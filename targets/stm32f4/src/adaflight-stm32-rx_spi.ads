@@ -59,9 +59,10 @@ package Adaflight.STM32.RX_SPI is
    procedure Set_Hub_Settings (S : Adaflight.FrSky_Hub_Telemetry.Settings);
    --  The SmartPort stream's value tables from the sensors.
    procedure Set_SmartPort_Build (B : Adaflight.SmartPort_Telemetry.Build_Inputs);
-   --  The ExpressLRS telemetry's start, and the readings its frames send as
-   --  the telemetry task last read them.
+   --  The ExpressLRS telemetry's start, whether it takes readings, and the
+   --  readings its frames send as the telemetry task last read them.
    procedure Start_ExpressLRS_Telemetry (Inp : Adaflight.ExpressLRS_Telemetry.Start_Inputs);
+   function Takes_Telemetry_Sources return Boolean;
    procedure Set_Telemetry_Sources (Src : Adaflight.CRSF_Telemetry.Sources);
    --  The ExpressLRS MSP frames since the last run, a completed request
    --  answered through Answer.
