@@ -6525,7 +6525,7 @@ package body Adaflight.STM32.Flight is
    procedure Run_Port_Telemetry with No_Inline is
    begin
       if not Session.Open and then (Runtime_Features and Adaflight.Config_Fix.Feature_Telemetry) /= 0 then
-         if Adaflight.STM32.FrSky_Hub.Enabled then
+         if Adaflight.STM32.FrSky_Hub.Due (Adaflight.STM32.Time.Micros) then
             Adaflight.STM32.FrSky_Hub.Run (FrSky_Hub_Inputs);
          end if;
          if Adaflight.Build_Features.HoTT_Telemetry and then Adaflight.STM32.HoTT.Enabled then
