@@ -105,6 +105,16 @@ if ! alr -n exec -- arm-eabi-nm "bin/adaflight_$CRATE" | awk '
     echo "target: Run_Controller or Run_Mixer is not in ITCM"
     exit 1
 fi
+alr -n exec -- arm-eabi-objdump -d "bin/adaflight_$CRATE" > bin/listing.txt
+if ! awk '
+    /^[0-9a-f]+ </ { unit = $2 }
+    /\tvmul[a-z]*\./ { products++ }
+    /\tvfn?m[as][a-z]*\./ && unit !~ /^<(system__|(a?(cos|sin|tan)|atan2|exp|log|pow)f?>)/ { fused[unit]++; bad = 1 }
+    END { for (unit in fused) print fused[unit], unit; exit bad || !products }' bin/listing.txt; then
+    echo "target: fused multiply-add outside the runtime library, or no multiplication in the image's listing"
+    exit 1
+fi
+rm bin/listing.txt
 if [ "$ADAFLIGHT_FLIGHT_PLAN" = off ] \
     && alr -n exec -- arm-eabi-nm "bin/adaflight_$CRATE" | grep -q "waypoint_command\|osd_nav_map__\|flight_plan_nav__\|mavlink_mission__"; then
     echo "target: flight plan code in an image built without it"
