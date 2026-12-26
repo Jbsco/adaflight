@@ -16,6 +16,7 @@ package Adaflight.MAVLink_Telemetry with SPARK_Mode is
    use type Interfaces.Unsigned_32;
    use type Interfaces.Integer_32;
    use type Interfaces.Integer_64;
+   use type Adaflight.Arming.Disable_Set;
 
    subtype Unsigned_8 is Interfaces.Unsigned_8;
    subtype Unsigned_16 is Interfaces.Unsigned_16;
@@ -162,9 +163,28 @@ package Adaflight.MAVLink_Telemetry with SPARK_Mode is
    procedure Set_Message_Interval
      (S : in out State; C : Settings; Id : Natural; Interval_Ms : Unsigned_32; Found : out Boolean);
 
-   --  One telemetry pass: when the receiver's buffer report asks for it, or
-   --  twenty milliseconds after the last pass without one, every stream
-   --  message due and the arming report.
+   --  Whether a pass runs at these times: the receiver's buffer report asks
+   --  for it, or twenty milliseconds have passed since the last pass without
+   --  one.
+   function Pass_Due (S : State; Now_Us : Unsigned_32; Tx_Valid, Tx_Should_Send : Boolean) return Boolean is
+     (if Tx_Valid then Tx_Should_Send else Now_Us - S.Last_Message_Us >= Delay_Us);
+
+   --  Whether a stream message is due at this time. A pass without one
+   --  reads only the disable reasons of its inputs.
+   function Stream_Due (S : State; Now_Ms : Unsigned_32) return Boolean is
+     (for some M in Output_Message => S.Streams (M).Interval_Ms /= Disabled and then Now_Ms >= S.Streams (M).Due_Ms);
+
+   --  A pass that is not due: it sends nothing and marks no debug count as
+   --  written.
+   procedure Skip_Pass (S : in out State)
+     with Global => null,
+          Post   => S.Streams = S.Streams'Old and then S.Tx_Seq = S.Tx_Seq'Old
+                    and then S.Last_Flags = S.Last_Flags'Old and then S.Last_Message_Us = S.Last_Message_Us'Old
+                    and then S.Transmits = S.Transmits'Old and then S.Taps.Counts = S.Taps.Counts'Old
+                    and then (for all K in Counted_Slot => not S.Taps.Sent (K));
+
+   --  One telemetry pass: when one is due, every stream message due and the
+   --  arming report; a skipped pass otherwise.
    procedure Handle
      (S : in out State; C : Settings; Inp : Inputs; Now_Us, Now_Ms : Unsigned_32; Tx_Valid, Tx_Should_Send : Boolean;
       O : out Output);
