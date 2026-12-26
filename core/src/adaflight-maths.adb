@@ -132,23 +132,22 @@ package body Adaflight.Maths with SPARK_Mode is
 
    function Tan_Approx (X : Tan_Argument) return Tangent is
       T  : constant Float := X * Two_Over_Pi;
-      QF : constant Float := Float'Rounding (T);
       R  : Reduced;
       S  : Reduced_Square;
       SN : Cosine;
       CS : Float;
    begin
       pragma Assert (T in 0.0 .. 0.9614);
-      pragma Assert (QF >= T - 0.5 and then QF <= T + 0.5);
-      pragma Assert (QF = 0.0 or else QF = 1.0);
-      R := T - QF;
-      S := Square (R);
-      if QF = 1.0 then
+      if T >= 0.5 then
+         R := T - 1.0;
+         S := Square (R);
          pragma Assert (R in -0.5 .. -0.0386);
          SN := Cos_Poly (S);
          CS := -Sin_Poly (R, S);
          pragma Assert (CS >= 0.054);
       else
+         R := T;
+         S := Square (R);
          SN := Sin_Poly (R, S);
          CS := Cos_Poly (S);
          pragma Assert (CS >= 0.69);

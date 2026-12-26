@@ -1071,26 +1071,6 @@ package body Adaflight.STM32.Motors is
       Capture.Change_Times (Began, Ended);
    end Direction_Change;
 
-   --  Each motor's capture: whether its channel is in input, the deadtime,
-   --  the edges its stream took from the count left, and their times.
-   procedure Captures (C : out Adaflight.DShot.Captures; Stamp_Us : out Unsigned_32) is
-   begin
-      C := (others => <>);
-      for M in 0 .. Driven - 1 loop
-         declare
-            Left : constant Natural := DMA.Remaining (Outputs (M).Stream);
-         begin
-            C (M).Input := Inputs (M);
-            C (M).Deadtime := Deadtime_Us;
-            C (M).Edges := (if Left >= Input_Length then 0 else Input_Length - Left);
-            for K in C (M).Buffer'Range loop
-               C (M).Buffer (K) := Buffers (M) (K);
-            end loop;
-         end;
-      end loop;
-      Stamp_Us := Switch_Stamp;
-   end Captures;
-
    --  The motors read leave input: a motor in input stops its timer's
    --  request, then each takes its output compare and its stream from the
    --  buffer back; once every motor is read the switch time clears and the
@@ -1122,6 +1102,37 @@ package body Adaflight.STM32.Motors is
          end loop;
       end if;
    end Leave_Input;
+
+   --  Each motor's capture has its input state, the deadtime and an edge
+   --  count, which comes from its stream's remaining transfers. The time is
+   --  read after the switch time, so it is never earlier.
+   procedure Read_Captures
+     (T : in out Adaflight.DShot.Telemetry; Counts : in out Adaflight.DShot.Read_Counts;
+      Q : in out Adaflight.DShot.Qualities; Commands : Adaflight.DShot.Command_List;
+      Now_Ms : Unsigned_32; Done : out Boolean)
+   is
+      Times     : Adaflight.DShot.Input_Buffers with Import, Address => Buffers'Address;
+      pragma Compile_Time_Error (Times'Size /= Buffers'Size, "edge times and stream buffers differ in size");
+      C         : Adaflight.DShot.Captures;
+      Stamp     : Unsigned_32;
+      Processed : Adaflight.DShot.Motor_Total;
+      Now_Us    : Unsigned_32;
+   begin
+      for M in 0 .. Driven - 1 loop
+         declare
+            Left : constant Natural := DMA.Remaining (Outputs (M).Stream);
+         begin
+            C (M) := (Input => Inputs (M), Deadtime => Deadtime_Us,
+                      Edges => (if Left >= Input_Length then 0 else Input_Length - Left));
+         end;
+      end loop;
+      Stamp := Switch_Stamp;
+      Now_Us := Adaflight.STM32.Time.Micros;
+      System.Machine_Code.Asm ("", Clobber => "memory", Volatile => True);
+      Adaflight.DShot.Read_Replies
+        (T, Counts, Q, C, Times, Driven, Bidir, Commands, Now_Us, Now_Ms, Stamp, Processed, Done);
+      Leave_Input (Processed, Done);
+   end Read_Captures;
 
    --  The requests the last frames left on end before a stream starts, or it
    --  would take one at once and send its frame a bit early. Each timer then
