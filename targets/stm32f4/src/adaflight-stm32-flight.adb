@@ -402,6 +402,20 @@ package body Adaflight.STM32.Flight is
    --  The gyros the board reads.
    Gyro_Count : constant Positive := Adaflight.Board.Gyro_Count;
 
+   --  The features the image supports, by the parts it has.
+   Board_Features : constant Unsigned_32 :=
+     Adaflight.Config_Fix.Features_Of
+       ((Servos       => Adaflight.Build_Features.Servos,
+         Soft_Serial  => Adaflight.Build_Features.Soft_Serial,
+         GPS          => Adaflight.Build_Features.GPS,
+         Optical_Flow => Adaflight.Build_Features.Optical_Flow,
+         Rangefinder  => Adaflight.Build_Features.Rangefinder,
+         LED_Strip    => Adaflight.Build_Features.LED_Strip,
+         Dashboard    => Adaflight.Build_Features.Dashboard,
+         Transponder  => Adaflight.Build_Features.Transponder,
+         SPI_Receiver => Adaflight.Build_Features.SPI_Receiver,
+         UDP_Receiver => Adaflight.STM32.MCU.UDP_Receiver_Available));
+
    Board    : CLI.Board_State := (Hardware => Board_Hardware, others => <>);
    Config   : Adaflight.Config_Groups.Configuration :=
      Adaflight.Config_Reset.Reset (Board, Adaflight.Build_Features.Wing, Gyro_Count);
@@ -621,10 +635,6 @@ package body Adaflight.STM32.Flight is
    function Plan_Built return Boolean is
      (Adaflight.Plan_Build.Enabled and then Adaflight.Build_Features.GPS and then not Adaflight.Build_Features.Wing);
    Plan_Nav          : Adaflight.Flight_Plan_Nav.State;
-   --  The feature bit of the OLED dashboard, which the command line names
-   --  DISPLAY.
-   Feature_Dashboard : constant Unsigned_32 := 16#0002_0000#;
-   Feature_Transponder : constant Unsigned_32 := 16#0020_0000#;
    --  The MAVLink mission protocol's state, and whether a session of it
    --  has started, from when on it takes the waypoints the executor reaches.
    Mission_State     : Adaflight.MAVLink_Mission.State;
@@ -905,8 +915,7 @@ package body Adaflight.STM32.Flight is
       Build_Options   => CLI.Build_Option_List (Image_Options.Numbers),
       Wing            => Adaflight.Build_Features.Wing,
       Option_Count    => Image_Options.Length,
-      Supported_Features => Adaflight.Config_Fix.Supported_Features
-        or (if Adaflight.STM32.MCU.UDP_Receiver_Available then Adaflight.Config_Fix.Feature_RX_UDP else 0),
+      Supported_Features => Board_Features,
       Soft_Serial     => False,
       Serial_Ports    => <>,
       Timer_Owners    => <>,
@@ -965,8 +974,8 @@ package body Adaflight.STM32.Flight is
          Limits_DShot_Telemetry => Adaflight.STM32.Clocks.Limits_DShot_Telemetry,
          Motors => (if Loop_Units_Started then Gyro_Settings.Motors else 0),
          Timers => Adaflight.Config_Fix.Timers_Of (Config.Timer_Io_Config),
-         UDP_Receiver => Adaflight.STM32.MCU.UDP_Receiver_Available,
-         Default_RX_Feature => Adaflight.Board.Default_RX_Feature, others => <>);
+         Build_Features => Board_Features,
+         Default_RX_Feature => Adaflight.Board.Default_RX_Feature);
       Results  : Adaflight.Config_Fix.Results;
    begin
       Adaflight.Config_Fix.Fix (Config, Hardware, Ports, Runtime_Features, Results);
@@ -1041,7 +1050,6 @@ package body Adaflight.STM32.Flight is
    --  flight plan's boxes when it has the flight plan.
    function Available_Boxes return Adaflight.Modes.Mask is
       use type Adaflight.Mixer_Init.Mixer_Mode;
-      Servo_Tilt : constant Unsigned_32 := 16#0000_0020#;
       No_Box     : constant Unsigned_8 := 255;
       M          : Adaflight.Modes.Mask := (others => False);
       Mixer      : Adaflight.Mixer_Init.Mixer_Mode := Adaflight.Mixer_Init.Quad_X;
@@ -1092,7 +1100,7 @@ package body Adaflight.STM32.Flight is
         Adaflight.Build_Features.Blackbox and then Adaflight.Build_Features.Flash_Chip;
       M (Adaflight.Modes.Three_D) := On (Adaflight.Config_Fix.Feature_3D);
       M (Adaflight.Modes.Crash_Flip) := Config.Motor_Config.Dev.Motor_Protocol in 5 .. 8;
-      M (Adaflight.Modes.Cam_Stab) := On (Servo_Tilt);
+      M (Adaflight.Modes.Cam_Stab) := On (Adaflight.Config_Fix.Feature_Servo_Tilt);
       M (Adaflight.Modes.OSD) := True;
       M (Adaflight.Modes.Telemetry) := On (Adaflight.Config_Fix.Feature_Telemetry);
       if Adaflight.Build_Features.Servos and then Mixer = Adaflight.Mixer_Init.Custom_Airplane then
@@ -1533,8 +1541,6 @@ package body Adaflight.STM32.Flight is
          RC_Stats => Adaflight.Build_Features.Flash_KB >= 1024,
          Gimbal => Adaflight.Build_Features.Gimbal, BST | DroneCAN => False, others => True);
       Inputs  : Adaflight.Task_Init.Inputs;
-      Feature_Rangefinder : constant Unsigned_32 := 16#0000_0200#;
-      Feature_Optical_Flow : constant Unsigned_32 := 16#0000_0100#;
    begin
       Sched_Settings := Adaflight.Config_Runtime.Scheduler_Settings_Of
         (Config.Scheduler_Config, Cycles_Per_Us => Adaflight.STM32.Time.Cycles_Per_Us,
@@ -1558,8 +1564,8 @@ package body Adaflight.STM32.Flight is
       Inputs.Feature_GPS := (Runtime_Features and Adaflight.Config_Fix.Feature_GPS) /= 0;
       Inputs.Feature_ESC_Sensor := (Runtime_Features and Adaflight.Config_Fix.Feature_ESC_Sensor) /= 0;
       Inputs.Feature_Telemetry := (Runtime_Features and Adaflight.Config_Fix.Feature_Telemetry) /= 0;
-      Inputs.Feature_Dashboard := (Runtime_Features and Feature_Dashboard) /= 0;
-      Inputs.Feature_Transponder := (Runtime_Features and Feature_Transponder) /= 0;
+      Inputs.Feature_Dashboard := (Runtime_Features and Adaflight.Config_Fix.Feature_Dashboard) /= 0;
+      Inputs.Feature_Transponder := (Runtime_Features and Adaflight.Config_Fix.Feature_Transponder) /= 0;
       Inputs.Receiver :=
         (case Config.Rx_Config.Serialrx_Provider is
             when 8      => Adaflight.Task_Init.Jeti_ExBus,
@@ -1573,10 +1579,10 @@ package body Adaflight.STM32.Flight is
       Inputs.Baro_Detected := Adaflight.STM32.Baro.Detected;
       Inputs.Pitot_Configured := Adaflight.STM32.Pitot.Configured;
       Inputs.Optical_Flow_Detected := Adaflight.STM32.Optical_Flow.Detected;
-      Inputs.Feature_Optical_Flow := (Runtime_Features and Feature_Optical_Flow) /= 0;
+      Inputs.Feature_Optical_Flow := (Runtime_Features and Adaflight.Config_Fix.Feature_Optical_Flow) /= 0;
       Inputs.Mag_Detected := Adaflight.STM32.Compass.Detected;
       Inputs.Mag_Mode_Present := Adaflight.STM32.Pilot.Heading_Hold_Configured;
-      Inputs.Feature_Rangefinder := (Runtime_Features and Feature_Rangefinder) /= 0;
+      Inputs.Feature_Rangefinder := (Runtime_Features and Adaflight.Config_Fix.Feature_Rangefinder) /= 0;
       Inputs.Feature_LED_Strip := (Runtime_Features and Adaflight.Config_Fix.Feature_LED_Strip) /= 0;
       Inputs.OSD_Framerate_Hz :=
         Adaflight.Task_Init.Rate_Hz (Natural'Max (1, Natural (Config.Osd_Config.Framerate_Hz)));
@@ -1886,7 +1892,7 @@ package body Adaflight.STM32.Flight is
          VTX_Table_Stale := True;
       end if;
       if Effects.Peripheral.Transponder_Data and then Adaflight.Build_Features.Transponder
-        and then (Runtime_Features and Feature_Transponder) /= 0
+        and then (Runtime_Features and Adaflight.Config_Fix.Feature_Transponder) /= 0
       then
          Adaflight.STM32.Transponder.Update_Data (Config);
       end if;
@@ -7020,7 +7026,9 @@ package body Adaflight.STM32.Flight is
       if Adaflight.STM32.ADC.Stream_Number > 0 then
          Env.DMA_Owners (Adaflight.STM32.ADC.Stream_Number) := (Kind => CLI.Analog, Index => ADC_Device + 1);
       end if;
-      if Adaflight.Build_Features.Transponder and then (Runtime_Features and Feature_Transponder) /= 0 then
+      if Adaflight.Build_Features.Transponder
+        and then (Runtime_Features and Adaflight.Config_Fix.Feature_Transponder) /= 0
+      then
          Adaflight.STM32.Transponder.Init (Config);
          if Adaflight.STM32.Transponder.Stream_Number > 0 then
             Env.DMA_Owners (Adaflight.STM32.Transponder.Stream_Number) := (Kind => CLI.Transponder, Index => 0);
@@ -7111,7 +7119,9 @@ package body Adaflight.STM32.Flight is
       Rescue_Settings := Adaflight.Config_Runtime.GPS_Rescue_Settings_Of
         (Config.Gps_Rescue_Config, Config.Autopilot_Config, Config.Gps_Config);
       Adaflight.GPS_Rescue.Init (Rescue_State, Rescue_Settings);
-      if Adaflight.Build_Features.Dashboard and then (Runtime_Features and Feature_Dashboard) /= 0 then
+      if Adaflight.Build_Features.Dashboard
+        and then (Runtime_Features and Adaflight.Config_Fix.Feature_Dashboard) /= 0
+      then
          Start_Dashboard;
       end if;
       declare
