@@ -164,6 +164,8 @@ package body Adaflight.STM32.Gyro_Chip is
    States      : State_List;
    Latches     : Latch_List;
    Found_Gyros : Flag_List := (others => False);
+   --  The gyros started for reads, the enabled ones.
+   In_Use      : Flag_List := (others => False);
    --  The first enabled gyro, which gives the accelerometer's readings, the
    --  read mode, the interrupt counts and the temperature.
    Active      : Gyro_Position := 0;
@@ -460,7 +462,8 @@ package body Adaflight.STM32.Gyro_Chip is
 
    --  A gyro reads by DMA where its bus has both streams and no other
    --  device, since the other drivers' transfers are polled. A gyro position
-   --  with no chip leaves the bus to the other one.
+   --  with no chip or with one that is not enabled leaves the bus to the
+   --  other one.
    function Uses_DMA (D : Device) return Boolean is
       Positions : Natural := 0;
       Chips     : Natural := 0;
@@ -468,7 +471,7 @@ package body Adaflight.STM32.Gyro_Chip is
       for P in Gyro_Position loop
          if Devices (P).Attached and then Devices (P).Bus = D.Bus then
             Positions := Positions + 1;
-            Chips := Chips + (if Found_Gyros (P) then 1 else 0);
+            Chips := Chips + (if In_Use (P) then 1 else 0);
          end if;
       end loop;
       return Adaflight.Board.SPI_Streams and then SPI.Streams.Assigned (D.Bus) and then Chips = 1
@@ -666,6 +669,7 @@ package body Adaflight.STM32.Gyro_Chip is
       if Position not in Gyro_Position or else not Found_Gyros (Position) then
          return;
       end if;
+      In_Use (Position) := True;
       declare
          D        : Device renames Devices (Position);
          S        : Layer.State renames States (Position);
@@ -885,22 +889,28 @@ package body Adaflight.STM32.Gyro_Chip is
 
    function Temperature return Interfaces.Integer_16 is (Polled_Temperature);
 
+   --  Reads by DMA on that bus, this gyro's or another's, wait meanwhile.
    procedure Dump_Register (Position : Natural; Register : Byte; Value : out Byte) is
-      By_DMA : Boolean;
-      OK     : Boolean;
+      By_DMA : Flag_List := (others => False);
+      OK     : Flag_List := (others => False);
    begin
       Value := 0;
       if Position in Gyro_Position and then Found_Gyros (Position) then
-         By_DMA := Adaflight.Board.SPI_Streams and then Armed (Position);
-         if By_DMA then
-            Armed (Position) := False;
-            Take_Read (Position, OK);
-            Keep_Idle (Devices (Position));
-         end if;
+         for P in Gyro_Position loop
+            By_DMA (P) := Adaflight.Board.SPI_Streams and then Armed (P)
+              and then Devices (P).Bus = Devices (Position).Bus;
+            if By_DMA (P) then
+               Armed (P) := False;
+               Take_Read (P, OK (P));
+               Keep_Idle (Devices (P));
+            end if;
+         end loop;
          Read_Register (Devices (Position), Register, Value);
-         if By_DMA then
-            Armed (Position) := OK;
-         end if;
+         for P in Gyro_Position loop
+            if By_DMA (P) then
+               Armed (P) := OK (P);
+            end if;
+         end loop;
       end if;
    end Dump_Register;
 
