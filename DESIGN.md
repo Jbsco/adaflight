@@ -20658,3 +20658,47 @@ A configuration saved before keeps its four settings until `defaults`.
 
 With D1076 and this change together, code past sector 0 goes from 762,376 to 763,888 bytes on OMNIBUSF4, from 707,816
 to 709,148 on KAKUTEF7 and from 489,059 to 490,025 on HOBBYWING_XROTORF7CONV.
+
+## D1078. Separate rounding of multiply and add (2026-12-26)
+
+GCC joins a multiplication and an addition into one fused instruction where a processor has it, and that instruction
+rounds only once. An OMNIBUSF4 image had more than 500 of them in its own code, including in the filters, the controller
+and the attitude estimate.
+
+Vectors run on x86-64 hosts, whose builds have no fused instructions. GNATprove assumes that each operation rounds, and
+the SPARK User's Guide recommends `-ffp-contract=off` for this reason. So an image could compute a value that neither
+vectors nor proofs cover. On a Mini Magnum 2 (OMNIBUSF4), 36 notch filters ran over the same eight samples with and
+without fused instructions. Their last roll outputs were 11.9615498 and 11.9615507, which differ in the last bit. We
+know of no wrong flight behavior from this.
+
+Release builds of the core and of each board crate now compile with `-ffp-contract=off`. `target.do` fails an image that
+has a fused instruction outside the runtime library. That library is compiled separately, and functions such as `sinf`
+still contain fused instructions there. Core code calls such functions, for example in position control, so its values
+can still differ slightly from what a host computes.
+
+An STM32F405 is no slower. Those 36 notches took 1,271 cycles for the eighth sample, compared to 1,445 with fused
+instructions. Each task time is an average per run, from the total times that `tasks` printed over about a minute. Each
+profiling image ran once with each setting:
+
+| Task | Settings | With fused instructions | Rounded separately |
+| --- | --- | --- | --- |
+| Filter | DSHOT600, 8 kHz PID loop | 20.5 us | 20.3 us |
+| PID | DSHOT600, 8 kHz PID loop | 51.6 us | 51.5 us |
+| Filter | bidirectional DSHOT300, 4 kHz PID loop | 46.9 us | 45.6 us |
+| PID | bidirectional DSHOT300, 4 kHz PID loop | 73.1 us | 73.2 us |
+
+D1056's benchmark counts more instructions for a gyro sample, 3,921 compared to 3,808 before, and its budget rises from
+3,920 to 4,020. Only an STM32F405 board has run this change.
+
+Over both flash regions, images grow by 88 to 740 bytes:
+
+| Board | With fused instructions | Rounded separately |
+| --- | --- | --- |
+| OMNIBUSF4 | 779,864 bytes | 780,604 bytes |
+| GEPRCF411 | 479,979 bytes | 480,101 bytes |
+| KAKUTEF7 | 741,716 bytes | 741,820 bytes |
+| HOBBYWING_XROTORF7CONV | 506,377 bytes | 506,494 bytes |
+| MATEKH743 | 754,896 bytes | 754,984 bytes |
+| BETAFPVF435 | 762,936 bytes | 763,032 bytes |
+
+Task times and sizes are from builds without D1059 to D1068 and D1070.
