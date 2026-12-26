@@ -20702,3 +20702,47 @@ Over both flash regions, images grow by 88 to 740 bytes:
 | BETAFPVF435 | 762,936 bytes | 763,032 bytes |
 
 Benchmark, task times and sizes are from builds without D1059 to D1068 and D1070.
+
+## D1079. RPM filter input and timer DShot replies (2026-12-25)
+
+With DShot telemetry on, a filter task run clamped eight motor frequencies into a second array for the RPM filter
+(D991). RPM filter updates limit each notch frequency themselves. Each notch update also called a runtime function to
+round its tangent's argument. With timer DShot, a PID task run cleared a copy of eight motors' captured edge times and
+filled it for each motor in use, before it decoded a reply.
+
+- RPM filter updates now take telemetry's frequencies without D991's clamp and second array. The call still copies those
+  eight values once.
+- `Tan_Approx` compares its argument with one half, in place of that rounding call.
+- `DShot.Read_Replies` reads edge times directly from motor DMA buffers. `Motors.Read_Captures` passes it those buffers.
+  In D524 the core took edge times as values. Input state, deadtime and edge count are still values.
+
+Tangent, notch filter, RPM filter and reply decoding units pass their recorded vectors.
+
+On a Mini Magnum 2 (OMNIBUSF4) with bidirectional DSHOT300 and a 4 kHz PID loop, a filter run takes less time with both
+DShot drivers. A PID run takes less time with timers. Each time is an average per run, from total times that `tasks`
+printed over about a minute. Both images ran twice with each driver:
+
+| Task | DShot driver | Before | After |
+| --- | --- | --- | --- |
+| Filter | bit-banged | 45.1 and 45.1 us | 40.4 and 40.4 us |
+| PID | bit-banged | 73.9 and 73.9 us | 73.7 and 73.6 us |
+| Filter | timers | 59.7 and 59.9 us | 52.9 and 52.0 us |
+| PID | timers | 90.8 and 90.6 us | 71.1 and 71.0 us |
+
+PID time with the bit-banged driver shows no gain, since two images with the same flight code differed by 0.7 us in that
+time. About 1.5 us of the filter task's drop with timers is motor interrupt time that now falls outside that task. No
+ESC had power, so no motor sent a reply to decode. FLYWOOF411_5IN1_AIO, NEUTRONRCF411AIO and TRANSTECF411AIO use timer
+DShot with telemetry by default.
+
+Over both flash regions, images shrink by 12 to 696 bytes:
+
+| Board | Before | After |
+| --- | --- | --- |
+| OMNIBUSF4 | 780,604 bytes | 779,908 bytes |
+| GEPRCF411 | 480,101 bytes | 479,830 bytes |
+| KAKUTEF7 | 741,820 bytes | 741,476 bytes |
+| HOBBYWING_XROTORF7CONV | 506,494 bytes | 506,025 bytes |
+| MATEKH743 | 754,984 bytes | 754,972 bytes |
+| BETAFPVF435 | 763,032 bytes | 762,648 bytes |
+
+Task times and sizes are from builds without D1059 to D1068 and D1070. Only an STM32F405 board has run this change.
