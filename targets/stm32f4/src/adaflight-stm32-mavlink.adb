@@ -7,6 +7,7 @@ with Adaflight.STM32.Debug_Values;
 with Adaflight.STM32.MAVLink_Link;
 with Adaflight.STM32.Telemetry_Port;
 with Adaflight.STM32.Time;
+with Adaflight.Unsent_Bytes;
 package body Adaflight.STM32.MAVLink is
    package Telemetry renames Adaflight.MAVLink_Telemetry;
    package Commands renames Adaflight.MAVLink_Commands;
@@ -32,6 +33,9 @@ package body Adaflight.STM32.MAVLink is
    Taken       : Natural range 0 .. Pending_Size := 0;
    Started_Now : Boolean := False;
    Min_Free    : Adaflight.MAVLink.Byte := 0;
+   --  Bytes on their way to this port: a write joins them without a wait for
+   --  transmit room, and its ring takes them at each write and stream check.
+   Unsent      : Adaflight.Unsent_Bytes.Store;
    MAVLink_Provider : constant Interfaces.Unsigned_8 := 16;
 
    procedure Init
@@ -44,6 +48,7 @@ package body Adaflight.STM32.MAVLink is
       Tlm_Set := Adaflight.Config_Runtime.MAVLink_Settings_Of (Config.Telemetry_Config);
       Station_Set.UID := UID;
       Waiting := 0;
+      Unsent.Count := 0;
       Shared_On := False;
       Budget := 0;
       Taken := 0;
@@ -73,6 +78,7 @@ package body Adaflight.STM32.MAVLink is
          if not Shared_On and then Adaflight.STM32.MAVLink_Link.Open then
             Shared_On := True;
             Started_Now := True;
+            Unsent.Count := 0;
             Tlm.Last_Flags := (others => False);
             Telemetry.Configure_Intervals (Tlm, Tlm_Set, Now_Ms);
          end if;
@@ -84,6 +90,7 @@ package body Adaflight.STM32.MAVLink is
          Tlm.Last_Flags := (others => False);
          Station.Port := (others => <>);
          Waiting := 0;
+         Unsent.Count := 0;
          Telemetry.Configure_Intervals (Tlm, Tlm_Set, Now_Ms);
       end if;
    end Check_State;
@@ -95,18 +102,26 @@ package body Adaflight.STM32.MAVLink is
    function Current_Line return Adaflight.STM32.USART.Number is
      (if Shared_On then Adaflight.STM32.MAVLink_Link.Line else Port_Of.Line);
 
-   procedure Put (Data : Adaflight.MAVLink_Frames.Byte_Buffer) is
-      Line      : Adaflight.STM32.USART.Port;
-      Out_Bytes : Byte_Array (0 .. Data'Length - 1);
+   --  Oldest unsent bytes into this port's ring, as many as it takes.
+   procedure Send_Unsent is
+      Moved : Natural;
    begin
-      if Data'Length = 0 then
-         return;
+      if Unsent.Count > 0 then
+         Adaflight.STM32.USART.Queue (Current_Line, Unsent.Data (0 .. Unsent.Count - 1), Moved);
+         Adaflight.Unsent_Bytes.Drop (Unsent, Natural'Min (Moved, Unsent.Count));
       end if;
-      for I in Out_Bytes'Range loop
-         Out_Bytes (I) := Data (Data'First + I);
+   end Send_Unsent;
+
+   procedure Put (Data : Adaflight.MAVLink_Frames.Byte_Buffer) is
+   begin
+      for B of Data loop
+         if Unsent.Count = Adaflight.Unsent_Bytes.Size then
+            Send_Unsent;
+            exit when Unsent.Count = Adaflight.Unsent_Bytes.Size;
+         end if;
+         Adaflight.Unsent_Bytes.Put (Unsent, B);
       end loop;
-      Line.Which := Current_Line;
-      Adaflight.STM32.USART.Put (Line, Out_Bytes);
+      Send_Unsent;
    end Put;
 
    function On_Link return Boolean is (Adaflight.STM32.MAVLink_Link.Present and then Shared_On);
@@ -245,6 +260,7 @@ package body Adaflight.STM32.MAVLink is
       if not Running then
          return;
       end if;
+      Send_Unsent;
       Read_Link_Report (Tx_Valid, Tx_Should);
       if not Telemetry.Pass_Due (Tlm, Now_Us, Tx_Valid => Tx_Valid, Tx_Should_Send => Tx_Should) then
          Telemetry.Skip_Pass (Tlm);
@@ -259,7 +275,9 @@ package body Adaflight.STM32.MAVLink is
    procedure Finish_Transmit is
    begin
       for Count in 1 .. 1_000 loop
-         exit when not Running or else Adaflight.STM32.USART.Transmit_Empty (Current_Line);
+         exit when not Running;
+         Send_Unsent;
+         exit when Unsent.Count = 0 and then Adaflight.STM32.USART.Transmit_Empty (Current_Line);
          Adaflight.STM32.Time.Delay_Us (100);
       end loop;
    end Finish_Transmit;
