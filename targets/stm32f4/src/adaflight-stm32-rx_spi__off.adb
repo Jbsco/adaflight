@@ -47,6 +47,8 @@ package body Adaflight.STM32.RX_SPI is
 
    procedure Start_ExpressLRS_Telemetry (Inp : Adaflight.ExpressLRS_Telemetry.Start_Inputs) is null;
 
+   function Takes_Telemetry_Sources return Boolean is (False);
+
    procedure Set_Telemetry_Sources (Src : Adaflight.CRSF_Telemetry.Sources) is null;
 
    procedure Serve_ExpressLRS_MSP is
