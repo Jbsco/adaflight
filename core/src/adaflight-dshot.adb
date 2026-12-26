@@ -143,31 +143,77 @@ package body Adaflight.DShot with SPARK_Mode is
    -- Decode_Samples --
    --------------------
 
+   --  A run's length in bits: three samples a bit, rounded, and at least one.
+   function Run_Bits (Samples : Unsigned_32) return Unsigned_32 is
+     (Shift_Right (85 * Samples + 171, 8) and 31)
+     with Post => (if Samples in 1 .. Max_Valid_Samples
+                   then Run_Bits'Result = Unsigned_32'Max ((Samples + 1) / 3, 1));
+
+   --  The place of a word's lowest set bit. A single bit times this de Bruijn
+   --  number has different top five bits for each place.
+   type Place_Table is array (Unsigned_32 range 0 .. 31) of Unsigned_8;
+   Places : constant Place_Table :=
+     (0, 1, 28, 2, 29, 14, 24, 3, 30, 22, 20, 15, 25, 17, 4, 8,
+      31, 27, 13, 23, 21, 19, 16, 7, 26, 12, 18, 6, 11, 5, 10, 9);
+   function Lowest_Bit (Word : Unsigned_32) return Unsigned_32 is
+     (Unsigned_32 (Places (Shift_Right ((Word and -Word) * 16#077C_B531#, 27))));
+
+   --  One line's levels in seven words' samples, the first sample in bit 0.
+   --  Rotations bring each word's first sample to an even bit of the low half
+   --  and its second to an even bit of the high half. A shift by 15 then puts
+   --  the second beside the first.
+   Group_Words   : constant := 7;
+   Group_Samples : constant := 2 * Group_Words;
+   Group_Mask    : constant := 2 ** Group_Samples - 1;
+   function Line_Levels (Buffer : Samples; K : Natural; Both : Unsigned_32; Bit : Sample_Bit) return Unsigned_32
+     with Pre => K <= Samples'Last - (Group_Words - 1), Inline_Always;
+   function Line_Levels (Buffer : Samples; K : Natural; Both : Unsigned_32; Bit : Sample_Bit) return Unsigned_32 is
+      Line : Unsigned_32;
+   begin
+      Line := Buffer (K) and Both;
+      Line := Rotate_Right (Line, 2) or (Buffer (K + 1) and Both);
+      Line := Rotate_Right (Line, 2) or (Buffer (K + 2) and Both);
+      Line := Rotate_Right (Line, 2) or (Buffer (K + 3) and Both);
+      Line := Rotate_Right (Line, 2) or (Buffer (K + 4) and Both);
+      Line := Rotate_Right (Line, 2) or (Buffer (K + 5) and Both);
+      Line := Rotate_Right (Line, 2) or (Buffer (K + 6) and Both);
+      Line := Rotate_Right (Line, (Bit + 34 - Group_Samples) mod 32);
+      return (Line or Shift_Right (Line, 15)) and Group_Mask;
+   end Line_Levels;
+
    procedure Decode_Samples (D : in out Edge_Decoder; Buffer : Samples; Count : Sample_Count; Bit : Sample_Bit;
                              Now : Time_Us; Result : out Unsigned_32) is
-      Mask      : constant Unsigned_16 := Shift_Left (1, Bit);
-      Last      : Unsigned_16 := 0;
-      Level     : Unsigned_16;
-      Value     : Unsigned_32 := 0;
-      P         : Integer := Integer (D.Preamble_Skip);
-      Limit     : Integer := Count - Min_Valid_Samples;
-      Start     : Natural;
-      Old_P     : Natural;
-      Bits      : Natural := 0;
-      Len       : Positive;
-      Remaining : Positive;
-      Tail      : Integer;
+      First_Half  : constant Unsigned_32 := 16#0000_FFFF#;
+      Used_Groups : constant := 5;
+      Both        : constant Unsigned_32 := Shift_Left (16#0001_0001#, Bit);
+      Search      : constant Integer := Count - Min_Valid_Samples;
+      W           : Natural := Natural (D.Preamble_Skip) / 2;
+      Low         : Unsigned_32 := 0;
+      Start       : Positive;
+      Limit       : Unsigned_32;
+      First       : Natural;
+      Levels      : Unsigned_32;
+      Last        : Unsigned_32 := 0;
+      Edges       : Unsigned_32;
+      Reach       : Unsigned_32;
+      P           : Unsigned_32;
+      Old_P       : Unsigned_32;
+      Len         : Unsigned_32;
+      Word        : Unsigned_32 := 0;
+      Bits        : Unsigned_32 := 0;
    begin
       D.Skip_Used := D.Preamble_Skip;
       --  The preamble ends at the first low sample.
-      while P < Limit loop
-         pragma Loop_Invariant (P in 0 .. Limit - 1);
-         pragma Loop_Variant (Increases => P);
-         Level := Buffer (P) and Mask;
-         P := P + 1;
-         exit when Level = 0;
-      end loop;
-      if P >= Limit then
+      if 2 * W + 1 < Search then
+         Low := (not Buffer (W)) and (if D.Preamble_Skip mod 2 = 0 then Both else Both and not First_Half);
+         while Low = 0 and then 2 * W + 3 < Search loop
+            pragma Loop_Variant (Increases => W);
+            W := W + 1;
+            Low := (not Buffer (W)) and Both;
+         end loop;
+      end if;
+      Start := 2 * W + (if (Low and First_Half) /= 0 then 1 else 2);
+      if Low = 0 or else Start >= Search then
          if D.Preamble_Skip > 0 then
             D.Preamble_Skip := D.Preamble_Skip - 1;
          end if;
@@ -175,36 +221,31 @@ package body Adaflight.DShot with SPARK_Mode is
          return;
       end if;
 
-      --  Each level change closes a run. The samples of a run, three per bit,
-      --  give its bit count, written as a one and the zeros that follow it. A
-      --  change at the last position in reach never counts, so the samples
-      --  are read one at a time within the count.
-      Start := P;
-      Remaining := Positive'Min (Count - P, Max_Valid_Samples);
-      Old_P := P;
-      Limit := P + Remaining;
-      while P < Limit loop
-         pragma Loop_Invariant (P in Old_P .. Limit - 1);
-         pragma Loop_Invariant (Old_P >= Start);
-         pragma Loop_Invariant (Bits <= Old_P - Start);
-         pragma Loop_Variant (Increases => P);
-         Level := Buffer (P) and Mask;
-         P := P + 1;
-         if Level /= Last and then P < Limit then
-            Len := Positive'Max ((P - Old_P + 1) / 3, 1);
+      --  Each level change writes a one. Further bits of the run that it starts
+      --  are zeros. A change at the last position in reach never counts. A late
+      --  reply's first group begins before Start.
+      Limit := Unsigned_32 (Natural'Min (Count, Start + Max_Valid_Samples));
+      First := Natural'Min (Start / 2, Samples'Length - Used_Groups * Group_Words);
+      Reach := Shift_Left (Group_Mask, Start - 2 * First) and Group_Mask;
+      Old_P := Unsigned_32 (Start);
+      for G in 0 .. Used_Groups - 1 loop
+         Levels := Line_Levels (Buffer, First + G * Group_Words, Both, Bit);
+         Edges := (Levels xor (Shift_Left (Levels, 1) or Last)) and Reach;
+         Last := Shift_Right (Levels, Group_Samples - 1);
+         Reach := Group_Mask;
+         while Edges /= 0 loop
+            pragma Loop_Variant (Decreases => Edges);
+            P := Unsigned_32 (2 * First + G * Group_Samples + 1) + Lowest_Bit (Edges);
+            exit when P >= Limit;
+            Len := Run_Bits (P - Old_P);
+            Word := Shift_Left (Word, Natural (Len)) or 1;
             Bits := Bits + Len;
-            Value := Shift_Left (Value, Len) or Shift_Left (1, Len - 1);
             Old_P := P;
-            Last := Level;
-         end if;
+            Edges := Edges and (Edges - 1);
+         end loop;
       end loop;
 
-      if Bits < 18 then
-         Result := No_Edge;
-         return;
-      end if;
-      Tail := 21 - Bits;
-      if Tail < 0 then
+      if Bits not in 18 .. 21 then
          Result := No_Edge;
          return;
       end if;
@@ -227,10 +268,9 @@ package body Adaflight.DShot with SPARK_Mode is
          D.Min_Margin := Unsigned_32'Last;
       end if;
 
-      if Tail > 0 then
-         Value := Shift_Left (Value, Tail) or Shift_Left (1, Tail - 1);
-      end if;
-      Result := Decode_Groups (Value);
+      --  Twenty bits follow the word's first one. Bits after the last change
+      --  are zeros. A change after bit 20 is the line going idle.
+      Result := Decode_Groups (if Bits = 21 then Shift_Right (Word, 1) else Shift_Left (Word, Natural (20 - Bits)));
    end Decode_Samples;
 
    -------------------

@@ -7988,7 +7988,16 @@ procedure Vector_Check is
    Quality_State : Adaflight.DShot.Quality;
    Tlm           : Adaflight.DShot.Telemetry;
    DS_Dbg        : Adaflight.Debug.State;
-   Edge_Buffer   : Adaflight.DShot.Samples (0 .. Adaflight.DShot.Max_Samples - 1) := (others => 0);
+   Edge_Buffer   : Adaflight.DShot.Samples := (others => 0);
+
+   --  A sample written into its half of a word.
+   procedure Put_Sample (Words : in out Adaflight.DShot.Samples; Index : Natural; Sample : Interfaces.Unsigned_16) is
+      use Interfaces;
+      Shift : constant Natural := 16 * (Index mod 2);
+      Word  : Unsigned_32 renames Words (Index / 2);
+   begin
+      Word := (Word and not Shift_Left (16#FFFF#, Shift)) or Shift_Left (Unsigned_32 (Sample), Shift);
+   end Put_Sample;
 
    procedure Check_DShot_Line is
       use Adaflight.DShot;
@@ -8047,7 +8056,7 @@ procedure Vector_Check is
             Result : Unsigned_32;
          begin
             for J in 0 .. Count - 1 loop
-               Edge_Buffer (J) := Unsigned_16 (Int (7 + J));
+               Put_Sample (Edge_Buffer, J, Unsigned_16 (Int (7 + J)));
             end loop;
             Decode_Samples (Edge_State, Edge_Buffer, Count, Natural (Int (5)), Unsigned_32 (Int (4)), Result);
             Adaflight.DShot_Debug.Record_Decode (DS_Dbg, Edge_State);
@@ -43519,8 +43528,8 @@ procedure Vector_Check is
          Numbers (Str (10 + P));
          BBR_Ports (P).Count := D.Sample_Count (Values (0));
          BBR_Ports (P).Aborted := Values (1) /= 0;
-         for J in B.Input_Buffer'Range loop
-            BBR_Inputs (P) (J) := Interfaces.Unsigned_16 (Values (2 + J));
+         for J in 0 .. D.Max_Samples - 1 loop
+            Put_Sample (BBR_Inputs (P), J, Interfaces.Unsigned_16 (Values (2 + J)));
          end loop;
       end loop;
       for M in D.Motor_Index loop
