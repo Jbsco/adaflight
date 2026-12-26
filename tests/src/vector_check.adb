@@ -34210,11 +34210,35 @@ procedure Vector_Check is
    function Below_Overclock (C : Adaflight.Config_Groups.Configuration) return Boolean is
      (Interfaces."<" (C.System_Config.Cpu_Overclock, 2));
 
+   --  The features that a build supports. A line gives its optional parts by
+   --  bits and the mask of its features.
+   procedure Check_Build_Features_Line is
+      function Has (Bit : Natural) return Boolean is
+        ((Interfaces.Shift_Right (Interfaces.Unsigned_32 (Int (2)), Bit) and 1) /= 0);
+   begin
+      Record_Int ("buildfeatures.mask", Int (3),
+                  Integer_64
+                    (Adaflight.Config_Fix.Features_Of
+                       ((Servos       => Has (0),
+                         Soft_Serial  => Has (1),
+                         GPS          => Has (2),
+                         Optical_Flow => Has (3),
+                         Rangefinder  => Has (4),
+                         LED_Strip    => Has (5),
+                         Dashboard    => Has (6),
+                         Transponder  => Has (7),
+                         SPI_Receiver => Has (8),
+                         UDP_Receiver => Has (9)))));
+      --  The default mask has every feature of a flight controller.
+      Record_Int ("buildfeatures.default", Integer_64 (Adaflight.Config_Fix.Supported_Features),
+                  Integer_64 (Adaflight.Config_Fix.Features_Of ((others => <>))));
+   end Check_Build_Features_Line;
+
    --  The reference's configuration fix over a perturbed configuration: the
    --  input as its bytes that differ from the reset configuration's, the
-   --  scripted gyro rate, motor count and timers, then the bytes the fix
-   --  changed, the output's FNV-1a 64 hash, the MSP display port and the
-   --  GPS port taken out of use.
+   --  scripted gyro rate, motor count and timers. Then come the bytes the fix
+   --  changed, the output's FNV-1a 64 hash, the MSP display port and the GPS
+   --  port taken out of use. Some lines end with the supported features.
    procedure Check_Config_Fix_Line is
       use Adaflight.Config_Groups;
       use type Interfaces.Unsigned_8;
@@ -34278,9 +34302,14 @@ procedure Vector_Check is
       if Str (1) = "fixrx" then
          H.Default_RX_Feature := Fix.Feature_RX_SPI;
       end if;
-      H.Servos := Str (1) /= "fixns";
-      if Str (1) = "fixng" then
-         H.Build_Features := Fix.Supported_Features and not Fix.Feature_GPS;
+      --  The features of a build without servos ("fixns"), of one without the
+      --  GPS ("fixng"), and a drawn mask ("fixfm").
+      if Str (1) = "fixns" then
+         H.Build_Features := Fix.Features_Of ((Servos => False, others => <>));
+      elsif Str (1) = "fixng" then
+         H.Build_Features := Fix.Features_Of ((GPS => False, others => <>));
+      elsif Str (1) = "fixfm" then
+         H.Build_Features := Interfaces.Unsigned_32 (Int (11));
       end if;
       --  "fixad" limits bidirectional DShot at every overclock level, "fixnd" never.
       H.Limits_DShot_Telemetry := Str (1) = "fixad" or else (Str (1) /= "fixnd" and then Below_Overclock (C));
@@ -46363,6 +46392,8 @@ procedure Vector_Check is
                   Check_Config_Codec_Line;
                elsif Kind = "conffix" then
                   Check_Config_Fix_Line;
+               elsif Kind = "buildfeatures" then
+                  Check_Build_Features_Line;
                elsif Kind = "cliset" or else Kind = "cliwing" or else Kind = "cligyro2" then
                   CLI_Wing := Kind = "cliwing";
                   CLI_Gyros := (if Kind = "cligyro2" then 2 else 1);
@@ -46881,6 +46912,7 @@ begin
    Run (Dir & "/confset.csv", "confset");
    Run (Dir & "/confcodec.csv", "confcodec");
    Run (Dir & "/conffix.csv", "conffix");
+   Run (Dir & "/buildfeatures.csv", "buildfeatures");
    Run (Dir & "/cliset.csv", "cliset");
    Run (Dir & "/cliwingset.csv", "cliwing");
    Run (Dir & "/cliwingdump.csv", "cliwing");
