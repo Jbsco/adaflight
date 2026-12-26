@@ -42,7 +42,7 @@ package body Adaflight.STM32.SmartPort is
 
    function Enabled return Boolean is (Port_Of.Enabled);
 
-   procedure Run (Inp : Core.Inputs) is
+   procedure Run is
       Count       : Natural;
       Consumed    : Natural;
       Reply_Count : Natural;
@@ -59,15 +59,20 @@ package body Adaflight.STM32.SmartPort is
          Pending (Waiting) := Input (I);
          Waiting := Waiting + 1;
       end loop;
-      Core.Update (Stream, Inp, Pending (0 .. Waiting - 1), Attempts, O, Consumed, Tunnel);
-      Pending (0 .. Waiting - Consumed - 1) := Pending (Consumed .. Waiting - 1);
-      Waiting := Waiting - Consumed;
-      if O.MSP_Request then
-         Answer (Tunnel.Request_Command, Adaflight.MSP_Telemetry.Request_Data (Tunnel), Reply, Reply_Count, Failed);
-         Adaflight.MSP_Telemetry.Prepare_Reply
-           (Tunnel, (if Failed then Adaflight.MSP_Telemetry.Result_Error else MSP_Ack), Reply (0 .. Reply_Count - 1));
-         Core.Process (Stream, Inp, Attempts, O.Clear_To_Send, O, Tunnel, Resume => True);
-      end if;
+      declare
+         Inp : constant Core.Inputs := (if Waiting > 0 then Inputs else (others => <>));
+      begin
+         Core.Update (Stream, Inp, Pending (0 .. Waiting - 1), Attempts, O, Consumed, Tunnel);
+         Pending (0 .. Waiting - Consumed - 1) := Pending (Consumed .. Waiting - 1);
+         Waiting := Waiting - Consumed;
+         if O.MSP_Request then
+            Answer (Tunnel.Request_Command, Adaflight.MSP_Telemetry.Request_Data (Tunnel), Reply, Reply_Count, Failed);
+            Adaflight.MSP_Telemetry.Prepare_Reply
+              (Tunnel, (if Failed then Adaflight.MSP_Telemetry.Result_Error else MSP_Ack),
+               Reply (0 .. Reply_Count - 1));
+            Core.Process (Stream, Inp, Attempts, O.Clear_To_Send, O, Tunnel, Resume => True);
+         end if;
+      end;
       if O.Count > 0 then
          Line.Which := Port_Of.Line;
          Adaflight.STM32.USART.Put (Line, O.Tx (0 .. O.Count - 1));

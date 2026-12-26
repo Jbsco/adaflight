@@ -22,8 +22,11 @@ package Adaflight.STM32.SmartPort is
    --  One run of the telemetry task: the bytes received up to a complete
    --  poll, the rest kept for the next run, and the reply sent; an MSP
    --  request completed over the link goes through Answer for its reply.
+   --  Inputs gives the readings. Only a run with received bytes calls it,
+   --  since no other run can answer a poll.
    generic
       with procedure Answer (Command : Interfaces.Unsigned_16; Request : Adaflight.Bytes.Byte_Array;
                              Reply : out Adaflight.Bytes.Byte_Array; Length : out Natural; Failed : out Boolean);
-   procedure Run (Inp : Adaflight.SmartPort_Telemetry.Inputs);
+      with function Inputs return Adaflight.SmartPort_Telemetry.Inputs;
+   procedure Run;
 end Adaflight.STM32.SmartPort;
