@@ -16,11 +16,11 @@ A 512 KB board with a compass, a barometer and a flash chip of its own leaves th
 
 An STM32F411 or STM32F446 board leaves the servos and the GPS, with its rescue, altitude hold and position hold, out. A 512 KB board also leaves out debug values. A 512 KB board with a CC2500 leaves out FlySky receivers. A board whose default receiver is a FlySky one has an A7105, so its 512 KB build has those receivers and leaves the CC2500 families out, as `FEATURES=-cc2500_receiver,+flysky_receiver` does on another board.
 
-A build without a feature leaves it out of command line, settings and MSP:
+A build without a feature leaves it out of command line, settings and MSP. A name in brackets below is a feature of the `feature` command. It is unavailable in such a build, and loading or saving settings turns it off.
 
-- Servos: no `servo` or `smix` command, no servo setting and no servo pin, and MSP servo writes change nothing.
-- LED strip: no `led`, `color` or `mode_color` command, no LED strip setting and no LED strip pin, and MSP answers LED writes as unknown.
-- GPS: no `gpspassthrough` command, no GPS lines in `status` and `env`, no GPS, rescue or hold setting, and MSP answers GPS messages as unknown. `feature GPS` is unavailable, and loading settings clears a stored GPS feature, GPS rescue switch and failsafe GPS rescue procedure.
+- Servos (`SERVO_TILT`, `CHANNEL_FORWARDING`): no `servo` or `smix` command, no servo setting and no servo pin, and MSP servo writes change nothing. It offers no CAMSTAB mode.
+- LED strip (`LED_STRIP`): no `led`, `color` or `mode_color` command, no LED strip setting and no LED strip pin, and MSP answers LED writes as unknown. It offers no LEDLOW mode.
+- GPS (`GPS`): no `gpspassthrough` command, no GPS lines in `status` and `env`, no GPS, rescue or hold setting, and MSP answers GPS messages as unknown. Loading settings also clears a stored GPS rescue switch and failsafe GPS rescue procedure.
 - SD card: no `sd_info` command, no SD card line in `status`, no SD card setting and no SD card pin.
 - Flight log: no SD card, flash chip or mass storage mode. Its command line has no `msc` command, no flight log, storage or mass storage setting and no mass storage pin. It offers no flight log mode, and MSP answers flight log writes and flash erase as unknown.
 - Flash chip: no `flash_erase`, `flash_info`, `flash_read`, `flash_scan` or `flash_write` command, no flash bus setting and no flash chip pin. It offers no BLACKBOX ERASE mode, and MSP answers flash erase as unknown.
@@ -29,11 +29,12 @@ A build without a feature leaves it out of command line, settings and MSP:
 - Gimbal control: no gimbal setting.
 - MAVLink telemetry: no MAVLink receiver and no `mavlink_*` setting.
 - iBus telemetry: no `ibus_sensor` setting.
-- Software serial ports: no software serial pin, and board information over MSP reports none.
-- OLED dashboard: no dashboard setting.
-- Race transponder: no transponder setting and no transponder pin, and MSP lists no provider and answers its write as unknown.
+- Software serial ports (`SOFTSERIAL`): no software serial pin, and board information over MSP reports none.
+- OLED dashboard (`DISPLAY`): no dashboard setting.
+- Race transponder (`TRANSPONDER`): no transponder setting and no transponder pin, and MSP lists no provider and answers its write as unknown.
 - Pitot sensor: no pitot setting, and MSP sensor writes pass over its hardware field.
-- Rangefinders: no optical flow, no rangefinder or optical flow setting and no sonar pin. MSP sensor writes pass over rangefinder and optical flow fields. Without barometer as well, no `blackbox_disable_alt`.
+- Rangefinders (`RANGEFINDER`, `OPTICALFLOW`): no optical flow, no rangefinder or optical flow setting and no sonar pin. MSP sensor writes pass over rangefinder and optical flow fields. Without barometer as well, no `blackbox_disable_alt`.
+- SPI receiver (`RX_SPI`): only boards whose configuration names a radio chip have one. Its settings stay in every build.
 
 No board builds the flight plan unless `FEATURES` names `Flight_Plan`: its executor with rescue plans, its `waypoint` command, its settings, its mode boxes, its OSD map and its MAVLink mission protocol. Without it the GPS rescue is a flight mode of its own.
 
