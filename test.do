@@ -9,6 +9,16 @@ if ! command -v alr >/dev/null 2>&1; then
     [ -n "${3:-}" ] && touch "$3"
     exit 0
 fi
+# Each vector file has a reader: the checker, its run for one MCU family, or a tool that is named below.
+program=tests/src/vector_check.adb
+for file in tests/vectors/*.csv; do
+    name=${file##*/}
+    name=${name%.csv}
+    family=${name##*-}
+    grep -qF "\"/$name.csv\"" "$program" || grep -qF " $file " test.do \
+        || { grep -qF "\"/${name%"$family"}\"" "$program" && grep -q "^for family in .*\b$family\b" test.do; } \
+        || { echo "test: nothing reads $file"; exit 1; }
+done
 cd tests || exit 1
 if [ "${CORE:-}" = release ]; then
     ulimit -s 65536 2>/dev/null || :
