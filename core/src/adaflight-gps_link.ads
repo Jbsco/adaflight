@@ -93,7 +93,8 @@ package Adaflight.GPS_Link with SPARK_Mode is
 
    --  What one call asks of the caller: the bytes to send, the port rate to
    --  set, the indicator toggle, the ready beep, the clock to set and the
-   --  task rate, with the count of solutions completed.
+   --  task rate. Solutions is how many a module completed in this call, or
+   --  one for a solution taken from an MSP message or a virtual GPS.
    type Events is record
       Tx           : Transmission;
       Baud_Changed : Boolean := False;
