@@ -6988,14 +6988,15 @@ package body Adaflight.Command_Line with SPARK_Mode is
          Put_Decimal (Into, Integer_64 ((K - 1) mod 8));
          Put (Into, ":");
          case Env.DMA_Owners (K).Kind is
-            when Free        => Put (Into, " FREE");
-            when Motor       => Put (Into, " MOTOR");
-            when Strip       => Put (Into, " LED_STRIP");
-            when Analog      => Put (Into, " ADC");
-            when Bitbang     => Put (Into, " DSHOT_BITBANG");
-            when Transponder => Put (Into, " TRANSPONDER");
-            when SPI_SDO     => Put (Into, " SPI_SDO");
-            when SPI_SDI     => Put (Into, " SPI_SDI");
+            when Free         => Put (Into, " FREE");
+            when Motor        => Put (Into, " MOTOR");
+            when Timer_Update => Put (Into, " TIMUP");
+            when Strip        => Put (Into, " LED_STRIP");
+            when Analog       => Put (Into, " ADC");
+            when Bitbang      => Put (Into, " DSHOT_BITBANG");
+            when Transponder  => Put (Into, " TRANSPONDER");
+            when SPI_SDO      => Put (Into, " SPI_SDO");
+            when SPI_SDI      => Put (Into, " SPI_SDI");
          end case;
          if Env.DMA_Owners (K).Kind /= Free and then Env.DMA_Owners (K).Index > 0 then
             Put (Into, " ");

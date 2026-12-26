@@ -131,6 +131,7 @@ with Adaflight.DShot;
 with Adaflight.DShot_Bitbang;
 with Adaflight.DShot_Command;
 with Adaflight.DShot_Command.Blocking_Run;
+with Adaflight.DShot_Streams;
 with Adaflight.CRSF_Telemetry;
 with Adaflight.CRSF_Display_Port;
 with Adaflight.ESC_Info;
@@ -33732,6 +33733,37 @@ procedure Vector_Check is
       Record_Int ("axisdev.yaw_reversed", Int (8), Boolean'Pos (C.Mixer_Config.Yaw_Motors_Reversed));
    end Check_Axis_Device_Line;
 
+   --  A board's motor protocol, burst output, telemetry and bit-banged
+   --  driver in a reset configuration with the rest of its motor output
+   --  settings, as the reference's reset writes them from the board's and
+   --  its MCU's defines.
+   procedure Check_Motor_Device_Line is
+      use Adaflight.Config_Groups;
+      C     : Configuration;
+      Board : Adaflight.Board_Info.State;
+      H     : Adaflight.Board_Info.Hardware_Defaults renames Board.Hardware;
+      M     : Motor_Config_Record renames C.Motor_Config;
+   begin
+      H.Motor_Protocol := Byte (Int (4));
+      H.DShot_Burst := Byte (Int (7));
+      H.DShot_Telemetry := Byte (Int (8));
+      H.DShot_Bitbang := Byte (Int (10));
+      Adaflight.Config_Reset.Reset (Board, False, 1, C);
+      Record_Int ("motordev.protocol", Int (4), Integer_64 (M.Dev.Motor_Protocol));
+      Record_Int ("motordev.pwm_rate", Int (5), Integer_64 (M.Dev.Motor_Pwm_Rate));
+      Record_Int ("motordev.continuous", Int (6), Integer_64 (M.Dev.Use_Continuous_Update));
+      Record_Int ("motordev.burst", Int (7), Integer_64 (M.Dev.Use_Burst_Dshot));
+      Record_Int ("motordev.telemetry", Int (8), Integer_64 (M.Dev.Use_Dshot_Telemetry));
+      Record_Int ("motordev.extended", Int (9), Integer_64 (M.Dev.Use_Dshot_Edt));
+      Record_Int ("motordev.bitbang", Int (10), Integer_64 (M.Dev.Use_Dshot_Bitbang));
+      Record_Int ("motordev.bitbang_timer", Int (11), Integer_64 (M.Dev.Use_Dshot_Bitbanged_Timer));
+      Record_Int ("motordev.idle", Int (12), Integer_64 (M.Motor_Idle));
+      for I in M.Dev.Motor_Output_Reordering'Range loop
+         Record_Int ("motordev.order", Int (13 + I - M.Dev.Motor_Output_Reordering'First),
+                     Integer_64 (M.Dev.Motor_Output_Reordering (I)));
+      end loop;
+   end Check_Motor_Device_Line;
+
    --  Task numbers by build: the options of the build a line names, the
    --  tasks they build, and each task's number among them.
    Task_Build_Options : Adaflight.Task_Init.Options;
@@ -43822,6 +43854,115 @@ procedure Vector_Check is
       end;
    end Check_BB_Setup_Line;
 
+   --  Streams of a timer DShot start. A line gives a timer map, motors in use
+   --  with pins and order, burst setting and telemetry. Its results are whether
+   --  motors start, whether frames go out in bursts, each motor's stream and
+   --  the command line's stream listing.
+   procedure Check_Motor_Streams_Line is
+      package DS renames Adaflight.DShot_Streams;
+      package TA renames Adaflight.Timer_Allocation;
+      package TT renames Adaflight.Timer_Tables;
+      Ports     : constant Adaflight.Serial_Feature_Map.Port_List := (20, 51, 52, 53, 54, 55, 56, 30, 31);
+      Count     : constant DS.Motor_Total := Natural (Int (25));
+      Telemetry : constant Boolean := Int (35) /= 0;
+      Bursts    : constant Boolean := DS.Burst_Active (Interfaces.Unsigned_8 (Int (34)), Telemetry);
+      Map       : Adaflight.Config_Groups.Timer_Io_Config_Record_List_21;
+      T         : TA.Table;
+      Outputs   : DS.Output_List := (others => <>);
+      Streams   : DS.Stream_List;
+      Found     : Boolean := True;
+      First, Second, Third : Integer_64;
+
+      --  The colon-separated numbers of a field.
+      procedure Numbers (Text : String) is
+         Values : array (1 .. 3) of Integer_64 := (others => 0);
+         Start  : Positive := Text'First;
+         K      : Positive := 1;
+      begin
+         for I in Text'First .. Text'Last + 1 loop
+            if I > Text'Last or else Text (I) = ':' then
+               Values (K) := Integer_64'Value (Text (Start .. I - 1));
+               K := K + 1;
+               Start := I + 1;
+            end if;
+         end loop;
+         First := Values (1);
+         Second := Values (2);
+         Third := Values (3);
+      end Numbers;
+
+      --  A stream's place from one on, eight to a controller.
+      function Place (S : TT.DMA_Stream) return Positive is (8 * (S.Controller - 1) + S.Stream + 1);
+
+      --  A reply with each line end as a bar.
+      function Bars (Text : String) return String is
+         Result : Ada.Strings.Unbounded.Unbounded_String;
+      begin
+         for C of Text loop
+            if C = ASCII.LF then
+               Ada.Strings.Unbounded.Append (Result, '|');
+            elsif C /= ASCII.CR then
+               Ada.Strings.Unbounded.Append (Result, C);
+            end if;
+         end loop;
+         return Ada.Strings.Unbounded.To_String (Result);
+      end Bars;
+   begin
+      for E in Map'Range loop
+         Numbers (Str (4 + E));
+         Map (E) := (Io_Tag => Interfaces.Unsigned_8 (First), Index => Interfaces.Unsigned_8 (Second),
+                     Dmaopt => Interfaces.Integer_8 (Third));
+      end loop;
+      TA.Load (T, Map);
+      for M in 0 .. Count - 1 loop
+         declare
+            Order   : Natural;
+            Channel : TA.Channel_Index;
+            Slot    : Natural;
+         begin
+            Numbers (Str (26 + M));
+            Order := Natural (Second);
+            Numbers (Str (26 + Order));
+            TA.Allocate (T, Interfaces.Unsigned_8 (First), Adaflight.CLI_Resources.Motor, Order + 1, Channel, Slot);
+            Found := Found and then Channel /= 0;
+            if Found then
+               Outputs (M) := (Timer   => TT.Channel (Channel).Timer,
+                               Channel => TT.Channel (Channel).Channel,
+                               Option  => Integer (TA.Option_Of (T, Slot)));
+            end if;
+         end;
+      end loop;
+      if Found then
+         DS.Assign (Outputs, Count, Bursts, Streams, Found);
+      end if;
+      Record_Int ("motorstreams.init", Int (36), Boolean'Pos (Found));
+      Record_Int ("motorstreams.burst", Int (37), Boolean'Pos (Bursts));
+      if not Found then
+         return;
+      end if;
+      declare
+         Config  : Adaflight.Config_Groups.Configuration := Adaflight.Config_Groups.Defaults;
+         Env     : CLI.Environment := CLI_Identity;
+         Reply   : CLI.Output;
+         Board   : CLI.Board_State;
+         Sched   : Adaflight.Scheduler.State;
+         Changes : CLI.Effects;
+      begin
+         for M in DS.Motor_Index loop
+            Record_Int ("motorstreams.stream", Int (38 + M),
+                        (if M < Count then Integer_64 (Place (Streams (M))) else 0));
+            if M < Count then
+               Numbers (Str (26 + M));
+               Env.DMA_Owners (Place (Streams (M))) :=
+                 (if Bursts then (Kind => CLI.Timer_Update, Index => Outputs (M).Timer)
+                  else (Kind => CLI.Motor, Index => Natural (Second) + 1));
+            end if;
+         end loop;
+         CLI.Process_Line (Reply, Config, "dma show", Ports, Env, False, Board, Sched, Changes);
+         Record_Text ("motorstreams.dma_show", Str (46), Bars (Ada.Strings.Unbounded.To_String (Reply.Target.Text)));
+      end;
+   end Check_Motor_Streams_Line;
+
    --  The command line and the configurator's setting query on a board whose
    --  hardware has other defaults than the build: both compare with the
    --  configuration that a reset gives there, and the lines of diff all
@@ -46169,6 +46310,8 @@ procedure Vector_Check is
                   Check_Port_Device_Line;
                elsif Kind = "axisdev" then
                   Check_Axis_Device_Line;
+               elsif Kind = "motordev" then
+                  Check_Motor_Device_Line;
                elsif Kind = "settings" or else Kind = "settingswing" or else Kind = "settingsnoplan"
                  or else Kind = "settingswingnoplan" or else Kind = "settingsgyro2" or else Kind = "settingsnoservo"
                  or else Kind = "settingsnoled" or else Kind = "settingsnogps" or else Kind = "settingsnoledgps"
@@ -46326,6 +46469,8 @@ procedure Vector_Check is
                   Check_BB_Out_Line;
                elsif Kind = "bbread" then
                   Check_BB_Read_Line;
+               elsif Kind = "motorstreams" then
+                  Check_Motor_Streams_Line;
                elsif Kind = "bbsetup" or else Kind = "bbsetup-stm32h7" then
                   Check_BB_Setup_Line (Has_TIM8 => True, Needs_Channel => True);
                elsif Kind = "bbsetup-at32f4" then
@@ -46373,8 +46518,13 @@ procedure Vector_Check is
 begin
    --  With an MCU family's name after the folder, only that family's setup
    --  vectors run. The checker is then built with that family's timer tables.
+   --  An STM32H7 or AT32F435 sends no bursts at any setting.
    if Ada.Command_Line.Argument_Count = 2 then
       Run (Dir & "/bbsetup-" & Ada.Command_Line.Argument (2) & ".csv", "bbsetup-" & Ada.Command_Line.Argument (2));
+      for Setting in Interfaces.Unsigned_8 range 0 .. 2 loop
+         Record_Int ("motorstreams.family_burst", 0,
+                     Boolean'Pos (Adaflight.DShot_Streams.Burst_Active (Setting, Telemetry => False)));
+      end loop;
       Report;
       return;
    end if;
@@ -46479,6 +46629,7 @@ begin
    Run (Dir & "/bbread.csv", "bbread");
    Run (Dir & "/bbsetup.csv", "bbsetup");
    Run (Dir & "/bbsetup-stm32f411.csv", "bbsetup-stm32f411");
+   Run (Dir & "/motorstreams.csv", "motorstreams");
    Run (Dir & "/dshotcmd.csv", "dshotcmd");
    Run (Dir & "/dshotcmdbb.csv", "dshotcmdbb");
    Run (Dir & "/crsftlm.csv", "crsftlm");
@@ -46653,6 +46804,7 @@ begin
    Run (Dir & "/adcdev.csv", "adcdev");
    Run (Dir & "/portdev.csv", "portdev");
    Run (Dir & "/axisdev.csv", "axisdev");
+   Run (Dir & "/motordev.csv", "motordev");
    Run (Dir & "/tasknum.csv", "tasknum");
    Run (Dir & "/settings.csv", "settings");
    Run (Dir & "/confgroups.csv", "confgroups");

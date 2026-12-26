@@ -14,7 +14,8 @@ package Adaflight.STM32.DMA is
 
    --  A transfer's form: its direction, sizes, memory increment, circular
    --  mode, priority, transfer complete interrupt, and whether it goes
-   --  through the FIFO at a quarter full or straight to the peripheral.
+   --  through the FIFO, at a quarter full or full, or straight to the
+   --  peripheral.
    type Setup is record
       Toward           : Direction;
       Peripheral_Size  : Data_Size;
@@ -24,6 +25,7 @@ package Adaflight.STM32.DMA is
       Priority         : Level := High;
       Complete_IRQ     : Boolean := False;
       FIFO             : Boolean := False;
+      FIFO_Full        : Boolean := False;
    end record;
 
    --  The stream's controller clock on and its request routed to it.

@@ -396,6 +396,10 @@ package body Adaflight.STM32.Flight is
       Align_Yaw             => Adaflight.Board.Default_Align_Yaw,
       Mixer                 => Adaflight.Board.Default_Mixer,
       Yaw_Motors_Reversed   => Adaflight.Board.Yaw_Motors_Reversed,
+      Motor_Protocol        => Adaflight.Board.Default_Motor_Protocol,
+      DShot_Burst           => Adaflight.Board.Default_DShot_Burst,
+      DShot_Telemetry       => Adaflight.Board.Default_DShot_Telemetry,
+      DShot_Bitbang         => Adaflight.Board.Default_DShot_Bitbang,
       PID_Denom             =>
         Unsigned_8'Max (Adaflight.Board.Default_PID_Process_Denom, Adaflight.STM32.Clocks.PID_Denom_Floor));
 
@@ -7011,7 +7015,10 @@ package body Adaflight.STM32.Flight is
       end if;
       for M in 0 .. Natural'Min (8, Adaflight.STM32.Motors.Count) - 1 loop
          if Adaflight.STM32.Motors.Stream_Of (M) > 0 then
-            Env.DMA_Owners (Adaflight.STM32.Motors.Stream_Of (M)) := (Kind => CLI.Motor, Index => M + 1);
+            Env.DMA_Owners (Adaflight.STM32.Motors.Stream_Of (M)) :=
+              (if Adaflight.STM32.Motors.Burst_Timer (M) > 0
+               then (Kind => CLI.Timer_Update, Index => Adaflight.STM32.Motors.Burst_Timer (M))
+               else (Kind => CLI.Motor, Index => M + 1));
          end if;
       end loop;
       if Adaflight.STM32.LED_Strip.Stream_Number > 0 then
