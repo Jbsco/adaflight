@@ -226,9 +226,11 @@ package body Adaflight.STM32.RX_SPI is
       end if;
    end Start_ExpressLRS_Telemetry;
 
+   function Takes_Telemetry_Sources return Boolean is (Started and then State.Selected = Layer.ExpressLRS);
+
    procedure Set_Telemetry_Sources (Src : Adaflight.CRSF_Telemetry.Sources) is
    begin
-      if Started and then State.Selected = Layer.ExpressLRS then
+      if Takes_Telemetry_Sources then
          RX_SPI_SX1280.Set_Telemetry_Sources (Src);
       end if;
    end Set_Telemetry_Sources;
