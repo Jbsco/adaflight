@@ -3,6 +3,7 @@
 --  command unit, on the telemetry port of the first provider with the
 --  MAVLink protocol, at the provider's rate or 57600 baud.
 with Interfaces;
+with Adaflight.Arming;
 with Adaflight.Config_Groups;
 with Adaflight.MAVLink;
 with Adaflight.MAVLink_Commands;
@@ -21,17 +22,18 @@ package Adaflight.STM32.MAVLink is
    function Holds (N : Adaflight.STM32.USART.Number) return Boolean;
    --  Whether the telemetry runs on a port now.
    function Running return Boolean;
-   --  One run of the telemetry task: up to 64 bytes of the ground station's
-   --  messages answered or executed, the requests they made, then the stream
-   --  messages due.
-   procedure Run
-     (Now_Us, Now_Ms : Interfaces.Unsigned_32;
-      Inp            : Adaflight.MAVLink_Telemetry.Inputs;
-      Cmd            : Adaflight.MAVLink_Commands.Inputs;
-      R              : out Adaflight.MAVLink_Commands.Requests);
+   --  Starts a telemetry run: the port's received bytes join those waiting
+   --  from earlier runs. Any is True when received bytes or messages in the
+   --  receiver link's queue wait to be processed. A run without any needs
+   --  neither Run nor a drain.
+   procedure Take_Input (Any : out Boolean);
+   --  The ground station's part of a run, after Take_Input: up to 64 waiting
+   --  bytes of its messages answered or executed, and the requests they made.
+   --  The stream pass follows with Send_Streams.
+   procedure Run (Cmd : Adaflight.MAVLink_Commands.Inputs; R : out Adaflight.MAVLink_Commands.Requests);
    --  A run in parts, for a build with the mission protocol behind the
-   --  command dispatch. The drain starts with the port's waiting bytes and
-   --  goes in steps, each with its replies written; a step that ends at a
+   --  command dispatch. The drain starts after Take_Input and goes in
+   --  steps, each with its replies written; a step that ends at a
    --  message for the mission protocol hands it back, and the caller takes
    --  the next step after handling it. The drain's end gives the reboot it
    --  accepted, and the stream messages due follow.
@@ -42,8 +44,13 @@ package Adaflight.STM32.MAVLink is
       Other : out Boolean;
       Msg   : out Adaflight.MAVLink.Message);
    procedure End_Drain (R : out Adaflight.MAVLink_Commands.Requests);
-   procedure Send_Streams
-     (Now_Us, Now_Ms : Interfaces.Unsigned_32; Inp : Adaflight.MAVLink_Telemetry.Inputs);
+   --  The stream pass that ends a run. Inputs gives every reading, and only
+   --  a pass that sends a stream message calls it. A due pass that sends none
+   --  reads the disable reasons alone, and a pass that is not due reads
+   --  nothing and builds no output.
+   generic
+      with function Inputs return Adaflight.MAVLink_Telemetry.Inputs;
+   procedure Send_Streams (Now_Us, Now_Ms : Interfaces.Unsigned_32; Disable_Flags : Adaflight.Arming.Disable_Set);
    --  The link's transmit sequence for the frames the mission protocol
    --  builds, and those frames written with the sequence after them.
    function Sequence return Interfaces.Unsigned_8;

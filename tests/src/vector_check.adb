@@ -17321,6 +17321,7 @@ procedure Vector_Check is
    package MVT renames Adaflight.MAVLink_Telemetry;
    MV_Seq    : Integer_64 := -1;
    MV_State  : Adaflight.MAVLink_Telemetry.State;
+   MV_Before : Adaflight.MAVLink_Telemetry.State;
    MV_Config : Adaflight.MAVLink_Telemetry.Settings;
    MV_Dbg    : Adaflight.Debug.State;
 
@@ -17409,8 +17410,29 @@ procedure Vector_Check is
             end loop;
             MV_Config.MAh_Heading_Divisor := Interfaces.Unsigned_16 (Int (59));
             MV_Config.Report_Cell_Voltage := Int (60) = 1;
+            MV_Before := MV_State;
             MVT.Handle (MV_State, MV_Config, Inp, Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)),
                     Int (57) = 1, Int (58) = 1, O);
+            --  What a target relies on to leave work out of a pass: a pass that
+            --  is not due equals a skipped one, and a due pass without a stream
+            --  message reads the disable reasons alone.
+            if not MVT.Pass_Due (MV_Before, Interfaces.Unsigned_32 (Int (3)), Int (57) = 1, Int (58) = 1) then
+               MVT.Skip_Pass (MV_Before);
+               Record_Int
+                 ("mvhandle.skipped-pass", 1, Boolean'Pos (MVT."=" (MV_Before, MV_State) and then O.Length = 0));
+            elsif not MVT.Stream_Due (MV_Before, Interfaces.Unsigned_32 (Int (4))) then
+               declare
+                  Bare : MVT.Output;
+               begin
+                  MVT.Handle
+                    (MV_Before, MV_Config, (Disable_Flags => Inp.Disable_Flags, others => <>),
+                     Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)), Int (57) = 1, Int (58) = 1,
+                     Bare);
+                  Record_Int
+                    ("mvhandle.reasons-only-pass", 1,
+                     Boolean'Pos (MVT."=" (MV_Before, MV_State) and then MVT."=" (Bare, O)));
+               end;
+            end if;
             Adaflight.MAVLink_Debug.Record_Telemetry (MV_Dbg, MV_State, Int (57) = 1, Int (58) = 1);
             Record_Int (Name & ".lastsend", Int (61), Integer_64 (MV_State.Last_Message_Us));
             MV_Record_Streams (Name, 62);
