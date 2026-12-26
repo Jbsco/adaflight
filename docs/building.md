@@ -20,7 +20,7 @@ A build without a feature leaves it out of command line, settings and MSP:
 
 - Servos: no `servo` or `smix` command, no servo setting and no servo pin, and MSP servo writes change nothing.
 - LED strip: no `led`, `color` or `mode_color` command, no LED strip setting and no LED strip pin, and MSP answers LED writes as unknown.
-- GPS: no `gpspassthrough` command, no GPS lines in `status` and `env`, no GPS, rescue or hold setting, and MSP answers GPS messages as unknown.
+- GPS: no `gpspassthrough` command, no GPS lines in `status` and `env`, no GPS, rescue or hold setting, and MSP answers GPS messages as unknown. `feature GPS` is unavailable, and loading settings clears a stored GPS feature, GPS rescue switch and failsafe GPS rescue procedure.
 - SD card: no `sd_info` command, no SD card line in `status`, no SD card setting and no SD card pin.
 - Flight log: no SD card, flash chip or mass storage mode. Its command line has no `msc` command, no flight log, storage or mass storage setting and no mass storage pin. It offers no flight log mode, and MSP answers flight log writes and flash erase as unknown.
 - Flash chip: no `flash_erase`, `flash_info`, `flash_read`, `flash_scan` or `flash_write` command, no flash bus setting and no flash chip pin. It offers no BLACKBOX ERASE mode, and MSP answers flash erase as unknown.

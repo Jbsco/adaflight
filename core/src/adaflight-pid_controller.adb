@@ -810,7 +810,7 @@ package body Adaflight.PID_Controller with SPARK_Mode is
       if A = Pitch or else R.Launch_Control /= Pitch_Only then
          declare
             Stick : constant Float range -0.5 .. 0.5 :=
-              Constrain_F ((if A = Yaw then Inp.Yaw_Deflection else Inp.Deflection (A)), -0.5, 0.5);
+              Constrain_F (Inp.Deflection (A), -0.5, 0.5);
          begin
             Result := Launch_Max_Rate * Stick * 2.0;
          end;

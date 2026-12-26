@@ -3689,7 +3689,8 @@ package body Adaflight.STM32.Flight is
    procedure Run_Control (Before : Unsigned_32) is
       Channels : constant Adaflight.RC_Command.Channel_Values := Flight_Channels;
       Mode     : constant Adaflight.Mixer_Init.Mixer_Mode := Adaflight.STM32.Pilot.Mixer_Mode;
-      I        : Adaflight.STM32.Control.Inputs renames Adaflight.STM32.Control.Next;
+      I        : Adaflight.PID_Controller.Inputs renames Adaflight.STM32.Control.Next;
+      M        : Adaflight.Mixer.Inputs renames Adaflight.STM32.Control.Next_Mix;
       Trims    : Adaflight.Config_Groups.Integer_16_List_2 renames Config.Accelerometer_Config.Accelerometer_Trims;
    begin
       if not Adaflight.STM32.Blackbox.Idle then
@@ -3702,41 +3703,36 @@ package body Adaflight.STM32.Flight is
       I.Now_Us := Before;
       I.Armed := Adaflight.STM32.Pilot.Armed;
       I.Acc_Present := Gyro_Report.Acc_Found;
-      I.Failsafe := Adaflight.STM32.Radio.Failsafe_Active;
-      I.Box_3D := Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Three_D);
+      M.Failsafe := Adaflight.STM32.Radio.Failsafe_Active;
+      M.Box_3D := Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.Three_D);
       for A in Adaflight.Axes.Axis loop
          I.Gyro (A) := Adaflight.STM32.Limits.Within
            (Gyro_State.Filtered (A), -Adaflight.PID_Controller.Rate_Bound, Adaflight.PID_Controller.Rate_Bound);
       end loop;
       I.Gyro_Overflow := Gyro_State.Overflow_Detected;
-      I.Yaw_Spin := Gyro_State.Yaw_Spin_Detected;
+      I.Yaw_Spin_Detected := Gyro_State.Yaw_Spin_Detected;
       I.Attitude := (Adaflight.Axes.Roll => Att_State.Euler.Roll, Adaflight.Axes.Pitch => Att_State.Euler.Pitch);
       I.Trims := (Adaflight.Axes.Roll  => Integer'Max (-300, Integer'Min (300, Integer (Trims (0)))),
                   Adaflight.Axes.Pitch => Integer'Max (-300, Integer'Min (300, Integer (Trims (1)))));
-      I.Cos_Tilt := Adaflight.Attitude.Cos_Tilt (Att_State);
-      I.Throttle_Correction := Att_State.Throttle_Correction;
-      I.Jerk_Magnitude := Acc_State.Jerk_Magnitude;
-      I.RC_Data_Throttle := Channels (Adaflight.RC_Command.Throttle_Channel);
-      I.Autopilot_Throttle :=
-        (if Adaflight.Build_Features.Wing or else not Adaflight.Build_Features.GPS then 0.0 else Alt_Hold_State.Control.Throttle_Out);
-      I.Autopilot_Angles :=
-        (if Adaflight.Build_Features.GPS
-         then (Adaflight.Axes.Roll  => Pos_Hold_State.Control.Angle_Roll,
-               Adaflight.Axes.Pitch => Pos_Hold_State.Control.Angle_Pitch)
-         else (Adaflight.Axes.Roll => 0.0, Adaflight.Axes.Pitch => 0.0));
-      I.Autopilot_Max_Angle := Control_Settings.Max_Angle;
-      I.Autopilot_Control :=
-        not Adaflight.Build_Features.Wing and then Adaflight.Build_Features.GPS
-        and then Adaflight.Position_Hold.In_Control (Pos_Hold_State);
-      I.Below_Landing :=
-        not Adaflight.Build_Features.Wing and then Adaflight.Build_Features.GPS
-        and then Pos_State.Control_Altitude_Cm < 100.0 * Float (Config.Autopilot_Config.Landing_Altitude_M);
-      I.Battery_Voltage := Unsigned_16 (Bat.Voltage.Display_Filtered);
-      I.Sag_Cell_Voltage := Adaflight.Battery.Sag_Cell_Voltage (Bat);
-      I.Battery_Latest := Bat.Voltage.Unfiltered;
+      I.Jerk_Magnitude := Adaflight.STM32.Limits.Within (Acc_State.Jerk_Magnitude, 0.0, 1.0e30);
+      M.Cos_Tilt := Adaflight.STM32.Limits.Within (Adaflight.Attitude.Cos_Tilt (Att_State), -1.0, 1.0);
+      M.Throttle_Angle_Correction := Integer'Max (-1_000, Integer'Min (1_000, Att_State.Throttle_Correction));
+      M.RC_Data_Throttle := Channels (Adaflight.RC_Command.Throttle_Channel);
       if Adaflight.Build_Features.Wing then
-         I.Launch := Launch_Inputs (Channels);
+         Adaflight.STM32.Control.Next_Launch := Launch_Inputs (Channels);
+      elsif Adaflight.Build_Features.GPS then
+         I.Autopilot_Angle := (Adaflight.Axes.Roll  => Pos_Hold_State.Control.Angle_Roll,
+                               Adaflight.Axes.Pitch => Pos_Hold_State.Control.Angle_Pitch);
+         I.Autopilot_In_Control := Adaflight.Position_Hold.In_Control (Pos_Hold_State);
+         I.Below_Landing_Altitude :=
+           Pos_State.Control_Altitude_Cm < 100.0 * Float (Config.Autopilot_Config.Landing_Altitude_M);
+         M.Autopilot_Throttle_Valid := True;
+         M.Autopilot_Throttle := Alt_Hold_State.Control.Throttle_Out;
       end if;
+      I.Autopilot_Max_Angle := Control_Settings.Max_Angle;
+      M.Battery_Voltage := Unsigned_16 (Bat.Voltage.Display_Filtered);
+      M.Sag_Cell_Voltage := Adaflight.Battery.Sag_Cell_Voltage (Bat);
+      M.Battery_Voltage_Latest := Bat.Voltage.Unfiltered;
       if Adaflight.STM32.Control.Uses_Servos then
          Adaflight.STM32.Control.Set_Servo_Config (Config);
       end if;
