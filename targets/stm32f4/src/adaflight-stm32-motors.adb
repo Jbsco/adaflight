@@ -69,23 +69,21 @@ package body Adaflight.STM32.Motors is
       Channel    : Channel_Number := 1;
       Source     : Unsigned_32 := 0;
       Stream     : DMA_Stream;
-      Restart    : DMA.Restart_Handle;
+      Handle     : DMA.Handle;
       N          : Boolean := False;
       Low        : Boolean := False;
       AF         : GPIO.Alternate_Function := 1;
    end record;
    Outputs : array (Motor_Slot) of Output;
+   Driven  : Natural range 0 .. 8 := 0;
    --  The motors whose frame waits for the next transfers.
    Loaded  : array (Motor_Slot) of Boolean := (others => False);
 
    --  Bidirectional DShot: the frames' signal and checksum inverted, and each
    --  channel in input capture from the end of its frame until the read of
-   --  its reply, which needs the deadtime from the first switch; the motor of
-   --  each stream for its transfer complete interrupt.
+   --  its reply, which needs the deadtime from the first change.
    Bidir       : Boolean := False;
    Deadtime_Us : Integer_32 := 0;
-   Stream_Slot : array (1 .. 2, 0 .. 7) of Integer range -1 .. 7 := (others => (others => -1));
-   type Motor_Flags_Array is array (Motor_Slot) of Boolean;
 
    --  A channel in input capture at both edges, its filter at two samples
    --  without a prescaler, the timer counting to its top.
@@ -109,11 +107,12 @@ package body Adaflight.STM32.Motors is
       Regs.CCER := (Regs.CCER and not Shift_Left (2#1010#, Base)) or Shift_Left (2#1011#, Base);
    end Input_Capture;
 
-   --  The bit-banged driver: on when the configuration chose it, its setup
-   --  and status, and each running group's port, pacer timer with the
-   --  channel's DMA request, stream, pins' mode bits and outputs, and the set
-   --  or reset word that holds its pins at idle; the groups' frames, which
-   --  their streams write into the ports, and the samples their streams take.
+   --  The bit-banged driver: on when the configuration chose it, with its
+   --  setup and status. Each running group has its port, its pacer timer with
+   --  that channel's DMA request, its stream with two transfers, its pins'
+   --  mode bits and outputs, and a set or reset word that keeps its pins at
+   --  idle. Streams write the groups' frames into the ports and store their
+   --  samples.
    package BB renames Adaflight.DShot_Bitbang;
    BB_On     : Boolean := False;
    BB_Status : BB.Status_Kind := BB.OK;
@@ -125,16 +124,24 @@ package body Adaflight.STM32.Motors is
 
    type Group_Hardware is record
       Running     : Boolean := False;
-      Port        : Port_Name := Port_A;
-      Timer       : Timer_Name := TIM8;
+      Port        : System.Address := System.Null_Address;
+      Timer       : System.Address := System.Null_Address;
       Request     : Unsigned_32 := 0;
-      Stream      : DMA_Stream;
+      Stream      : DMA.Handle;
+      Frame       : DMA.Transfer;
+      Samples     : DMA.Transfer;
       Mode_Mask   : Unsigned_32 := 0;
       Mode_Output : Unsigned_32 := 0;
       Idle        : Unsigned_32 := 0;
    end record;
    Groups : array (BB.Port_Index) of Group_Hardware;
-   type Group_Flags is array (BB.Port_Index) of Boolean;
+
+   --  A timer's registers and its motors' or groups' DMA requests.
+   type Timer_Use is record
+      Registers : System.Address := System.Null_Address;
+      Requests  : Unsigned_32 := 0;
+   end record;
+   Pacers : array (BB.Port_Index) of Timer_Use;
 
    BB_Frames : array (BB.Port_Index) of aliased BB.Port_Buffer := (others => (others => 0))
      with Linker_Section => Adaflight.STM32.Platform.DMA_Section;
@@ -147,25 +154,124 @@ package body Adaflight.STM32.Motors is
    function Address_Of (A : System.Address) return Unsigned_32 is
      (Unsigned_32 (System.Storage_Elements.To_Integer (A)));
 
-   --  The transfer complete interrupt of each stream a motor can use: the
-   --  stream and the timer's request stopped and the stream's flags cleared,
-   --  then with bidirectional DShot the channel in input capture, the switch
-   --  time kept when it is the first, and the stream from the compare
-   --  register for the reply's edges. With the bit-banged driver the
-   --  interrupt serves the group of the stream, and the switches of a
-   --  group's direction run here. The end of a group's samples raises no
-   --  interrupt: the next update ends them.
+   --  What the motors' interrupt shares with tasks: each motor whose channel
+   --  captures its reply, the time of the first change to input and cycle
+   --  counts around the last one. The bit-banged driver adds the sample set
+   --  that streams fill, each group to reload after a transfer error, and
+   --  each group in input.
+   Inputs       : array (Motor_Slot) of Boolean := (others => False) with Atomic_Components;
+   Switch_Stamp : Unsigned_32 := 0 with Atomic;
+   Change_Began : Unsigned_32 := 0 with Atomic;
+   Change_Ended : Unsigned_32 := 0 with Atomic;
+   BB_Fill      : Sample_Set := 0 with Atomic;
+   BB_Reload    : array (BB.Port_Index) of Boolean := (others => False) with Atomic_Components;
+   BB_Input     : array (BB.Port_Index) of Boolean := (others => False) with Atomic_Components;
+
+   --  Whether a group still samples its replies. No interrupt changes that.
+   function BB_Pending (G : BB.Port_Index) return Boolean is
+     (BB_Input (G) and then not DMA.Transfer_Complete (Groups (G).Stream));
+
+   --  The set of the last replies: the other set while a group sends a
+   --  frame or samples replies that no wait gave up. A group that ends its
+   --  frame during this call counts as sending.
+   function BB_Filled (Ports : BB.Port_Inputs) return Sample_Set is
+     (if (for all G in 0 .. BB_Setup.Used_Ports - 1 =>
+            not Groups (G).Running
+            or else (BB_Input (G) and then (Ports (G).Aborted or else not BB_Pending (G))))
+      then BB_Fill else BB_Fill + 1);
+
+   --  A group's pins inputs and its stream from the port's input register
+   --  into its samples, the pacer restarted at the input period.
+   procedure BB_To_Input (G : BB.Port_Index) is
+      H    : Group_Hardware renames Groups (G);
+      Regs : Timer_Registers with Import, Address => H.Timer;
+      Port : GPIO.Port_Registers with Import, Address => H.Port;
+   begin
+      Port.MODER := Port.MODER and not H.Mode_Mask;
+      DMA.Load (H.Stream, H.Samples, Address_Of (BB_Samples (BB_Fill) (G)'Address));
+      Regs.CNT := 0;
+      Regs.ARR := BB_Setup.Input_Period;
+      DMA.Start (H.Stream, H.Samples);
+      BB_Input (G) := True;
+   end BB_To_Input;
+
+   --  A group's frame sent: its stream and request off and its flags
+   --  cleared; a transfer error leaves the stream for the next update to
+   --  reload. With bidirectional DShot the group turns to input with its
+   --  request on.
+   procedure BB_End_Frame (G : BB.Port_Index) is
+      H        : Group_Hardware renames Groups (G);
+      Regs     : Timer_Registers with Import, Address => H.Timer;
+      Requests : constant Unsigned_32 := Regs.DIER;
+      Failed   : Boolean;
+   begin
+      DMA.Halt (H.Stream);
+      Regs.DIER := Requests and not H.Request;
+      DMA.Take_Flags (H.Stream, Failed);
+      if Failed then
+         BB_Reload (G) := True;
+      elsif Bidir then
+         BB_To_Input (G);
+         Regs.DIER := Requests or H.Request;
+      end if;
+   end BB_End_Frame;
+
+   --  A motor's frame sent: its stream and its timer's request stop, and the
+   --  stream's flags clear. With bidirectional DShot its channel then goes to
+   --  input capture, with the time kept for the first motor, and the stream
+   --  stores the reply's edges from the compare register.
+   procedure End_Frame (M : Motor_Slot) is
+      O    : Output renames Outputs (M);
+      Regs : Timer_Registers with Import, Address => Timer_Base (O.Timer);
+   begin
+      if Bidir then
+         Change_Began := Adaflight.STM32.Time.Cycle_Count;
+      end if;
+      DMA.Halt (O.Stream);
+      Regs.DIER := Regs.DIER and not O.Source;
+      DMA.Wait_Stopped (O.Stream, 1_000);
+      DMA.Clear_Flags (O.Stream);
+      if Bidir then
+         DMA.Set_Toward (O.Stream, DMA.From_Peripheral, Complete_IRQ => False);
+         Inputs (M) := True;
+         if Switch_Stamp = 0 then
+            Switch_Stamp := Adaflight.STM32.Time.Counter_Micros;
+         end if;
+         Input_Capture (O);
+         DMA.Set_Count (O.Stream, Input_Length);
+         DMA.Start (O.Stream);
+         Regs.DIER := Regs.DIER or O.Source;
+         Change_Ended := Adaflight.STM32.Time.Cycle_Count;
+      end if;
+   end End_Frame;
+
+   --  Each DMA stream's vector points to this entry. It ends each frame sent
+   --  by then, so a second motor's interrupt can find none left. This code
+   --  runs without the run-time library's interrupt entry, so it calls none
+   --  of that library's routines except the last chance handler. The end of
+   --  a group's samples raises no interrupt: the next update ends them.
+   procedure Frame_Sent with Export, Convention => Asm, External_Name => "adaflight_motor_trap";
+   procedure Frame_Sent is
+   begin
+      if BB_On then
+         for G in 0 .. BB_Setup.Used_Ports - 1 loop
+            if Groups (G).Running and then not BB_Input (G) and then DMA.Transfer_Complete (Groups (G).Stream) then
+               BB_End_Frame (G);
+            end if;
+         end loop;
+      else
+         for M in 0 .. Driven - 1 loop
+            if not Inputs (M) and then DMA.Transfer_Complete (Outputs (M).Handle) then
+               End_Frame (M);
+            end if;
+         end loop;
+      end if;
+   end Frame_Sent;
+
+   --  Tasks take this lock to change what the interrupt uses with bit-banged
+   --  DShot. It runs at the motor streams' priority, which masks them.
    protected Capture with Interrupt_Priority => System.Interrupt_Priority'First is
-      function Input (Slot : Motor_Slot) return Boolean;
-      function Stamp return Unsigned_32;
       procedure Change_Times (Began, Ended : out Unsigned_32);
-      procedure Leave (Slot : Motor_Slot);
-      procedure Clear_Stamp;
-      --  Whether a group still samples its replies.
-      function BB_Pending (G : BB.Port_Index) return Boolean;
-      --  The set of the last replies: the other set while a group sends a
-      --  frame or samples replies that no wait gave up.
-      function BB_Filled (Ports : BB.Port_Inputs) return Sample_Set;
       --  A group's stream from its frames into the port's set and reset
       --  register, the pins outputs at idle and the pacer at the output
       --  period; Done is False when the stream does not stop.
@@ -174,132 +280,33 @@ package body Adaflight.STM32.Motors is
       --  running group reloaded after a transfer error, back to output from
       --  input, and its stream on, then each pacer timer's requests on.
       procedure BB_Start;
-   private
-      procedure Complete (K : DMA.Slot_Index);
-      procedure BB_Complete (S : DMA.Stream);
-      procedure BB_To_Input (G : BB.Port_Index);
-      procedure Slot_1 with Attach_Handler => DMA.Slot_Vector (1);
-      procedure Slot_2 with Attach_Handler => DMA.Slot_Vector (2);
-      procedure Slot_3 with Attach_Handler => DMA.Slot_Vector (3);
-      procedure Slot_4 with Attach_Handler => DMA.Slot_Vector (4);
-      procedure Slot_5 with Attach_Handler => DMA.Slot_Vector (5);
-      procedure Slot_6 with Attach_Handler => DMA.Slot_Vector (6);
-      procedure Slot_7 with Attach_Handler => DMA.Slot_Vector (7);
-      procedure Slot_8 with Attach_Handler => DMA.Slot_Vector (8);
-      procedure Slot_9 with Attach_Handler => DMA.Slot_Vector (9);
-      procedure Slot_10 with Attach_Handler => DMA.Slot_Vector (10);
-      procedure Slot_11 with Attach_Handler => DMA.Slot_Vector (11);
-      procedure Slot_12 with Attach_Handler => DMA.Slot_Vector (12);
-      procedure Slot_13 with Attach_Handler => DMA.Slot_Vector (13);
-      procedure Slot_14 with Attach_Handler => DMA.Slot_Vector (14);
-      Inputs       : Motor_Flags_Array := (others => False);
-      Switch_Stamp : Unsigned_32 := 0;
-      Change_Began : Unsigned_32 := 0;
-      Change_Ended : Unsigned_32 := 0;
-      BB_Fill      : Sample_Set := 0;
-      BB_Reload    : Group_Flags := (others => False);
-      BB_Input     : Group_Flags := (others => False);
    end Capture;
 
    protected body Capture is
-      function Input (Slot : Motor_Slot) return Boolean is (Inputs (Slot));
-      function Stamp return Unsigned_32 is (Switch_Stamp);
-
       procedure Change_Times (Began, Ended : out Unsigned_32) is
       begin
          Began := Change_Began;
          Ended := Change_Ended;
       end Change_Times;
 
-      procedure Leave (Slot : Motor_Slot) is
-      begin
-         Inputs (Slot) := False;
-      end Leave;
-
-      procedure Clear_Stamp is
-      begin
-         Switch_Stamp := 0;
-      end Clear_Stamp;
-
-      function BB_Pending (G : BB.Port_Index) return Boolean is
-        (BB_Input (G) and then not DMA.Transfer_Complete (Groups (G).Stream));
-
-      function BB_Filled (Ports : BB.Port_Inputs) return Sample_Set is
-        (if (for all G in 0 .. BB_Setup.Used_Ports - 1 =>
-               not Groups (G).Running
-               or else (BB_Input (G) and then (Ports (G).Aborted or else not BB_Pending (G))))
-         then BB_Fill else BB_Fill + 1);
-
       procedure BB_To_Output (G : BB.Port_Index; Done : out Boolean) is
-         H    : Group_Hardware renames Groups (G);
-         Regs : Timer_Registers with Import, Address => Timer_Base (H.Timer);
-         Port : GPIO.Port_Registers with Import, Address => GPIO.Port_Base (H.Port);
+         H      : Group_Hardware renames Groups (G);
+         Regs   : Timer_Registers with Import, Address => H.Timer;
+         Port   : GPIO.Port_Registers with Import, Address => H.Port;
+         Ignore : Boolean;
       begin
          Regs.DIER := Regs.DIER and not H.Request;
          DMA.Stop (H.Stream, 100, Done);
          if not Done then
             return;
          end if;
-         DMA.Clear_Flags (H.Stream);
+         DMA.Take_Flags (H.Stream, Ignore);
          Port.BSRR := H.Idle;
          Port.MODER := (Port.MODER and not H.Mode_Mask) or H.Mode_Output;
-         DMA.Configure
-           (H.Stream, (Toward => DMA.To_Peripheral, Peripheral_Size => DMA.Bits_32, Memory_Size => DMA.Bits_32,
-                       Complete_IRQ => True, FIFO => True, others => <>),
-            BB.Buffer_Length, Address_Of (GPIO.Port_Base (H.Port)) + 16#18#, Address_Of (BB_Frames (G)'Address));
+         DMA.Load (H.Stream, H.Frame, Address_Of (BB_Frames (G)'Address));
          Regs.ARR := BB_Setup.Output_Period;
          BB_Input (G) := False;
       end BB_To_Output;
-
-      --  A group's pins inputs and its stream from the port's input register
-      --  into its samples, the pacer restarted at the input period.
-      procedure BB_To_Input (G : BB.Port_Index) is
-         H    : Group_Hardware renames Groups (G);
-         Regs : Timer_Registers with Import, Address => Timer_Base (H.Timer);
-         Port : GPIO.Port_Registers with Import, Address => GPIO.Port_Base (H.Port);
-      begin
-         Port.MODER := Port.MODER and not H.Mode_Mask;
-         DMA.Configure
-           (H.Stream, (Toward => DMA.From_Peripheral, Peripheral_Size => DMA.Bits_16, Memory_Size => DMA.Bits_32,
-                       Priority => DMA.Very_High, Complete_IRQ => False, FIFO => True, others => <>),
-            Adaflight.DShot.Max_Samples, Address_Of (GPIO.Port_Base (H.Port)) + 16#10#,
-            Address_Of (BB_Samples (BB_Fill) (G)'Address));
-         Regs.CNT := 0;
-         Regs.ARR := BB_Setup.Input_Period;
-         DMA.Start (H.Stream);
-         BB_Input (G) := True;
-      end BB_To_Input;
-
-      --  A group's transfer done: its stream and request off and its flags
-      --  cleared; a transfer error leaves the stream for the next update to
-      --  reload. With bidirectional DShot an output's end turns the group to
-      --  input with its request on.
-      procedure BB_Complete (S : DMA.Stream) is
-      begin
-         for G in 0 .. BB_Setup.Used_Ports - 1 loop
-            if Groups (G).Running and then Groups (G).Stream.Controller = S.Controller
-              and then Groups (G).Stream.Stream = S.Stream
-            then
-               declare
-                  H     : Group_Hardware renames Groups (G);
-                  Regs  : Timer_Registers with Import, Address => Timer_Base (H.Timer);
-                  Error : Boolean;
-               begin
-                  DMA.Halt (H.Stream);
-                  Regs.DIER := Regs.DIER and not H.Request;
-                  Error := DMA.Transfer_Error (H.Stream);
-                  DMA.Clear_Flags (H.Stream);
-                  if Error then
-                     BB_Reload (G) := True;
-                  elsif Bidir then
-                     BB_To_Input (G);
-                     Regs.DIER := Regs.DIER or H.Request;
-                  end if;
-               end;
-               return;
-            end if;
-         end loop;
-      end BB_Complete;
 
       procedure BB_Start is
          Done : Boolean;
@@ -318,82 +325,23 @@ package body Adaflight.STM32.Motors is
                   BB_To_Output (G, Done);
                end if;
                if Done then
-                  DMA.Start (Groups (G).Stream);
+                  DMA.Start (Groups (G).Stream, Groups (G).Frame);
                end if;
             end if;
          end loop;
          for P in 0 .. BB_Setup.Used_Pacers - 1 loop
             declare
-               Regs : Timer_Registers with Import,
-                 Address => Timer_Base (if BB_Setup.Timers (P).Timer = 1 then TIM1 else TIM8);
+               Regs : Timer_Registers with Import, Address => Pacers (P).Registers;
             begin
-               Regs.DIER := Regs.DIER or Unsigned_32 (BB_Setup.Timers (P).Requests);
+               Regs.DIER := Regs.DIER or Pacers (P).Requests;
             end;
          end loop;
       end BB_Start;
-
-      procedure Complete (K : DMA.Slot_Index) is
-         S    : constant DMA.Stream := DMA.Slot_Stream (K);
-         Slot : constant Integer := Stream_Slot (S.Controller, S.Stream);
-      begin
-         if BB_On then
-            BB_Complete (S);
-            return;
-         end if;
-         if Slot < 0 or else not DMA.Transfer_Complete (S) then
-            return;
-         end if;
-         if Bidir then
-            Change_Began := Adaflight.STM32.Time.Cycle_Count;
-         end if;
-         declare
-            O    : Output renames Outputs (Slot);
-            Regs : Timer_Registers with Import, Address => Timer_Base (O.Timer);
-         begin
-            DMA.Halt (O.Stream);
-            Regs.DIER := Regs.DIER and not O.Source;
-            DMA.Wait_Stopped (O.Stream, 1_000);
-            DMA.Clear_Flags (O.Stream);
-            if Bidir then
-               DMA.Set_Toward (O.Stream, DMA.From_Peripheral, Complete_IRQ => False);
-               Inputs (Slot) := True;
-               if Switch_Stamp = 0 then
-                  Switch_Stamp := Adaflight.STM32.Time.Micros;
-               end if;
-               Input_Capture (O);
-               DMA.Set_Count (O.Stream, Input_Length);
-               DMA.Start (O.Stream);
-               Regs.DIER := Regs.DIER or O.Source;
-               Change_Ended := Adaflight.STM32.Time.Cycle_Count;
-            end if;
-         end;
-      end Complete;
-
-      procedure Slot_1 is begin Complete (1); end Slot_1;
-      procedure Slot_2 is begin Complete (2); end Slot_2;
-      procedure Slot_3 is begin Complete (3); end Slot_3;
-      procedure Slot_4 is begin Complete (4); end Slot_4;
-      procedure Slot_5 is begin Complete (5); end Slot_5;
-      procedure Slot_6 is begin Complete (6); end Slot_6;
-      procedure Slot_7 is begin Complete (7); end Slot_7;
-      procedure Slot_8 is begin Complete (8); end Slot_8;
-      procedure Slot_9 is begin Complete (9); end Slot_9;
-      procedure Slot_10 is begin Complete (10); end Slot_10;
-      procedure Slot_11 is begin Complete (11); end Slot_11;
-      procedure Slot_12 is begin Complete (12); end Slot_12;
-      procedure Slot_13 is begin Complete (13); end Slot_13;
-      procedure Slot_14 is begin Complete (14); end Slot_14;
    end Capture;
 
    Used    : array (Timer_Name) of Boolean := (others => False);
-   --  Each timer used: its registers and its motors' DMA requests.
-   type Timer_Use is record
-      Registers : System.Address := System.Null_Address;
-      Requests  : Unsigned_32 := 0;
-   end record;
    Used_Timers : array (1 .. Timer_Name'Pos (Timer_Name'Last) + 1) of Timer_Use;
    Used_Count  : Natural range 0 .. Used_Timers'Last := 0;
-   Driven  : Natural range 0 .. 8 := 0;
    Is_On   : Boolean := False;
    Kind    : Adaflight.MSP_Motor_In.Device_Kind := Adaflight.MSP_Motor_In.No_Device;
 
@@ -548,13 +496,13 @@ package body Adaflight.STM32.Motors is
       end if;
       Outputs (Slot) :=
         (Configured => True, Where => E.Where, Timer => E.Timer, Channel => E.Channel,
-         Source => Shift_Left (1, 8 + E.Channel), Stream => S, Restart => DMA.Handle_Of (S),
+         Source => Shift_Left (1, 8 + E.Channel), Stream => S, Handle => DMA.Handle_Of (S),
          N => E.N, Low => Inverted /= Bidir, AF => E.AF);
       Output_Compare (Outputs (Slot));
       DMA.Stop (S, 100_000);
       DMA.Enable (S);
       Stream_Output (Slot);
-      Stream_Slot (S.Controller, S.Stream) := Slot;
+      DMA.Enable_Interrupt (S);
       Regs.CR1 := Regs.CR1 or CEN;
       if New_Timer then
          Regs.CR1 := Regs.CR1 or ARPE;
@@ -672,11 +620,22 @@ package body Adaflight.STM32.Motors is
       Base  : constant Natural := 4 * (P.Channel - 1);
       Idle  : constant Natural := 8 + 2 * (P.Channel - 1);
       Mode  : Unsigned_32;
+      S     : constant DMA_Stream :=
+        (Controller => (P.Stream - 1) / 8 + 1, Stream => (P.Stream - 1) mod 8, Channel => P.Request);
+      Port  : constant System.Address := GPIO.Port_Base (Port_Name'Val (Natural (BB_Setup.Ports (G).Port) - 1));
    begin
-      Groups (G) := (Running => True, Port => Port_Name'Val (Natural (BB_Setup.Ports (G).Port) - 1), Timer => Timer,
-                     Request => Shift_Left (16#0200#, P.Channel - 1),
-                     Stream  => (Controller => (P.Stream - 1) / 8 + 1, Stream => (P.Stream - 1) mod 8,
-                                 Channel    => P.Request), others => <>);
+      Groups (G) :=
+        (Running => True, Port => Port, Timer => Timer_Base (Timer), Request => Shift_Left (16#0200#, P.Channel - 1),
+         Stream  => DMA.Handle_Of (S),
+         Frame   => DMA.Transfer_Of
+           (S, (Toward => DMA.To_Peripheral, Peripheral_Size => DMA.Bits_32, Memory_Size => DMA.Bits_32,
+                Complete_IRQ => True, FIFO => True, others => <>),
+            BB.Buffer_Length, Address_Of (Port) + 16#18#),
+         Samples => DMA.Transfer_Of
+           (S, (Toward => DMA.From_Peripheral, Peripheral_Size => DMA.Bits_16, Memory_Size => DMA.Bits_32,
+                Priority => DMA.Very_High, Complete_IRQ => False, FIFO => True, others => <>),
+            Adaflight.DShot.Max_Samples, Address_Of (Port) + 16#10#),
+         others  => <>);
       Enable_Clock (Timer);
       Set_Time_Base (Timer, Reload => BB_Setup.Output_Period, Prescale => 0);
       Regs.CR1 := Regs.CR1 or ARPE;
@@ -697,7 +656,8 @@ package body Adaflight.STM32.Motors is
       end;
       Regs.CCER := (Regs.CCER and not Shift_Left (2#1111#, Base)) or Shift_Left (2#0011#, Base);
       Regs.CR1 := Regs.CR1 or CEN;
-      DMA.Enable (Groups (G).Stream);
+      DMA.Enable (S);
+      DMA.Enable_Interrupt (S);
    end Start_Group;
 
    --  The motors the outputs drive and the timers they use, in timer order,
@@ -737,6 +697,10 @@ package body Adaflight.STM32.Motors is
             Start_Group (G);
          end if;
       end loop;
+      for P in 0 .. BB_Setup.Used_Pacers - 1 loop
+         Pacers (P) := (Registers => Timer_Base (if BB_Setup.Timers (P).Timer = 1 then TIM1 else TIM8),
+                        Requests  => Unsigned_32 (BB_Setup.Timers (P).Requests));
+      end loop;
       for M in 0 .. Driven - 1 loop
          if BB_Setup.Motors (M).Configured then
             declare
@@ -769,22 +733,19 @@ package body Adaflight.STM32.Motors is
    end Update_Init;
 
    procedure Telemetry_Wait (Ports : in out BB.Port_Inputs) is
-      Start   : constant Unsigned_32 := Adaflight.STM32.Time.Micros;
-      Pending : Boolean;
+      function Pending return Boolean is (for some G in 0 .. BB_Setup.Used_Ports - 1 => BB_Pending (G));
+      Start   : Unsigned_32;
       Elapsed : Unsigned_32;
    begin
-      if not BB_On then
+      if not BB_On or else not Pending then
          return;
       end if;
+      Start := Adaflight.STM32.Time.Micros;
       loop
-         Pending := False;
-         for G in 0 .. BB_Setup.Used_Ports - 1 loop
-            Pending := Pending or else Capture.BB_Pending (G);
-         end loop;
          Elapsed := Adaflight.STM32.Time.Micros - Start;
          if Elapsed < 2 ** 31 and then Integer_32 (Elapsed) > BB_Setup.Timeout_Us then
             for G in 0 .. BB_Setup.Used_Ports - 1 loop
-               if Capture.BB_Pending (G) then
+               if BB_Pending (G) then
                   Ports (G).Aborted := True;
                end if;
             end loop;
@@ -812,7 +773,7 @@ package body Adaflight.STM32.Motors is
          Pins (M) := (Port => BB_Setup.Motors (M).Group, Pin => BB_Setup.Motors (M).Pin);
          Configured := M + 1;
       end loop;
-      Filled := Capture.BB_Filled (Ports);
+      Filled := BB_Filled (Ports);
       --  The compiler reads the samples from memory after this point.
       System.Machine_Code.Asm ("", Clobber => "memory", Volatile => True);
       BB.Read_Replies (T, Counts, Q, D, BB_Samples (Filled), Ports, BB_Setup.Used_Ports, Pins, Configured, Bidir,
@@ -830,7 +791,6 @@ package body Adaflight.STM32.Motors is
       Configured_Protocol := C.Motor_Config.Dev.Motor_Protocol;
       Pin_Inverted := C.Motor_Config.Dev.Motor_Inversion /= 0;
       Bidir := Telemetry_Configured (C);
-      Stream_Slot := (others => (others => -1));
       BB_On := False;
       BB_Status := BB.OK;
       if Configured_Protocol in Adaflight.PWM_Output.Protocol then
@@ -1041,7 +1001,7 @@ package body Adaflight.STM32.Motors is
          declare
             Left : constant Natural := DMA.Remaining (Outputs (M).Stream);
          begin
-            C (M).Input := Capture.Input (M);
+            C (M).Input := Inputs (M);
             C (M).Deadtime := Deadtime_Us;
             C (M).Edges := (if Left >= Input_Length then 0 else Input_Length - Left);
             for K in C (M).Buffer'Range loop
@@ -1049,7 +1009,7 @@ package body Adaflight.STM32.Motors is
             end loop;
          end;
       end loop;
-      Stamp_Us := Capture.Stamp;
+      Stamp_Us := Switch_Stamp;
    end Captures;
 
    --  The motors read leave input: a motor in input stops its timer's
@@ -1063,16 +1023,16 @@ package body Adaflight.STM32.Motors is
             O    : Output renames Outputs (M);
             Regs : Timer_Registers with Import, Address => Timer_Base (O.Timer);
          begin
-            if Capture.Input (M) then
+            if Inputs (M) then
                Regs.DIER := Regs.DIER and not O.Source;
             end if;
             Stream_Output (M);
-            Capture.Leave (M);
+            Inputs (M) := False;
             Output_Compare (O);
          end;
       end loop;
       if Done and then Bidir then
-         Capture.Clear_Stamp;
+         Switch_Stamp := 0;
          for M in 0 .. Driven - 1 loop
             declare
                O    : Output renames Outputs (M);
@@ -1104,7 +1064,7 @@ package body Adaflight.STM32.Motors is
       end loop;
       for M in 0 .. Driven - 1 loop
          if Loaded (M) then
-            DMA.Restart (Outputs (M).Restart, Buffer_Size, Spins => 1_000);
+            DMA.Restart (Outputs (M).Handle, Buffer_Size, Spins => 1_000);
             Loaded (M) := False;
          end if;
       end loop;

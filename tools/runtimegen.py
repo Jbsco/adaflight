@@ -13,7 +13,8 @@ clock setup and MCU parameters, and H7_MCUS gives its interrupt names and vector
 caches to the image, since the F7 copy finds the MCU by a register that an H7 has elsewhere.
 
 In each vector table the external interrupt lines' vectors name the image's own entry, adaflight_exti_trap, and each
-UART's vector an entry of its own, adaflight_uart1_trap to adaflight_uart6_trap.
+UART's vector an entry of its own, adaflight_uart1_trap to adaflight_uart6_trap. Each DMA stream's vector points to
+adaflight_motor_trap.
 
 A copy whose stamp names the same source, parameters, replacements and generator is kept, so a build regenerates
 nothing. The toolchain is found through arm-eabi-gcc on the path.
@@ -119,6 +120,11 @@ OWN_VECTORS = {number: (f"EX(?:TI|INT){lines}", LINE_ENTRY) for number, lines in
                {22: "0", 23: "1", 24: "2", 25: "3", 26: "4", 39: "9_5", 56: "15_10"}.items()} | {
                    number: (name, f"adaflight_uart{name[-1]}_trap") for number, name in
                    {53: "USART1", 54: "USART2", 55: "USART3", 68: "UART4", 69: "UART5", 87: "USART6"}.items()}
+MOTOR_ENTRY = "adaflight_motor_trap"
+MOTOR_STREAMS = {27 + n: f"DMA1_Stream{n}" for n in range(7)} | {63: "DMA1_Stream7"} | {
+    72 + n: f"DMA2_Stream{n}" for n in range(5)} | {79 + n: f"DMA2_Stream{n}" for n in range(5, 8)}
+MOTOR_CHANNELS_AT32 = {71 + n: f"DMA1_Channel{n}" for n in range(1, 6)} | {
+    84: "DMA1_Channel6", 85: "DMA1_Channel7"} | {123 + n: f"DMA2_Channel{n}" for n in range(1, 8)}
 
 
 def toolchain_runtime(source_runtime: str) -> Path:
@@ -157,10 +163,11 @@ def h7_vectors(f7_handler: str, mcu: str) -> str:
                      + lines[lines.index("\t.text", last):]) + "\n"
 
 
-def own_entries(handler: Path) -> None:
-    """Names the image's own entry in the word of each vector of OWN_VECTORS."""
+def own_entries(handler: Path, mcu: str) -> None:
+    """Names the image's own entry in the word of each vector of OWN_VECTORS and of the MCU's motor streams."""
     text = handler.read_text()
-    for number, (name, entry) in OWN_VECTORS.items():
+    motors = MOTOR_CHANNELS_AT32 if mcu.startswith("AT32") else MOTOR_STREAMS
+    for number, (name, entry) in (OWN_VECTORS | {n: (name, MOTOR_ENTRY) for n, name in motors.items()}).items():
         word = rf"^(\s*\.word )__gnat_irq_trap(\s+/\* {number} {name}(?:_IRQ)? \*/)$"
         text, n = re.subn(word, rf"\g<1>{entry}\g<2>", text, flags=re.M)
         if n != 1:
@@ -311,7 +318,7 @@ def main() -> None:
             if n != 1:
                 raise SystemExit(f"runtimegen: {name} not found once in {params}")
         params.write_text(p)
-    own_entries(out / "gnarl" / "handler.S")
+    own_entries(out / "gnarl" / "handler.S", mcu)
     subprocess.run([sys.executable, "build.py"], cwd=out, check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     if not (out / "adalib" / "libgnat.a").exists():
