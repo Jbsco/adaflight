@@ -178,6 +178,7 @@ Each document describes a Betaflight bug that adaflight fixes: the Betaflight ve
 - [Chirp shaping filter with a zero lag or lead](chirp-shaping-zero-cutoff.md)
 - [LPUART1 DMA options on STM32H7 select another peripheral's request](h7-lpuart1-dma-request.md)
 - [Gyro read by DMA keeps its last sample once its data ready line stops](gyro-dma-stopped-line.md)
+- [MPU gyros lose data ready interrupts during polled reads](mpu-data-ready-pulses.md)
 - [Anti gravity element stays blank outside launch control](osd-anti-gravity-element.md)
 - [Date line of the statistics page has another element's format](osd-page-date-format.md)
 - [Time limit of the rescue warning depends on the OSD task](osd-rescue-warning-time.md)
