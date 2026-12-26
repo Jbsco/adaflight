@@ -3093,15 +3093,21 @@ procedure Vector_Check is
       Name : constant String := Str (1);
       procedure Expect_State (Prefix : String; First : Positive) is
          K : Positive := First;
+         --  Record_Result measures zeros of either sign as equal, so a word's sign is a case of its own.
+         procedure Expect_Word (Name : String; Actual : Float) is
+         begin
+            Record_Result (Name, Bits (K), To_Bits (Actual));
+            Record_Result
+              (Name & ".sign", Interfaces.Shift_Right (Bits (K), 31), Interfaces.Shift_Right (To_Bits (Actual), 31));
+            K := K + 1;
+         end Expect_Word;
       begin
          for C in Component loop
-            Record_Result (Prefix & ".x", Bits (K), To_Bits (Pos_Filter.X (C)));
-            K := K + 1;
+            Expect_Word (Prefix & ".x", Pos_Filter.X (C));
          end loop;
          for Row in Component loop
             for Col in Component loop
-               Record_Result (Prefix & ".p", Bits (K), To_Bits (Pos_Filter.P (Row, Col)));
-               K := K + 1;
+               Expect_Word (Prefix & ".p", Pos_Filter.P (Row, Col));
             end loop;
          end loop;
          if K /= NF + 1 then
@@ -3120,6 +3126,15 @@ procedure Vector_Check is
          Pos_R := Flt (7);
          Predict (Pos_Filter, Flt (4));
          Expect_State ("posstep", 8);
+      elsif Name = "posload" then
+         for C in Component loop
+            Pos_Filter.X (C) := Flt (4 + Component'Pos (C));
+         end loop;
+         for Row in Component loop
+            for Col in Component loop
+               Pos_Filter.P (Row, Col) := Flt (7 + 3 * Component'Pos (Row) + Component'Pos (Col));
+            end loop;
+         end loop;
       elsif Name = "posupd" then
          case Pos_Op is
             when 0 | 1 | 2 => Update_Position (Pos_Filter, Pos_Meas, Pos_R);
