@@ -20992,3 +20992,63 @@ Over both flash regions, image sizes change by -205 to +96 bytes:
 | BETAFPVF4SX1280 | 489,076 bytes | 489,030 bytes |
 
 Counts and sizes are from builds without D1069 and D1071 to D1079. No board has run this change.
+
+## D1084. GPS solution stamps for MSP and virtual providers (2026-12-26)
+
+A board stamps each GPS solution with its clock, and CRSF telemetry sends a GPS frame when that stamp changes (D412).
+An extended GPS frame goes out on that change only after speed negotiation. A GPS time frame needs a valid GPS date
+too (D1083).
+
+A board set its stamp only in a GPS task run whose link counted a solution. `Adaflight.GPS_Link.Update` counted
+solutions that a u-blox or NMEA module completed. It counted none that it took from an MSP message (D695) or from a
+virtual GPS. With `gps_provider` at MSP or VIRTUAL a CRSF link therefore sent no GPS frame and no extended GPS frame.
+
+`Update` counts one solution in each call that takes an offered MSP solution or a virtual one. A board stamps these
+too, and reads that count for nothing else. No MSP solution and no virtual solution has a valid GPS date, so no GPS
+time frame goes out with these providers after this change either.
+
+The reference writes a solution time for an MSP GPS sensor's message and for a virtual GPS. Its raw GPS message
+handler writes no time, so it sends no GPS frame for raw solutions. A board stamps raw solutions too, which
+`DIVERGENCES.md` lists. Two host runs of the reference's source showed this for MSP
+(`docs/upstream/crsf-gps-telemetry-msp-raw-time.md`). Its MSP processor left the time as it was for raw messages, and
+its telemetry scheduler sent no GPS frame while that time stayed the same. For a virtual GPS, only the reference's
+source was read.
+
+A host smoke block counts GPS frames at a CRSF receiver's port, first with the MSP provider and then with the virtual
+provider under the simulator link. It checks that the port gets frames and no GPS frame before a solution. It then
+checks that GPS frames arrive for raw solutions, for an MSP GPS sensor's solutions and for virtual solutions. On an
+image without the change in `Update`, those three frame checks fail with no GPS frame, and that smoke part's other
+checks pass.
+
+Recorded vectors do not compare the solution count, and all pass with no edit. Proof of `Adaflight.GPS_Link` passes.
+
+D1083 says that a board stamps only solutions from a u-blox or NMEA module, and its traces have GPS solutions over MSP
+and no GPS frame. With this change such a trace has GPS frames. These are telemetry passes on a disarmed OMNIBUSF4,
+from 0.64 s Renode traces under D1083's conditions:
+
+| | D1083 | This change |
+| --- | --- | --- |
+| Passes in a trace | 278 | 270 |
+| Passes that gather sources | 30 | 34 |
+| Passes that send a GPS frame | 0 | 7 |
+| Median pass | 149 instructions | 149 instructions |
+| Mean pass | 431 instructions | 515 instructions |
+
+A pass that sends a GPS frame takes 4,078 to 4,280 instructions, with a median of 4,263. Why pass counts differ
+between traces of equal time is not measured.
+
+Over both flash regions, five images with GPS grow by 8 to 17 bytes. Three STM32F411 images build without GPS and keep
+their size:
+
+| Board | Before | After |
+| --- | --- | --- |
+| OMNIBUSF4 | 776,136 bytes | 776,144 bytes |
+| GEPRCF411 | 475,934 bytes | 475,934 bytes |
+| KAKUTEF7 | 739,504 bytes | 739,512 bytes |
+| HOBBYWING_XROTORF7CONV | 503,392 bytes | 503,409 bytes |
+| MATEKH743 | 752,600 bytes | 752,608 bytes |
+| BETAFPVF435 | 759,912 bytes | 759,920 bytes |
+| GEPRCF411SX1280 | 491,396 bytes | 491,396 bytes |
+| BETAFPVF4SX1280 | 489,030 bytes | 489,030 bytes |
+
+Counts and sizes are from builds without D1069 and D1071 to D1079. No board has run this change.
