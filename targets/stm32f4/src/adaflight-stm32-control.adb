@@ -247,7 +247,7 @@ package body Adaflight.STM32.Control is
             Adaflight.STM32.Pilot.Disarm (Adaflight.Arming.Landing, Adaflight.STM32.Time.Micros, Step);
          end if;
       end if;
-      if Adaflight.STM32.Debug_Values.Recording then
+      if Adaflight.PID_Controller.Recorded (Next) then
          Adaflight.PID_Debug.Record_Loop
            (Adaflight.STM32.Debug_Values.State, Ctl, Adaflight.STM32.Pilot.Loop_Runtime.all, Next,
             Adaflight.STM32.Debug_Values.Axis);
