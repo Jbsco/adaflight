@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Checks a build of the host image without the OLED dashboard over its UART1 TCP port: its settings have no dashboard
-setting.
+"""Checks a build of the host image without the OLED dashboard over its UART1 TCP port: its dashboard feature is
+unavailable, and its settings have no dashboard setting.
 
 usage: host-dashboard-off-check.py <host image>"""
 import importlib.util
@@ -23,6 +23,7 @@ def main() -> int:
             hs.time.sleep(2.5)
             sock.sendall(b"#")
             hs.read_all(sock, 0.8)
+            hs.check_unavailable(sock, "DISPLAY")
             lines = hs.cli(sock, "dump all", 4.0).splitlines()
             names = [line.split()[1] for line in lines if line.startswith("set ") and len(line.split()) > 1]
             hs.check("dump has no dashboard settings there",
