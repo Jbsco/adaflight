@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Checks a build of the host image without the rangefinders over its UART1 TCP port: its settings have no
-rangefinder or optical flow setting, and none for the altitude log field without the barometer either, and its
-resource command neither lists nor takes a sonar pin, and its MSP sensor configuration write passes over the
-rangefinder and optical flow hardware.
+"""Checks a build of the host image without rangefinders over its UART1 TCP port. Its rangefinder and optical flow
+features are unavailable, and its settings have no rangefinder or optical flow setting. Without barometer they have no
+setting for the altitude log field. Its resource command neither lists nor takes a sonar pin, and its MSP sensor
+configuration write passes over rangefinder and optical flow hardware.
 
 usage: host-rangefinder-off-check.py <host image>"""
 import importlib.util
@@ -31,6 +31,7 @@ def main() -> int:
                      hs.msp(sock, 97, sensors[:4] + bytes([200]) + sensors[5:]) is not None)
             sock.sendall(b"#")
             hs.read_all(sock, 0.8)
+            hs.check_unavailable(sock, "RANGEFINDER", "OPTICALFLOW")
             lines = hs.cli(sock, "dump all", 4.0).splitlines()
             names = [line.split()[1] for line in lines if line.startswith("set ") and len(line.split()) > 1]
             gone = ("rangefinder_hardware", "rangefinder_uart", "opticalflow_", "osd_lidar_dist_pos")

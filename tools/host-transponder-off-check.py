@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Checks a build of the host image without the race transponder over its UART1 TCP port: its settings have no
-transponder setting, its resource command neither lists nor takes a transponder pin, and MSP lists no provider and
-answers the transponder write as unknown.
+"""Checks a build of the host image without the race transponder over its UART1 TCP port. Its transponder feature is
+unavailable, its settings have no transponder setting, and its resource command neither lists nor takes a transponder
+pin. MSP lists no provider and answers the transponder write as unknown.
 
 usage: host-transponder-off-check.py <host image>"""
 import importlib.util
@@ -27,6 +27,7 @@ def main() -> int:
             hs.check("transponder write is refused as unknown there", hs.msp(sock, 83, bytes([3, 0x2A])) is None)
             sock.sendall(b"#")
             hs.read_all(sock, 0.8)
+            hs.check_unavailable(sock, "TRANSPONDER")
             lines = hs.cli(sock, "dump all", 4.0).splitlines()
             names = [line.split()[1] for line in lines if line.startswith("set ") and len(line.split()) > 1]
             hs.check("dump has no transponder settings there",
