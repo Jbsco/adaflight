@@ -116,6 +116,7 @@ Each document describes a Betaflight bug that adaflight fixes: the Betaflight ve
 - [DShot capture decode of codes outside GCR alphabet](dshot-capture-gcr-codes.md)
 - [Bit-banged pacer search on an empty slot](dshot-bitbang-pacer-null.md)
 - [Bit-banged read of motors setup stopped before](dshot-bitbang-unset-motor-read.md)
+- [Motor pin without a timer channel on AT32F435 bit-banged DShot](at32-bitbang-pin-without-timer.md)
 - [Simulator packet conversions outside C's defined range](sitl-fdm-undefined-conversions.md)
 - [Simulator pitch from a quaternion that is not unit length](sitl-pitch-non-unit-quaternion.md)
 - [SmartPort MSP reply pads with stack bytes](smartport-msp-reply-padding.md)

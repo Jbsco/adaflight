@@ -6,6 +6,7 @@ with System.Storage_Elements;
 with Adaflight.Board;
 with Adaflight.DShot;
 with Adaflight.DShot_Debug;
+with Adaflight.STM32.Clocks;
 with Adaflight.STM32.Debug_Values;
 with Adaflight.STM32.DMA;
 with Adaflight.Pins; use Adaflight.Pins;
@@ -581,7 +582,7 @@ package body Adaflight.STM32.Motors is
 
    function Bitbang_Active (C : Adaflight.Config_Groups.Configuration) return Boolean is
      (BB.Active (C.Motor_Config.Dev.Use_Dshot_Bitbang, C.Motor_Config.Dev.Use_Dshot_Telemetry /= 0,
-                 C.Motor_Config.Dev.Motor_Protocol, Adaflight.STM32.Platform.F4));
+                 C.Motor_Config.Dev.Motor_Protocol, Adaflight.STM32.Platform.Bitbang_Needs_Telemetry));
 
    function Bitbang_On return Boolean is (BB_On);
 
@@ -591,7 +592,7 @@ package body Adaflight.STM32.Motors is
 
    --  The setup over the configuration's pins and settings, the timer map's
    --  owners and the streams owned before it, with no pin held before the
-   --  motors.
+   --  motors. A tag without a port counts as no pin.
    procedure Configure_Bitbang
      (C : Adaflight.Config_Groups.Configuration; Total : Natural; Busy : BB.Stream_Flags; S : out BB.Setup)
    is
@@ -600,12 +601,16 @@ package body Adaflight.STM32.Motors is
    begin
       for M in Tags'Range loop
          Tags (M) := C.Motor_Config.Dev.Io_Tags (M);
+         if Tags (M) / 16 not in 1 .. Port_Name'Pos (Port_Name'Last) + 1 then
+            Tags (M) := 0;
+         end if;
          Order (M) := Natural (C.Motor_Config.Dev.Motor_Output_Reordering (M)) mod 8;
       end loop;
       BB.Configure
         (S, Adaflight.STM32.Timers.Allocation, Busy, (others => False), Total, Tags, Order,
          C.Motor_Config.Dev.Use_Dshot_Bitbanged_Timer, Bidir, C.Motor_Config.Dev.Motor_Inversion /= 0,
-         C.Motor_Config.Dev.Motor_Protocol, Adaflight.STM32.Platform.APB2_Timer_Hz);
+         C.Motor_Config.Dev.Motor_Protocol, Adaflight.STM32.Platform.APB2_Timer_Hz,
+         Adaflight.STM32.Clocks.Has_TIM8, Adaflight.STM32.Platform.Bitbang_Needs_Channel);
    end Configure_Bitbang;
 
    --  A bit-banged motor's pin: a push-pull output pulled toward its idle
@@ -613,10 +618,10 @@ package body Adaflight.STM32.Motors is
    procedure Set_Bitbang_Pin (P : Pin; Inverted : Boolean; Low : Boolean) is
       Port  : GPIO.Port_Registers with Import, Address => GPIO.Port_Base (P.Port);
       Shift : constant Natural := 2 * Natural (P.Number);
-      Speed : constant Unsigned_32 := (if Adaflight.STM32.Platform.F4 then 2 else 0);
    begin
       GPIO.Set_Output (P);
-      Port.OSPEEDR := (Port.OSPEEDR and not Shift_Left (3, Shift)) or Shift_Left (Speed, Shift);
+      Port.OSPEEDR := (Port.OSPEEDR and not Shift_Left (3, Shift))
+        or Shift_Left (Adaflight.STM32.Platform.Bitbang_Pin_Speed, Shift);
       Port.PUPDR := (Port.PUPDR and not Shift_Left (3, Shift)) or Shift_Left ((if Inverted then 2 else 1), Shift);
       if Low then
          GPIO.Set_Low (P);
@@ -659,8 +664,8 @@ package body Adaflight.STM32.Motors is
    --  counting up at the timer clock over the output period with its period
    --  preloaded, the channel in PWM mode 1 at ten counts with a low polarity
    --  and its output idling set, the timer on, and the stream's controller on.
-   procedure Start_Group (G : BB.Port_Index; Row : BB.Pacer_Row) is
-      P     : constant BB.Pacer := BB.Pacers (Row);
+   procedure Start_Group (G : BB.Port_Index) is
+      P     : BB.Group_Pacer renames BB_Setup.Ports (G).Pacer;
       Timer : constant Timer_Name := (if P.Timer = 1 then TIM1 else TIM8);
       Regs  : Timer_Registers with Import, Address => Timer_Base (Timer);
       Byte  : constant Natural := (if P.Channel mod 2 = 1 then 0 else 8);
@@ -670,7 +675,8 @@ package body Adaflight.STM32.Motors is
    begin
       Groups (G) := (Running => True, Port => Port_Name'Val (Natural (BB_Setup.Ports (G).Port) - 1), Timer => Timer,
                      Request => Shift_Left (16#0200#, P.Channel - 1),
-                     Stream  => (Controller => 2, Stream => P.Stream - 9, Channel => P.Request), others => <>);
+                     Stream  => (Controller => (P.Stream - 1) / 8 + 1, Stream => (P.Stream - 1) mod 8,
+                                 Channel    => P.Request), others => <>);
       Enable_Clock (Timer);
       Set_Time_Base (Timer, Reload => BB_Setup.Output_Period, Prescale => 0);
       Regs.CR1 := Regs.CR1 or ARPE;
@@ -725,15 +731,11 @@ package body Adaflight.STM32.Motors is
       Configure_Bitbang (C, Driven, Busy, BB_Setup);
       BB_Status := BB_Setup.Status;
       for G in 0 .. BB_Setup.Used_Ports - 1 loop
-         declare
-            Row : constant BB.Pacer_Row := BB_Setup.Ports (G).Pacer;
-         begin
-            if BB_Setup.Ports (G).Allocated and then Row > 0
-              and then BB_Setup.Streams (BB.Pacers (Row).Stream) = BB_Setup.Ports (G).Port
-            then
-               Start_Group (G, Row);
-            end if;
-         end;
+         if BB_Setup.Ports (G).Allocated
+           and then BB_Setup.Streams (BB_Setup.Ports (G).Pacer.Stream) = BB_Setup.Ports (G).Port
+         then
+            Start_Group (G);
+         end if;
       end loop;
       for M in 0 .. Driven - 1 loop
          if BB_Setup.Motors (M).Configured then

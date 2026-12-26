@@ -55,7 +55,8 @@ package body Adaflight.STM32.Timers is
         Dev.Motor_Protocol in Adaflight.PWM_Output.Protocol
         or else (Dev.Motor_Protocol in 5 .. 7
                  and then not Adaflight.DShot_Bitbang.Active
-                   (Dev.Use_Dshot_Bitbang, Dev.Use_Dshot_Telemetry /= 0, Dev.Motor_Protocol, Platform.F4));
+                   (Dev.Use_Dshot_Bitbang, Dev.Use_Dshot_Telemetry /= 0, Dev.Motor_Protocol,
+                    Platform.Bitbang_Needs_Telemetry));
    begin
       Adaflight.Timer_Allocation.Load (Table, C.Timer_Io_Config);
       for M in Motor_Channels'Range loop

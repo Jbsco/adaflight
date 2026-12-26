@@ -58,11 +58,17 @@ package body Adaflight.Timer_Tables with SPARK_Mode is
    type Timer_List is array (Positive range <>) of Timer_Number;
    Timers : constant Timer_List (1 .. 14) := (1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 14, 15, 16, 17);
 
+   type Pacer_List is array (Positive range <>) of Pacer_Channel;
+   Pacers : constant Pacer_List (1 .. 8) :=
+     ((8, 1, 0), (8, 2, 1), (8, 3, 2), (8, 4, 3), (1, 1, 0), (1, 2, 1), (1, 3, 2), (1, 4, 3));
+
    function Channel_Count return Natural is (Channels'Last);
    function Channel (K : Positive) return Timer_Channel is (Channels (K));
    function Timer_Count return Natural is (Timers'Last);
    function Timer_At (I : Positive) return Timer_Number is (Timers (I));
    function Request_Multiplexed return Boolean is (True);
+   function Pacer_Count return Natural is (Pacers'Last);
+   function Pacer (I : Positive) return Pacer_Channel is (Pacers (I));
 
    --  The stream of an option, with a request as its channel.
    function Stream_Of (Option : Natural; Code : Request) return DMA_Stream is
@@ -98,7 +104,6 @@ package body Adaflight.Timer_Tables with SPARK_Mode is
       end loop;
       return Seen;
    end Occurrences;
-
 
    procedure Timer_Option
      (Timer : Timer_Number; Channel : Channel_Number; Option : Integer; Found : out Boolean; Stream : out DMA_Stream)

@@ -10,6 +10,7 @@
 with Interfaces; use Interfaces;
 with Adaflight.DShot;
 with Adaflight.Timer_Allocation;
+with Adaflight.Timer_Tables;
 
 package Adaflight.DShot_Bitbang with SPARK_Mode is
 
@@ -82,41 +83,39 @@ package Adaflight.DShot_Bitbang with SPARK_Mode is
    --  The driver's setup
    ---------------------------------------------------------------------------
 
-   --  The bit-banged driver runs when its setting is on, or automatic with a
-   --  protocol other than ProShot and, on the F4, the telemetry.
+   --  The bit-banged driver runs when its setting is on. The automatic
+   --  setting runs it with every protocol except ProShot. With
+   --  Needs_Telemetry it also needs telemetry.
    Setting_On      : constant := 1;
    Setting_Auto    : constant := 2;
    ProShot         : constant := 8;
-   function Active (Setting : Unsigned_8; Telemetry : Boolean; Protocol : Unsigned_8; F4 : Boolean) return Boolean is
-     (Setting = Setting_On
-      or else (Setting = Setting_Auto and then (Telemetry or else not F4) and then Protocol /= ProShot));
+   function Active
+     (Setting : Unsigned_8; Telemetry : Boolean; Protocol : Unsigned_8; Needs_Telemetry : Boolean) return Boolean
+   is (Setting = Setting_On
+       or else (Setting = Setting_Auto and then (Telemetry or else not Needs_Telemetry)
+                and then Protocol /= ProShot));
 
-   --  The pacer channels in search order, each with its DMA stream numbered
-   --  from 1 for the first controller's stream 0, and the stream's request
-   --  channel.
-   Pacer_Count : constant := 9;
-   subtype Pacer_Row is Natural range 0 .. Pacer_Count;
+   --  A port group's pacer: its place from 1 in the MCU family's list of
+   --  pacer channels, its timer and channel, its DMA stream numbered from 1
+   --  for the first controller's stream 0, and the stream's request. Zeros
+   --  stand for no pacer.
+   subtype Pacer_Row is Natural range 0 .. Adaflight.Timer_Tables.Max_Pacers;
    subtype Stream_Number is Natural range 0 .. 16;
-   subtype Pacer_Stream is Positive range 1 .. 16;
-   type Pacer is record
-      Timer   : Positive range 1 .. 8;
-      Channel : Positive range 1 .. 4;
-      Stream  : Pacer_Stream;
-      Request : Natural range 0 .. 7;
+   type Group_Pacer is record
+      Row     : Pacer_Row := 0;
+      Timer   : Natural range 0 .. 8 := 0;
+      Channel : Natural range 0 .. 4 := 0;
+      Stream  : Stream_Number := 0;
+      Request : Natural range 0 .. 127 := 0;
    end record;
-   type Pacer_List is array (1 .. Pacer_Count) of Pacer;
-   Pacers : constant Pacer_List :=
-     ((8, 1, 11, 7), (8, 2, 12, 7), (8, 3, 13, 7), (8, 4, 16, 7), (1, 1, 10, 6), (1, 1, 12, 6), (1, 2, 11, 6),
-      (1, 3, 15, 6), (1, 4, 13, 6));
 
    type Status_Kind is (OK, Motor_Pin_Conflict, No_Pacer, Too_Many_Ports);
 
-   --  A port group: its port's number from 1 for port A, its pacer, the
-   --  pacer's stream, and whether the group was allocated.
+   --  A port group: its port's number from 1 for port A, its pacer, and
+   --  whether the group was allocated.
    type Port_Setup is record
       Port      : Unsigned_8 := 0;
-      Pacer     : Pacer_Row := 0;
-      Stream    : Stream_Number := 0;
+      Pacer     : Group_Pacer;
       Allocated : Boolean := False;
    end record;
    type Port_Setups is array (Port_Index) of Port_Setup;
@@ -164,19 +163,24 @@ package Adaflight.DShot_Bitbang with SPARK_Mode is
 
    --  The setup at the device's start and after the other owners took their
    --  timers and streams. Each motor in order takes the pin of its place in
-   --  the output order; a pin without a timer map channel, or one already
-   --  held, stops the start with a pin conflict. Each port group slot then
-   --  takes the first pacer the setting allows whose timer no map owner holds
-   --  and no earlier slot shares and whose stream is free. Each motor in order
-   --  joins its port's group or starts the next, which stops the setup with
-   --  too many ports past four, without a pacer when the slot has none, or
-   --  quietly when the pacer's stream is taken; a started group owns its
-   --  stream, sets the periods from the timer clock, and adds its request to
-   --  its timer.
+   --  the output order. A motor without a pin and a pin already taken stop
+   --  the start with a pin conflict. With Needs_Channel a pin without a timer
+   --  map channel does too.
+   --
+   --  Each port group slot then takes the first pacer that the setting allows
+   --  and no earlier slot has. That pacer's timer is on the MCU and has no
+   --  owner in the map, and its stream is free.
+   --
+   --  Each motor in order joins its port's group or starts the next one. The
+   --  setup stops with too many ports past four, without a pacer when the slot
+   --  has none, or quietly when the pacer's stream is taken. A started group
+   --  owns its stream, sets the periods from the timer clock, and adds its
+   --  request to its timer.
    procedure Configure
      (S : out Setup; T : Adaflight.Timer_Allocation.Table; Busy : Stream_Flags; Taken : Pin_Flags;
       Count : Adaflight.DShot.Motor_Total; Tags : Tag_List; Order : Order_List; Choice : Unsigned_8;
-      Telemetry : Boolean; Inversion : Boolean; Protocol : Unsigned_8; Clock : Unsigned_32)
+      Telemetry : Boolean; Inversion : Boolean; Protocol : Unsigned_8; Clock : Unsigned_32; Has_TIM8 : Boolean;
+      Needs_Channel : Boolean)
      with Global => null,
           Post   => S.Used_Pacers <= S.Used_Ports;
 

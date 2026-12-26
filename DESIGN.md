@@ -19990,3 +19990,50 @@ protocol. Times count from the moment its USB port was gone, about 0.1 s after i
 | Uptime in `status` at 9.6 s | 35 s | 9 s |
 
 With DShot, that flag also stays set until DShot's command stream runs (D274).
+
+## D1072. Bit-banged DShot set up per MCU family (2026-12-25)
+
+D533 and D535 set up bit-banged DShot from one list of pacer channels, with STM32F4's DMA streams and requests, on
+every MCU family. That list fits STM32F7 and every STM32F4 but STM32F411. Elsewhere it was wrong:
+
+- STM32H7: its DMA multiplexer reads requests 6 and 7 as request generators. Timer 1 has requests 11 to 14 there, and
+  timer 8 has 47 to 50. With default settings DShot runs on this driver there.
+- AT32F435: timer 1 has requests 42 to 45, and timer 8 has 49 to 52. Bidirectional DShot and `dshot_bitbang = ON`
+  selected this driver.
+- STM32F411: this chip has no timer 8, and the list starts with that timer. Bidirectional DShot and
+  `dshot_bitbang = ON` select this driver.
+
+A port group with such a request or timer sends no frames. This is read from source, and no board run has shown it.
+
+The generated tables of D925, D926 and D949 now also have a list of pacer channels per family. `Configure` takes each
+pacer channel's stream and request from that family's DMA options, on either DMA controller. It skips timer 8 on an MCU
+without it. Three more rules now differ per family. AT32F435 had STM32F4's, since its crate used STM32F4's platform
+spec (D947):
+
+| Rule | STM32F4 | STM32F7, STM32H7 | AT32F435 |
+|---|---|---|---|
+| Automatic choice needs bidirectional DShot | yes | no | no |
+| Motor pin needs a timer channel | yes | yes | no |
+| Speed setting of motor pins (drive strength on AT32F435) | 2 | 0 | 1 |
+
+By default AT32F435 therefore changes from timer DShot to bit-banged DShot. DMA priorities stay STM32F4's on every
+family.
+
+SKYSTARSF435 has three motor pins outside its timer map, and D533 refuses such pins. Betaflight's AT32F435 driver reads
+their timer output flags through a null pointer (F406). Adaflight gives these pins no flags. A motor without a pin stops
+motor start with a pin conflict on every family.
+
+D953 says that a setup's FIFO choice has no effect on AT32F435. Samples of a bidirectional DShot reply are 16 bits wide.
+Their setup uses word writes, since STM32's FIFO packs two samples into a word. AT32F435's channels have no FIFO
+setting. With a FIFO selected, that family's DMA unit now writes memory at the peripheral's size, as Betaflight's setup
+does.
+
+D925 says that vectors check the tables' content. They checked STM32F405's alone, and setup vectors left out DMA
+requests. Setup vectors now include each port group's request, and new ones cover STM32F411, STM32H7 and AT32F435.
+Those of STM32H7 and AT32F435 run on a core and a checker built with that family's tables. AT32F435's come from a copy
+of Betaflight's driver that gives a pin without a timer channel no output flags and refuses a motor without a pin.
+
+No vector compares what each platform spec sets for the table above, the sample size or AT32F435's `dma show` text.
+
+Sizes are sums over both flash parts of an image. HOBBYWING_XROTORF7CONV's goes from 505,408 to 505,556 bytes, and
+BETAFPVF435's from 762,360 to 762,244. Other images change by less.

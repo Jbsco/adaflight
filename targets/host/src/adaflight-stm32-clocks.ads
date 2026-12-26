@@ -11,4 +11,6 @@ package Adaflight.STM32.Clocks is
    Limits_DShot_Telemetry : constant Boolean := True;
    --  Whether the processor selects the source of its clock, which the status reports then.
    Selects_Source : constant Boolean := True;
+   --  Whether the MCU has timer 8, which can pace bit-banged DShot ports.
+   Has_TIM8 : constant Boolean := True;
 end Adaflight.STM32.Clocks;
