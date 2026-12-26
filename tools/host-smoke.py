@@ -81,6 +81,19 @@ def crsf_msp_request(payload):
     return bytes([0xC8, len(body) + 1]) + body + bytes([crc8(body)])
 
 
+def crsf_speed_proposal(port, baud):
+    """A speed proposal command frame from the receiver, with a port number and a baud rate. Its command has a CRC8
+    of polynomial 0xBA, and its frame ends in the frame CRC8."""
+    body = bytes([0x32, 0xC8, 0xEC, 0x0A, 0x70, port]) + baud.to_bytes(4, "big")
+    crc = 0
+    for byte in body:
+        crc ^= byte
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0xBA) & 0xFF if crc & 0x80 else (crc << 1) & 0xFF
+    body += bytes([crc])
+    return bytes([0xC8, len(body) + 1]) + body + bytes([crc8(body)])
+
+
 def crsf_display_command(subcommand, rows=0, cols=0):
     """A display port command frame from the radio: the address, the length, the type, the flight controller as
     the destination and the radio as the origin, the subcommand with the screen's rows and columns for an open,
@@ -3940,7 +3953,8 @@ def huffman_decode(coded, count):
 def gps_frame_source_checks(image, work):
     """CRSF GPS frames at the receiver port, over a configuration store of its own. The port gets them for GPS
     solutions over MSP, in the raw form and in an MSP GPS sensor's form, and for a virtual GPS under the simulator
-    link."""
+    link. Extended GPS frames arrive after a speed negotiation. After three frames with a wrong checksum, GPS frames
+    arrive without extended GPS frames."""
     if not contains("GPS"):
         return
     store = os.path.join(work, "gps-frame-source.bin")
@@ -3970,9 +3984,12 @@ def gps_frame_source_checks(image, work):
         time.sleep(0.5)
         return receiver.frames.get(0x02, 0) - before
 
-    replies = set_up("feature GPS", "feature TELEMETRY", "set gps_provider = MSP", "set rx_uart = UART3")
+    replies = set_up("feature GPS", "feature TELEMETRY", "set gps_provider = MSP", "set rx_uart = UART3",
+                     "set crsf_use_negotiated_baud = ON")
     check("GPS frame checks have a GPS over MSP and a receiver port",
           "gps_provider set to MSP" in replies[2] and "rx_uart set to UART3" in replies[3], repr(replies))
+    check("GPS frame checks have a receiver port that takes a negotiated speed",
+          "crsf_use_negotiated_baud set to ON" in replies[4], repr(replies[4]))
     proc, sock = start(image, store)
     receiver = Receiver()
     receiver.start()
@@ -3996,6 +4013,34 @@ def gps_frame_source_checks(image, work):
         read_all(sock, 0.3)
         check("the receiver port gets GPS frames for an MSP GPS sensor's solutions", sensed > 5,
               repr((sensed, dict(receiver.frames))))
+
+        def extended_frames(count):
+            """How many extended GPS frames and GPS frames reach the receiver port over count raw solutions."""
+            before = receiver.frames.get(0x06, 0)
+            plain = gps_frames(receiver, lambda index: sock.sendall(msp_frame(
+                201, struct.pack("<BBiiHH", 1, 12, 401300000 + index, -1052345678, 1650, 345))), count)
+            read_all(sock, 0.3)
+            return receiver.frames.get(0x06, 0) - before, plain
+        check("no extended GPS frame reaches the receiver port before a speed negotiation",
+              receiver.frames.get(0x06, 0) == 0 and receiver.frames.get(0x32, 0) == 0, repr(dict(receiver.frames)))
+        receiver.outbox.append(crsf_speed_proposal(1, 400000))
+        time.sleep(0.5)
+        extended, plain = extended_frames(20)
+        check("a speed proposal gets one response, and extended GPS frames follow it beside GPS frames",
+              receiver.frames.get(0x32, 0) == 1 and extended > 5 and plain > 5,
+              repr((extended, plain, dict(receiver.frames))))
+        channels = crsf_frame(receiver.channels)
+        receiver.outbox.append((channels[:-1] + bytes([channels[-1] ^ 0xFF])) * 3)
+        time.sleep(0.5)
+        extended, plain = extended_frames(20)
+        check("GPS frames arrive without extended GPS frames after three frames with a wrong checksum",
+              extended == 0 and plain > 5, repr((extended, plain, dict(receiver.frames))))
+        receiver.outbox.append(crsf_speed_proposal(1, 400000))
+        time.sleep(0.5)
+        extended, plain = extended_frames(20)
+        check("extended GPS frames return after a second speed proposal",
+              receiver.frames.get(0x32, 0) == 2 and extended > 5 and plain > 5,
+              repr((extended, plain, dict(receiver.frames))))
     finally:
         receiver.stop.set()
         stop(proc)
