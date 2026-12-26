@@ -14,16 +14,12 @@ project Adaflight_Core is
      external ("ADAFLIGHT_CORE_LIBRARY_TYPE", external ("LIBRARY_TYPE", "static"));
    for Library_Kind use Library_Type;
 
-   --  A build without debug values takes the debug build spec that turns them off, and a build without the
-   --  flight plan the plan build spec that turns it off, and a build without servos, the LED strip, the GPS,
-   --  the SD card, the flight log, the flash chip, the compass, the barometer, the rangefinders, the pitot sensor,
-   --  the OLED dashboard or the race transponder the servo, LED, GPS, SD, flight log, flash, compass, barometer,
-   --  rangefinder, pitot, dashboard or transponder build spec, and a build without the gimbal control or the
-   --  software serial ports the gimbal or soft serial build spec.
+   --  A switch that is off leaves its part of the core out. That part's build spec is then its __off file.
    type Switch is ("on", "off");
    Debug_Values : Switch := external ("ADAFLIGHT_DEBUG_VALUES", "on");
    Speed_Units  : Switch := external ("ADAFLIGHT_SPEED_UNITS", "off");
    Flight_Plan  : Switch := external ("ADAFLIGHT_FLIGHT_PLAN", "on");
+   Wing         : Switch := external ("ADAFLIGHT_WING", "on");
    Servos       : Switch := external ("ADAFLIGHT_SERVOS", "on");
    LED_Strip    : Switch := external ("ADAFLIGHT_LED_STRIP", "on");
    GPS          : Switch := external ("ADAFLIGHT_GPS", "on");
@@ -55,6 +51,12 @@ project Adaflight_Core is
          Excluded := Excluded & ("adaflight-plan_build__off.ads");
       when "off" =>
          Excluded := Excluded & ("adaflight-plan_build.ads");
+   end case;
+   case Wing is
+      when "on" =>
+         Excluded := Excluded & ("adaflight-wing_build__off.ads");
+      when "off" =>
+         Excluded := Excluded & ("adaflight-wing_build.ads");
    end case;
    case Servos is
       when "on" =>
@@ -174,6 +176,12 @@ project Adaflight_Core is
             null;
          when "off" =>
             for Spec ("Adaflight.Plan_Build") use "adaflight-plan_build__off.ads";
+      end case;
+      case Wing is
+         when "on" =>
+            null;
+         when "off" =>
+            for Spec ("Adaflight.Wing_Build") use "adaflight-wing_build__off.ads";
       end case;
       case Servos is
          when "on" =>

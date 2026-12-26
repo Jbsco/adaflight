@@ -99,20 +99,20 @@ package body Adaflight.PID_Debug with SPARK_Mode is
                Debug.Set (D, Debug.EZ_Landing, 7, R1000 (Inp.Jerk_Magnitude));
             end if;
          when Debug.S_Term =>
-            if R.Wing_Build then
+            if PID_Config.In_Wing_Build (R) then
                for A in Axis loop
                   Debug.Set (D, Debug.S_Term, 2 * Axis'Pos (A), Debug.Rounded (Held (T.S_Base (A))));
                   Debug.Set (D, Debug.S_Term, 2 * Axis'Pos (A) + 1, Debug.Rounded (Held (T.S_After (A))));
                end loop;
             end if;
          when Debug.SPA =>
-            if R.Wing_Build then
+            if PID_Config.In_Wing_Build (R) then
                for A in Axis loop
                   Debug.Set (D, Debug.SPA, Axis'Pos (A), R1000 (S.SPA (A)));
                end loop;
             end if;
          when Debug.Wing_Setpoint =>
-            if R.Wing_Build then
+            if PID_Config.In_Wing_Build (R) then
                for A in Axis loop
                   Debug.Set (D, Debug.Wing_Setpoint, 2 * Axis'Pos (A), Debug.Rounded (Held (T.Wing_Setpoint_In (A))));
                   Debug.Set (D, Debug.Wing_Setpoint, 2 * Axis'Pos (A) + 1,
