@@ -8340,7 +8340,17 @@ procedure Vector_Check is
             Negotiate (CT_State, Now, CRSF_Out, S, New_Baud);
             Mid := S.Next;
             Ready := Adaflight.CRSF_Display_Port.Ready (CT_Screen, Unsigned_32 (Int (K + 14)), CT_In_Menu, CT_Current);
-            Update (CT_State, Now, Src, CT_Screen, Ready, CRSF_Out, S);
+            declare
+               Frame : Source_Frame;
+            begin
+               Start_Pass
+                 (CT_State, Now,
+                  (Armed => Src.Flight.Armed, Date_Valid => Src.GPS.Date_Valid, Solution => Src.GPS.Time),
+                  CT_Screen, Ready, CRSF_Out, S, Frame);
+               if Frame /= No_Frame then
+                  Send_Frame (CT_State, Now, Frame, Src, CRSF_Out, S);
+               end if;
+            end;
             Record_Int (Name & ".ready", Int (K + 15), Boolean'Pos (Ready));
             Record_Int (Name & ".updated", Int (K + 16), Boolean'Pos (CT_Screen.Updated));
             Record_Int (Name & ".reset", Int (K + 17), Boolean'Pos (CT_Screen.Reset));
