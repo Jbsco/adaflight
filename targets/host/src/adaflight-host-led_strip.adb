@@ -12,8 +12,10 @@ package body Adaflight.STM32.LED_Strip is
    use Interfaces;
    use type Adaflight.Color.RGB;
 
+   type Strip_Colors is array (Adaflight.LED_Strip.Led_Index) of Adaflight.LED_Strip.RGB;
+
    Configured : Boolean := False;
-   Last       : Adaflight.LED_Strip.Led_Output := (others => (0, 0, 0));
+   Next, Last : Strip_Colors := (others => (0, 0, 0));
 
    procedure Log (Line : String) is
       Name : constant String := Ada.Environment_Variables.Value ("ADAFLIGHT_LED_LOG", "adaflight-led.txt");
@@ -53,24 +55,27 @@ package body Adaflight.STM32.LED_Strip is
       end if;
       if Found then
          Configured := True;
-         Last := (others => (0, 0, 0));
+         Next := (others => (0, 0, 0));
+         Last := Next;
       end if;
    end Init;
 
    function Ready return Boolean is (Configured);
    function Stream_Number return Natural is (0);
 
-   procedure Send (Colors : Adaflight.LED_Strip.Led_Output) is
+   procedure Put (Led : Adaflight.LED_Strip.Led_Index; Color : Adaflight.LED_Strip.RGB) is
    begin
-      if not Configured then
-         return;
-      end if;
-      for L in Colors'Range loop
-         if Colors (L) /= Last (L) then
-            Last (L) := Colors (L);
+      Next (Led) := Color;
+   end Put;
+
+   procedure Start_Transfer is
+   begin
+      for L in Next'Range loop
+         if Next (L) /= Last (L) then
             Log ("led," & Natural'Image (L) (2 .. Natural'Image (L)'Last) & ","
-                 & Hex (Colors (L).R) & Hex (Colors (L).G) & Hex (Colors (L).B));
+                 & Hex (Next (L).R) & Hex (Next (L).G) & Hex (Next (L).B));
          end if;
       end loop;
-   end Send;
+      Last := Next;
+   end Start_Transfer;
 end Adaflight.STM32.LED_Strip;

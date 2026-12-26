@@ -14,6 +14,12 @@ package Adaflight.Color with SPARK_Mode, Pure is
       H : Hue := 0;
       S : Component := 0;
       V : Component := 0;
+   end record
+     with Size => 32;
+   for HSV use record
+      H at 0 range 0 .. 15;
+      S at 2 range 0 .. 7;
+      V at 3 range 0 .. 7;
    end record;
 
    type RGB is record
