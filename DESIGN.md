@@ -19955,6 +19955,29 @@ over all its runs. D1056's benchmark image takes 1,995 (2,717 before), and that 
 
 No board has run this.
 
+## D1061. GPS speed for the EZ landing mixer (2026-12-25)
+
+An EZ landing mixer limits how far motors may go while throttle is low, so that a craft does not bounce as it lands.
+Stick deflection and GPS speed each raise that limit. The speed term reaches its full value at twice
+`ez_landing_speed`.
+
+Boards never gave the mixer a speed. `Mixer.Inputs.Speed` kept its default of zero, so only stick deflection raised
+the limit. A craft in fast flight at low throttle with centered sticks had its corrections limited as in a landing.
+
+`Run_Mixer` now reads the GPS unit's 3D speed when the mixer type is EZ landing. It is zero without a fix or in an
+image without GPS. u-blox modules and a virtual GPS give a 3D speed. An NMEA module or a GPS over MSP gives only a
+ground speed, so the speed term stays at zero with it.
+
+A host check feeds u-blox solutions with 4 m/s down and 3 m/s over ground. With a landing speed of 5 m/s, the mixer's
+debug value for the speed limit reaches one half. It returns to zero once the module is silent long enough to lose
+its fix.
+
+Recorded mixer steps had left the largest stick deflection and GPS speed at zero, so they never showed either limit.
+New sequences draw both, with and without a fix, along with the three EZ landing settings. Motor values match the
+recorded ones in every step. Debug values match in the sequences that select the EZ landing debug mode.
+
+No board has run this.
+
 ## D1069. Board time from boot (2026-12-25)
 
 D652 says that the runtime clock's tick count starts at zero at boot. That was wrong. The pinned toolchain's runtime

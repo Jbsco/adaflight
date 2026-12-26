@@ -1853,6 +1853,9 @@ procedure Vector_Check is
    Mix_Post_Low : Float := 1000.0;
    Mix_Min_Hz   : Float := 0.0;
    Mix_Raised   : Boolean := False;
+   --  The largest stick deflection and the GPS speed in meters per second, for the EZ landing mixer.
+   Mix_Max_Defl : Float := 0.0;
+   Mix_Speed    : Float := 0.0;
    Mix_Debug    : Adaflight.Debug.State;
    Mix_Debug_Axis : Adaflight.Axes.Axis := Adaflight.Axes.Roll;
 
@@ -1920,6 +1923,8 @@ procedure Vector_Check is
          Mix_Post_Low := Flt (16);
          Mix_Min_Hz := 0.0;
          Mix_Raised := False;
+         Mix_Max_Defl := 0.0;
+         Mix_Speed := 0.0;
          Mix_Airmode := Str (13) = "1";
          Mix_AG := Str (14) = "1";
          Configure (Mix_Runtime, Mix_Profile, Integer'Value (Str (3)), Has_Acc => False,
@@ -1948,6 +1953,7 @@ procedure Vector_Check is
             Inp.GPS_Rescue_Mode := (Mix_AP.Flags / 2 ** 11) mod 2 = 1;
             Inp.Max_RC_Rate := Mix_Max_Rate;
             Inp.Attitude := Mix_Attitude;
+            Inp.Max_Deflection := Mix_Max_Defl;
             Update (Mix_Ctl, Mix_Runtime, Mix_Profile, Inp);
             Adaflight.PID_Debug.Record_Loop (Mix_Debug, Mix_Ctl, Mix_Runtime, Inp, Mix_Debug_Axis);
             MInp.RC_Throttle := Flt (14);
@@ -1979,6 +1985,8 @@ procedure Vector_Check is
             MInp.Launch_Handover := Mix_Launch.Handover;
             MInp.Min_Motor_Frequency := Mix_Min_Hz;
             MInp.Throttle_Raised := Mix_Raised;
+            MInp.Max_Deflection := Mix_Max_Defl;
+            MInp.Speed := Mix_Speed;
             MInp.Alt_Hold_Mode := Inp.Alt_Hold_Mode;
             MInp.Pos_Hold_Mode := Inp.Pos_Hold_Mode;
             MInp.GPS_Rescue_Mode := Inp.GPS_Rescue_Mode;
@@ -2044,6 +2052,13 @@ procedure Vector_Check is
          end if;
       elsif Name = "mixsag" then
          Mix_Sag_Cell := Natural (Int (4));
+      elsif Name = "mixezinit" then
+         Mix_Profile.Ez_Landing_Threshold := Integer (Int (3));
+         Mix_Profile.Ez_Landing_Limit := Integer (Int (4));
+         Mix_Profile.Ez_Landing_Speed := Integer (Int (5));
+      elsif Name = "mixez" then
+         Mix_Max_Defl := Flt (4);
+         Mix_Speed := (if Str (6) = "1" then Float (Int (5)) / 100.0 else 0.0);
       elsif Name = "mixfsinit" then
          Mix_Config.DShot := Str (3) = "1";
       elsif Name = "mixfs" then
@@ -46162,6 +46177,7 @@ begin
    Run (Dir & "/mixrpm.csv", "mix");
    Run (Dir & "/mixflip.csv", "mix");
    Run (Dir & "/mixfs.csv", "mix");
+   Run (Dir & "/mixez.csv", "mix");
    Run (Dir & "/mixsag.csv", "mix");
    Run (Dir & "/mixdyn.csv", "mix");
    Run (Dir & "/wingtpa.csv", "mix");

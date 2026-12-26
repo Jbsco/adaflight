@@ -200,6 +200,8 @@ package body Adaflight.STM32.GPS is
 
    function Satellites return Interfaces.Unsigned_8 is (Rx.Sol.Num_Sat);
 
+   function Speed_3D_M_S return Float is (if Rx.Fix then Float (Rx.Sol.Speed_3d) / 100.0 else 0.0);
+
    function Link_State return Adaflight.GPS_Link.Link_State is (Link.State);
 
    function Platform return Adaflight.GPS_Frames.Platform is (Rx.UBX.Version);

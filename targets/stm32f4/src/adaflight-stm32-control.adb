@@ -12,6 +12,7 @@ with Adaflight.Mixer_Init;
 with Adaflight.Modes;
 with Adaflight.STM32.Blackbox;
 with Adaflight.STM32.DShot_Output;
+with Adaflight.STM32.GPS;
 with Adaflight.STM32.Limits; use Adaflight.STM32.Limits;
 with Adaflight.STM32.Motors;
 with Adaflight.STM32.Pilot;
@@ -280,11 +281,13 @@ package body Adaflight.STM32.Control is
 
    --  The mixer's loop over the throttle, the arming and the modes, the
    --  stick deflections, the rates, the tilt and the attitude, with the
-   --  autopilot's throttle under altitude hold or the GPS rescue; the
-   --  throttle step noted for the gyro's dynamic lowpass.
+   --  autopilot's throttle under altitude hold or the GPS rescue. An EZ
+   --  landing mixer also takes the GPS speed. The throttle step is noted for
+   --  the gyro's dynamic lowpass.
    procedure Run_Mixer;
    pragma Linker_Section (Run_Mixer, ".itcm_text");
    procedure Run_Mixer is
+      use type Adaflight.Mixer.Mixer_Kind;
       Inp   : Adaflight.Mixer.Inputs;
       Modes : constant Adaflight.Arming.Mode_Set := Adaflight.STM32.Pilot.Flight_Modes;
    begin
@@ -305,6 +308,9 @@ package body Adaflight.STM32.Control is
       Inp.Airmode := Adaflight.STM32.Pilot.Airmode_Enabled;
       Inp.Failsafe := Current.Failsafe;
       Inp.Max_Deflection := Adaflight.STM32.Pilot.Max_Deflection_Abs;
+      if Mix_Config.Kind = Adaflight.Mixer.Ez_Landing then
+         Inp.Speed := Adaflight.STM32.GPS.Speed_3D_M_S;
+      end if;
       Inp.Launch_Control_Active := Adaflight.STM32.Pilot.Launch_Control_Active;
       Inp.Yaw_Spin_Detected := Current.Yaw_Spin;
       Inp.Crash_Flip_Active := Adaflight.STM32.Pilot.Crash_Flip_Active;
