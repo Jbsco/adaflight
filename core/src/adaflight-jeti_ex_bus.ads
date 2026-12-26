@@ -87,4 +87,7 @@ package Adaflight.Jeti_Ex_Bus with SPARK_Mode is
    --  The channel value in microseconds, the word's eighth.
    function Read_Raw (S : State; Ch : Channel) return Float is (Float (S.Data (Ch)));
 
+   --  Every channel's raw value, zero for those that the protocol lacks.
+   procedure Read_Raw_Values (S : State; Raw : out Receiver.Raw_Values);
+
 end Adaflight.Jeti_Ex_Bus;

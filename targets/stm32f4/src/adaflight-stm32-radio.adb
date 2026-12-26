@@ -1158,11 +1158,103 @@ package body Adaflight.STM32.Radio is
    function Update_Check (Task_In_Progress : Boolean) return Boolean is
      (Adaflight.Receiver.Update_Check (Rx, Task_In_Progress));
 
+   --  The raw channels of the serial receiver that has a port.
+   procedure Read_Serial (Raw : out Adaflight.Receiver.Raw_Values) is
+   begin
+      case Kind is
+         when CRSF =>
+            Adaflight.CRSF.Read_Raw_Values (Proto, Raw);
+         when SBUS =>
+            Adaflight.SBUS.Read_Raw_Values (SBUS_State, Raw);
+         when IBUS =>
+            Adaflight.IBUS.Read_Raw_Values (IBUS_State, Raw);
+         when SUMD =>
+            if Adaflight.Build_Features.SUMD then
+               Adaflight.SUMD.Read_Raw_Values (SUMD_State, Raw);
+            else
+               Raw := (others => 0.0);
+            end if;
+         when SUMH =>
+            if Adaflight.Build_Features.SUMH then
+               Adaflight.SUMH.Read_Raw_Values (SUMH_State, Raw);
+            else
+               Raw := (others => 0.0);
+            end if;
+         when Spektrum =>
+            Adaflight.Spektrum.Read_Raw_Values (Spek_State, Raw);
+         when XBUS =>
+            Adaflight.XBUS.Read_Raw_Values (XBUS_State, Raw);
+         when FPort =>
+            Adaflight.FPort.Read_Raw_Values (FPort_State, Raw);
+         when GHST =>
+            Adaflight.GHST.Read_Raw_Values (GHST_State, Raw);
+         when Jeti =>
+            if Adaflight.Build_Features.Jeti_EX_Bus then
+               Adaflight.Jeti_Ex_Bus.Read_Raw_Values (Jeti_State, Raw);
+            else
+               Raw := (others => 0.0);
+            end if;
+         when MAVLink =>
+            if Adaflight.Build_Features.MAVLink_Receiver then
+               Adaflight.MAVLink.Read_Raw_Values (ML.Slot (1), Raw);
+            else
+               Raw := (others => 0.0);
+            end if;
+         when SRXL2 =>
+            Adaflight.SRXL2.Read_Raw_Values (SRXL2_State, Raw);
+      end case;
+   end Read_Serial;
+
+   --  The raw channels of the receiver's source. Those that it lacks read
+   --  zero, as every channel does without a receiver.
+   procedure Read_Source (Raw : out Adaflight.Receiver.Raw_Values) is
+   begin
+      case Rx_Settings.Source is
+         when Adaflight.Receiver.None | Adaflight.Receiver.Serial =>
+            if Open then
+               Read_Serial (Raw);
+            else
+               Raw := (others => 0.0);
+            end if;
+         when Adaflight.Receiver.SPI =>
+            for Ch in Adaflight.Receiver.Channel loop
+               declare
+                  Value : Float;
+               begin
+                  Adaflight.STM32.RX_SPI.Read_Raw (Ch, Value);
+                  Raw (Ch) := Float'Max (0.0, Float'Min (65_535.0, Value));
+               end;
+            end loop;
+         when Adaflight.Receiver.UDP =>
+            Adaflight.UDP_Receiver.Read_Raw_Values (UDP_Rx, Raw);
+         when Adaflight.Receiver.MSP =>
+            Adaflight.MSP_Receiver.Read_Raw_Values (MSP_Rx, Raw);
+         when Adaflight.Receiver.PPM | Adaflight.Receiver.Parallel_PWM =>
+            for Ch in Adaflight.Receiver.Channel loop
+               Raw (Ch) := Float (Adaflight.STM32.RX_Input.Channel_Value (Ch));
+            end loop;
+      end case;
+   end Read_Source;
+
+   --  The MSP receiver as a channel pass reads it for the override.
+   function MSP_Report (Now_Ms : Time_Ms) return Adaflight.Receiver.Override_Report is
+   begin
+      if not Adaflight.Receiver.Override_Configured (Rx_Settings) then
+         return (Read => False, Box => MSP_Override, Complete => False);
+      end if;
+      return Report : Adaflight.Receiver.Override_Report (Read => True) do
+         Report.Box := MSP_Override;
+         Adaflight.MSP_Receiver.Read_Raw_Values (MSP_Rx, Report.Raw);
+         for Ch in Report.Fresh'Range loop
+            Report.Fresh (Ch) := Adaflight.MSP_Receiver.Is_Channel_Fresh (MSP_Rx, Ch, Now_Ms);
+         end loop;
+      end return;
+   end MSP_Report;
+
    procedure Process (Now_Us : Time_Us; Now_Ms : Time_Ms; ADC_Sample : Natural; Processed : out Boolean) is
       use type Adaflight.GHST.MSP_Kind;
       procedure SPI_Process_Frame is new Adaflight.STM32.RX_SPI.Process_Frame (Answer, SmartPort_Values);
-      Raw             : Adaflight.Receiver.Raw_Values := (others => 0.0);
-      Override        : Adaflight.Receiver.Override_Report;
+      Raw             : Adaflight.Receiver.Raw_Values;
       Frame_Processed : Boolean;
       Valid           : Adaflight.Receiver.Validity;
 
@@ -1296,104 +1388,13 @@ package body Adaflight.STM32.Radio is
             end if;
          end;
       end if;
-      if Open then
-         case Kind is
-            when CRSF =>
-               for Ch in Adaflight.CRSF.Channel loop
-                  Raw (Ch) := Float'Max (0.0, Float'Min (65_535.0, Adaflight.CRSF.Read_Raw (Proto, Ch)));
-               end loop;
-            when SBUS =>
-               for Ch in Adaflight.SBUS.Channel loop
-                  Raw (Ch) := Float'Max (0.0, Float'Min (65_535.0, Adaflight.SBUS.Read_Raw (SBUS_State, Ch)));
-               end loop;
-            when IBUS =>
-               for Ch in Adaflight.IBUS.Channel loop
-                  Raw (Ch) := Float'Max (0.0, Float'Min (65_535.0, Adaflight.IBUS.Read_Raw (IBUS_State, Ch)));
-               end loop;
-            when SUMD =>
-               if Adaflight.Build_Features.SUMD then
-                  for Ch in Adaflight.SUMD.Channel loop
-                     Raw (Ch) := Float'Max (0.0, Float'Min (65_535.0, Adaflight.SUMD.Read_Raw (SUMD_State, Ch)));
-                  end loop;
-               end if;
-            when SUMH =>
-               if Adaflight.Build_Features.SUMH then
-                  for Ch in Adaflight.SUMH.Channel loop
-                     Raw (Ch) := Float'Max (0.0, Float'Min (65_535.0, Adaflight.SUMH.Read_Raw (SUMH_State, Ch)));
-                  end loop;
-               end if;
-            when Spektrum =>
-               for Ch in Adaflight.Spektrum.Channel loop
-                  Raw (Ch) := Float'Max (0.0, Float'Min (65_535.0, Adaflight.Spektrum.Read_Raw (Spek_State, Ch)));
-               end loop;
-            when XBUS =>
-               for Ch in Adaflight.XBUS.Channel loop
-                  Raw (Ch) := Float'Max (0.0, Float'Min (65_535.0, Adaflight.XBUS.Read_Raw (XBUS_State, Ch)));
-               end loop;
-            when FPort =>
-               for Ch in Adaflight.FPort.Channel loop
-                  Raw (Ch) := Float'Max (0.0, Float'Min (65_535.0, Adaflight.FPort.Read_Raw (FPort_State, Ch)));
-               end loop;
-            when GHST =>
-               for Ch in Adaflight.GHST.Channel loop
-                  Raw (Ch) := Float'Max (0.0, Float'Min (65_535.0, Adaflight.GHST.Read_Raw (GHST_State, Ch)));
-               end loop;
-            when Jeti =>
-               if Adaflight.Build_Features.Jeti_EX_Bus then
-                  for Ch in Adaflight.Jeti_Ex_Bus.Channel loop
-                     Raw (Ch) :=
-                       Float'Max (0.0, Float'Min (65_535.0, Adaflight.Jeti_Ex_Bus.Read_Raw (Jeti_State, Ch)));
-                  end loop;
-               end if;
-            when MAVLink =>
-               if Adaflight.Build_Features.MAVLink_Receiver then
-                  for Ch in Adaflight.MAVLink.Channel loop
-                     Raw (Ch) := Float'Max (0.0, Float'Min (65_535.0, Adaflight.MAVLink.Read_Raw (ML.Slot (1), Ch)));
-                  end loop;
-               end if;
-            when SRXL2 =>
-               for Ch in Adaflight.Receiver.Channel loop
-                  Raw (Ch) := Float'Max (0.0, Float'Min (65_535.0, Adaflight.SRXL2.Read_Raw (SRXL2_State, Ch)));
-               end loop;
-         end case;
+      if Rx_Settings.Source in Adaflight.Receiver.SPI and then Rx.Aux_Required then
+         SPI_Process_Frame;
       end if;
-      if Rx_Settings.Source in Adaflight.Receiver.SPI then
-         if Rx.Aux_Required then
-            SPI_Process_Frame;
-         end if;
-         for Ch in Adaflight.Receiver.Channel loop
-            declare
-               Value : Float;
-            begin
-               Adaflight.STM32.RX_SPI.Read_Raw (Ch, Value);
-               Raw (Ch) := Float'Max (0.0, Float'Min (65_535.0, Value));
-            end;
-         end loop;
-      end if;
-      if Rx_Settings.Source in Adaflight.Receiver.UDP then
-         for Ch in Adaflight.UDP_Receiver.Channel loop
-            Raw (Ch) := Float'Max (0.0, Float'Min (65_535.0, Adaflight.UDP_Receiver.Read_Raw (UDP_Rx, Ch)));
-         end loop;
-      end if;
-      if Rx_Settings.Source in Adaflight.Receiver.MSP then
-         for Ch in Adaflight.MSP_Receiver.Channel loop
-            Raw (Ch) := Adaflight.MSP_Receiver.Read_Raw (MSP_Rx, Ch);
-         end loop;
-      end if;
-      if Rx_Settings.Source in Adaflight.Receiver.PPM | Adaflight.Receiver.Parallel_PWM then
-         for Ch in Adaflight.Receiver.Channel loop
-            Raw (Ch) := Float (Adaflight.STM32.RX_Input.Channel_Value (Ch));
-         end loop;
-      end if;
-      Override.Box := MSP_Override;
-      if Adaflight.Receiver.Override_Configured (Rx_Settings) then
-         for Ch in Adaflight.MSP_Receiver.Channel loop
-            Override.Raw (Ch) := Adaflight.MSP_Receiver.Read_Raw (MSP_Rx, Ch);
-            Override.Fresh (Ch) := Adaflight.MSP_Receiver.Is_Channel_Fresh (MSP_Rx, Ch, Now_Ms);
-         end loop;
-      end if;
+      Read_Source (Raw);
       Adaflight.Receiver.Calculate_Channels
-        (Rx, Rx_Settings, Now_Us, Now_Ms, Raw, Override, Box_Failsafe => Box_Failsafe, Box_3D => Box_3D,
+        (Rx, Rx_Settings, Now_Us, Now_Ms, Raw, MSP_Report (Now_Ms),
+         Box_Failsafe => Box_Failsafe, Box_3D => Box_3D,
          Failsafe_Active => FS.Active, Processed => Processed, Frame_Processed => Frame_Processed, Valid => Valid);
       Adaflight.Receiver_Debug.Record_Channels (Adaflight.STM32.Debug_Values.State, Rx);
       case Valid is
