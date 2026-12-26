@@ -100,8 +100,8 @@ package body Adaflight.STM32.Control is
      (Config : Adaflight.Config_Groups.Configuration; Runtime_Features : Interfaces.Unsigned_32;
       Channel_Count : Natural; Loop_Time_Us : Positive)
    is
-      Servo_Tilt         : constant Interfaces.Unsigned_32 := 16#0000_0020#;
-      Channel_Forwarding : constant Interfaces.Unsigned_32 := 16#0010_0000#;
+      Servo_Tilt         : constant Interfaces.Unsigned_32 := Adaflight.Config_Fix.Feature_Servo_Tilt;
+      Channel_Forwarding : constant Interfaces.Unsigned_32 := Adaflight.Config_Fix.Feature_Channel_Forwarding;
    begin
       if not Adaflight.Build_Features.Servos then
          return;

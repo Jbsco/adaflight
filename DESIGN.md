@@ -20746,3 +20746,43 @@ Over both flash regions, images shrink by 12 to 696 bytes:
 | BETAFPVF435 | 763,032 bytes | 762,648 bytes |
 
 Task times and sizes are from builds without D1059 to D1068 and D1070. Only an STM32F405 board has run this change.
+
+## D1080. Features of left-out parts (2026-12-26)
+
+A build can leave out servos, software serial ports, GPS, optical flow, rangefinders, LED strip, dashboard, transponder
+or SPI receiver (D503). Each of them has a feature that a user turns on with `feature`, and servos have two. Only
+the GPS feature was unavailable in a build without its part (D1062).
+
+A first start turns on `LED_STRIP`, and an image without LED strip stored it too. Default images of 512 KB boards have
+no LED strip (D540). A host image without LED strip and servos listed `LED_STRIP` as enabled at its first start, and
+`feature SERVO_TILT` answered "Enabled" there.
+
+`Config_Fix.Features_Of` now gives a build's features from its parts. A board computes them once, for its command line
+and for its configuration fix (D167):
+
+- `feature` lists features of left-out parts as unavailable and does not enable them.
+- Loading or saving settings turns them off. After a save, they stay off in a later image with that part.
+- Modes that depend on such a feature are not offered: LEDLOW and CAMSTAB.
+
+`RX_SPI` is now available only on boards whose configuration names a radio chip. An MSP client can still set any
+feature of the `feature` command (D208), until settings are saved.
+
+Configuration fix also reads from these features whether a build has servos or a UDP receiver. Before, a board passed
+its UDP receiver, and servos came from their build switch (D817).
+
+Betaflight's `feature.c` was compiled once for each combination of these parts, and vectors compare its features with
+those of `Features_Of`. Configuration fix vectors also use random feature masks. Host checks run images without a part
+and confirm that its features are unavailable.
+
+Over both flash regions, images grow by 64 to 190 bytes:
+
+| Board | Before | After |
+| --- | --- | --- |
+| OMNIBUSF4 | 774,968 bytes | 775,048 bytes |
+| GEPRCF411 | 475,596 bytes | 475,786 bytes |
+| KAKUTEF7 | 738,324 bytes | 738,396 bytes |
+| HOBBYWING_XROTORF7CONV | 502,910 bytes | 503,020 bytes |
+| MATEKH743 | 751,520 bytes | 751,592 bytes |
+| BETAFPVF435 | 758,844 bytes | 758,908 bytes |
+
+No board has run this change.
