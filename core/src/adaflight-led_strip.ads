@@ -73,6 +73,21 @@ package Adaflight.LED_Strip with SPARK_Mode is
    subtype Pulse is Float range 0.0 .. 4000.0;
    subtype Height_Cm is Integer_32 range -10_000_000 .. 10_000_000;
 
+   --  Readings of a video transmitter: band and channel, each 255 if
+   --  unknown, frequency, power index and pit mode. Selected is the stored
+   --  settings' frequency.
+   type Transmitter is record
+      Present     : Boolean := False;
+      Band        : Unsigned_8 := 255;
+      Channel     : Unsigned_8 := 255;
+      Frequency   : Unsigned_16 := 0;
+      Power_Known : Boolean := False;
+      Power       : Unsigned_8 := 0;
+      Pit_Known   : Boolean := False;
+      Pit         : Boolean := False;
+      Selected    : Unsigned_16 := 0;
+   end record;
+
    type Inputs is record
       Now_Us          : Unsigned_32 := 0;
       Now_Ms          : Unsigned_32 := 0;
@@ -101,6 +116,7 @@ package Adaflight.LED_Strip with SPARK_Mode is
       Pitch_Command   : Stick := 0.0;
       Aux             : Pulse := 1500.0;
       Throttle        : Pulse := 1000.0;
+      VTX             : Transmitter;
    end record;
 
    type Timer_Id is (Tim_Rainbow, Tim_Blink, Tim_Larson, Tim_Ring, Tim_Indicator, Tim_Vtx, Tim_Gps, Tim_Battery,
@@ -115,6 +131,7 @@ package Adaflight.LED_Strip with SPARK_Mode is
    subtype Larson_Position is Integer range -2 .. Max_Leds + 1;
    subtype Larson_Step is Integer range -1 .. 1;
    subtype Sequence_Length is Positive range 1 .. Max_Leds;
+   subtype VTX_Show_Count is Natural range 0 .. 15;
 
    --  The layout derived from the configuration: the LEDs in use, the
    --  rings and scanners, the grid halves, the timers no overlay needs,
@@ -152,6 +169,12 @@ package Adaflight.LED_Strip with SPARK_Mode is
       Larson_Index      : Larson_Position := 0;
       Larson_Direction  : Larson_Step := 1;
       Blink_Mask        : Unsigned_16 := 0;
+      VTX_Frequency     : Unsigned_16 := 0;
+      VTX_Power         : Unsigned_8 := 0;
+      VTX_Pit           : Boolean := True;
+      VTX_State         : Unsigned_16 := 0;
+      VTX_Shows         : VTX_Show_Count := 0;
+      VTX_Blink         : Boolean := False;
       Previous_Simple   : HSV := (0, 0, 0);
       Color_Update_Us   : Unsigned_32 := 0;
    end record;

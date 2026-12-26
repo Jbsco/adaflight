@@ -182,3 +182,6 @@ Each document describes a Betaflight bug that adaflight fixes: the Betaflight ve
 - [Date line of the statistics page has another element's format](osd-page-date-format.md)
 - [Time limit of the rescue warning depends on the OSD task](osd-rescue-warning-time.md)
 - [OSD profile 0 shows memory before the profile names](osd-profile-zero-name.md)
+- [VTX overlay on the LED strip stays black for a transmitter set by frequency](led-vtx-direct-frequency.md)
+- [VTX overlay on the LED strip blinks for a transmitter without a pit mode](led-vtx-unknown-pit-mode.md)
+- [VTX overlay on the LED strip shows an unknown power as the highest](led-vtx-unknown-power.md)

@@ -1368,22 +1368,22 @@ halves for the indicator, the overlay timers nothing uses, and the bar lengths.
 The status profile paints every LED from its function: a palette color blended toward its neighbours
 by the auxiliary channel, the mode color of its first direction, the arm state, the battery, signal,
 GPS and altitude hues offset by the value, and the bars. It then runs the overlay layers on their
-own timers in a fixed order: rainbow, blink, scanner, ring, indicator, GPS, battery, signal,
-warning. Each layer repaints its LEDs every call and steps its state when its time came, and a timer
-more than five seconds behind restarts. The race and beacon profiles paint the whole strip one
-color. The race color flashes for the beeper switch or failsafe, and the beacon follows its period.
-The strip is repainted on a change or every second. The driver update scales each LED by the
-brightness and converts it to red, green and blue, every LED after a change of count and the LEDs in
-use otherwise.
+own timers in a fixed order: rainbow, blink, scanner, ring, indicator, video transmitter, GPS,
+battery, signal, warning. Each layer repaints its LEDs every call and steps its state when its time
+came, and a timer more than five seconds behind restarts. The race and beacon profiles paint the
+whole strip one color. The race color flashes for the beeper switch or failsafe, and the beacon
+follows its period. The strip is repainted on a change or every second. The driver update scales
+each LED by the brightness and converts it to red, green and blue, every LED after a change of count
+and the LEDs in use otherwise.
 
 The configuration text of a LED and of a color parses chunk by chunk. A chunk of more than ten
 characters fails, and so does a color component over its limit or below zero. Two reference
 behaviours are kept. A function mask also matches the functions whose numbers hold its bits, so the
 battery, signal and GPS layers repaint the bar and ring LEDs too (finding F88). The ring timer's
 rate reaches zero for a throttle of 861 to 880 while armed, where the reference divides by it and
-the unit adds nothing (finding F89). The video transmitter layer and the race color that follows the
-transmitter frequency wait for the VTX branches, and the layer leaves its timer alone. The unit is
-SPARK for the LED, palette and timer indexes and the hue arithmetic.
+the unit adds nothing (finding F89). D1060 describes the video transmitter layer and a race color
+that follows the stored frequency. The unit is SPARK for the LED, palette and timer indexes and
+the hue arithmetic.
 
 ## D71. Rangefinder readings (2026-10-11)
 
@@ -19986,6 +19986,42 @@ HOBBYWING_XROTORF7CONV's image grows by 11 bytes, from 489,065 to 489,076. OMNIB
 763,604 to 762,932.
 
 No board with a receiver has run this.
+
+## D1060. Video transmitter colors on the LED strip (2026-12-25)
+
+LEDs with a VTX overlay did not show a video transmitter's settings or frequency, and a race profile with a black color
+left its strip dark. D70 left both out until boards could control a video transmitter.
+
+`LED_Strip.Inputs` now has a transmitter's readings: band, channel, frequency, power index and pit mode. It also has the
+frequency of stored settings.
+
+- After a change of band, channel, power or pit mode, up to six overlay LEDs show the new settings for about three
+  seconds. The first is green. Orange ones follow outside pit mode, one per power step. All of them blink.
+- At other times every overlay LED has the color of the reported frequency. It blinks in pit mode.
+- In a race profile, black is replaced by the color of the stored frequency.
+
+Hue runs from red at 5,658 MHz to 355 degrees, near red again, at 5,900 MHz. The low band from 5,362 MHz has the same
+colors 296 MHz lower. Frequencies from 5,000 MHz up to that band are white, and lower ones are black.
+
+Until its first report a transmitter is shown as in pit mode. Its overlay LEDs then blink between black and a dim red.
+
+Three cases differ from the reference:
+
+- Where a transmitter reads as band 0, its overlay LEDs show the color of the frequency that it reports. The reference
+  looks a color up by band and channel, so they stay black there (F401).
+- SmartAudio 1.0 transmitters report power without a pit mode, and are shown as out of pit mode. The reference shows
+  them as in pit mode for good: their color blinks, and no orange LED shows their power (F402).
+- Tramp transmitters give no power index while their power is not in the VTX table, and then no orange LED is lit. The
+  reference lights five, as for a fifth power step (F403).
+
+Without a transmitter the overlay leaves its LEDs and its timer alone. On a strip with that overlay the timer is then
+always due, so every call paints the strip. That costs time and changes no color.
+
+New vector sequences change band, channel, power, pit mode and frequency, remove a transmitter and bring it back. One of
+them starts with a transmitter that has not reported. It then has one that reports no pit mode, and later one without a
+power index. Host image smokes check an overlay LED with a transmitter set by frequency and with a SmartAudio 1.0 one.
+
+No board with LEDs has run this.
 
 ## D1061. GPS speed for the EZ landing mixer (2026-12-25)
 

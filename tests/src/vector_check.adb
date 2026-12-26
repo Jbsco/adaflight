@@ -11243,6 +11243,7 @@ procedure Vector_Check is
    LS_Set    : Adaflight.LED_Strip.Settings;
    LS_Layout : Adaflight.LED_Strip.Layout;
    LS_Strip  : Adaflight.LED_Strip.Strip;
+   LS_VTX    : Adaflight.LED_Strip.Transmitter;
 
    procedure Check_LED_Strip_Line is
       use Adaflight.LED_Strip;
@@ -11357,8 +11358,20 @@ procedure Vector_Check is
             Record_Int (Name & ".gpsbars", Int (25), Integer_64 (LS_Layout.GPS_Bars));
             Record_Int (Name & ".batterybars", Int (26), Integer_64 (LS_Layout.Battery_Bars));
             Init (LS_Strip, LS_Set, LS_Layout);
+            LS_VTX := (others => <>);
             Record_Output (27);
          end;
+      elsif Name = "ledvtx" then
+         LS_VTX :=
+           (Present     => Int (4) = 1,
+            Band        => Interfaces.Unsigned_8 (Int (5)),
+            Channel     => Interfaces.Unsigned_8 (Int (6)),
+            Frequency   => Interfaces.Unsigned_16 (Int (7)),
+            Power_Known => Int (8) = 1,
+            Power       => Interfaces.Unsigned_8 (Int (9)),
+            Pit_Known   => Int (10) = 1,
+            Pit         => Int (11) = 1,
+            Selected    => Interfaces.Unsigned_16 (Int (12)));
       elsif Name = "ledstep" then
          if Int (2) /= LS_Seq then
             Put_Line ("led strip step without its start");
@@ -11398,6 +11411,7 @@ procedure Vector_Check is
             Inp.Pitch_Command := Flt (25);
             Inp.Aux := Flt (26);
             Inp.Throttle := Flt (27);
+            Inp.VTX := LS_VTX;
             Update (LS_Strip, LS_Set, LS_Layout, Inp, Updated);
             Record_Int (Name & ".updated", Int (28), (if Updated then 1 else 0));
             Record_Output (29);
