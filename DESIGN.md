@@ -21104,3 +21104,49 @@ Over both flash regions, images grow by 12 to 44 bytes:
 | BETAFPVF4SX1280 | 489,030 bytes | 489,042 bytes |
 
 Sizes are from builds without D1069 and D1071 to D1079. No board has run this change.
+
+## D1086. MAVLink writes without a wait for transmit room (2026-12-26)
+
+A UART write queues its bytes in the port's transmit ring of 256 bytes and waits for room (D411). A board's MAVLink
+unit wrote each stream pass and each command step's replies that way. A pass can be 640 bytes and a step's replies
+1,792 bytes. While a write waited, no other task ran. At 57600 baud a port sends one byte in 174 us, 10 bits at 57,600
+bits per second.
+
+On an OMNIBUSF4 at an 8 kHz PID loop, with MAVLink telemetry on UART6 at 57600 baud and GPS solutions over MSP, the
+longest telemetry task run was 6,443 us in one of five starts and 873 us in another. Those are the times of 37 bytes
+and of 5 bytes. In the other three starts it was 147 to 179 us.
+
+`Adaflight.Unsent_Bytes` is a store of 1,024 bytes, the oldest first. `Put` adds one byte where the store has room.
+`Drop` removes the oldest bytes and keeps the order of the rest. A board's MAVLink unit puts each byte of a write in
+its store, hands the store's bytes to the port's ring and drops those that the ring took. It hands them over again at
+each stream check, once in every telemetry task run. No write waits. With the ring, 1,280 bytes can be on their way at
+once, and a byte past that is dropped.
+
+A telemetry start empties the store. `Finish_Transmit` hands the store's bytes over while it waits for an empty ring.
+That wait stays at 100 ms at most.
+
+On that board with this change, the longest telemetry task run was 133 to 167 us in each of five starts. Gyro, filter
+and PID tasks take 7.3 to 7.5 us, 19.1 to 19.5 us and 41.4 to 41.7 us in both images.
+
+A write no longer copies its bytes on the stack. The store adds 1,040 bytes of static RAM to an OMNIBUSF4 image, which
+had 12,440 bytes of main RAM free and has 11,400.
+
+The unit is SPARK because a release image runs its index arithmetic without run-time checks. Its postconditions state
+the count and every byte after each call, and both procedures are proved. Wrong versions were tried in that proof.
+`Put` without its count update, with its byte at index 0, or with a byte added to a full store is not proved. Neither
+is `Drop` without its move, without its count update, with a move from one byte earlier, or with no change where one
+byte leaves.
+
+The host image builds a board's MAVLink unit over its own port, which takes every byte at once. Its smoke reads stream
+messages, command replies and mission transfers from that port, and it passes with this change.
+
+Over both flash regions, images change by -37 to 600 bytes:
+
+| Board | Before | After |
+| --- | --- | --- |
+| OMNIBUSF4 | 776,928 bytes | 777,528 bytes |
+| GEPRCF411 | 476,818 bytes | 476,786 bytes |
+| KAKUTEF7 | 740,188 bytes | 740,300 bytes |
+| HOBBYWING_XROTORF7CONV | 504,146 bytes | 504,109 bytes |
+| MATEKH743 | 753,208 bytes | 753,372 bytes |
+| BETAFPVF435 | 760,320 bytes | 760,424 bytes |
