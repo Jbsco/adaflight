@@ -363,14 +363,19 @@ package body Adaflight.MAVLink_Telemetry with SPARK_Mode is
       end loop;
    end Set_Message_Interval;
 
+   procedure Skip_Pass (S : in out State) is
+   begin
+      S.Taps.Sent := (others => False);
+   end Skip_Pass;
+
    procedure Handle
      (S : in out State; C : Settings; Inp : Inputs; Now_Us, Now_Ms : Unsigned_32; Tx_Valid, Tx_Should_Send : Boolean;
       O : out Output)
    is
-      Should : constant Boolean := (if Tx_Valid then Tx_Should_Send else Now_Us - S.Last_Message_Us >= Delay_Us);
+      Should : constant Boolean := Pass_Due (S, Now_Us, Tx_Valid, Tx_Should_Send);
    begin
       O := (others => <>);
-      S.Taps.Sent := (others => False);
+      Skip_Pass (S);
       if not Should then
          return;
       end if;
