@@ -3937,6 +3937,89 @@ def huffman_decode(coded, count):
     return bytes(out)
 
 
+def gps_frame_source_checks(image, work):
+    """CRSF GPS frames at the receiver port, over a configuration store of its own. The port gets them for GPS
+    solutions over MSP, in the raw form and in an MSP GPS sensor's form, and for a virtual GPS under the simulator
+    link."""
+    if not contains("GPS"):
+        return
+    store = os.path.join(work, "gps-frame-source.bin")
+    if os.path.exists(store):
+        os.remove(store)
+
+    def set_up(*lines):
+        proc, sock = start(image, store)
+        try:
+            time.sleep(2.0)
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            replies = [cli(sock, line) for line in lines]
+            cli(sock, "save", wait=2.0)
+            proc.wait(timeout=10)
+            return replies
+        finally:
+            stop(proc)
+            sock.close()
+
+    def gps_frames(receiver, send, count):
+        """How many GPS frames reach the receiver port over count solutions, one each 100 ms."""
+        before = receiver.frames.get(0x02, 0)
+        for index in range(count):
+            send(index)
+            time.sleep(0.1)
+        time.sleep(0.5)
+        return receiver.frames.get(0x02, 0) - before
+
+    replies = set_up("feature GPS", "feature TELEMETRY", "set gps_provider = MSP", "set rx_uart = UART3")
+    check("GPS frame checks have a GPS over MSP and a receiver port",
+          "gps_provider set to MSP" in replies[2] and "rx_uart set to UART3" in replies[3], repr(replies))
+    proc, sock = start(image, store)
+    receiver = Receiver()
+    receiver.start()
+    try:
+        time.sleep(4.0)
+        gps_frames(receiver, lambda index: None, 10)
+        check("the receiver port gets frames and no GPS frame before a solution",
+              receiver.frames.get(0x02, 0) == 0 and sum(receiver.frames.values()) > 0, repr(dict(receiver.frames)))
+        raw = gps_frames(receiver, lambda index: sock.sendall(msp_frame(
+            201, struct.pack("<BBiiHH", 1, 12, 401234567 + index, -1052345678, 1650, 345))), 20)
+        read_all(sock, 0.3)
+        check("the receiver port gets GPS frames for raw GPS solutions over MSP", raw > 5,
+              repr((raw, dict(receiver.frames))))
+
+        def sensor(index):
+            payload = struct.pack("<BHIBBHHHHiiiiiiHHHBBBBB", 0, 2300, 123456789 + 100 * index, 3, 14, 120, 180, 25,
+                                  135, -1052000000, 400500000, 170050, 300, 400, -10, 12345, 0, 2026, 11, 10, 9, 0, 0)
+            body = bytes([0]) + (0x1F03).to_bytes(2, "little") + len(payload).to_bytes(2, "little") + payload
+            sock.sendall(b"$X<" + body + bytes([crc8(body)]))
+        sensed = gps_frames(receiver, sensor, 20)
+        read_all(sock, 0.3)
+        check("the receiver port gets GPS frames for an MSP GPS sensor's solutions", sensed > 5,
+              repr((sensed, dict(receiver.frames))))
+    finally:
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+    replies = set_up("set gps_provider = VIRTUAL")
+    check("GPS frame checks have a virtual GPS", "gps_provider set to VIRTUAL" in replies[0], repr(replies))
+    proc, sock = start(image, store, {"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1"})
+    receiver = Receiver()
+    feed = RateFeed()
+    feed.place = (-105.25, 40.0, 1600.0)
+    receiver.start()
+    feed.start()
+    try:
+        time.sleep(4.0)
+        virtual = gps_frames(receiver, lambda index: None, 20)
+        check("the receiver port gets GPS frames for a virtual GPS", virtual > 5,
+              repr((virtual, dict(receiver.frames))))
+    finally:
+        feed.stop.set()
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+
+
 def flash_read_checks(image, store, chip):
     """MSP flash reads of a chip that has a flight log, against the chip's image: a plain read, one cut to the
     reply's room, a legacy read, reads at and past the volume's end, and the log read back in Huffman coded
@@ -12204,6 +12287,7 @@ class Checks:
             finally:
                 stop(proc)
                 sock.close()
+        gps_frame_source_checks(image, work)
         # The command-line MSP client against the image's port: one request, a refused one, the dump of
         # every read command, and a port that does not answer.
         client = os.path.join(os.path.dirname(os.path.abspath(__file__)), "msp", "bin", "adaflight_msp")
