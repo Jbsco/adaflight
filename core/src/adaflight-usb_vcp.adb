@@ -102,13 +102,10 @@ package body Adaflight.USB_VCP with SPARK_Mode is
       end if;
    end Add;
 
-   --  An action list emptied, each action at its defaults.
-   procedure Clear (A : out Actions) is
+   --  An action list emptied.
+   procedure Clear (A : in out Actions) is
    begin
       A.Count := 0;
-      for I in A.List'Range loop
-         A.List (I) := (others => <>);
-      end loop;
    end Clear;
 
    procedure Open (D : in out Device; A : in out Actions; Address : Unsigned_8; Max : Packet_Limit;
@@ -768,7 +765,7 @@ package body Adaflight.USB_VCP with SPARK_Mode is
       D.Product_Used := Product'Length;
    end Init;
 
-   procedure Reset (D : in out Device; A : out Actions) is
+   procedure Reset (D : in out Device; A : in out Actions) is
    begin
       Clear (A);
       Open (D, A, 16#00#, Packet_Size, Control);
@@ -778,7 +775,7 @@ package body Adaflight.USB_VCP with SPARK_Mode is
 
    --  A setup packet: the request read from it, the control endpoint's halt
    --  ended, and the request handed to its recipient.
-   procedure Setup (D : in out Device; Packet : Setup_Packet; A : out Actions) is
+   procedure Setup (D : in out Device; Packet : Setup_Packet; A : in out Actions) is
       R : constant Request :=
         (Request_Type => Packet (0), Code => Packet (1), Value => Word (Packet (2), Packet (3)),
          Index => Word (Packet (4), Packet (5)), Length => Word (Packet (6), Packet (7)));
@@ -800,7 +797,7 @@ package body Adaflight.USB_VCP with SPARK_Mode is
       end case;
    end Setup;
 
-   procedure Data_Out (D : in out Device; EP : Endpoint_Number; Packet : Byte_Array; A : out Actions) is
+   procedure Data_Out (D : in out Device; EP : Endpoint_Number; Packet : Byte_Array; A : in out Actions) is
       Room  : constant Natural :=
         (if D.Out_EP (EP).Received < D.Out_EP (EP).Prepared
          then D.Out_EP (EP).Prepared - D.Out_EP (EP).Received else 0);
@@ -841,7 +838,7 @@ package body Adaflight.USB_VCP with SPARK_Mode is
       end if;
    end Data_Out;
 
-   procedure Data_In (D : in out Device; EP : Endpoint_Number; A : out Actions) is
+   procedure Data_In (D : in out Device; EP : Endpoint_Number; A : in out Actions) is
    begin
       Clear (A);
       if EP = 0 then
@@ -876,7 +873,7 @@ package body Adaflight.USB_VCP with SPARK_Mode is
       end if;
    end Data_In;
 
-   procedure Start_Of_Frame (D : in out Device; A : out Actions) is
+   procedure Start_Of_Frame (D : in out Device; A : in out Actions) is
    begin
       Clear (A);
       if D.Frame_Count = Frame_Interval then
@@ -902,7 +899,7 @@ package body Adaflight.USB_VCP with SPARK_Mode is
       end if;
    end Resume;
 
-   procedure Send_Report (D : Device; Report : Byte_Array; A : out Actions) is
+   procedure Send_Report (D : Device; Report : Byte_Array; A : in out Actions) is
       X : Action := (Kind => Transmit, Address => Report_Address, Length => Report_Length, others => <>);
    begin
       Clear (A);
