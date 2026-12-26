@@ -11,8 +11,9 @@ package Adaflight.STM32.LTM is
    --  The port opened or released as its sharing state asks now.
    procedure Check_State (Armed, Box_Present, Box_Active : Boolean);
    function Holds (N : Adaflight.STM32.USART.Number) return Boolean;
-   --  Whether the port is open now.
-   function Enabled return Boolean;
+   --  Whether a run of the telemetry task at this time sends a cycle: the
+   --  port is open and a cycle is due.
+   function Due (Now_Ms : Interfaces.Unsigned_32) return Boolean;
    --  One run of the telemetry task.
    procedure Run (Now_Ms : Interfaces.Unsigned_32; Inp : Adaflight.LTM_Telemetry.Inputs);
 end Adaflight.STM32.LTM;
