@@ -52,11 +52,15 @@ package Adaflight.STM32.Radio is
    --  a reply to the link's MSP requests, whose commands go through Answer,
    --  or else the frames due from the sources, sent on the port. Answer
    --  returns the reply's payload in Reply up to Length, and Failed for an
-   --  error verdict.
+   --  error verdict. A run without such a reply calls Timed for the values
+   --  that select a timed GPS frame, and calls Sources only when it sends a
+   --  frame.
    generic
       with procedure Answer (Command : Interfaces.Unsigned_16; Request : Adaflight.Bytes.Byte_Array;
                              Reply : out Adaflight.Bytes.Byte_Array; Length : out Natural; Failed : out Boolean);
-   procedure Telemetry_Step (Now_Us : Time_Us; Src : Adaflight.CRSF_Telemetry.Sources);
+      with function Timed return Adaflight.CRSF_Telemetry.Timed_Inputs;
+      with function Sources return Adaflight.CRSF_Telemetry.Sources;
+   procedure Telemetry_Step (Now_Us : Time_Us);
    --  The Ghost telemetry's schedule, with the telemetry feature on and a
    --  Ghost link open, and one run of it in the telemetry task: the next
    --  chunk of an MSP reply while no frame waits, or else the next frame
