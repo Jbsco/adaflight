@@ -20216,3 +20216,64 @@ Over both flash regions, images grow by 64 to 190 bytes:
 | BETAFPVF435 | 758,844 bytes | 758,908 bytes |
 
 No board has run this change.
+
+## D1081. Telemetry runs without work (2026-12-25)
+
+A telemetry task runs 250 times a second, or 500 with a CRSF or Jeti EX Bus receiver (D704). A FrSky hub, LTM,
+SmartPort or MAVLink run read every value its protocol can send before it asked whether a frame was due. A MAVLink run
+also cleared a 1,792-byte reply buffer, a 640-byte stream buffer and a list of 32 requests, whether or not its ground
+station had sent a byte. CRSF, HoTT, Jeti EX Bus, SRXL, Ghost and iBus runs still read their inputs each time.
+
+- FrSky hub and LTM: `Due` says whether a cycle's time has passed, and a board reads inputs only then. `Due` replaces
+  `Enabled` (D993) in that test and checks its port first.
+- SmartPort: a board reads inputs only on a run with received bytes, since a reply needs a poll.
+- MAVLink commands: `Take_Input` joins a port's received bytes to those waiting and says whether any wait. Command
+  processing, with its reply buffer and request list, runs only then.
+- MAVLink streams: a pass that is not due calls `Skip_Pass` and builds no output. A due pass without a stream message
+  gets only disable reasons, since its arming report needs them. A pass that sends a stream message reads every input.
+
+A board reads MAVLink inputs after command processing, right before a stream pass. Before, it read them ahead of
+command processing. Those inputs include the clock (D428), so every build reads it later than before. In a build
+without the mission protocol (D730), a stream pass also gets its times after command processing.
+
+In a build without that protocol, requests are served after the stream pass, so every other stream value is equal in
+both orders. In a build with it, a drain serves requests as it goes. A stream message in that pass then shows state
+after a disarm or a new home that this drain served.
+
+A board asks `FrSky_Hub.Due` with a time that it read before gathering inputs. `Update` then checks that cycle again
+with the time in those inputs. A cycle that comes due after that first read goes out on the next run.
+
+Vectors compare each recorded MAVLink pass that is not due with a skipped pass. Each due pass without a stream message
+is compared with a pass that got only disable reasons. Recorded passes include ones 19,999, 20,000 and 20,001 µs after
+the last pass, and ones a millisecond before, on and after the earliest stream time. Host checks read frames of all
+four protocols from host ports. MAVLink's frames are read from an image with flight plan and from one without.
+
+A telemetry run that sends nothing takes this many instructions for protocols on serial ports of their own. CRSF
+telemetry in that task run is not counted. Each count is a median over a 0.32 s Renode trace of OMNIBUSF4's image with
+an 8 kHz PID loop, a CRSF receiver on UART1 and that protocol on UART6:
+
+| Protocol | Before | After |
+| --- | --- | --- |
+| MAVLink | 6,144 | 257 |
+| SmartPort | 1,057 | 442 |
+| FrSky hub | 687 | 113 |
+| LTM | 494 | 112 |
+
+A scheduler defers a task whose expected time does not fit before the next gyro sample (D38). In the MAVLink trace
+before this change, the telemetry task ran 67 times, most often 36 gyro samples apart. Every run had a gyro data ready
+interrupt inside it. That interrupt takes 197 instructions, and 185 of them are in the table's 6,144. After this
+change, the task ran 140 times, most often 17 samples apart, and 3 runs had a gyro interrupt inside. Its period in
+both traces is 16 samples.
+
+Over both flash regions, images grow by 268 to 1,048 bytes:
+
+| Board | Before | After |
+| --- | --- | --- |
+| OMNIBUSF4 | 775,048 bytes | 776,096 bytes |
+| GEPRCF411 | 475,786 bytes | 476,054 bytes |
+| KAKUTEF7 | 738,396 bytes | 739,420 bytes |
+| HOBBYWING_XROTORF7CONV | 503,020 bytes | 503,314 bytes |
+| MATEKH743 | 751,592 bytes | 752,516 bytes |
+| BETAFPVF435 | 758,908 bytes | 759,840 bytes |
+
+No board has run this change.
