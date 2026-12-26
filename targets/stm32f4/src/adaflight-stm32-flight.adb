@@ -6543,8 +6543,14 @@ package body Adaflight.STM32.Flight is
          if Adaflight.STM32.SmartPort.Enabled then
             SmartPort_Run (SmartPort_Inputs);
          end if;
-         if Adaflight.Build_Features.LTM_Telemetry and then Adaflight.STM32.LTM.Enabled then
-            Adaflight.STM32.LTM.Run (Adaflight.STM32.Time.Millis, LTM_Inputs);
+         if Adaflight.Build_Features.LTM_Telemetry then
+            declare
+               Now_Ms : constant Unsigned_32 := Adaflight.STM32.Time.Millis;
+            begin
+               if Adaflight.STM32.LTM.Due (Now_Ms) then
+                  Adaflight.STM32.LTM.Run (Now_Ms, LTM_Inputs);
+               end if;
+            end;
          end if;
          if Adaflight.Build_Features.Jeti_EX_Bus and then Adaflight.STM32.Radio.Jeti_Telemetry_On then
             Adaflight.STM32.Radio.Jeti_Telemetry_Step (Jeti_Inputs, Adaflight.STM32.Time.Micros);
