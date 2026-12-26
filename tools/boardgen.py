@@ -282,6 +282,76 @@ def default_gyros_enabled(defines: dict) -> int:
             "GYRO_CONFIG_USE_GYRO_BOTH": 3, "2": 3}.get(choice, 1)
 
 
+def stream_options() -> tuple:
+    """An STM32F405's timer channels by pin tag, and the DMA streams that a timer channel and a peripheral can take, as
+    controller and stream in option order, from the port's own tables."""
+    text = re.sub(r"\s+", " ", STREAM_TABLES.read_text())
+
+    def entries(name: str) -> str:
+        return re.search(rf"\b{name} : constant \w+ \(1 \.\. \d+\) := \((.*?)\);", text).group(1)
+
+    def streams(name: str) -> dict:
+        found = re.findall(r"\((\w+), (\d+), (\d+), \((\(.*?\))\)\)", entries(name))
+        return {(kind, int(number)): [(int(controller), int(stream)) for controller, stream
+                                      in re.findall(r"\((\d), (\d), \d\)", options)][:int(count)]
+                for kind, number, count, options in found}
+
+    channels = {}
+    for pin, timer, channel in re.findall(r"\((\d+), (\d+), (\d+), (?:True|False), \d+\)", entries("Channels")):
+        channels.setdefault(int(pin), []).append((timer, int(channel)))
+    return channels, streams("Timer_Streams"), streams("Peripheral_Streams")
+
+
+def claimed_streams(defines: dict) -> set:
+    """The DMA streams that a board's motors, LED strip and ADC can take by default. They claim theirs before an SPI bus
+    does. Every motor output counts, with its mixer's motors or not, and the LED strip with its feature on or off."""
+    channels, timers, peripherals = stream_options()
+    burst = dict(motor_defaults(defines))["Default_DShot_Burst"] == DSHOT_BURSTS["DSHOT_DMAR_ON"]
+    mapped = {defines.get(pin, pin): (occurrence, option) for _, pin, occurrence, option in timer_entries(defines)}
+    claimed = set()
+    for name in [f"MOTOR{n}_PIN" for n in range(1, 9)] + ["LED_STRIP_PIN"]:
+        pin = defines.get(name, "")
+        if pin not in mapped or not re.fullmatch(r"P[A-K]\d{1,2}", pin):
+            continue
+        occurrence, option = mapped[pin]
+        found = channels.get((ord(pin[1]) - ord("A") + 1) * 16 + int(pin[2:]), [])
+        if 1 <= occurrence <= len(found):
+            channel = found[occurrence - 1]
+            if burst and name != "LED_STRIP_PIN" and channel[0] in UPDATE_STREAMS:
+                claimed.add(UPDATE_STREAMS[channel[0]])
+            elif option >= 0:
+                claimed |= set(timers.get(channel, [])[option:option + 1])
+    converter = adc_device(defines, "ADC_INSTANCE", 1)
+    option = int(defines.get(f"ADC{converter}_DMA_OPT", "-1"))
+    return claimed | set(peripherals.get(("ADC", converter - 1), [])[option:option + 1] if option >= 0 else [])
+
+
+def one_gyro_by_dma(defines: dict) -> bool:
+    """Whether a board's default configuration reads one gyro by DMA: an MCU whose SPI buses take DMA streams, no
+    driver that polls, one gyro enabled with its data ready line named and no other device on its bus, no bit-banged
+    DShot, which takes the controller of SPI1's streams, and a stream left for each direction of that bus."""
+    enabled = default_gyros_enabled(defines)
+    bus = {1: "GYRO_1_SPI_INSTANCE", 2: "GYRO_2_SPI_INSTANCE"}.get(enabled)
+    device = spi_device(defines.get(bus, "")) if bus else 0
+    sharing = [n for n, v in defines.items()
+               if n.endswith("SPI_INSTANCE") and not n.startswith("GYRO_") and spi_device(v) == device]
+    motors = dict(motor_defaults(defines))
+    bitbang = (motors["Default_DShot_Bitbang"] == DSHOT_BITBANGS["DSHOT_BITBANG_ON"]
+               or motors["Default_DShot_Bitbang"] == DSHOT_BITBANGS["DSHOT_BITBANG_AUTO"]
+               and motors["Default_DShot_Telemetry"] == 1)
+    if (defines.get("FC_TARGET_MCU") not in DMA_SPI_MCUS or device == 0 or sharing
+            or any(d in defines for d in POLLED_GYROS)
+            or f"GYRO_{enabled}_EXTI_PIN" not in defines or device == 1 and bitbang):
+        return False
+    claimed, peripherals = claimed_streams(defines), stream_options()[2]
+    for kind, direction in (("SPI_SDO", "TX"), ("SPI_SDI", "RX")):
+        options = peripherals.get((kind, device - 1), [])
+        chosen = int(defines.get(f"SPI{device}_{direction}_DMA_OPT", "-1"))
+        if not set(options[chosen:chosen + 1] if chosen >= 0 else options) - claimed:
+            return False
+    return True
+
+
 def either(defines: dict, *names: str) -> str:
     """The value of the first of these names the configuration defines, empty for none."""
     return next((defines[n] for n in names if n in defines), "")
@@ -336,6 +406,12 @@ ICM426XX_SHARED = ("USE_ACCGYRO_ICM42622P", "USE_ACCGYRO_ICM42686P", "USE_ACCGYR
 ICM426XX_GYRO = ("USE_GYRO_SPI_ICM42605", "USE_GYRO_SPI_ICM42688P") + ICM426XX_SHARED
 ICM426XX_ACC = ("USE_ACC_SPI_ICM42605", "USE_ACC_SPI_ICM42688P") + ICM426XX_SHARED
 ICM456XX = ("USE_ACCGYRO_ICM45686", "USE_ACCGYRO_ICM45605")
+# Gyro drivers that poll their chip on every MCU, and the MCUs whose SPI buses take DMA streams.
+POLLED_GYROS = ICM456XX + ("USE_ACCGYRO_LSM6DSO",)
+DMA_SPI_MCUS = ("STM32F405", "STM32F446")
+# Their streams by timer channel and peripheral, and each timer's update stream, which burst DShot takes.
+STREAM_TABLES = Path(__file__).resolve().parent.parent / "core/src/adaflight-timer_tables.adb"
+UPDATE_STREAMS = {"1": (2, 5), "2": (1, 1), "3": (1, 2), "4": (1, 6), "5": (1, 0), "8": (2, 1)}
 
 
 def find_config(configs: Path, board: str) -> Path:
@@ -453,7 +529,7 @@ def generate(config: Path, overrides: dict) -> str:
     out.append(f"   Manufacturer_ID : constant String := \"{defines.get('MANUFACTURER_ID', config.parent.parent.name)}\";")
     out.append(f"   MCU_Name        : constant String := \"{defines.get('FC_TARGET_MCU', '')}\";")
     out.append("   --  Whether the MCU's SPI buses take DMA streams.")
-    out.append(f"   SPI_Streams     : constant Boolean := {defines.get('FC_TARGET_MCU') in ('STM32F405', 'STM32F446')};")
+    out.append(f"   SPI_Streams     : constant Boolean := {defines.get('FC_TARGET_MCU') in DMA_SPI_MCUS};")
     out.append(f"   HSE_MHz         : constant := {int(defines.get('SYSTEM_HSE_MHZ', '8'))};")
     out.append(f"   Beeper_Inverted : constant Boolean := {'True' if 'BEEPER_INVERTED' in defines else 'False'};")
     out.append(f"   Beeper_PWM_Hz   : constant := {int(defines.get('BEEPER_PWM_HZ', '0'))};")
