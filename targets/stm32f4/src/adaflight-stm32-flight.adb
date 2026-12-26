@@ -6402,7 +6402,9 @@ package body Adaflight.STM32.Flight is
          Telemetry_Step (Now_Us);
       end if;
       if Adaflight.Build_Features.SPI_Receiver then
-         Adaflight.STM32.RX_SPI.Set_Telemetry_Sources (Telemetry_Sources);
+         if Adaflight.STM32.RX_SPI.Takes_Telemetry_Sources then
+            Adaflight.STM32.RX_SPI.Set_Telemetry_Sources (Telemetry_Sources);
+         end if;
          Serve_ExpressLRS_MSP;
       end if;
    end Run_Telemetry;
