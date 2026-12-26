@@ -21052,3 +21052,55 @@ their size:
 | BETAFPVF4SX1280 | 489,030 bytes | 489,030 bytes |
 
 Counts and sizes are from builds without D1069 and D1071 to D1079. No board has run this change.
+
+## D1085. CRSF speed state at fall back to default speed (2026-12-26)
+
+The CRSF unit counts frames that time out or have a wrong checksum, and a good frame clears that count. At a count of
+three, unless a speed negotiation or an EEPROM write is under way, the CRSF unit asks for the default rate (D42). A
+board then sets its port back to that rate (D412). CRSF telemetry kept its speed state through that fall back. Nothing
+cleared `V3_Running`, so a board went on sending extended GPS frames at the default rate.
+
+`Adaflight.CRSF_Telemetry.Set_Default_Speed` clears a pending response, an accepted rate and its confirmation time,
+sets the rate index to none and clears `V3_Running`. A board calls it at each fall back, before it sets the default
+rate. Extended GPS frames then stay off until the next negotiation finishes. A board reaches a fall back only outside
+a negotiation, with no response pending and no accepted rate left to apply. The procedure clears those too, so its
+postcondition needs no precondition: no negotiation is in progress after a call from any state.
+
+Added sequences of the CRSF telemetry vectors have a new line kind. It calls the reference's fall back between
+telemetry passes and compares negotiation state, desired rate, confirmation time and version 3 flag before and after
+it. Some of those lines send a speed proposal first, so a fall back comes while a response is pending. In others it
+comes while an accepted rate is not yet applied. The reference's receiver code never falls back in either state. Other
+fall backs come while version 3 runs, or with a nonzero confirmation time. Earlier sequences are unchanged byte for
+byte.
+
+Wrong versions were checked against those vectors. The procedure's postcondition was removed for these runs, so only
+the recorded lines could catch a wrong version. A body without any one of its assignments fails, and so does a fall
+back to the first table rate.
+
+Two wrong versions in D1083 change no result. One of them sets the GPS time flag and the extended GPS flag after a GPS
+frame without checking that speed negotiation has finished. The reason given there is that negotiation does not change
+once it has finished. A fall back now clears `V3_Running`, and that wrong version fails in the added sequences.
+
+`Adaflight.CRSF_Telemetry` is proved. With any one of the procedure's assignments removed, its postcondition is not
+proved.
+
+The host smoke's GPS frame block (D1084) turns on `crsf_use_negotiated_baud` and checks extended GPS frames for raw
+GPS solutions over MSP. No extended GPS frame arrives before a negotiation. A speed proposal gets one response, and
+extended GPS frames then arrive beside GPS frames. After three frames with a wrong checksum, GPS frames arrive without
+extended GPS frames. A second proposal starts extended GPS frames again. On a host image without `Set_Default_Speed`,
+20 extended GPS frames arrive over 20 solutions after the wrong checksums. That check fails, and the others pass.
+
+Over both flash regions, images grow by 12 to 44 bytes:
+
+| Board | Before | After |
+| --- | --- | --- |
+| OMNIBUSF4 | 776,144 bytes | 776,168 bytes |
+| GEPRCF411 | 475,934 bytes | 475,978 bytes |
+| KAKUTEF7 | 739,512 bytes | 739,536 bytes |
+| HOBBYWING_XROTORF7CONV | 503,409 bytes | 503,441 bytes |
+| MATEKH743 | 752,608 bytes | 752,632 bytes |
+| BETAFPVF435 | 759,920 bytes | 759,944 bytes |
+| GEPRCF411SX1280 | 491,396 bytes | 491,412 bytes |
+| BETAFPVF4SX1280 | 489,030 bytes | 489,042 bytes |
+
+Sizes are from builds without D1069 and D1071 to D1079. No board has run this change.

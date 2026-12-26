@@ -596,6 +596,7 @@ package body Adaflight.STM32.Radio is
          Commanded := True;
       end if;
       if Outputs.Default_Speed then
+         Adaflight.CRSF_Telemetry.Set_Default_Speed (Tlm);
          Set_Rate (Adaflight.CRSF.Baudrate);
       end if;
    end Telemetry_Events;

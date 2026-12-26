@@ -8369,6 +8369,30 @@ procedure Vector_Check is
                         Integer_64 (CRSF_Frames (Name & ".nframe", 0, Mid, K + 18)));
             Record_Int (Name & ".frames", Int (K + 9), Integer_64 (Count));
          end;
+      elsif Name = "crsffallback" then
+         if Int (4) = 1 then
+            declare
+               Rate    : constant Unsigned_32 := Unsigned_32 (Int (5));
+               Payload : constant Byte_Array (0 .. 7) :=
+                 (Command_General, Command_Speed_Proposal, Byte (Int (6)),
+                  Byte (Interfaces.Shift_Right (Rate, 24) and 255), Byte (Interfaces.Shift_Right (Rate, 16) and 255),
+                  Byte (Interfaces.Shift_Right (Rate, 8) and 255), Byte (Rate and 255), 0);
+            begin
+               Process_Command (CT_State, Payload);
+            end;
+         end if;
+         Record_Int (Name & ".was_pending", Int (7), Boolean'Pos (CT_State.Speed.Pending_Reply));
+         Record_Int (Name & ".was_valid", Int (8), Boolean'Pos (CT_State.Speed.New_Speed_Valid));
+         Record_Int (Name & ".was_v3", Int (9), Boolean'Pos (CT_State.V3_Running));
+         Record_Int (Name & ".was_desired", Int (10), Integer_64 (Desired_Speed (CT_State)));
+         Record_Int (Name & ".was_confirmed", Int (16), Integer_64 (CT_State.Speed.Confirmation_Time));
+         Set_Default_Speed (CT_State);
+         Record_Int (Name & ".negotiating", Int (11), Boolean'Pos (Negotiation_In_Progress (CT_State)));
+         Record_Int (Name & ".desired", Int (12), Integer_64 (Desired_Speed (CT_State)));
+         Record_Int (Name & ".v3", Int (13), Boolean'Pos (CT_State.V3_Running));
+         Record_Int (Name & ".pending", Int (14), Boolean'Pos (CT_State.Speed.Pending_Reply));
+         Record_Int (Name & ".baud", Int (15), Integer_64 (Adaflight.CRSF.Baudrate));
+         Record_Int (Name & ".confirmed", Int (17), Integer_64 (CT_State.Speed.Confirmation_Time));
       elsif Name = "crsfdp" then
          declare
             use Adaflight.CRSF_Display_Port;
