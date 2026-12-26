@@ -2317,7 +2317,7 @@ package body Adaflight.STM32.Flight is
    procedure Telemetry_Step is new Adaflight.STM32.Radio.Telemetry_Step (Telemetry_Request);
    function SmartPort_Inputs return Adaflight.SmartPort_Telemetry.Inputs;
    procedure Receiver_Step is new Adaflight.STM32.Radio.Process (Telemetry_Request, SmartPort_Inputs);
-   procedure SmartPort_Run is new Adaflight.STM32.SmartPort.Run (Telemetry_Request);
+   procedure SmartPort_Run is new Adaflight.STM32.SmartPort.Run (Telemetry_Request, SmartPort_Inputs);
 
    --  The receiver's frame rate and the RC smoothing's running cutoffs, with
    --  whether a setting fixed each, for rc_smoothing_info and status.
@@ -6546,7 +6546,7 @@ package body Adaflight.STM32.Flight is
             end;
          end if;
          if Adaflight.STM32.SmartPort.Enabled then
-            SmartPort_Run (SmartPort_Inputs);
+            SmartPort_Run;
          end if;
          if Adaflight.Build_Features.LTM_Telemetry then
             declare
