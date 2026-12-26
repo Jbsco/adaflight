@@ -427,15 +427,15 @@ suppression of it, come with the GPS port. No recorded vector reaches the guard.
 ## D32. The position filter with bounded gains and covariances (2026-10-09)
 
 `Adaflight.Position_Filter` is a three-state Kalman filter for one axis: the constant-jerk
-prediction through the two matrix accumulations, the position and acceleration updates on their
+prediction through its two covariance products, the position and acceleration updates on their
 own diagonal entries, and the velocity and position updates through their shared covariance in
 Joseph form. Proof covers the floating point of every path: the state is held to 2 to the 24
-centimeters, the covariance entries to 2 to the 40, each gain to 2 to the 16, and the two
-accumulations to typed intermediates, so no product can overflow whatever the sequence of
+centimeters, the covariance entries to 2 to the 40, each gain to 2 to the 16, and the first
+products to typed intermediates, so no product can overflow whatever the sequence of
 updates. The gains stay within one for a consistent covariance and within the ratio of two
 variances otherwise, and the covariance of a flight stays within a few million, so the guards
 sit far from the values the filter produces. The early return on an innovation covariance below
-a nanobillionth is kept. The altitude estimator that feeds this filter from the barometer and
+a billionth is kept. The altitude estimator that feeds this filter from the barometer and
 the accelerometer comes next. No recorded vector reaches a guard.
 
 ## D33. The altitude estimator from the barometer and the accelerometer (2026-10-09)
@@ -20847,3 +20847,65 @@ Over both flash regions, images grow by 268 to 1,048 bytes:
 | BETAFPVF435 | 758,908 bytes | 759,840 bytes |
 
 No board has run this change.
+
+## D1082. Position filter products by transition shape (2026-12-25)
+
+The position filter (D32) predicted its covariance and applied a Joseph update through two generic three by three
+accumulations, with a clamp after every term. `Predict` and `Joseph_Update` compute each product from its transition's
+nonzero entries. State updates, gains, and position and acceleration updates on their own entries are unchanged.
+
+- Prediction: its transition is the identity with `Dt` beside its diagonal and `Half_Dt2` in its corner. A first
+  product entry has three terms in the position row, two in the velocity row and one in the acceleration row. In a
+  second product, the same numbers apply by column.
+- Joseph update: its transition is the identity matrix, with the measured component's column computed from the gains.
+  A first product entry has one term in that component's row and two elsewhere. A second product entry has one term in
+  that component's column and two elsewhere.
+- Zero terms: each term left out is a product with a zero in a transition, and such a term never changes a sum that
+  starts at zero. `From_Zero` adds each final sum to zero, so a zero covariance entry stays positive. In `Predict`
+  that matters only for a period or jerk density of negative zero, since process noise is added next. Boards pass
+  neither, and no vector has one.
+- Clamps: first products have a type bound of 2 to the 58 in place of a clamp after each term. Proof shows that bound
+  from covariances up to 2 to the 40, periods up to 100 and factors up to 2 to the 17. `Joseph_Update` keeps its clamp
+  at 2 to the 60 ahead of its gain term. `Predict` needs none ahead of `Held_Covariance`: process noise stays below 2
+  to the 55, so a sum beyond 2 to the 60 ends at a bound of 2 to the 40 with or without it.
+
+A host program ran both versions through the same drawn operations and compared a hash of every state: 5,000,000
+operations for each of six seeds, with zeros of either sign and values at each bound. No hash differed. Hashes differ
+without `From_Zero` in `Predict`, since that program draws periods and densities of negative zero. It rounds each
+multiplication and addition separately, as board images do with D1078.
+
+Sequences 30 to 47 of the position vectors reach zeros of either sign:
+
+- at least one measurement in three is exact
+- one prediction in seven has no elapsed time
+- one sequence in three has no process noise
+- one update in four starts from a drawn state with covariances of either sign
+
+The position check compares each state word's sign as a case of its own, since its distance measure takes zeros of
+either sign as equal. Both versions agree with every recorded state. Without `From_Zero` in `Joseph_Update`, sign
+cases fail.
+
+A position estimate run takes this many instructions on a disarmed OMNIBUSF4, where each run predicts its vertical
+axis alone. Each count is a median over a 0.64 s Renode trace of its image with an 8 kHz PID loop, a CRSF receiver on
+UART1 and GPS solutions over MSP on UART6 every 100 ms:
+
+| Before | After |
+| --- | --- |
+| 3,076 | 1,410 |
+
+Over both flash regions, five images shrink by 8 to 32 bytes. GEPRCF411's image leaves out the position estimate
+(D668), and outside boot code (D664) it differs only in its build time. In boot code, the linker places the same
+veneers in another order, and the packed range takes 12,943 bytes, compared to 12,858 before. What sets that order is
+not known.
+
+| Board | Before | After |
+| --- | --- | --- |
+| OMNIBUSF4 | 776,096 bytes | 776,064 bytes |
+| GEPRCF411 | 476,054 bytes | 476,139 bytes |
+| KAKUTEF7 | 739,420 bytes | 739,412 bytes |
+| HOBBYWING_XROTORF7CONV | 503,314 bytes | 503,296 bytes |
+| MATEKH743 | 752,516 bytes | 752,508 bytes |
+| BETAFPVF435 | 759,840 bytes | 759,832 bytes |
+
+Counts and sizes are from builds without D1069 and D1071 to D1079. Those builds still join a multiplication and an
+addition into one instruction. No board has run this change.
