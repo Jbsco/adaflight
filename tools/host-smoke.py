@@ -11925,7 +11925,7 @@ class Checks:
                         raw = struct.unpack("<H2x16f", data)
                 except socket.timeout:
                     pass
-                if speeds is not None and raw is not None and speeds[0] > 0.4:
+                if speeds is not None and raw is not None and speeds[0] > 0.4 and raw[1] > 1400.0:
                     break
             check("speed packet carries motor one at half throttle",
                   speeds is not None and abs(speeds[0] - 0.5) <= 0.01 and all(abs(v) <= 0.01 for v in speeds[1:]),
