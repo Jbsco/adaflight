@@ -6264,7 +6264,7 @@ package body Adaflight.STM32.Flight is
    function Telemetry_Timed return Adaflight.CRSF_Telemetry.Timed_Inputs is
      ((Armed      => Adaflight.STM32.Pilot.Armed,
        Date_Valid => Adaflight.STM32.GPS.Time.Valid,
-       Solution   => Adaflight.STM32.GPS.Current.Solution_Ms));
+       Solution   => Adaflight.STM32.GPS.Solution_Ms));
 
    --  What the telemetry reads: the GPS solution with its date, the battery,
    --  the climb rate, the attitude, the flight state, the inertial sample and

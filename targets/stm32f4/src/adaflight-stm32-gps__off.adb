@@ -29,6 +29,8 @@ package body Adaflight.STM32.GPS is
 
    function Satellites return Interfaces.Unsigned_8 is (0);
 
+   function Solution_Ms return Interfaces.Unsigned_32 is (0);
+
    function Speed_3D_M_S return Float is (0.0);
 
    function Link_State return Adaflight.GPS_Link.Link_State is (Adaflight.GPS_Link.Unknown);
