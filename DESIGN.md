@@ -20339,3 +20339,86 @@ not known.
 
 Counts and sizes are from builds without D1069 and D1071 to D1079. Those builds still join a multiplication and an
 addition into one instruction. No board has run this change.
+
+## D1083. CRSF receiver telemetry sources gathered per frame (2026-12-26)
+
+With a CRSF receiver, a telemetry task runs 500 times a second (D704). Each run gathered every value that CRSF
+telemetry can send before its pass checked whether a frame was due: GPS solution and date, battery, climb rate,
+attitude, flight state, inertial sample and craft name. Gathering took a median 1,100 instructions per run in the
+OMNIBUSF4 trace below.
+
+An SPI receiver build gathered those values on every run for any receiver protocol, since ExpressLRS on an SPI
+receiver sends them too. D993 limited gathering to a CRSF receiver or an SPI receiver build, and D1081 left CRSF runs
+as they were.
+
+`Start_Pass` and `Send_Frame` replace `Update` in `Adaflight.CRSF_Telemetry`. `Start_Pass` takes no sources. It does
+everything that a pass does without them, then returns which frame to send from them, or `No_Frame`. `Send_Frame`
+writes that frame and records its times. A board gathers sources only for a pass with a frame.
+
+- Pass start: nothing during a speed negotiation or behind a closed event gate, then a display clear frame or a
+  display chunk. These read no source.
+- Frame choice: `Next_Frame` keeps the earlier order of GPS time, extended GPS, GPS, barometer, next slot of the
+  schedule and inertial sample. A device info reply still comes ahead of the event gate.
+- Timed GPS frames: these depend on whether the craft is armed, whether a GPS date is valid, and when the current
+  solution arrived. A board reads those three values on each pass, and again when it gathers sources in that same task
+  run.
+- State: `Send_Frame` records what `Update` recorded for each frame. A pass without a frame clears its pending
+  response in `Start_Pass`.
+- SPI receiver: `Takes_Telemetry_Sources` says whether that receiver runs ExpressLRS. A board copies sources to it
+  only then, so an ExpressLRS receiver on SPI still gets them on every run.
+
+Recorded `crsfstep` vectors run both calls as a board does, with timed values taken from each line's sources. Earlier
+vectors still pass with no edit. Three groups of sequences are added:
+
+- passes on a slot interval's end and a microsecond before it. No earlier pass landed there, and a slot sent a
+  microsecond late went unseen.
+- passes a microsecond before, on and after the end of a GPS time frame's 30 s interval and of a barometer frame's 100
+  ms interval, with a GPS solution that stays through most passes. No earlier sequence lasted 30 s.
+- inertial frames with a schedule of no slot, one slot or two. Every earlier schedule had two slots or more.
+
+Wrong versions of both procedures ran against those vectors. Each one changes one frame condition, one interval end by
+a microsecond, or one recorded time or flag. All fail except two that change no result. One does not set the GPS time
+flag after a GPS frame. `Init` sets that flag, and nothing clears it. The other sets that flag and the extended GPS
+flag after a GPS frame without checking that speed negotiation has finished. Only an extended GPS frame clears a flag.
+It is sent only after negotiation, and once negotiation has finished, that does not change.
+
+Proof covers both procedures for every state and input with room for one pass's frames: no frame overruns its buffer,
+and when `Start_Pass` returns a frame, it has written nothing.
+
+A telemetry pass takes this many instructions on a disarmed OMNIBUSF4. Each figure is from a 0.64 s Renode trace of
+its image with an 8 kHz PID loop, a CRSF receiver on UART1 and GPS solutions over MSP on UART6 every 100 ms. Neither
+trace has a GPS frame. CRSF telemetry sends one when a solution's stamp changes, and a board stamps only solutions
+from a u-blox or NMEA module. A pass is one telemetry step with its source gathering:
+
+| | Before | After |
+| --- | --- | --- |
+| Passes in a trace | 284 | 278 |
+| Passes that gather sources | 284 | 30 |
+| Median pass | 1,236 instructions | 149 instructions |
+| Mean pass | 1,406 instructions | 431 instructions |
+
+Before, a median step took 136 instructions and its gathering 1,100, which add to 1,236. All 284 steps took 85,830
+instructions, and gathering for them took 313,586. After, 278 steps with their gathering take 119,713. Sums and means
+count UART and gyro interrupt routines that ran inside a pass. Medians 136, 1,100 and 149 each equal their trace's
+shortest run and count none.
+
+A step that sends nothing reads three timed values and takes 149 instructions, compared to 136. A pass that sends a
+frame from its sources takes 29 to 32 instructions more at its median than a step and its gathering took before for a
+frame of equal length. For a frame with six checksummed bytes, that is 2,711 instructions, compared to 1,582 plus
+1,100. Both 2,711 and 1,582 count 345 instructions in nine entries of a UART interrupt routine. Why the trace
+after has 278 passes and the one before 284, in equal time, is not measured.
+
+Over both flash regions, image sizes change by -205 to +96 bytes:
+
+| Board | Before | After |
+| --- | --- | --- |
+| OMNIBUSF4 | 776,064 bytes | 776,136 bytes |
+| GEPRCF411 | 476,139 bytes | 475,934 bytes |
+| KAKUTEF7 | 739,412 bytes | 739,504 bytes |
+| HOBBYWING_XROTORF7CONV | 503,296 bytes | 503,392 bytes |
+| MATEKH743 | 752,508 bytes | 752,600 bytes |
+| BETAFPVF435 | 759,832 bytes | 759,912 bytes |
+| GEPRCF411SX1280 | 491,409 bytes | 491,396 bytes |
+| BETAFPVF4SX1280 | 489,076 bytes | 489,030 bytes |
+
+Counts and sizes are from builds without D1069 and D1071 to D1079. No board has run this change.
