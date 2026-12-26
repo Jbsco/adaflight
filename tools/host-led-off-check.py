@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Checks a build of the host image without the LED strip over its UART1 TCP port: the command line knows no led,
-color or mode_color command, its help lists none, its dumps have no LED sections, its settings have no LED strip
-setting, its resource command neither lists nor takes an LED strip pin, MSP has no LED reply, and MSP refuses
-LED writes as unknown.
+"""Checks a build of the host image without the LED strip over its UART1 TCP port. Its LED strip feature is
+unavailable, and MSP offers no LEDLOW mode. The command line knows no led, color or mode_color command, its help lists
+none, and its dumps have no LED sections. Its settings have no LED strip setting, and its resource command neither
+lists nor takes an LED strip pin. MSP has no LED reply, and MSP refuses LED writes as unknown.
 
 usage: host-led-off-check.py <host image>"""
 import importlib.util
@@ -28,6 +28,8 @@ def main() -> int:
                      kept is not None and kept.startswith(b"motor_pwm_protocol = "), repr(kept))
             hs.check("LED strip setting has no name over MSP there", hs.msp2(sock, 0x3010, b"ledstrip_profile") is None)
             hs.check("motor reply still answers there", hs.msp(sock, 104) is not None)
+            ids = (hs.msp(sock, 119) or b"") + (hs.msp(sock, 119, bytes([1])) or b"")
+            hs.check("box ids leave out LEDLOW there", 0 in ids and 15 not in ids, repr(list(ids)))
             for command in (46, 48, 127):
                 hs.check(f"MSP {command} has no LED reply there", hs.msp(sock, command) is None)
             hs.check("LED color write is refused as unknown there", hs.msp(sock, 47, bytes(64)) is None)
@@ -38,6 +40,7 @@ def main() -> int:
             hs.check("LED strip values have no reply there", hs.msp2(sock, 0x3008) is None)
             sock.sendall(b"#")
             hs.read_all(sock, 0.8)
+            hs.check_unavailable(sock, "LED_STRIP")
             for word in ("led", "color", "mode_color"):
                 text = hs.cli(sock, word)
                 hs.check(f"build without the LED strip knows no '{word}' command", "UNKNOWN COMMAND" in text,

@@ -6320,6 +6320,22 @@ def strip_change_checks(image, work):
         sock.close()
 
 
+def check_unavailable(sock, *names):
+    """Checks that the command line lists each named feature as unavailable, enables none of them, and still enables
+    another one."""
+    lines = {line.split(":")[0]: line.split(":")[1].split() for line in cli(sock, "feature").splitlines()
+             if line.startswith(("Enabled:", "Available:", "Unavailable:"))}
+    check("feature command lists its three kinds there", len(lines) == 3, repr(lines))
+    for name in names:
+        listed = [kind for kind, features in lines.items() if name in features]
+        check(f"feature {name} is listed as unavailable there", listed == ["Unavailable"], repr(listed))
+        text = cli(sock, f"feature {name}")
+        check(f"feature {name} cannot be enabled there", f"Unavailable {name}" in text, text[-120:])
+    text = cli(sock, "feature MOTOR_STOP")
+    check("feature MOTOR_STOP can still be enabled there", "Enabled MOTOR_STOP" in text, text[-120:])
+    cli(sock, "feature -MOTOR_STOP")
+
+
 def simulator_pair_checks(image, work):
     """Simulator packets that a busy host delivers in pairs: two packets 0.3 ms apart look like a simulator more than
     thirty times as fast as real time. The image's clock follows real time after one pair, and with a pair every 60 ms
@@ -9568,11 +9584,12 @@ class Checks:
                   text[-120:])
             text = cli(sock, "set telemetry_1_uart = UART3")
             check("FrSky hub port assigned", "telemetry_1_uart set to UART3" in text, text[-120:])
-            for line in ("rangefinder_hardware = TFMINI", "rangefinder_uart = UART4"):
-                text = cli(sock, "set " + line)
-                check(f"FrSky hub rangefinder {line}", line.replace(" = ", " set to ") in text, text[-120:])
-            text = cli(sock, "feature RANGEFINDER")
-            check("rangefinder feature on for the FrSky hub", "Enabled" in text, text[-120:])
+            if contains("Rangefinder"):
+                for line in ("rangefinder_hardware = TFMINI", "rangefinder_uart = UART4"):
+                    text = cli(sock, "set " + line)
+                    check(f"FrSky hub rangefinder {line}", line.replace(" = ", " set to ") in text, text[-120:])
+                text = cli(sock, "feature RANGEFINDER")
+                check("rangefinder feature on for the FrSky hub", "Enabled" in text, text[-120:])
             cli(sock, "save", wait=2.0)
             proc.wait(timeout=10)
         finally:

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Checks a build of the host image without servos over its UART1 TCP port: the command line knows no servo or
-servo mixer command, its help lists neither, its dumps have no servo sections, its settings have no servo setting,
-its resource command neither lists nor takes a servo pin, MSP has no servo reply, and MSP servo writes change
-nothing.
+"""Checks a build of the host image without servos over its UART1 TCP port. Its servo tilt and channel forwarding
+features are unavailable, as is its SPI receiver feature without a radio chip. MSP offers no CAMSTAB mode. The command
+line knows no servo or servo mixer command, its help lists neither, and its dumps have no servo sections. Its settings
+have no servo setting, and its resource command neither lists nor takes a servo pin. MSP has no servo reply, and MSP
+servo writes change nothing.
 
 usage: host-servo-off-check.py <host image>"""
 import importlib.util
@@ -28,6 +29,8 @@ def main() -> int:
                      kept is not None and kept.startswith(b"motor_pwm_protocol = "), repr(kept))
             hs.check("servo setting has no name over MSP there", hs.msp2(sock, 0x3010, b"servo_lowpass_hz") is None)
             hs.check("motor reply still answers there", hs.msp(sock, 104) is not None)
+            ids = (hs.msp(sock, 119) or b"") + (hs.msp(sock, 119, bytes([1])) or b"")
+            hs.check("box ids leave out CAMSTAB there", 0 in ids and 8 not in ids, repr(list(ids)))
             for command in (103, 120, 241):
                 hs.check(f"MSP {command} has no servo reply there", hs.msp(sock, command) is None)
             hs.check("servo configuration write past the servos is taken without effect there",
@@ -36,6 +39,7 @@ def main() -> int:
                      hs.msp(sock, 242, bytes([200]) + bytes(8)) == b"")
             sock.sendall(b"#")
             hs.read_all(sock, 0.8)
+            hs.check_unavailable(sock, "SERVO_TILT", "CHANNEL_FORWARDING", "RX_SPI")
             for word in ("servo", "smix", "smix reset"):
                 text = hs.cli(sock, word)
                 hs.check(f"build without servos knows no '{word}' command", "UNKNOWN COMMAND" in text, text[-120:])

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Checks a build of the host image without the GPS over its UART1 TCP port: the command line knows no
-gpspassthrough command and its help lists none, status and env print no GPS lines, its settings have no GPS,
-rescue or hold setting, MSP has no GPS reply, and MSP refuses GPS writes as unknown. A GPS feature, rescue switch and
-rescue procedure stored by an image with the GPS are cleared there. A rescue switch set over MSP sets no arming flag.
+"""Checks a build of the host image without the GPS over its UART1 TCP port. Its GPS feature is unavailable. The
+command line knows no gpspassthrough command and its help lists none, status and env print no GPS lines, and its
+settings have no GPS, rescue or hold setting. MSP has no GPS reply and refuses GPS writes as unknown. A GPS feature,
+rescue switch and rescue procedure stored by an image with the GPS are cleared there. A rescue switch set over MSP
+sets no arming flag.
 
 usage: host-gps-off-check.py <host image> <host image with the GPS>"""
 import importlib.util
@@ -100,6 +101,7 @@ def main() -> int:
                          hs.msp(sock, command, payload) is None)
             sock.sendall(b"#")
             hs.read_all(sock, 0.8)
+            hs.check_unavailable(sock, "GPS")
             text = hs.cli(sock, "gpspassthrough")
             hs.check("build without the GPS knows no gpspassthrough command", "UNKNOWN COMMAND" in text, text[-120:])
             text = hs.cli(sock, "help gpspass")

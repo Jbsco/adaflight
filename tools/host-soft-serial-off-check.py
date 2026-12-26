@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Checks a build of the host image without the software serial ports over its UART1 TCP port: its board information
-reports no software serial ports, and its resource command neither lists nor takes a software serial pin.
+"""Checks a build of the host image without the software serial ports over its UART1 TCP port. Its software serial
+feature is unavailable, its board information reports no software serial ports, and its resource command neither
+lists nor takes a software serial pin.
 
 usage: host-soft-serial-off-check.py <host image>"""
 import importlib.util
@@ -26,6 +27,7 @@ def main() -> int:
                      len(info) > 7 and info[7] & 0x01 and not info[7] & 0x02, repr(info[:9]))
             sock.sendall(b"#")
             hs.read_all(sock, 0.8)
+            hs.check_unavailable(sock, "SOFTSERIAL")
             lines = hs.cli(sock, "dump all", 4.0).splitlines()
             hs.check("dump has no software serial pins there",
                      any(line.startswith("resource MOTOR ") for line in lines)
