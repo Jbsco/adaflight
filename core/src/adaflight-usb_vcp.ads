@@ -157,13 +157,14 @@ package Adaflight.USB_VCP with SPARK_Mode is
      with Pre => Product'Length <= Max_Product;
 
    --  A bus reset, a setup packet, the bytes of an OUT packet, an IN
-   --  transfer done, a start of frame, a suspend and a resume.
-   procedure Reset (D : in out Device; A : out Actions);
-   procedure Setup (D : in out Device; Packet : Setup_Packet; A : out Actions);
-   procedure Data_Out (D : in out Device; EP : Endpoint_Number; Packet : Byte_Array; A : out Actions)
+   --  transfer done, a start of frame, a suspend and a resume. An event with
+   --  an action list empties it first and leaves unused entries as they were.
+   procedure Reset (D : in out Device; A : in out Actions);
+   procedure Setup (D : in out Device; Packet : Setup_Packet; A : in out Actions);
+   procedure Data_Out (D : in out Device; EP : Endpoint_Number; Packet : Byte_Array; A : in out Actions)
      with Pre => Packet'Length <= Packet_Size;
-   procedure Data_In (D : in out Device; EP : Endpoint_Number; A : out Actions);
-   procedure Start_Of_Frame (D : in out Device; A : out Actions);
+   procedure Data_In (D : in out Device; EP : Endpoint_Number; A : in out Actions);
+   procedure Start_Of_Frame (D : in out Device; A : in out Actions);
    procedure Suspend (D : in out Device);
    procedure Resume (D : in out Device);
 
@@ -185,7 +186,7 @@ package Adaflight.USB_VCP with SPARK_Mode is
    --  A joystick report toward the host, which a configured composite device
    --  sends on its report endpoint. A serial port alone has no such endpoint
    --  and sends nothing.
-   procedure Send_Report (D : Device; Report : Byte_Array; A : out Actions)
+   procedure Send_Report (D : Device; Report : Byte_Array; A : in out Actions)
      with Pre => Report'Length = Report_Length;
 
 end Adaflight.USB_VCP;

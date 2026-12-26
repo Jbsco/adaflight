@@ -5180,7 +5180,12 @@ procedure Vector_Check is
       Extra  : constant Natural := (if Composite then 3 else 0);
       Event  : constant String := Str (4);
       Arg    : constant Integer_64 := Int (5);
-      A      : U.Actions;
+      --  A list full of an earlier event's operations.
+      Full   : constant U.Actions :=
+        (Count => U.Max_Actions,
+         List  => (others => (Kind => U.Flush_Endpoint, Address => 16#8F#, Length => 1, EP_Kind => U.Interrupt,
+                              Count => U.Packet_Size, Data => (others => 16#A5#))));
+      A      : U.Actions := Full;
       Result : Integer_64 := 0;
       Got    : Byte_Array (0 .. 511) := (others => 0);
       Got_N  : Natural := 0;
@@ -5196,6 +5201,9 @@ procedure Vector_Check is
          end loop;
       end Append;
    begin
+      if Event not in "report" | "reset" | "setup" | "out" | "in" then
+         A.Count := 0;
+      end if;
       if Event = "init" then
          declare
             B : constant Byte_Array := Hex_Bytes (6);
@@ -5229,7 +5237,7 @@ procedure Vector_Check is
       elsif Event = "sof" then
          for K in 1 .. Arg loop
             declare
-               F : U.Actions;
+               F : U.Actions := Full;
             begin
                U.Start_Of_Frame (USB_Dev, F);
                Append (F);
