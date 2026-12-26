@@ -620,6 +620,19 @@ package body Adaflight.CRSF_Telemetry with SPARK_Mode is
       T.Speed.New_Speed_Valid := False;
    end Process_Command;
 
+   -----------------------
+   -- Set_Default_Speed --
+   -----------------------
+
+   procedure Set_Default_Speed (T : in out Telemetry) is
+   begin
+      T.Speed.Pending_Reply := False;
+      T.Speed.New_Speed_Valid := False;
+      T.Speed.Confirmation_Time := 0;
+      T.Speed.Index := Baud_Count;
+      T.V3_Running := False;
+   end Set_Default_Speed;
+
    ---------------
    -- Negotiate --
    ---------------
