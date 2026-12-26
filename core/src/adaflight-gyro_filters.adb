@@ -103,6 +103,9 @@ package body Adaflight.Gyro_Filters with SPARK_Mode is
       S := (others => <>);
       S.Enabled := C.Enabled;
       for I in Gyro_Index loop
+         if S.Enabled (I) then
+            S.Last_Enabled := I;
+         end if;
          S.Sensors (I).Rotation := Sensor_Alignment.Rotation_Matrix (C.Sensors (I).Custom_Angles);
       end loop;
       S.Board_Rotation := Sensor_Alignment.Board_Rotation (C.Board);
@@ -184,6 +187,11 @@ package body Adaflight.Gyro_Filters with SPARK_Mode is
          Centered := Vectors.Apply_Rotation (Centered, G.Rotation);
       else
          Centered := Sensor_Alignment.Align (Centered, Placement.Alignment);
+         if Sensor_Alignment.Standard_Board (C.Board) then
+            --  Quarter turns and flips keep the counts' magnitude.
+            G.Aligned := (Roll => Centered.X, Pitch => Centered.Y, Yaw => Centered.Z);
+            return;
+         end if;
       end if;
       if not Sensor_Alignment.Standard_Board (C.Board) then
          --  A sensor-aligned count is within 2 ** 19; the bound is stated for
@@ -206,11 +214,11 @@ package body Adaflight.Gyro_Filters with SPARK_Mode is
       Done   : Boolean;
    begin
       Finished := False;
-      for I in Gyro_Index loop
+      for I in Gyro_Index range 0 .. S.Last_Enabled loop
          pragma Loop_Invariant (Active <= I);
          pragma Loop_Invariant (for all A in Axis => abs Sum (A) <= Float (I) * 2.0 ** 22);
-         S.Sensors (I).Cal_Step := False;
          if S.Enabled (I) then
+            S.Sensors (I).Cal_Step := False;
             if Ready (I) then
                S.Sensors (I).Raw_Roll := Interfaces.Integer_16 (Samples (I) (Roll));
                S.Sensors (I).Raw_Pitch := Interfaces.Integer_16 (Samples (I) (Pitch));
@@ -234,7 +242,9 @@ package body Adaflight.Gyro_Filters with SPARK_Mode is
             end if;
          end if;
       end loop;
-      if Active /= 0 then
+      if Active = 1 then
+         S.Rate := Sum;
+      elsif Active > 1 then
          for A in Axis loop
             S.Rate (A) := Constrain_F (Sum (A) / Float (Active), -Signal_Bound, Signal_Bound);
          end loop;

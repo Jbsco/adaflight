@@ -505,12 +505,17 @@ package body Adaflight.Scheduler with SPARK_Mode is
    -- End_Realtime --
    ------------------
 
-   procedure End_Realtime (S : in out State; C : Settings; Now_Cycles : Cycles; G : Gyro_Status) is
+   --  Whether a debug mode shows how the gyro loop's period varies. Its
+   --  statistics are kept only then.
+   function Shows_Period (C : Settings) return Boolean is
+     (C.Debug_Mode in Timing_Accuracy_Debug | Determinism_Debug);
+
+   --  Adds one loop's time to the window's total and squared deviations.
+   procedure Add_Loop_Time (S : in out State; C : Settings; Now_Cycles : Cycles) with Global => null is
       use type Interfaces.Unsigned_64;
       Gyro_Cycles : constant Integer_32 := Clock.Elapsed (Now_Cycles, S.Last_Target_Cycles);
       Deviation   : constant Unsigned_32 := To_Unsigned (Gyro_Cycles) - S.Gyro_Cycles_Mean;
    begin
-      S.Pass.First_Opportunity := True;
       S.Gyro_Cycles_Total := S.Gyro_Cycles_Total + Interfaces.Unsigned_64'Mod (Gyro_Cycles);
       S.Gyro_Cycles_Count := S.Gyro_Cycles_Count + 1;
       Set_Debug (S, C, Determinism_Debug, 0, Interfaces.Integer_64 (Tenths_Us (C, Gyro_Cycles)));
@@ -518,6 +523,56 @@ package body Adaflight.Scheduler with SPARK_Mode is
          S.Deviation_Squared := S.Deviation_Squared + Square_Of (Deviation);
       end if;
       Set_Debug (S, C, Timing_Accuracy_Debug, 0, Interfaces.Integer_64 (S.Average_Load_Percent));
+   end Add_Loop_Time;
+
+   --  Shows how loop times deviated in this window and stores their mean for
+   --  the next one.
+   procedure Close_Loop_Times (S : in out State; C : Settings) with Global => null is
+      use type Interfaces.Unsigned_64;
+      Mean_Square  : constant Float :=
+        (if S.Gyro_Cycles_Count = 0 then 0.0 else S.Deviation_Squared / Float (S.Gyro_Cycles_Count));
+      Root         : constant Float :=
+        (if Mean_Square > 0.0 then Float'Min (Maths.Sqrt_Non_Negative (Mean_Square), 2.0 ** 30) else 0.0);
+      Deviation_Us : constant Integer_32 := Hundredths_Us (C, Integer_32 (Float'Truncation (Root)));
+   begin
+      Set_Debug (S, C, Timing_Accuracy_Debug, 7, Interfaces.Integer_64 (Deviation_Us));
+      Set_Debug (S, C, Determinism_Debug, 7, Interfaces.Integer_64 (Deviation_Us));
+      if S.Gyro_Cycles_Count /= 0 then
+         S.Gyro_Cycles_Mean :=
+           Unsigned_32 ((S.Gyro_Cycles_Total / Interfaces.Unsigned_64 (S.Gyro_Cycles_Count)) mod 2 ** 32);
+      end if;
+      S.Deviation_Squared := 0.0;
+      S.Gyro_Cycles_Total := 0;
+      S.Gyro_Cycles_Count := 0;
+   end Close_Loop_Times;
+
+   --  The shortest and longest period between gyro interrupts.
+   procedure Track_Sync_Period (S : in out State; G : Gyro_Status) with Global => null is
+      Period : Integer_32 := Clock.Elapsed (G.Sync_Cycles, S.Last_Gyro_Sync);
+   begin
+      if Period /= 0 then
+         S.Last_Gyro_Sync := G.Sync_Cycles;
+         if G.Short_Period then
+            Period := Period / 8;
+         end if;
+         if Period < S.Min_Gyro_Period then
+            S.Min_Gyro_Period := Period;
+         end if;
+         if Period > S.Max_Gyro_Period
+           and then Period < To_Signed (To_Unsigned (S.Min_Gyro_Period) + To_Unsigned (S.Min_Gyro_Period / 2))
+         then
+            S.Max_Gyro_Period := Period;
+         end if;
+      end if;
+   end Track_Sync_Period;
+
+   procedure End_Realtime (S : in out State; C : Settings; Now_Cycles : Cycles; G : Gyro_Status) is
+      use type Interfaces.Unsigned_8;
+   begin
+      S.Pass.First_Opportunity := True;
+      if Shows_Period (C) then
+         Add_Loop_Time (S, C, Now_Cycles);
+      end if;
       if Clock.Elapsed (S.Next_Timing_Cycles, Now_Cycles) < 0 then
          S.Next_Timing_Cycles := S.Next_Timing_Cycles + S.Window_Cycles;
          Set_Debug (S, C, Timing_Accuracy_Debug, 1, Interfaces.Integer_64 (S.Late_Task_Count));
@@ -526,23 +581,9 @@ package body Adaflight.Scheduler with SPARK_Mode is
          S.Late_Task_Percentage :=
            (if S.Window_Task_Count = 0 then 0 else 1000 * S.Late_Task_Count / S.Window_Task_Count);
          Set_Debug (S, C, Timing_Accuracy_Debug, 4, Interfaces.Integer_64 (S.Late_Task_Percentage));
-         declare
-            Mean_Square : constant Float :=
-              (if S.Gyro_Cycles_Count = 0 then 0.0 else S.Deviation_Squared / Float (S.Gyro_Cycles_Count));
-            Root        : constant Float :=
-              (if Mean_Square > 0.0 then Float'Min (Maths.Sqrt_Non_Negative (Mean_Square), 2.0 ** 30) else 0.0);
-            Deviation_Us : constant Integer_32 := Hundredths_Us (C, Integer_32 (Float'Truncation (Root)));
-         begin
-            Set_Debug (S, C, Timing_Accuracy_Debug, 7, Interfaces.Integer_64 (Deviation_Us));
-            Set_Debug (S, C, Determinism_Debug, 7, Interfaces.Integer_64 (Deviation_Us));
-         end;
-         if S.Gyro_Cycles_Count /= 0 then
-            S.Gyro_Cycles_Mean :=
-              Unsigned_32 ((S.Gyro_Cycles_Total / Interfaces.Unsigned_64 (S.Gyro_Cycles_Count)) mod 2 ** 32);
+         if Shows_Period (C) then
+            Close_Loop_Times (S, C);
          end if;
-         S.Deviation_Squared := 0.0;
-         S.Gyro_Cycles_Total := 0;
-         S.Gyro_Cycles_Count := 0;
          S.Late_Task_Count := 0;
          S.Late_Task_Total := 0;
          S.Window_Task_Count := 0;
@@ -570,24 +611,9 @@ package body Adaflight.Scheduler with SPARK_Mode is
                S.Skew_Sum := To_Signed (To_Unsigned (S.Skew_Sum) + To_Unsigned (Skew));
             end;
          end if;
-         declare
-            Period : Integer_32 := Clock.Elapsed (G.Sync_Cycles, S.Last_Gyro_Sync);
-         begin
-            if Period /= 0 then
-               S.Last_Gyro_Sync := G.Sync_Cycles;
-               if G.Short_Period then
-                  Period := Period / 8;
-               end if;
-               if Period < S.Min_Gyro_Period then
-                  S.Min_Gyro_Period := Period;
-               end if;
-               if Period > S.Max_Gyro_Period
-                 and then Period < To_Signed (To_Unsigned (S.Min_Gyro_Period) + To_Unsigned (S.Min_Gyro_Period / 2))
-               then
-                  S.Max_Gyro_Period := Period;
-               end if;
-            end if;
-         end;
+         if C.Debug_Mode = Determinism_Debug then
+            Track_Sync_Period (S, G);
+         end if;
          if S.Lock_Count_End = 0 then
             S.Lock_Count_End := G.Detected + Gyro_Lock_Count;
          end if;
