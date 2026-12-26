@@ -131,6 +131,7 @@ with Adaflight.DShot;
 with Adaflight.DShot_Bitbang;
 with Adaflight.DShot_Command;
 with Adaflight.DShot_Command.Blocking_Run;
+with Adaflight.DShot_Streams;
 with Adaflight.CRSF_Telemetry;
 with Adaflight.CRSF_Display_Port;
 with Adaflight.ESC_Info;
@@ -3092,15 +3093,21 @@ procedure Vector_Check is
       Name : constant String := Str (1);
       procedure Expect_State (Prefix : String; First : Positive) is
          K : Positive := First;
+         --  Record_Result measures zeros of either sign as equal, so a word's sign is a case of its own.
+         procedure Expect_Word (Name : String; Actual : Float) is
+         begin
+            Record_Result (Name, Bits (K), To_Bits (Actual));
+            Record_Result
+              (Name & ".sign", Interfaces.Shift_Right (Bits (K), 31), Interfaces.Shift_Right (To_Bits (Actual), 31));
+            K := K + 1;
+         end Expect_Word;
       begin
          for C in Component loop
-            Record_Result (Prefix & ".x", Bits (K), To_Bits (Pos_Filter.X (C)));
-            K := K + 1;
+            Expect_Word (Prefix & ".x", Pos_Filter.X (C));
          end loop;
          for Row in Component loop
             for Col in Component loop
-               Record_Result (Prefix & ".p", Bits (K), To_Bits (Pos_Filter.P (Row, Col)));
-               K := K + 1;
+               Expect_Word (Prefix & ".p", Pos_Filter.P (Row, Col));
             end loop;
          end loop;
          if K /= NF + 1 then
@@ -3119,6 +3126,15 @@ procedure Vector_Check is
          Pos_R := Flt (7);
          Predict (Pos_Filter, Flt (4));
          Expect_State ("posstep", 8);
+      elsif Name = "posload" then
+         for C in Component loop
+            Pos_Filter.X (C) := Flt (4 + Component'Pos (C));
+         end loop;
+         for Row in Component loop
+            for Col in Component loop
+               Pos_Filter.P (Row, Col) := Flt (7 + 3 * Component'Pos (Row) + Component'Pos (Col));
+            end loop;
+         end loop;
       elsif Name = "posupd" then
          case Pos_Op is
             when 0 | 1 | 2 => Update_Position (Pos_Filter, Pos_Meas, Pos_R);
@@ -7988,7 +8004,16 @@ procedure Vector_Check is
    Quality_State : Adaflight.DShot.Quality;
    Tlm           : Adaflight.DShot.Telemetry;
    DS_Dbg        : Adaflight.Debug.State;
-   Edge_Buffer   : Adaflight.DShot.Samples (0 .. Adaflight.DShot.Max_Samples - 1) := (others => 0);
+   Edge_Buffer   : Adaflight.DShot.Samples := (others => 0);
+
+   --  A sample written into its half of a word.
+   procedure Put_Sample (Words : in out Adaflight.DShot.Samples; Index : Natural; Sample : Interfaces.Unsigned_16) is
+      use Interfaces;
+      Shift : constant Natural := 16 * (Index mod 2);
+      Word  : Unsigned_32 renames Words (Index / 2);
+   begin
+      Word := (Word and not Shift_Left (16#FFFF#, Shift)) or Shift_Left (Unsigned_32 (Sample), Shift);
+   end Put_Sample;
 
    procedure Check_DShot_Line is
       use Adaflight.DShot;
@@ -8047,7 +8072,7 @@ procedure Vector_Check is
             Result : Unsigned_32;
          begin
             for J in 0 .. Count - 1 loop
-               Edge_Buffer (J) := Unsigned_16 (Int (7 + J));
+               Put_Sample (Edge_Buffer, J, Unsigned_16 (Int (7 + J)));
             end loop;
             Decode_Samples (Edge_State, Edge_Buffer, Count, Natural (Int (5)), Unsigned_32 (Int (4)), Result);
             Adaflight.DShot_Debug.Record_Decode (DS_Dbg, Edge_State);
@@ -8315,7 +8340,17 @@ procedure Vector_Check is
             Negotiate (CT_State, Now, CRSF_Out, S, New_Baud);
             Mid := S.Next;
             Ready := Adaflight.CRSF_Display_Port.Ready (CT_Screen, Unsigned_32 (Int (K + 14)), CT_In_Menu, CT_Current);
-            Update (CT_State, Now, Src, CT_Screen, Ready, CRSF_Out, S);
+            declare
+               Frame : Source_Frame;
+            begin
+               Start_Pass
+                 (CT_State, Now,
+                  (Armed => Src.Flight.Armed, Date_Valid => Src.GPS.Date_Valid, Solution => Src.GPS.Time),
+                  CT_Screen, Ready, CRSF_Out, S, Frame);
+               if Frame /= No_Frame then
+                  Send_Frame (CT_State, Now, Frame, Src, CRSF_Out, S);
+               end if;
+            end;
             Record_Int (Name & ".ready", Int (K + 15), Boolean'Pos (Ready));
             Record_Int (Name & ".updated", Int (K + 16), Boolean'Pos (CT_Screen.Updated));
             Record_Int (Name & ".reset", Int (K + 17), Boolean'Pos (CT_Screen.Reset));
@@ -8334,6 +8369,30 @@ procedure Vector_Check is
                         Integer_64 (CRSF_Frames (Name & ".nframe", 0, Mid, K + 18)));
             Record_Int (Name & ".frames", Int (K + 9), Integer_64 (Count));
          end;
+      elsif Name = "crsffallback" then
+         if Int (4) = 1 then
+            declare
+               Rate    : constant Unsigned_32 := Unsigned_32 (Int (5));
+               Payload : constant Byte_Array (0 .. 7) :=
+                 (Command_General, Command_Speed_Proposal, Byte (Int (6)),
+                  Byte (Interfaces.Shift_Right (Rate, 24) and 255), Byte (Interfaces.Shift_Right (Rate, 16) and 255),
+                  Byte (Interfaces.Shift_Right (Rate, 8) and 255), Byte (Rate and 255), 0);
+            begin
+               Process_Command (CT_State, Payload);
+            end;
+         end if;
+         Record_Int (Name & ".was_pending", Int (7), Boolean'Pos (CT_State.Speed.Pending_Reply));
+         Record_Int (Name & ".was_valid", Int (8), Boolean'Pos (CT_State.Speed.New_Speed_Valid));
+         Record_Int (Name & ".was_v3", Int (9), Boolean'Pos (CT_State.V3_Running));
+         Record_Int (Name & ".was_desired", Int (10), Integer_64 (Desired_Speed (CT_State)));
+         Record_Int (Name & ".was_confirmed", Int (16), Integer_64 (CT_State.Speed.Confirmation_Time));
+         Set_Default_Speed (CT_State);
+         Record_Int (Name & ".negotiating", Int (11), Boolean'Pos (Negotiation_In_Progress (CT_State)));
+         Record_Int (Name & ".desired", Int (12), Integer_64 (Desired_Speed (CT_State)));
+         Record_Int (Name & ".v3", Int (13), Boolean'Pos (CT_State.V3_Running));
+         Record_Int (Name & ".pending", Int (14), Boolean'Pos (CT_State.Speed.Pending_Reply));
+         Record_Int (Name & ".baud", Int (15), Integer_64 (Adaflight.CRSF.Baudrate));
+         Record_Int (Name & ".confirmed", Int (17), Integer_64 (CT_State.Speed.Confirmation_Time));
       elsif Name = "crsfdp" then
          declare
             use Adaflight.CRSF_Display_Port;
@@ -17321,6 +17380,7 @@ procedure Vector_Check is
    package MVT renames Adaflight.MAVLink_Telemetry;
    MV_Seq    : Integer_64 := -1;
    MV_State  : Adaflight.MAVLink_Telemetry.State;
+   MV_Before : Adaflight.MAVLink_Telemetry.State;
    MV_Config : Adaflight.MAVLink_Telemetry.Settings;
    MV_Dbg    : Adaflight.Debug.State;
 
@@ -17409,8 +17469,29 @@ procedure Vector_Check is
             end loop;
             MV_Config.MAh_Heading_Divisor := Interfaces.Unsigned_16 (Int (59));
             MV_Config.Report_Cell_Voltage := Int (60) = 1;
+            MV_Before := MV_State;
             MVT.Handle (MV_State, MV_Config, Inp, Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)),
                     Int (57) = 1, Int (58) = 1, O);
+            --  What a target relies on to leave work out of a pass: a pass that
+            --  is not due equals a skipped one, and a due pass without a stream
+            --  message reads the disable reasons alone.
+            if not MVT.Pass_Due (MV_Before, Interfaces.Unsigned_32 (Int (3)), Int (57) = 1, Int (58) = 1) then
+               MVT.Skip_Pass (MV_Before);
+               Record_Int
+                 ("mvhandle.skipped-pass", 1, Boolean'Pos (MVT."=" (MV_Before, MV_State) and then O.Length = 0));
+            elsif not MVT.Stream_Due (MV_Before, Interfaces.Unsigned_32 (Int (4))) then
+               declare
+                  Bare : MVT.Output;
+               begin
+                  MVT.Handle
+                    (MV_Before, MV_Config, (Disable_Flags => Inp.Disable_Flags, others => <>),
+                     Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)), Int (57) = 1, Int (58) = 1,
+                     Bare);
+                  Record_Int
+                    ("mvhandle.reasons-only-pass", 1,
+                     Boolean'Pos (MVT."=" (MV_Before, MV_State) and then MVT."=" (Bare, O)));
+               end;
+            end if;
             Adaflight.MAVLink_Debug.Record_Telemetry (MV_Dbg, MV_State, Int (57) = 1, Int (58) = 1);
             Record_Int (Name & ".lastsend", Int (61), Integer_64 (MV_State.Last_Message_Us));
             MV_Record_Streams (Name, 62);
@@ -33723,6 +33804,37 @@ procedure Vector_Check is
       Record_Int ("axisdev.yaw_reversed", Int (8), Boolean'Pos (C.Mixer_Config.Yaw_Motors_Reversed));
    end Check_Axis_Device_Line;
 
+   --  A board's motor protocol, burst output, telemetry and bit-banged
+   --  driver in a reset configuration with the rest of its motor output
+   --  settings, as the reference's reset writes them from the board's and
+   --  its MCU's defines.
+   procedure Check_Motor_Device_Line is
+      use Adaflight.Config_Groups;
+      C     : Configuration;
+      Board : Adaflight.Board_Info.State;
+      H     : Adaflight.Board_Info.Hardware_Defaults renames Board.Hardware;
+      M     : Motor_Config_Record renames C.Motor_Config;
+   begin
+      H.Motor_Protocol := Byte (Int (4));
+      H.DShot_Burst := Byte (Int (7));
+      H.DShot_Telemetry := Byte (Int (8));
+      H.DShot_Bitbang := Byte (Int (10));
+      Adaflight.Config_Reset.Reset (Board, False, 1, C);
+      Record_Int ("motordev.protocol", Int (4), Integer_64 (M.Dev.Motor_Protocol));
+      Record_Int ("motordev.pwm_rate", Int (5), Integer_64 (M.Dev.Motor_Pwm_Rate));
+      Record_Int ("motordev.continuous", Int (6), Integer_64 (M.Dev.Use_Continuous_Update));
+      Record_Int ("motordev.burst", Int (7), Integer_64 (M.Dev.Use_Burst_Dshot));
+      Record_Int ("motordev.telemetry", Int (8), Integer_64 (M.Dev.Use_Dshot_Telemetry));
+      Record_Int ("motordev.extended", Int (9), Integer_64 (M.Dev.Use_Dshot_Edt));
+      Record_Int ("motordev.bitbang", Int (10), Integer_64 (M.Dev.Use_Dshot_Bitbang));
+      Record_Int ("motordev.bitbang_timer", Int (11), Integer_64 (M.Dev.Use_Dshot_Bitbanged_Timer));
+      Record_Int ("motordev.idle", Int (12), Integer_64 (M.Motor_Idle));
+      for I in M.Dev.Motor_Output_Reordering'Range loop
+         Record_Int ("motordev.order", Int (13 + I - M.Dev.Motor_Output_Reordering'First),
+                     Integer_64 (M.Dev.Motor_Output_Reordering (I)));
+      end loop;
+   end Check_Motor_Device_Line;
+
    --  Task numbers by build: the options of the build a line names, the
    --  tasks they build, and each task's number among them.
    Task_Build_Options : Adaflight.Task_Init.Options;
@@ -34169,11 +34281,36 @@ procedure Vector_Check is
    function Below_Overclock (C : Adaflight.Config_Groups.Configuration) return Boolean is
      (Interfaces."<" (C.System_Config.Cpu_Overclock, 2));
 
+   --  The features that a build supports. A line gives its optional parts by
+   --  bits and the mask of its features.
+   procedure Check_Build_Features_Line is
+      use type Interfaces.Unsigned_32;
+      function Has (Bit : Natural) return Boolean is
+        ((Interfaces.Shift_Right (Interfaces.Unsigned_32 (Int (2)), Bit) and 1) /= 0);
+   begin
+      Record_Int ("buildfeatures.mask", Int (3),
+                  Integer_64
+                    (Adaflight.Config_Fix.Features_Of
+                       ((Servos       => Has (0),
+                         Soft_Serial  => Has (1),
+                         GPS          => Has (2),
+                         Optical_Flow => Has (3),
+                         Rangefinder  => Has (4),
+                         LED_Strip    => Has (5),
+                         Dashboard    => Has (6),
+                         Transponder  => Has (7),
+                         SPI_Receiver => Has (8),
+                         UDP_Receiver => Has (9)))));
+      --  The default mask has every feature of a flight controller.
+      Record_Int ("buildfeatures.default", Integer_64 (Adaflight.Config_Fix.Supported_Features),
+                  Integer_64 (Adaflight.Config_Fix.Features_Of ((others => <>))));
+   end Check_Build_Features_Line;
+
    --  The reference's configuration fix over a perturbed configuration: the
    --  input as its bytes that differ from the reset configuration's, the
-   --  scripted gyro rate, motor count and timers, then the bytes the fix
-   --  changed, the output's FNV-1a 64 hash, the MSP display port and the
-   --  GPS port taken out of use.
+   --  scripted gyro rate, motor count and timers. Then come the bytes the fix
+   --  changed, the output's FNV-1a 64 hash, the MSP display port and the GPS
+   --  port taken out of use. Some lines end with the supported features.
    procedure Check_Config_Fix_Line is
       use Adaflight.Config_Groups;
       use type Interfaces.Unsigned_8;
@@ -34237,9 +34374,14 @@ procedure Vector_Check is
       if Str (1) = "fixrx" then
          H.Default_RX_Feature := Fix.Feature_RX_SPI;
       end if;
-      H.Servos := Str (1) /= "fixns";
-      if Str (1) = "fixng" then
-         H.Build_Features := Fix.Supported_Features and not Fix.Feature_GPS;
+      --  The features of a build without servos ("fixns"), of one without the
+      --  GPS ("fixng"), and a drawn mask ("fixfm").
+      if Str (1) = "fixns" then
+         H.Build_Features := Fix.Features_Of ((Servos => False, others => <>));
+      elsif Str (1) = "fixng" then
+         H.Build_Features := Fix.Features_Of ((GPS => False, others => <>));
+      elsif Str (1) = "fixfm" then
+         H.Build_Features := Interfaces.Unsigned_32 (Int (11));
       end if;
       --  "fixad" limits bidirectional DShot at every overclock level, "fixnd" never.
       H.Limits_DShot_Telemetry := Str (1) = "fixad" or else (Str (1) /= "fixnd" and then Below_Overclock (C));
@@ -43350,6 +43492,7 @@ procedure Vector_Check is
    DR_Counts : Adaflight.DShot.Read_Counts;
    DR_Q      : Adaflight.DShot.Qualities;
    DR_C      : Adaflight.DShot.Captures;
+   DR_Times  : Adaflight.DShot.Input_Buffers := (others => (others => 0));
 
    procedure Check_DShot_Read_Line is
       package D renames Adaflight.DShot;
@@ -43391,6 +43534,7 @@ procedure Vector_Check is
          DR_Counts := (others => <>);
          DR_Q := (others => <>);
          DR_C := (others => <>);
+         DR_Times := (others => (others => 0));
       end if;
       for M in 0 .. N - 1 loop
          declare
@@ -43402,12 +43546,12 @@ procedure Vector_Check is
             DR_C (M).Input := Head (0) /= 0;
             DR_C (M).Deadtime := Interfaces.Integer_32 (Head (1));
             DR_C (M).Edges := D.Input_Count (D.Input_Length - Natural (Head (2)));
-            DR_C (M).Buffer := Values;
+            DR_Times (M) := Values;
             Commands (M) := Interfaces.Unsigned_8 (Head (3));
          end;
       end loop;
-      D.Read_Replies (DR_T, DR_Counts, DR_Q, DR_C, N, Int (6) /= 0, Commands, Interfaces.Unsigned_32 (Int (7)),
-                      Interfaces.Unsigned_32 (Int (8)), Stamp, Processed, Done);
+      D.Read_Replies (DR_T, DR_Counts, DR_Q, DR_C, DR_Times, N, Int (6) /= 0, Commands,
+                      Interfaces.Unsigned_32 (Int (7)), Interfaces.Unsigned_32 (Int (8)), Stamp, Processed, Done);
       Record_Int ("dshotread.result", Int (10 + N), Boolean'Pos (Done));
       Record_Int ("dshotread.reads", Int (11 + N), Integer_64 (DR_Counts.Reads));
       Record_Int ("dshotread.invalids", Int (12 + N), Integer_64 (DR_Counts.Invalids));
@@ -43519,8 +43663,8 @@ procedure Vector_Check is
          Numbers (Str (10 + P));
          BBR_Ports (P).Count := D.Sample_Count (Values (0));
          BBR_Ports (P).Aborted := Values (1) /= 0;
-         for J in B.Input_Buffer'Range loop
-            BBR_Inputs (P) (J) := Interfaces.Unsigned_16 (Values (2 + J));
+         for J in 0 .. D.Max_Samples - 1 loop
+            Put_Sample (BBR_Inputs (P), J, Interfaces.Unsigned_16 (Values (2 + J)));
          end loop;
       end loop;
       for M in D.Motor_Index loop
@@ -43812,6 +43956,116 @@ procedure Vector_Check is
          end if;
       end;
    end Check_BB_Setup_Line;
+
+   --  Streams of a timer DShot start. A line gives a timer map, motors in use
+   --  with pins and order, burst setting and telemetry. Its results are whether
+   --  motors start, whether frames go out in bursts, each motor's stream and
+   --  the command line's stream listing.
+   procedure Check_Motor_Streams_Line is
+      use type Interfaces.Unsigned_8;
+      package DS renames Adaflight.DShot_Streams;
+      package TA renames Adaflight.Timer_Allocation;
+      package TT renames Adaflight.Timer_Tables;
+      Ports     : constant Adaflight.Serial_Feature_Map.Port_List := (20, 51, 52, 53, 54, 55, 56, 30, 31);
+      Count     : constant DS.Motor_Total := Natural (Int (25));
+      Telemetry : constant Boolean := Int (35) /= 0;
+      Bursts    : constant Boolean := DS.Burst_Active (Interfaces.Unsigned_8 (Int (34)), Telemetry);
+      Map       : Adaflight.Config_Groups.Timer_Io_Config_Record_List_21;
+      T         : TA.Table;
+      Outputs   : DS.Output_List := (others => <>);
+      Streams   : DS.Stream_List;
+      Found     : Boolean := True;
+      First, Second, Third : Integer_64;
+
+      --  The colon-separated numbers of a field.
+      procedure Numbers (Text : String) is
+         Values : array (1 .. 3) of Integer_64 := (others => 0);
+         Start  : Positive := Text'First;
+         K      : Positive := 1;
+      begin
+         for I in Text'First .. Text'Last + 1 loop
+            if I > Text'Last or else Text (I) = ':' then
+               Values (K) := Integer_64'Value (Text (Start .. I - 1));
+               K := K + 1;
+               Start := I + 1;
+            end if;
+         end loop;
+         First := Values (1);
+         Second := Values (2);
+         Third := Values (3);
+      end Numbers;
+
+      --  A stream's place from one on, eight to a controller.
+      function Place (S : TT.DMA_Stream) return Positive is (8 * (S.Controller - 1) + S.Stream + 1);
+
+      --  A reply with each line end as a bar.
+      function Bars (Text : String) return String is
+         Result : Ada.Strings.Unbounded.Unbounded_String;
+      begin
+         for C of Text loop
+            if C = ASCII.LF then
+               Ada.Strings.Unbounded.Append (Result, '|');
+            elsif C /= ASCII.CR then
+               Ada.Strings.Unbounded.Append (Result, C);
+            end if;
+         end loop;
+         return Ada.Strings.Unbounded.To_String (Result);
+      end Bars;
+   begin
+      for E in Map'Range loop
+         Numbers (Str (4 + E));
+         Map (E) := (Io_Tag => Interfaces.Unsigned_8 (First), Index => Interfaces.Unsigned_8 (Second),
+                     Dmaopt => Interfaces.Integer_8 (Third));
+      end loop;
+      TA.Load (T, Map);
+      for M in 0 .. Count - 1 loop
+         declare
+            Order   : Natural;
+            Channel : TA.Channel_Index;
+            Slot    : Natural;
+         begin
+            Numbers (Str (26 + M));
+            Order := Natural (Second);
+            Numbers (Str (26 + Order));
+            TA.Allocate (T, Interfaces.Unsigned_8 (First), Adaflight.CLI_Resources.Motor, Order + 1, Channel, Slot);
+            Found := Found and then Channel /= 0;
+            if Found then
+               Outputs (M) := (Timer   => TT.Channel (Channel).Timer,
+                               Channel => TT.Channel (Channel).Channel,
+                               Option  => Integer (TA.Option_Of (T, Slot)));
+            end if;
+         end;
+      end loop;
+      if Found then
+         DS.Assign (Outputs, Count, Bursts, Streams, Found);
+      end if;
+      Record_Int ("motorstreams.init", Int (36), Boolean'Pos (Found));
+      Record_Int ("motorstreams.burst", Int (37), Boolean'Pos (Bursts));
+      if not Found then
+         return;
+      end if;
+      declare
+         Config  : Adaflight.Config_Groups.Configuration := Adaflight.Config_Groups.Defaults;
+         Env     : CLI.Environment := CLI_Identity;
+         Reply   : CLI.Output;
+         Board   : CLI.Board_State;
+         Sched   : Adaflight.Scheduler.State;
+         Changes : CLI.Effects;
+      begin
+         for M in DS.Motor_Index loop
+            Record_Int ("motorstreams.stream", Int (38 + M),
+                        (if M < Count then Integer_64 (Place (Streams (M))) else 0));
+            if M < Count then
+               Numbers (Str (26 + M));
+               Env.DMA_Owners (Place (Streams (M))) :=
+                 (if Bursts then (Kind => CLI.Timer_Update, Index => Outputs (M).Timer)
+                  else (Kind => CLI.Motor, Index => Natural (Second) + 1));
+            end if;
+         end loop;
+         CLI.Process_Line (Reply, Config, "dma show", Ports, Env, False, Board, Sched, Changes);
+         Record_Text ("motorstreams.dma_show", Str (46), Bars (Ada.Strings.Unbounded.To_String (Reply.Target.Text)));
+      end;
+   end Check_Motor_Streams_Line;
 
    --  The command line and the configurator's setting query on a board whose
    --  hardware has other defaults than the build: both compare with the
@@ -46160,6 +46414,8 @@ procedure Vector_Check is
                   Check_Port_Device_Line;
                elsif Kind = "axisdev" then
                   Check_Axis_Device_Line;
+               elsif Kind = "motordev" then
+                  Check_Motor_Device_Line;
                elsif Kind = "settings" or else Kind = "settingswing" or else Kind = "settingsnoplan"
                  or else Kind = "settingswingnoplan" or else Kind = "settingsgyro2" or else Kind = "settingsnoservo"
                  or else Kind = "settingsnoled" or else Kind = "settingsnogps" or else Kind = "settingsnoledgps"
@@ -46209,6 +46465,8 @@ procedure Vector_Check is
                   Check_Config_Codec_Line;
                elsif Kind = "conffix" then
                   Check_Config_Fix_Line;
+               elsif Kind = "buildfeatures" then
+                  Check_Build_Features_Line;
                elsif Kind = "cliset" or else Kind = "cliwing" or else Kind = "cligyro2" then
                   CLI_Wing := Kind = "cliwing";
                   CLI_Gyros := (if Kind = "cligyro2" then 2 else 1);
@@ -46317,6 +46575,8 @@ procedure Vector_Check is
                   Check_BB_Out_Line;
                elsif Kind = "bbread" then
                   Check_BB_Read_Line;
+               elsif Kind = "motorstreams" then
+                  Check_Motor_Streams_Line;
                elsif Kind = "bbsetup" or else Kind = "bbsetup-stm32h7" then
                   Check_BB_Setup_Line (Has_TIM8 => True, Needs_Channel => True);
                elsif Kind = "bbsetup-at32f4" then
@@ -46364,8 +46624,13 @@ procedure Vector_Check is
 begin
    --  With an MCU family's name after the folder, only that family's setup
    --  vectors run. The checker is then built with that family's timer tables.
+   --  An STM32H7 or AT32F435 sends no bursts at any setting.
    if Ada.Command_Line.Argument_Count = 2 then
       Run (Dir & "/bbsetup-" & Ada.Command_Line.Argument (2) & ".csv", "bbsetup-" & Ada.Command_Line.Argument (2));
+      for Setting in Interfaces.Unsigned_8 range 0 .. 2 loop
+         Record_Int ("motorstreams.family_burst", 0,
+                     Boolean'Pos (Adaflight.DShot_Streams.Burst_Active (Setting, Telemetry => False)));
+      end loop;
       Report;
       return;
    end if;
@@ -46470,6 +46735,7 @@ begin
    Run (Dir & "/bbread.csv", "bbread");
    Run (Dir & "/bbsetup.csv", "bbsetup");
    Run (Dir & "/bbsetup-stm32f411.csv", "bbsetup-stm32f411");
+   Run (Dir & "/motorstreams.csv", "motorstreams");
    Run (Dir & "/dshotcmd.csv", "dshotcmd");
    Run (Dir & "/dshotcmdbb.csv", "dshotcmdbb");
    Run (Dir & "/crsftlm.csv", "crsftlm");
@@ -46644,6 +46910,7 @@ begin
    Run (Dir & "/adcdev.csv", "adcdev");
    Run (Dir & "/portdev.csv", "portdev");
    Run (Dir & "/axisdev.csv", "axisdev");
+   Run (Dir & "/motordev.csv", "motordev");
    Run (Dir & "/tasknum.csv", "tasknum");
    Run (Dir & "/settings.csv", "settings");
    Run (Dir & "/confgroups.csv", "confgroups");
@@ -46718,6 +46985,7 @@ begin
    Run (Dir & "/confset.csv", "confset");
    Run (Dir & "/confcodec.csv", "confcodec");
    Run (Dir & "/conffix.csv", "conffix");
+   Run (Dir & "/buildfeatures.csv", "buildfeatures");
    Run (Dir & "/cliset.csv", "cliset");
    Run (Dir & "/cliwingset.csv", "cliwing");
    Run (Dir & "/cliwingdump.csv", "cliwing");

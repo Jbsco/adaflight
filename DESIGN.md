@@ -427,15 +427,15 @@ suppression of it, come with the GPS port. No recorded vector reaches the guard.
 ## D32. The position filter with bounded gains and covariances (2026-10-09)
 
 `Adaflight.Position_Filter` is a three-state Kalman filter for one axis: the constant-jerk
-prediction through the two matrix accumulations, the position and acceleration updates on their
+prediction through its two covariance products, the position and acceleration updates on their
 own diagonal entries, and the velocity and position updates through their shared covariance in
 Joseph form. Proof covers the floating point of every path: the state is held to 2 to the 24
-centimeters, the covariance entries to 2 to the 40, each gain to 2 to the 16, and the two
-accumulations to typed intermediates, so no product can overflow whatever the sequence of
+centimeters, the covariance entries to 2 to the 40, each gain to 2 to the 16, and the first
+products to typed intermediates, so no product can overflow whatever the sequence of
 updates. The gains stay within one for a consistent covariance and within the ratio of two
 variances otherwise, and the covariance of a flight stays within a few million, so the guards
 sit far from the values the filter produces. The early return on an innovation covariance below
-a nanobillionth is kept. The altitude estimator that feeds this filter from the barometer and
+a billionth is kept. The altitude estimator that feeds this filter from the barometer and
 the accelerometer comes next. No recorded vector reaches a guard.
 
 ## D33. The altitude estimator from the barometer and the accelerometer (2026-10-09)
@@ -20373,6 +20373,50 @@ receiver's bind, or inputs that change when a pass disarms.
 
 No board has run this change.
 
+## D1071. Direct vector entry for motor interrupts (2026-12-25)
+
+A motor stream's interrupt went through GNAT's run-time library, as a gyro's did before D1011 and a UART's before
+D1057. With bidirectional bit-banged DShot, each port group raises one per motor update, at its frame's end (D1016).
+Its handler turns that group's pins to input and starts its reply samples.
+
+Vectors of all DMA streams that a motor can use now point to one entry in the image itself, `adaflight_motor_trap`. It
+ends the frame of each group whose stream has completed and whose pins still send. With timer DShot it does the same
+for each motor. `tools/runtimegen.py` writes that entry into 16 vectors of an STM32 and 14 of an AT32F435.
+
+Motor start now enables each used stream's interrupt in the interrupt controller. D952's slot table attached handlers
+to 14 streams. On STM32H7 it left out DMA2 streams 0 and 5, which timer DShot can use there as DMA options 8 and 13
+(D926). A motor on one of them would never have turned to input for its reply.
+
+The interrupt and tasks no longer share state through a protected object, so a task reads it without a lock. This
+interrupt alone marks a group as input. A task marks it as output again once it has stopped that stream and cleared its
+flags. With bit-banged DShot, tasks start frames and turn groups back inside a protected object whose priority masks
+these interrupts. With timer DShot, tasks write stream and timer registers without that lock, as they did before.
+
+A group's register addresses and DMA control words are now worked out once, at motor start. The driver worked them out
+for each frame before. A wait for replies reads the clock only while a group still samples.
+
+`tools/stackdepth.py` counts this entry as a handler of its own, at that protected object's priority. It fails a build
+where the entry can reach a routine of the run-time library other than its last chance handler. Bring-up images of
+STM32H7 and AT32F435 drive no motor, so their motor vectors keep that library's entry.
+
+A Mini Magnum 2 (OMNIBUSF4) ran bidirectional DSHOT300 at an 8 kHz gyro rate and a 4 kHz PID loop, with both drivers
+and no ESC reply. Its bit-banged driver uses two port groups. Both images also sampled their program counter for a
+profile. Task times are averages since start-up, read after 57 to 77 s. CPU load is the value read at that time:
+
+| Reading | Bit-banged, before | Bit-banged, after | Timer, before | Timer, after |
+|---|---|---|---|---|
+| Gyro task per run | 21.8 us | 16.1 us | 9.1 us | 8.9 us |
+| Filter task per run | 46.8 us | 46.8 us | 76.4 us | 61.6 us |
+| PID task per run | 91.9 us | 82.8 us | 113.4 us | 90.2 us |
+| CPU load | 72 % | 65 % | 82 % | 69 % |
+
+With DSHOT600 and an 8 kHz PID loop, without telemetry, a PID task run takes 52.1 us, and 51.6 us before. An earlier
+build of this change took 51.4 us with equal code in that task's functions, so their places in flash are a likely cause.
+
+OMNIBUSF4's image goes from 779,240 to 778,204 bytes and HOBBYWING_XROTORF7CONV's from 505,556 to 505,142, both flash
+parts together. Renode's timers make no DMA requests, so the flight loop benchmark does not run this entry. No
+STM32F7, STM32H7 or AT32F435 board has run it either.
+
 ## D1072. Bit-banged DShot set up per MCU family (2026-12-25)
 
 D533 and D535 set up bit-banged DShot from one list of pacer channels, with STM32F4's DMA streams and requests, on
@@ -20419,3 +20463,644 @@ No vector compares what each platform spec sets for the table above, the sample 
 
 Sizes are sums over both flash parts of an image. HOBBYWING_XROTORF7CONV's goes from 505,408 to 505,556 bytes, and
 BETAFPVF435's from 762,360 to 762,244. Other images change by less.
+
+## D1073. DShot reply decode from gathered line levels (2026-12-25)
+
+After each bidirectional frame, the bit-banged driver samples a whole GPIO port 140 times (D535). Its decoder read one
+sample at a time and tested one motor's bit in it, up to 69 samples after the preamble (D58). For four motors that
+took more than a third of the PID task's time.
+
+A sample set is now an array of 32-bit words, each with two samples as DMA writes them. The decoder masks one motor's
+bit in seven words and gathers these 14 levels in one register. An exclusive or with the levels one sample earlier then
+marks every level change among them. For each change, a table lookup finds its place and one multiplication rounds the
+run before it to bits. A search for the preamble's end tests two samples at a time.
+
+D58 says that samples are read one at a time within the count. This entry replaces that rule. The decoder can now read
+words past the last sample taken, always within its array, and it ignores changes there.
+
+SPARK proves that decoding raises no run-time error, whatever the samples. It also proves how many bits a run of 1 to 69
+samples decodes to: a third of its length, rounded, with a minimum of one. `Decode_Samples` had a precondition on its
+buffer, and the new array type makes it unnecessary.
+
+Reply vectors stay as they are and pass. Both decoders also ran on six million drawn sample sets outside the
+repository: replies with shifted edges, noise and short counts. They gave equal results, preamble skips and margins on
+all of them. D530's choice stays: one decoder serves every MCU family.
+
+Core units `DShot` and `DShot_Bitbang` now build at `-O2` on large STM32F4 boards, as those of D978 do.
+
+A Mini Magnum 2 (OMNIBUSF4) ran one image from before this change and one with it, using bidirectional DSHOT300 on four
+motors, at an 8 kHz gyro rate and a 4 kHz PID loop. The second image has the new decoder and both units at `-O2`. The
+board's ESC had no power, so both images decoded replies prepared in memory, for 120,000, 150,000, 200,000 and 240,000
+eRPM. Neither counted an invalid packet.
+
+Both images also sampled their program counter for a profile. Task times are averages since start-up, read after 77 s,
+and CPU load is the value read at that time:
+
+| Reading | Before | After |
+|---|---|---|
+| Reply decode per PID run, from the profile | 37.0 us | 21.0 us |
+| PID task per run | 97.8 us | 81.0 us |
+| CPU load | 71 % | 64 % |
+
+OMNIBUSF4's image grows from 778,204 to 778,356 bytes and HOBBYWING_XROTORF7CONV's from 505,142 to 505,405, both flash
+parts together. This decoder has not run on an STM32F7, STM32H7 or AT32F435 board. Decoding replies from a real ESC is
+untested.
+
+## D1074. STM32H7 driver and start-up clocks (2026-12-25)
+
+An STM32H730's run-time library sets its core to 520 MHz and its peripheral buses to 130 MHz (D942). Drivers in that
+image still used an STM32H743's 400 and 100 MHz. UART rates would have been 1.3 times too high. Timer periods, DShot
+bits and microseconds would have been too short by the same factor.
+
+Drivers of both MCUs now take their clocks from `Adaflight.STM32.Clocks`, as those of STM32F4 and AT32F435 do. An SD
+card's clock dividers and data timeout follow from it too, and stay as they were on an STM32H743. An STM32H730
+identifies a card at 130 MHz / (2 * 163), 399 kHz, and then runs it at 130 MHz / (2 * 3), 21.7 MHz. Limits are 400 kHz
+and 25 MHz.
+
+Those figures are true only if start-up sets the clock itself. D942 kept a PLL1 that already drove the core, so an image
+started by a boot loader kept the boot loader's clock. Start-up now moves the core to its internal oscillator and
+returns each peripheral's kernel clock to its reset selection. Then it stops all three PLLs and sets PLL1 up as after a
+reset. External flash alone keeps its kernel clock, because an STM32H730 runs its code from there.
+
+That flash must not take its clock from a PLL, since start-up turns all of them off. We infer that it does not on SP
+Racing's boards, because Betaflight's image stops them there as well.
+
+`tools/bench/echo.py` now starts STM32H7 bring-up images with their core on PLL1 at 480 MHz, a clock that a boot loader
+can leave. After 2.5 s of emulated time, clock registers must give the image's own 400 or 520 MHz, and the image must
+have printed two lines of timer counts, 1,000 apart. Continuous integration builds SPRACINGH7EVO's images as well and
+checks both MCUs. Images built before this change stayed at 480 MHz on both.
+
+D942 says that 1,300 timer counts per second seem to follow from Renode's fixed timer clock. That was wrong: Renode had
+the right timer clock, and the driver's figures were at fault. After a reset, SPRACINGH7EVO's timers counted 1,301 per
+second before this change and count 1,001 now.
+
+D927's explanation of 1,251 counts on an STM32H743 is right. In Renode 1.17.0, a timer's reset returns its model to 250
+MHz until a clock register changes again. That image prescales for 200 MHz, as its registers say, and its timers count
+1,001 per second once a clock register changes after that reset.
+
+SPRACINGH7EVO's image grows from 751,056 to 751,128 bytes and MATEKH743's from 753,912 to 753,980, both flash parts
+together. No STM32H7 board has run one.
+
+## D1075. MPU gyro data ready pulses during polled reads (2026-12-25)
+
+MPU6000, MPU6500, MPU9250 and ICM20689 family drivers no longer let every register read clear a gyro's data ready
+status. With bit-banged DShot and a 4 kHz PID loop, a Mini Magnum 2 (OMNIBUSF4, MPU6000) had lost about 1.8 % of its
+gyro interrupts in each of twelve starts. With this change it lost none in twelve starts.
+
+Before this change those drivers set bit 4 of an MPU's interrupt pin register (16#37#), as Betaflight's do. Any
+register read then clears that status. It seems that an update during such a read raises no pulse. The AK8963 driver
+writes that register as well, to switch an MPU's bus bypass. All five drivers now leave that bit off. The MPU6000
+and MPU9250 register maps say that only a read of the status register then clears the status. This replaces the
+any-read interrupt clear of D325, D327 and D329.
+
+The effect on loop times was read from source. A gyro read by DMA starts at its interrupt and ends long before the next
+update (D1012), so no update falls into it. A polled read starts with the gyro task. The scheduler takes its loop
+period from 25,000 counted interrupts, as Betaflight's does, and removes its skew to them every 50 (D38).
+
+A lost interrupt makes that period too long. Gyro tasks then drift against updates, and a later read overlaps an update
+again. With interrupts lost, that period read 127.8 to 128.1 µs on this board, and 125.4 µs without.
+
+Some starts lose interrupts in each count of 25,000, and others lose almost none. Gyro task runs were counted over 9 s,
+from about 26 s after a start. They came to 7,979 to 7,995 per second in starts without that loss and to 7,820 to 7,860
+with it. One of Betaflight's bidirectional starts lies between these groups, at 7,965 per second. It is counted as one
+without loss, and its cause is unknown. This table lists how many starts lost interrupts:
+
+| Image | Bit 4 | DSHOT300 bidirectional, 4 kHz PID loop | DSHOT600, 4 kHz PID loop | DSHOT600, 8 kHz PID loop |
+| --- | --- | --- | --- | --- |
+| adaflight before this change | on | 6 of 6 | 6 of 6 | 0 of 6 |
+| adaflight after | off | 0 of 6 | 0 of 6 | 0 of 6 |
+| Betaflight af0638839 | on | 0 of 14 | not run | 7 of 20 |
+| Betaflight, one byte changed | off | 0 of 14 | not run | 0 of 14 |
+
+DShot was bit-banged in each setting, so DMA2 is kept for motors and this gyro is polled (D1007). The ESC had no power,
+so no DShot reply came. Betaflight and adaflight lost interrupts in different settings, for an unknown reason.
+
+A read started 10 µs later did not help. One start with that delay had 7,838 interrupts per second, and one without it
+7,829. D991 reports 7,849 to 7,886 loops per second on this board, D992 a gyro period of 127 µs, and D1010 about 7,800
+loops per second with 7,974 in one round. D1011 reports 7,812 to 7,880 per second before its change and 7,974 to 8,065
+after. It seems plausible that runs of these entries were in these two states, and that D1011's change did not raise
+its loop rate.
+
+STM32F411, STM32F7, STM32H7 and AT32F435 boards poll every gyro (D1012), and STM32F405 and STM32F446 boards poll one
+that shares its SPI bus. Such boards can lose interrupts with any motor setting. None of them has run this change, and
+no gyro but an MPU6000 has.
+
+PX4's drivers for MPU6000, MPU6500, MPU9250, ICM20689 and ICM20608-G run on data ready interrupts with that bit off. Its
+ICM20602 driver sets the bit, with a latched pin and data ready interrupts off. InvenSense's Linux driver leaves an
+ICM20602's interrupt pin register at its reset value.
+
+Vectors for these five drivers come from a host build of Betaflight's drivers with that bit off. Image sizes do not
+change.
+
+## D1076. Burst DShot output with refusal of shared streams (2026-12-25)
+
+DShot on timers gave each motor a DMA stream and never checked whether two motors shared one. Where they did, the later
+motor's setup overwrote the earlier one's, so the earlier motor got no frames. This is read from source, and no board
+run has shown it. 252 STM32F4 board files run their motors on timers by default. On 33 of them, two of motors 1 to 4
+share a stream or a motor has none. `dshot_burst` is meant for such boards. It was stored and had no effect.
+
+Motor start now assigns every stream before it touches a pin. Where a motor has no stream or two motors share one, no
+motor starts and arming stays off with MOTOR_PROTO. Betaflight starts no motor there either. Its `dma show` still lists
+streams taken before that refusal, and adaflight's lists none.
+
+On STM32F4 and STM32F7, `dshot_burst` ON now sends each timer's frames in bursts, as does AUTO without bidirectional
+DShot. One stream per timer then writes all four compare registers at each update, paced by that timer's update
+request. This gives 31 of those 33 boards a stream for each output. Timer tables of STM32F4 and STM32F7 now also list
+update streams. `dma show` names such a stream TIMUP with its timer number.
+
+An STM32H7 can route any request to any stream, so its motors keep a stream each and that setting has no effect. Channel
+4 of its TIM4 has no request, so timer DShot starts no motor there where one uses that channel. STM32H7 boards use the
+bit-banged driver by default. An AT32F435 has no bursts in Betaflight either.
+
+A timer counts burst writes itself, so a frame that stops inside a burst leaves that count between registers. We
+tested this on TIM4 of an STM32F405, without pins, by stopping 2,000 frames at many points. 261 of them stopped inside
+a burst, and the next frame's values then went to the wrong registers. With a write to the burst control register before each
+frame, 245 stopped inside a burst and no next frame was wrong. The driver writes that register at each frame's start,
+as Betaflight's does.
+
+A Mini Magnum 2 (OMNIBUSF4) ran four outputs on two timers with DSHOT600, with bursts and with a stream each. Pin
+levels were sampled through one frame per motor. Those frames had wrong checksums, so an ESC would drop them. All four
+frames read back right in both forms, with 1.64 to 1.72 µs per bit. Writing frames for four motors took 857
+cycles with bursts and 673 with a stream each. At an 8 kHz PID loop, `status` read 66 % CPU load in both forms.
+
+`Adaflight.DShot_Streams` is in SPARK, since a wrong assignment stops a motor in flight. Its contract says that no two
+outputs have the same stream, except motors on one timer with bursts. Vectors compare stream assignment, refusal and
+the `dma show` listing with Betaflight's motor setup for STM32F405, and they match.
+
+No STM32F7 board has run bursts, and no motor has turned with them. Sizes are in D1077.
+
+## D1077. Motor driver board defaults (2026-12-25)
+
+Board configurations name a DShot speed, burst output, bidirectional DShot and whether motors use the bit-banged driver.
+Betaflight's `motor_pwm_protocol`, `dshot_burst`, `dshot_bidir` and `dshot_bitbang` start from them. adaflight started
+every board with DSHOT600, no bursts, no bidirectional DShot and an automatic driver choice.
+
+The board generator now writes these values as board constants, and board defaults set all four from them. A value that
+the generator does not know stops the build. Every STM32F411 board starts with DSHOT300, as in Betaflight, and so do
+six boards that name it. 21 boards start with bidirectional DShot.
+
+Nine of those 21 are STM32F7 boards whose files name no speed. The configuration check sets DSHOT300 on them, and
+`pid_process_denom` to at least 2 where a gyro runs above 4 kHz (D1015).
+
+FLASHHOBBYF722, IFLIGHT_BLITZ_F722_X1 and SPEDIXF722 now drive motors by timers. TUNERCF405, DARWINF411, DAKEFPVF411
+and GEMEF411 now use the bit-banged driver.
+
+Bursts are on by default on 116 STM32F4 and STM32F7 boards. On 24 of them two of motors 1 to 4 would share a stream
+without bursts, so D1076 alone would start no motor there. Nine boards still start none by default:
+
+- EMAX_F405_ELRS_AIO, FLYFISHRCF405, FLAOF405X8, SPARKY2, ELLE0, REVONANO and VGOODRCF405_DJI name no bursts. Their
+  motors start with `dshot_burst = ON`.
+- UAVPNG030MINI and COLIBRI start none with or without bursts.
+
+These counts come from board files and timer tables. None of these boards has run this change.
+
+A configuration saved before keeps its four settings until `defaults`.
+
+With D1076 and this change together, code past sector 0 goes from 762,376 to 763,888 bytes on OMNIBUSF4, from 707,816
+to 709,148 on KAKUTEF7 and from 489,059 to 490,025 on HOBBYWING_XROTORF7CONV.
+
+## D1078. Separate rounding of multiply and add (2026-12-25)
+
+GCC joins a multiplication and an addition into one fused instruction where a processor has it, and that instruction
+rounds only once. An OMNIBUSF4 image had more than 500 of them in its own code, including in the filters, the controller
+and the attitude estimate.
+
+Vectors run on x86-64 hosts, whose builds have no fused instructions. GNATprove assumes that each operation rounds, and
+the SPARK User's Guide recommends `-ffp-contract=off` for this reason. So an image could compute a value that neither
+vectors nor proofs cover. On a Mini Magnum 2 (OMNIBUSF4), 36 notch filters ran over the same eight samples with and
+without fused instructions. Their last roll outputs were 11.9615498 and 11.9615507, which differ in the last bit. We
+know of no wrong flight behavior from this.
+
+Release builds of the core and of each board crate now compile with `-ffp-contract=off`. `target.do` fails an image that
+has a fused instruction outside the runtime library. That library is compiled separately, and functions such as `sinf`
+still contain fused instructions there. Core code calls such functions, for example in position control, so its values
+can still differ slightly from what a host computes.
+
+An STM32F405 is no slower. Those 36 notches took 1,271 cycles for the eighth sample, compared to 1,445 with fused
+instructions. Each task time is an average per run, from the total times that `tasks` printed over about a minute. Each
+profiling image ran once with each setting:
+
+| Task | Settings | With fused instructions | Rounded separately |
+| --- | --- | --- | --- |
+| Filter | DSHOT600, 8 kHz PID loop | 20.5 us | 20.3 us |
+| PID | DSHOT600, 8 kHz PID loop | 51.6 us | 51.5 us |
+| Filter | bidirectional DSHOT300, 4 kHz PID loop | 46.9 us | 45.6 us |
+| PID | bidirectional DSHOT300, 4 kHz PID loop | 73.1 us | 73.2 us |
+
+D1056's benchmark counts more instructions for a gyro sample, 4,298 compared to 4,209. Only an STM32F405 board has run
+this change.
+
+Over both flash regions, images grow by 88 to 740 bytes:
+
+| Board | With fused instructions | Rounded separately |
+| --- | --- | --- |
+| OMNIBUSF4 | 779,864 bytes | 780,604 bytes |
+| GEPRCF411 | 479,979 bytes | 480,101 bytes |
+| KAKUTEF7 | 741,716 bytes | 741,820 bytes |
+| HOBBYWING_XROTORF7CONV | 506,377 bytes | 506,494 bytes |
+| MATEKH743 | 754,896 bytes | 754,984 bytes |
+| BETAFPVF435 | 762,936 bytes | 763,032 bytes |
+
+Benchmark, task times and sizes are from builds without D1059 to D1068 and D1070.
+
+## D1079. RPM filter input and timer DShot replies (2026-12-25)
+
+With DShot telemetry on, a filter task run clamped eight motor frequencies into a second array for the RPM filter
+(D991). RPM filter updates limit each notch frequency themselves. Each notch update also called a runtime function to
+round its tangent's argument. With timer DShot, a PID task run cleared a copy of eight motors' captured edge times and
+filled it for each motor in use, before it decoded a reply.
+
+- RPM filter updates now take telemetry's frequencies without D991's clamp and second array. The call still copies those
+  eight values once.
+- `Tan_Approx` compares its argument with one half, in place of that rounding call.
+- `DShot.Read_Replies` reads edge times directly from motor DMA buffers. `Motors.Read_Captures` passes it those buffers.
+  In D524 the core took edge times as values. Input state, deadtime and edge count are still values.
+
+Tangent, notch filter, RPM filter and reply decoding units pass their recorded vectors.
+
+On a Mini Magnum 2 (OMNIBUSF4) with bidirectional DSHOT300 and a 4 kHz PID loop, a filter run takes less time with both
+DShot drivers. A PID run takes less time with timers. Each time is an average per run, from total times that `tasks`
+printed over about a minute. Both images ran twice with each driver:
+
+| Task | DShot driver | Before | After |
+| --- | --- | --- | --- |
+| Filter | bit-banged | 45.1 and 45.1 us | 40.4 and 40.4 us |
+| PID | bit-banged | 73.9 and 73.9 us | 73.7 and 73.6 us |
+| Filter | timers | 59.7 and 59.9 us | 52.9 and 52.0 us |
+| PID | timers | 90.8 and 90.6 us | 71.1 and 71.0 us |
+
+PID time with the bit-banged driver shows no gain, since two images with the same flight code differed by 0.7 us in that
+time. About 1.5 us of the filter task's drop with timers is motor interrupt time that now falls outside that task. No
+ESC had power, so no motor sent a reply to decode. FLYWOOF411_5IN1_AIO, NEUTRONRCF411AIO and TRANSTECF411AIO use timer
+DShot with telemetry by default.
+
+Over both flash regions, images shrink by 12 to 696 bytes:
+
+| Board | Before | After |
+| --- | --- | --- |
+| OMNIBUSF4 | 780,604 bytes | 779,908 bytes |
+| GEPRCF411 | 480,101 bytes | 479,830 bytes |
+| KAKUTEF7 | 741,820 bytes | 741,476 bytes |
+| HOBBYWING_XROTORF7CONV | 506,494 bytes | 506,025 bytes |
+| MATEKH743 | 754,984 bytes | 754,972 bytes |
+| BETAFPVF435 | 763,032 bytes | 762,648 bytes |
+
+Task times and sizes are from builds without D1059 to D1068 and D1070. Only an STM32F405 board has run this change.
+
+## D1080. Features of left-out parts (2026-12-25)
+
+A build can leave out servos, software serial ports, GPS, optical flow, rangefinders, LED strip, dashboard, transponder
+or SPI receiver (D503). Each of them has a feature that a user turns on with `feature`, and servos have two. Only
+the GPS feature was unavailable in a build without its part (D1062).
+
+A first start turns on `LED_STRIP`, and an image without LED strip stored it too. Default images of 512 KB boards have
+no LED strip (D540). A host image without LED strip and servos listed `LED_STRIP` as enabled at its first start, and
+`feature SERVO_TILT` answered "Enabled" there.
+
+`Config_Fix.Features_Of` now gives a build's features from its parts. A board computes them once, for its command line
+and for its configuration fix (D167):
+
+- `feature` lists features of left-out parts as unavailable and does not enable them.
+- Loading or saving settings turns them off. After a save, they stay off in a later image with that part.
+- Modes that depend on such a feature are not offered: LEDLOW and CAMSTAB.
+
+`RX_SPI` is now available only on boards whose configuration names a radio chip. An MSP client can still set any
+feature of the `feature` command (D208), until settings are saved.
+
+Configuration fix also reads from these features whether a build has servos or a UDP receiver. Before, a board passed
+its UDP receiver, and servos came from their build switch (D817).
+
+Betaflight's `feature.c` was compiled once for each combination of these parts, and vectors compare its features with
+those of `Features_Of`. Configuration fix vectors also use random feature masks. Host checks run images without a part
+and confirm that its features are unavailable.
+
+Over both flash regions, images grow by 64 to 190 bytes:
+
+| Board | Before | After |
+| --- | --- | --- |
+| OMNIBUSF4 | 774,968 bytes | 775,048 bytes |
+| GEPRCF411 | 475,596 bytes | 475,786 bytes |
+| KAKUTEF7 | 738,324 bytes | 738,396 bytes |
+| HOBBYWING_XROTORF7CONV | 502,910 bytes | 503,020 bytes |
+| MATEKH743 | 751,520 bytes | 751,592 bytes |
+| BETAFPVF435 | 758,844 bytes | 758,908 bytes |
+
+No board has run this change.
+
+## D1081. Telemetry runs without work (2026-12-25)
+
+A telemetry task runs 250 times a second, or 500 with a CRSF or Jeti EX Bus receiver (D704). A FrSky hub, LTM,
+SmartPort or MAVLink run read every value its protocol can send before it asked whether a frame was due. A MAVLink run
+also cleared a 1,792-byte reply buffer, a 640-byte stream buffer and a list of 32 requests, whether or not its ground
+station had sent a byte. CRSF, HoTT, Jeti EX Bus, SRXL, Ghost and iBus runs still read their inputs each time.
+
+- FrSky hub and LTM: `Due` says whether a cycle's time has passed, and a board reads inputs only then. `Due` replaces
+  `Enabled` (D993) in that test and checks its port first.
+- SmartPort: a board reads inputs only on a run with received bytes, since a reply needs a poll.
+- MAVLink commands: `Take_Input` joins a port's received bytes to those waiting and says whether any wait. Command
+  processing, with its reply buffer and request list, runs only then.
+- MAVLink streams: a pass that is not due calls `Skip_Pass` and builds no output. A due pass without a stream message
+  gets only disable reasons, since its arming report needs them. A pass that sends a stream message reads every input.
+
+A board reads MAVLink inputs after command processing, right before a stream pass. Before, it read them ahead of
+command processing. Those inputs include the clock (D428), so every build reads it later than before. In a build
+without the mission protocol (D730), a stream pass also gets its times after command processing.
+
+In a build without that protocol, requests are served after the stream pass, so every other stream value is equal in
+both orders. In a build with it, a drain serves requests as it goes. A stream message in that pass then shows state
+after a disarm or a new home that this drain served.
+
+A board asks `FrSky_Hub.Due` with a time that it read before gathering inputs. `Update` then checks that cycle again
+with the time in those inputs. A cycle that comes due after that first read goes out on the next run.
+
+Vectors compare each recorded MAVLink pass that is not due with a skipped pass. Each due pass without a stream message
+is compared with a pass that got only disable reasons. Recorded passes include ones 19,999, 20,000 and 20,001 µs after
+the last pass, and ones a millisecond before, on and after the earliest stream time. Host checks read frames of all
+four protocols from host ports. MAVLink's frames are read from an image with flight plan and from one without.
+
+A telemetry run that sends nothing takes this many instructions for protocols on serial ports of their own. CRSF
+telemetry in that task run is not counted. Each count is a median over a 0.32 s Renode trace of OMNIBUSF4's image with
+an 8 kHz PID loop, a CRSF receiver on UART1 and that protocol on UART6:
+
+| Protocol | Before | After |
+| --- | --- | --- |
+| MAVLink | 6,144 | 257 |
+| SmartPort | 1,057 | 442 |
+| FrSky hub | 687 | 113 |
+| LTM | 494 | 112 |
+
+A scheduler defers a task whose expected time does not fit before the next gyro sample (D38). In the MAVLink trace
+before this change, the telemetry task ran 67 times, most often 36 gyro samples apart. Every run had a gyro data ready
+interrupt inside it. That interrupt takes 197 instructions, and 185 of them are in the table's 6,144. After this
+change, the task ran 140 times, most often 17 samples apart, and 3 runs had a gyro interrupt inside. Its period in
+both traces is 16 samples.
+
+Over both flash regions, images grow by 268 to 1,048 bytes:
+
+| Board | Before | After |
+| --- | --- | --- |
+| OMNIBUSF4 | 775,048 bytes | 776,096 bytes |
+| GEPRCF411 | 475,786 bytes | 476,054 bytes |
+| KAKUTEF7 | 738,396 bytes | 739,420 bytes |
+| HOBBYWING_XROTORF7CONV | 503,020 bytes | 503,314 bytes |
+| MATEKH743 | 751,592 bytes | 752,516 bytes |
+| BETAFPVF435 | 758,908 bytes | 759,840 bytes |
+
+No board has run this change.
+
+## D1082. Position filter products by transition shape (2026-12-25)
+
+The position filter (D32) predicted its covariance and applied a Joseph update through two generic three by three
+accumulations, with a clamp after every term. `Predict` and `Joseph_Update` compute each product from its transition's
+nonzero entries. State updates, gains, and position and acceleration updates on their own entries are unchanged.
+
+- Prediction: its transition is the identity with `Dt` beside its diagonal and `Half_Dt2` in its corner. A first
+  product entry has three terms in the position row, two in the velocity row and one in the acceleration row. In a
+  second product, the same numbers apply by column.
+- Joseph update: its transition is the identity matrix, with the measured component's column computed from the gains.
+  A first product entry has one term in that component's row and two elsewhere. A second product entry has one term in
+  that component's column and two elsewhere.
+- Zero terms: each term left out is a product with a zero in a transition, and such a term never changes a sum that
+  starts at zero. `From_Zero` adds each final sum to zero, so a zero covariance entry stays positive. In `Predict`
+  that matters only for a period or jerk density of negative zero, since process noise is added next. Boards pass
+  neither, and no vector has one.
+- Clamps: first products have a type bound of 2 to the 58 in place of a clamp after each term. Proof shows that bound
+  from covariances up to 2 to the 40, periods up to 100 and factors up to 2 to the 17. `Joseph_Update` keeps its clamp
+  at 2 to the 60 ahead of its gain term. `Predict` needs none ahead of `Held_Covariance`: process noise stays below 2
+  to the 55, so a sum beyond 2 to the 60 ends at a bound of 2 to the 40 with or without it.
+
+A host program ran both versions through the same drawn operations and compared a hash of every state: 5,000,000
+operations for each of six seeds, with zeros of either sign and values at each bound. No hash differed. Hashes differ
+without `From_Zero` in `Predict`, since that program draws periods and densities of negative zero. It rounds each
+multiplication and addition separately, as board images do with D1078.
+
+Sequences 30 to 47 of the position vectors reach zeros of either sign:
+
+- at least one measurement in three is exact
+- one prediction in seven has no elapsed time
+- one sequence in three has no process noise
+- one update in four starts from a drawn state with covariances of either sign
+
+The position check compares each state word's sign as a case of its own, since its distance measure takes zeros of
+either sign as equal. Both versions agree with every recorded state. Without `From_Zero` in `Joseph_Update`, sign
+cases fail.
+
+A position estimate run takes this many instructions on a disarmed OMNIBUSF4, where each run predicts its vertical
+axis alone. Each count is a median over a 0.64 s Renode trace of its image with an 8 kHz PID loop, a CRSF receiver on
+UART1 and GPS solutions over MSP on UART6 every 100 ms:
+
+| Before | After |
+| --- | --- |
+| 3,076 | 1,410 |
+
+Over both flash regions, five images shrink by 8 to 32 bytes. GEPRCF411's image leaves out the position estimate
+(D668), and outside boot code (D664) it differs only in its build time. In boot code, the linker places the same
+veneers in another order, and the packed range takes 12,943 bytes, compared to 12,858 before. What sets that order is
+not known.
+
+| Board | Before | After |
+| --- | --- | --- |
+| OMNIBUSF4 | 776,096 bytes | 776,064 bytes |
+| GEPRCF411 | 476,054 bytes | 476,139 bytes |
+| KAKUTEF7 | 739,420 bytes | 739,412 bytes |
+| HOBBYWING_XROTORF7CONV | 503,314 bytes | 503,296 bytes |
+| MATEKH743 | 752,516 bytes | 752,508 bytes |
+| BETAFPVF435 | 759,840 bytes | 759,832 bytes |
+
+Counts and sizes are from builds without D1069 and D1071 to D1079. Those builds still join a multiplication and an
+addition into one instruction. No board has run this change.
+
+## D1083. CRSF receiver telemetry sources gathered per frame (2026-12-26)
+
+With a CRSF receiver, a telemetry task runs 500 times a second (D704). Each run gathered every value that CRSF
+telemetry can send before its pass checked whether a frame was due: GPS solution and date, battery, climb rate,
+attitude, flight state, inertial sample and craft name. Gathering took a median 1,100 instructions per run in the
+OMNIBUSF4 trace below.
+
+An SPI receiver build gathered those values on every run for any receiver protocol, since ExpressLRS on an SPI
+receiver sends them too. D993 limited gathering to a CRSF receiver or an SPI receiver build, and D1081 left CRSF runs
+as they were.
+
+`Start_Pass` and `Send_Frame` replace `Update` in `Adaflight.CRSF_Telemetry`. `Start_Pass` takes no sources. It does
+everything that a pass does without them, then returns which frame to send from them, or `No_Frame`. `Send_Frame`
+writes that frame and records its times. A board gathers sources only for a pass with a frame.
+
+- Pass start: nothing during a speed negotiation or behind a closed event gate, then a display clear frame or a
+  display chunk. These read no source.
+- Frame choice: `Next_Frame` keeps the earlier order of GPS time, extended GPS, GPS, barometer, next slot of the
+  schedule and inertial sample. A device info reply still comes ahead of the event gate.
+- Timed GPS frames: these depend on whether the craft is armed, whether a GPS date is valid, and when the current
+  solution arrived. A board reads those three values on each pass, and again when it gathers sources in that same task
+  run.
+- State: `Send_Frame` records what `Update` recorded for each frame. A pass without a frame clears its pending
+  response in `Start_Pass`.
+- SPI receiver: `Takes_Telemetry_Sources` says whether that receiver runs ExpressLRS. A board copies sources to it
+  only then, so an ExpressLRS receiver on SPI still gets them on every run.
+
+Recorded `crsfstep` vectors run both calls as a board does, with timed values taken from each line's sources. Earlier
+vectors still pass with no edit. Three groups of sequences are added:
+
+- passes on a slot interval's end and a microsecond before it. No earlier pass landed there, and a slot sent a
+  microsecond late went unseen.
+- passes a microsecond before, on and after the end of a GPS time frame's 30 s interval and of a barometer frame's 100
+  ms interval, with a GPS solution that stays through most passes. No earlier sequence lasted 30 s.
+- inertial frames with a schedule of no slot, one slot or two. Every earlier schedule had two slots or more.
+
+Wrong versions of both procedures ran against those vectors. Each one changes one frame condition, one interval end by
+a microsecond, or one recorded time or flag. All fail except two that change no result. One does not set the GPS time
+flag after a GPS frame. `Init` sets that flag, and nothing clears it. The other sets that flag and the extended GPS
+flag after a GPS frame without checking that speed negotiation has finished. Only an extended GPS frame clears a flag.
+It is sent only after negotiation, and once negotiation has finished, that does not change.
+
+Proof covers both procedures for every state and input with room for one pass's frames: no frame overruns its buffer,
+and when `Start_Pass` returns a frame, it has written nothing.
+
+A telemetry pass takes this many instructions on a disarmed OMNIBUSF4. Each figure is from a 0.64 s Renode trace of
+its image with an 8 kHz PID loop, a CRSF receiver on UART1 and GPS solutions over MSP on UART6 every 100 ms. Neither
+trace has a GPS frame. CRSF telemetry sends one when a solution's stamp changes, and a board stamps only solutions
+from a u-blox or NMEA module. A pass is one telemetry step with its source gathering:
+
+| | Before | After |
+| --- | --- | --- |
+| Passes in a trace | 284 | 278 |
+| Passes that gather sources | 284 | 30 |
+| Median pass | 1,236 instructions | 149 instructions |
+| Mean pass | 1,406 instructions | 431 instructions |
+
+Before, a median step took 136 instructions and its gathering 1,100, which add to 1,236. All 284 steps took 85,830
+instructions, and gathering for them took 313,586. After, 278 steps with their gathering take 119,713. Sums and means
+count UART and gyro interrupt routines that ran inside a pass. Medians 136, 1,100 and 149 each equal their trace's
+shortest run and count none.
+
+A step that sends nothing reads three timed values and takes 149 instructions, compared to 136. A pass that sends a
+frame from its sources takes 29 to 32 instructions more at its median than a step and its gathering took before for a
+frame of equal length. For a frame with six checksummed bytes, that is 2,711 instructions, compared to 1,582 plus
+1,100. Both 2,711 and 1,582 count 345 instructions in nine entries of a UART interrupt routine. Why the trace
+after has 278 passes and the one before 284, in equal time, is not measured.
+
+Over both flash regions, image sizes change by -205 to +96 bytes:
+
+| Board | Before | After |
+| --- | --- | --- |
+| OMNIBUSF4 | 776,064 bytes | 776,136 bytes |
+| GEPRCF411 | 476,139 bytes | 475,934 bytes |
+| KAKUTEF7 | 739,412 bytes | 739,504 bytes |
+| HOBBYWING_XROTORF7CONV | 503,296 bytes | 503,392 bytes |
+| MATEKH743 | 752,508 bytes | 752,600 bytes |
+| BETAFPVF435 | 759,832 bytes | 759,912 bytes |
+| GEPRCF411SX1280 | 491,409 bytes | 491,396 bytes |
+| BETAFPVF4SX1280 | 489,076 bytes | 489,030 bytes |
+
+Counts and sizes are from builds without D1069 and D1071 to D1079. No board has run this change.
+
+## D1084. GPS solution stamps for MSP and virtual providers (2026-12-26)
+
+A board stamps each GPS solution with its clock, and CRSF telemetry sends a GPS frame when that stamp changes (D412).
+An extended GPS frame goes out on that change only after speed negotiation. A GPS time frame needs a valid GPS date
+too (D1083).
+
+A board set its stamp only in a GPS task run whose link counted a solution. `Adaflight.GPS_Link.Update` counted
+solutions that a u-blox or NMEA module completed. It counted none that it took from an MSP message (D695) or from a
+virtual GPS. With `gps_provider` at MSP or VIRTUAL a CRSF link therefore sent no GPS frame and no extended GPS frame.
+
+`Update` counts one solution in each call that takes an offered MSP solution or a virtual one. A board stamps these
+too, and reads that count for nothing else. No MSP solution and no virtual solution has a valid GPS date, so no GPS
+time frame goes out with these providers after this change either.
+
+The reference writes a solution time for an MSP GPS sensor's message and for a virtual GPS. Its raw GPS message
+handler writes no time, so it sends no GPS frame for raw solutions. A board stamps raw solutions too, which
+`DIVERGENCES.md` lists. Two host runs of the reference's source showed this for MSP
+(`docs/upstream/crsf-gps-telemetry-msp-raw-time.md`). Its MSP processor left the time as it was for raw messages, and
+its telemetry scheduler sent no GPS frame while that time stayed the same. For a virtual GPS, only the reference's
+source was read.
+
+A host smoke block counts GPS frames at a CRSF receiver's port, first with the MSP provider and then with the virtual
+provider under the simulator link. It checks that the port gets frames and no GPS frame before a solution. It then
+checks that GPS frames arrive for raw solutions, for an MSP GPS sensor's solutions and for virtual solutions. On an
+image without the change in `Update`, those three frame checks fail with no GPS frame, and that smoke part's other
+checks pass.
+
+Recorded vectors do not compare the solution count, and all pass with no edit. Proof of `Adaflight.GPS_Link` passes.
+
+D1083 says that a board stamps only solutions from a u-blox or NMEA module, and its traces have GPS solutions over MSP
+and no GPS frame. With this change such a trace has GPS frames. These are telemetry passes on a disarmed OMNIBUSF4,
+from 0.64 s Renode traces under D1083's conditions:
+
+| | D1083 | This change |
+| --- | --- | --- |
+| Passes in a trace | 278 | 270 |
+| Passes that gather sources | 30 | 34 |
+| Passes that send a GPS frame | 0 | 7 |
+| Median pass | 149 instructions | 149 instructions |
+| Mean pass | 431 instructions | 515 instructions |
+
+A pass that sends a GPS frame takes 4,078 to 4,280 instructions, with a median of 4,263. Why pass counts differ
+between traces of equal time is not measured.
+
+Over both flash regions, five images with GPS grow by 8 to 17 bytes. Three STM32F411 images build without GPS and keep
+their size:
+
+| Board | Before | After |
+| --- | --- | --- |
+| OMNIBUSF4 | 776,136 bytes | 776,144 bytes |
+| GEPRCF411 | 475,934 bytes | 475,934 bytes |
+| KAKUTEF7 | 739,504 bytes | 739,512 bytes |
+| HOBBYWING_XROTORF7CONV | 503,392 bytes | 503,409 bytes |
+| MATEKH743 | 752,600 bytes | 752,608 bytes |
+| BETAFPVF435 | 759,912 bytes | 759,920 bytes |
+| GEPRCF411SX1280 | 491,396 bytes | 491,396 bytes |
+| BETAFPVF4SX1280 | 489,030 bytes | 489,030 bytes |
+
+Counts and sizes are from builds without D1069 and D1071 to D1079. No board has run this change.
+
+## D1085. CRSF speed state at fall back to default speed (2026-12-26)
+
+The CRSF unit counts frames that time out or have a wrong checksum, and a good frame clears that count. At a count of
+three, unless a speed negotiation or an EEPROM write is under way, the CRSF unit asks for the default rate (D42). A
+board then sets its port back to that rate (D412). CRSF telemetry kept its speed state through that fall back. Nothing
+cleared `V3_Running`, so a board went on sending extended GPS frames at the default rate.
+
+`Adaflight.CRSF_Telemetry.Set_Default_Speed` clears a pending response, an accepted rate and its confirmation time,
+sets the rate index to none and clears `V3_Running`. A board calls it at each fall back, before it sets the default
+rate. Extended GPS frames then stay off until the next negotiation finishes. A board reaches a fall back only outside
+a negotiation, with no response pending and no accepted rate left to apply. The procedure clears those too, so its
+postcondition needs no precondition: no negotiation is in progress after a call from any state.
+
+Added sequences of the CRSF telemetry vectors have a new line kind. It calls the reference's fall back between
+telemetry passes and compares negotiation state, desired rate, confirmation time and version 3 flag before and after
+it. Some of those lines send a speed proposal first, so a fall back comes while a response is pending. In others it
+comes while an accepted rate is not yet applied. The reference's receiver code never falls back in either state. Other
+fall backs come while version 3 runs, or with a nonzero confirmation time. Earlier sequences are unchanged byte for
+byte.
+
+Wrong versions were checked against those vectors. The procedure's postcondition was removed for these runs, so only
+the recorded lines could catch a wrong version. A body without any one of its assignments fails, and so does a fall
+back to the first table rate.
+
+Two wrong versions in D1083 change no result. One of them sets the GPS time flag and the extended GPS flag after a GPS
+frame without checking that speed negotiation has finished. The reason given there is that negotiation does not change
+once it has finished. A fall back now clears `V3_Running`, and that wrong version fails in the added sequences.
+
+`Adaflight.CRSF_Telemetry` is proved. With any one of the procedure's assignments removed, its postcondition is not
+proved.
+
+The host smoke's GPS frame block (D1084) turns on `crsf_use_negotiated_baud` and checks extended GPS frames for raw
+GPS solutions over MSP. No extended GPS frame arrives before a negotiation. A speed proposal gets one response, and
+extended GPS frames then arrive beside GPS frames. After three frames with a wrong checksum, GPS frames arrive without
+extended GPS frames. A second proposal starts extended GPS frames again. On a host image without `Set_Default_Speed`,
+20 extended GPS frames arrive over 20 solutions after the wrong checksums. That check fails, and the others pass.
+
+Over both flash regions, images grow by 12 to 44 bytes:
+
+| Board | Before | After |
+| --- | --- | --- |
+| OMNIBUSF4 | 776,144 bytes | 776,168 bytes |
+| GEPRCF411 | 475,934 bytes | 475,978 bytes |
+| KAKUTEF7 | 739,512 bytes | 739,536 bytes |
+| HOBBYWING_XROTORF7CONV | 503,409 bytes | 503,441 bytes |
+| MATEKH743 | 752,608 bytes | 752,632 bytes |
+| BETAFPVF435 | 759,920 bytes | 759,944 bytes |
+| GEPRCF411SX1280 | 491,396 bytes | 491,412 bytes |
+| BETAFPVF4SX1280 | 489,030 bytes | 489,042 bytes |
+
+Sizes are from builds without D1069 and D1071 to D1079. No board has run this change.

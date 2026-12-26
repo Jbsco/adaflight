@@ -598,6 +598,7 @@ package body Adaflight.GPS_Link with SPARK_Mode is
                L.Tick := not L.Tick;
                Nav_Interval (R);
                On_New_Data (L, R, C, Armed);
+               E.Solutions := 1;
                L.Solution_Offered := False;
             else
                L.Taps.Conn2_Set := True;
@@ -630,6 +631,7 @@ package body Adaflight.GPS_Link with SPARK_Mode is
                   L.Tick := not L.Tick;
                   Nav_Interval (R);
                   On_New_Data (L, R, C, Armed);
+                  E.Solutions := 1;
                end if;
                L.Virtual_Next_Update := L.Now + 100;
             end if;

@@ -26,7 +26,8 @@ package body Adaflight.STM32.FrSky_Hub is
 
    function Holds (N : Adaflight.STM32.USART.Number) return Boolean is (Port_Of.Holds (N));
 
-   function Enabled return Boolean is (Port_Of.Enabled);
+   function Due (Now_Us : Interfaces.Unsigned_32) return Boolean is
+     (Port_Of.Enabled and then Core.Due (Stream, Now_Us));
 
    procedure Run (Inp : Core.Inputs) is
       O    : Core.Output;

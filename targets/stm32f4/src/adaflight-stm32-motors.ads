@@ -6,14 +6,20 @@
 --  compare register at each compare event, twenty counts a bit at the
 --  protocol's bit clock: an update loads its motors' frames into their
 --  buffers, then arms their streams, restarts each timer and asks for the
---  transfers. In PWM, OneShot, MultiShot and brushed a write sets the
---  compare register to the motor value's pulse, and without continuous
---  updates each timer's first motor forces an overflow that starts the
---  pulses before the registers clear. The bit-banged DShot driver instead
---  groups the motors by GPIO port: a TIM8 or TIM1 channel paces each
---  group's stream, which writes the frames' set and reset words into the
---  port, three a bit, and with bidirectional DShot samples the port's
---  input register for the replies.
+--  transfers.
+--
+--  With burst output one stream per timer writes all four of its compare
+--  registers at each update event.
+--
+--  In PWM, OneShot, MultiShot and brushed a write sets the compare register
+--  to the motor value's pulse, and without continuous updates each timer's
+--  first motor forces an overflow that starts the pulses before the
+--  registers clear.
+--
+--  The bit-banged DShot driver instead groups the motors by GPIO port: a
+--  TIM8 or TIM1 channel paces each group's stream, which writes the frames'
+--  set and reset words into the port, three a bit, and with bidirectional
+--  DShot samples the port's input register for the replies.
 with Interfaces;
 with Adaflight.Config_Groups;
 with Adaflight.DShot;
@@ -51,6 +57,10 @@ package Adaflight.STM32.Motors is
    --  a motor without an output.
    function Stream_Of (Index : Natural) return Natural
      with Post => Stream_Of'Result <= 16;
+   --  The number of a motor's timer whose update request paces that stream
+   --  with burst output, zero otherwise.
+   function Burst_Timer (Index : Natural) return Natural
+     with Post => Burst_Timer'Result <= 8;
    --  The motor count and the output device the MSP replies report.
    function Count return Natural;
    function Device return Adaflight.MSP_Motor_In.Device_Kind;
@@ -75,15 +85,15 @@ package Adaflight.STM32.Motors is
    --  configuration before the outputs start, and once they have.
    function Telemetry_Configured (C : Adaflight.Config_Groups.Configuration) return Boolean;
    function Telemetry_On return Boolean;
-   --  Each motor's capture after its last frame for the telemetry read, and
-   --  the time the first motor switched to input, zero before.
-   procedure Captures (C : out Adaflight.DShot.Captures; Stamp_Us : out Interfaces.Unsigned_32);
+   --  Each motor's reply decoded from its buffer after the last frame
+   --  (DShot.Read_Replies). Motors whose captures were read then leave input.
+   procedure Read_Captures
+     (T : in out Adaflight.DShot.Telemetry; Counts : in out Adaflight.DShot.Read_Counts;
+      Q : in out Adaflight.DShot.Qualities; Commands : Adaflight.DShot.Command_List;
+      Now_Ms : Interfaces.Unsigned_32; Done : out Boolean);
    --  The cycle counter at the last frame's end, and once that motor's channel
    --  had changed to input: both zero for the bit-banged driver.
    procedure Direction_Change (Began, Ended : out Interfaces.Unsigned_32);
-   --  The first Processed motors leave input, in order, and with Done the
-   --  channels go back to output and the switch time clears.
-   procedure Leave_Input (Processed : Natural; Done : Boolean);
    --  Whether the configuration chooses the bit-banged driver, whether the
    --  driver runs, and whether its setup gave every motor a group.
    function Bitbang_Active (C : Adaflight.Config_Groups.Configuration) return Boolean;

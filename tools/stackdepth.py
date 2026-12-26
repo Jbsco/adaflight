@@ -29,9 +29,9 @@ REGISTRATIONS names. A callback with no function of its name in the image is nev
 callee. The alarm calls a timing event's handler through a register too, so sources that use timing events fail.
 
 External interrupt lines enter the image at LINE_ENTRY. It calls a direct line's callback itself and enters the
-library for any other line, so it is a handler of its own and part of those lines' entry code. UARTs enter the image
-at UART_ENTRIES, and handlers that UART_PACKAGE attaches never run. The library does not know that a direct callback
-or a UART's entry runs, so the check fails where one can reach library code.
+library for any other line, so it is a handler of its own and part of those lines' entry code. UARTs and the motors'
+DMA streams enter the image at the entries of DIRECT. The library does not know that a direct callback or one of these
+entries runs, so the check fails where one can reach library code.
 """
 import re
 import subprocess
@@ -55,8 +55,10 @@ TICK_ENTRY = ("__gnat_sys_tick_trap", "system__bb__board_support__timer_interrup
 # The external interrupt lines' entry, and the package whose handlers and callbacks it serves.
 LINE_ENTRY, LINE_PACKAGE = "adaflight_exti_trap", "adaflight__stm32__exti_dispatch__"
 LINE_REGISTRATION = "EXTI_Dispatch.Register"
-# The UARTs' entries, and the package whose attached handlers set those vectors' priority.
-UART_ENTRIES, UART_PACKAGE = tuple(f"adaflight_uart{n}_trap" for n in range(1, 7)), "adaflight__stm32__usart__"
+# Each package whose interrupts enter the image itself, with its entries. They run at its protected object's priority.
+DIRECT = {"adaflight__stm32__usart__": tuple(f"adaflight_uart{n}_trap" for n in range(1, 7)),
+          "adaflight__stm32__motors__": ("adaflight_motor_trap",)}
+DIRECT_ENTRIES = tuple(entry for entries in DIRECT.values() for entry in entries)
 LAST_CHANCE = "__gnat_last_chance_handler"
 # A registration call in the sources, and the prefix of the functions that call what it registered.
 REGISTRATIONS = ((LINE_REGISTRATION, (LINE_PACKAGE, LINE_ENTRY)),
@@ -212,6 +214,8 @@ def attached(frame: dict) -> dict:
             raise SystemExit(f"stackdepth: {name} uses timing events, whose handlers this check does not follow")
         found = 0
         for obj in PROTECTED.finditer(text):
+            if prefix in DIRECT:
+                levels.setdefault(rank(obj.group(2), name), set()).add(prefix)
             for proc in ATTACH.finditer(obj.group(3)):
                 found += 1
                 symbol = f"{prefix}{obj.group(1).lower()}__{proc.group(1).lower()}P"
@@ -262,7 +266,7 @@ def reach(roots: list, calls: dict, frame: dict, avoid: tuple = ()) -> set:
 
 def interrupts(frame: dict, calls: dict, indirect: dict, dynamic: dict, floating: dict, syms: dict) -> bool:
     """Prints the interrupt stack's worst case by level and returns whether it fails."""
-    needed = (SWITCH, ALARM, WRAPPER, IRQ_ENTRY[0], TICK_ENTRY[0], LINE_ENTRY, *UART_ENTRIES,
+    needed = (SWITCH, ALARM, WRAPPER, IRQ_ENTRY[0], TICK_ENTRY[0], LINE_ENTRY, *DIRECT_ENTRIES,
               "__interrupt_stack_start", "__interrupt_stack_end")
     for name in needed:
         if name not in frame and name not in syms:
@@ -272,11 +276,12 @@ def interrupts(frame: dict, calls: dict, indirect: dict, dynamic: dict, floating
     levels = [("context switch", {SWITCH: ()})]
     for r, handlers in sorted(attached(frame).items()):
         entries = {h: (LINE_ENTRY,) + IRQ_ENTRY if h.startswith(LINE_PACKAGE) else IRQ_ENTRY for h in handlers
-                   if not h.startswith(UART_PACKAGE)}
+                   if not h.startswith(tuple(DIRECT))}
         if any(h.startswith(LINE_PACKAGE) for h in handlers):
             entries[LINE_ENTRY] = ()
-        if any(h.startswith(UART_PACKAGE) for h in handlers):
-            entries.update(dict.fromkeys(UART_ENTRIES, ()))
+        for package, own in DIRECT.items():
+            if any(h.startswith(package) for h in handlers):
+                entries.update(dict.fromkeys(own, ()))
         levels.append((f"handlers at priority rank {r}", entries))
     levels.append(("alarm", {ALARM: TICK_ENTRY}))
     total, extended, lines, unknown = 0, False, [], set()
@@ -302,11 +307,11 @@ def interrupts(frame: dict, calls: dict, indirect: dict, dynamic: dict, floating
     for f in sorted(unknown):
         print(f"stackdepth: {f} calls through a register on a handler's path, and no registration names its callees")
     print(f"stackdepth: direct line callbacks: {', '.join(sorted(direct)) or 'none'}")
-    library = {f for f in reach(sorted(direct) + list(UART_ENTRIES), calls, frame, (LAST_CHANCE,))
+    library = {f for f in reach(sorted(direct) + list(DIRECT_ENTRIES), calls, frame, (LAST_CHANCE,))
                if f.startswith(("system__", "ada__"))}
     for f in sorted(library):
-        print(f"stackdepth: a direct line callback or a UART's entry reaches {f}, which needs the run-time library's "
-              "interrupt entry")
+        print(f"stackdepth: a direct line callback or an entry of the image reaches {f}, which needs the run-time "
+              "library's interrupt entry")
     return total + INTERRUPT_MARGIN > room or bool(unknown) or bool(library)
 
 

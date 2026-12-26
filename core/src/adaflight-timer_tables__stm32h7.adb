@@ -75,6 +75,10 @@ package body Adaflight.Timer_Tables with SPARK_Mode is
      ((Controller => Option / 8 + 1, Stream => Option mod 8, Channel => Code))
      with Pre => Option < Max_Timer_Options;
 
+   function Lists_Update_Streams return Boolean is (False);
+   function Has_Update_Stream (Timer : Timer_Number) return Boolean is (Lists_Update_Streams and then Timer <= 8);
+   function Update_Stream (Timer : Timer_Number) return DMA_Stream is ((1, 0, 0));
+
    function By_Tag_And_Index (Tag : Unsigned_8; Index : Natural) return Natural is
       Seen : Natural := 0;
    begin

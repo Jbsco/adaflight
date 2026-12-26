@@ -81,6 +81,19 @@ def crsf_msp_request(payload):
     return bytes([0xC8, len(body) + 1]) + body + bytes([crc8(body)])
 
 
+def crsf_speed_proposal(port, baud):
+    """A speed proposal command frame from the receiver, with a port number and a baud rate. Its command has a CRC8
+    of polynomial 0xBA, and its frame ends in the frame CRC8."""
+    body = bytes([0x32, 0xC8, 0xEC, 0x0A, 0x70, port]) + baud.to_bytes(4, "big")
+    crc = 0
+    for byte in body:
+        crc ^= byte
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0xBA) & 0xFF if crc & 0x80 else (crc << 1) & 0xFF
+    body += bytes([crc])
+    return bytes([0xC8, len(body) + 1]) + body + bytes([crc8(body)])
+
+
 def crsf_display_command(subcommand, rows=0, cols=0):
     """A display port command frame from the radio: the address, the length, the type, the flight controller as
     the destination and the radio as the origin, the subcommand with the screen's rows and columns for an open,
@@ -3937,6 +3950,121 @@ def huffman_decode(coded, count):
     return bytes(out)
 
 
+def gps_frame_source_checks(image, work):
+    """CRSF GPS frames at the receiver port, over a configuration store of its own. The port gets them for GPS
+    solutions over MSP, in the raw form and in an MSP GPS sensor's form, and for a virtual GPS under the simulator
+    link. Extended GPS frames arrive after a speed negotiation. After three frames with a wrong checksum, GPS frames
+    arrive without extended GPS frames."""
+    if not contains("GPS"):
+        return
+    store = os.path.join(work, "gps-frame-source.bin")
+    if os.path.exists(store):
+        os.remove(store)
+
+    def set_up(*lines):
+        proc, sock = start(image, store)
+        try:
+            time.sleep(2.0)
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            replies = [cli(sock, line) for line in lines]
+            cli(sock, "save", wait=2.0)
+            proc.wait(timeout=10)
+            return replies
+        finally:
+            stop(proc)
+            sock.close()
+
+    def gps_frames(receiver, send, count):
+        """How many GPS frames reach the receiver port over count solutions, one each 100 ms."""
+        before = receiver.frames.get(0x02, 0)
+        for index in range(count):
+            send(index)
+            time.sleep(0.1)
+        time.sleep(0.5)
+        return receiver.frames.get(0x02, 0) - before
+
+    replies = set_up("feature GPS", "feature TELEMETRY", "set gps_provider = MSP", "set rx_uart = UART3",
+                     "set crsf_use_negotiated_baud = ON")
+    check("GPS frame checks have a GPS over MSP and a receiver port",
+          "gps_provider set to MSP" in replies[2] and "rx_uart set to UART3" in replies[3], repr(replies))
+    check("GPS frame checks have a receiver port that takes a negotiated speed",
+          "crsf_use_negotiated_baud set to ON" in replies[4], repr(replies[4]))
+    proc, sock = start(image, store)
+    receiver = Receiver()
+    receiver.start()
+    try:
+        time.sleep(4.0)
+        gps_frames(receiver, lambda index: None, 10)
+        check("the receiver port gets frames and no GPS frame before a solution",
+              receiver.frames.get(0x02, 0) == 0 and sum(receiver.frames.values()) > 0, repr(dict(receiver.frames)))
+        raw = gps_frames(receiver, lambda index: sock.sendall(msp_frame(
+            201, struct.pack("<BBiiHH", 1, 12, 401234567 + index, -1052345678, 1650, 345))), 20)
+        read_all(sock, 0.3)
+        check("the receiver port gets GPS frames for raw GPS solutions over MSP", raw > 5,
+              repr((raw, dict(receiver.frames))))
+
+        def sensor(index):
+            payload = struct.pack("<BHIBBHHHHiiiiiiHHHBBBBB", 0, 2300, 123456789 + 100 * index, 3, 14, 120, 180, 25,
+                                  135, -1052000000, 400500000, 170050, 300, 400, -10, 12345, 0, 2026, 11, 10, 9, 0, 0)
+            body = bytes([0]) + (0x1F03).to_bytes(2, "little") + len(payload).to_bytes(2, "little") + payload
+            sock.sendall(b"$X<" + body + bytes([crc8(body)]))
+        sensed = gps_frames(receiver, sensor, 20)
+        read_all(sock, 0.3)
+        check("the receiver port gets GPS frames for an MSP GPS sensor's solutions", sensed > 5,
+              repr((sensed, dict(receiver.frames))))
+
+        def extended_frames(count):
+            """How many extended GPS frames and GPS frames reach the receiver port over count raw solutions."""
+            before = receiver.frames.get(0x06, 0)
+            plain = gps_frames(receiver, lambda index: sock.sendall(msp_frame(
+                201, struct.pack("<BBiiHH", 1, 12, 401300000 + index, -1052345678, 1650, 345))), count)
+            read_all(sock, 0.3)
+            return receiver.frames.get(0x06, 0) - before, plain
+        check("no extended GPS frame reaches the receiver port before a speed negotiation",
+              receiver.frames.get(0x06, 0) == 0 and receiver.frames.get(0x32, 0) == 0, repr(dict(receiver.frames)))
+        receiver.outbox.append(crsf_speed_proposal(1, 400000))
+        time.sleep(0.5)
+        extended, plain = extended_frames(20)
+        check("a speed proposal gets one response, and extended GPS frames follow it beside GPS frames",
+              receiver.frames.get(0x32, 0) == 1 and extended > 5 and plain > 5,
+              repr((extended, plain, dict(receiver.frames))))
+        channels = crsf_frame(receiver.channels)
+        receiver.outbox.append((channels[:-1] + bytes([channels[-1] ^ 0xFF])) * 3)
+        time.sleep(0.5)
+        extended, plain = extended_frames(20)
+        check("GPS frames arrive without extended GPS frames after three frames with a wrong checksum",
+              extended == 0 and plain > 5, repr((extended, plain, dict(receiver.frames))))
+        receiver.outbox.append(crsf_speed_proposal(1, 400000))
+        time.sleep(0.5)
+        extended, plain = extended_frames(20)
+        check("extended GPS frames return after a second speed proposal",
+              receiver.frames.get(0x32, 0) == 2 and extended > 5 and plain > 5,
+              repr((extended, plain, dict(receiver.frames))))
+    finally:
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+    replies = set_up("set gps_provider = VIRTUAL")
+    check("GPS frame checks have a virtual GPS", "gps_provider set to VIRTUAL" in replies[0], repr(replies))
+    proc, sock = start(image, store, {"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1"})
+    receiver = Receiver()
+    feed = RateFeed()
+    feed.place = (-105.25, 40.0, 1600.0)
+    receiver.start()
+    feed.start()
+    try:
+        time.sleep(4.0)
+        virtual = gps_frames(receiver, lambda index: None, 20)
+        check("the receiver port gets GPS frames for a virtual GPS", virtual > 5,
+              repr((virtual, dict(receiver.frames))))
+    finally:
+        feed.stop.set()
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+
+
 def flash_read_checks(image, store, chip):
     """MSP flash reads of a chip that has a flight log, against the chip's image: a plain read, one cut to the
     reply's room, a legacy read, reads at and past the volume's end, and the log read back in Huffman coded
@@ -6318,6 +6446,22 @@ def strip_change_checks(image, work):
     finally:
         stop(proc)
         sock.close()
+
+
+def check_unavailable(sock, *names):
+    """Checks that the command line lists each named feature as unavailable, enables none of them, and still enables
+    another one."""
+    lines = {line.split(":")[0]: line.split(":")[1].split() for line in cli(sock, "feature").splitlines()
+             if line.startswith(("Enabled:", "Available:", "Unavailable:"))}
+    check("feature command lists its three kinds there", len(lines) == 3, repr(lines))
+    for name in names:
+        listed = [kind for kind, features in lines.items() if name in features]
+        check(f"feature {name} is listed as unavailable there", listed == ["Unavailable"], repr(listed))
+        text = cli(sock, f"feature {name}")
+        check(f"feature {name} cannot be enabled there", f"Unavailable {name}" in text, text[-120:])
+    text = cli(sock, "feature MOTOR_STOP")
+    check("feature MOTOR_STOP can still be enabled there", "Enabled MOTOR_STOP" in text, text[-120:])
+    cli(sock, "feature -MOTOR_STOP")
 
 
 def simulator_pair_checks(image, work):
@@ -9568,11 +9712,12 @@ class Checks:
                   text[-120:])
             text = cli(sock, "set telemetry_1_uart = UART3")
             check("FrSky hub port assigned", "telemetry_1_uart set to UART3" in text, text[-120:])
-            for line in ("rangefinder_hardware = TFMINI", "rangefinder_uart = UART4"):
-                text = cli(sock, "set " + line)
-                check(f"FrSky hub rangefinder {line}", line.replace(" = ", " set to ") in text, text[-120:])
-            text = cli(sock, "feature RANGEFINDER")
-            check("rangefinder feature on for the FrSky hub", "Enabled" in text, text[-120:])
+            if contains("Rangefinder"):
+                for line in ("rangefinder_hardware = TFMINI", "rangefinder_uart = UART4"):
+                    text = cli(sock, "set " + line)
+                    check(f"FrSky hub rangefinder {line}", line.replace(" = ", " set to ") in text, text[-120:])
+                text = cli(sock, "feature RANGEFINDER")
+                check("rangefinder feature on for the FrSky hub", "Enabled" in text, text[-120:])
             cli(sock, "save", wait=2.0)
             proc.wait(timeout=10)
         finally:
@@ -12187,6 +12332,7 @@ class Checks:
             finally:
                 stop(proc)
                 sock.close()
+        gps_frame_source_checks(image, work)
         # The command-line MSP client against the image's port: one request, a refused one, the dump of
         # every read command, and a port that does not answer.
         client = os.path.join(os.path.dirname(os.path.abspath(__file__)), "msp", "bin", "adaflight_msp")

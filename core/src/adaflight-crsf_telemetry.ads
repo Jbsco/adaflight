@@ -411,6 +411,12 @@ package Adaflight.CRSF_Telemetry with SPARK_Mode is
    procedure Process_Command (T : in out Telemetry; Payload : Byte_Array)
      with Pre => Payload'Length >= 7;
 
+   --  A fall back to the default speed drops a negotiation and ends
+   --  version 3 frames until the next negotiation finishes.
+   procedure Set_Default_Speed (T : in out Telemetry)
+     with Post => not Negotiation_In_Progress (T) and then not T.V3_Running
+       and then Desired_Speed (T) = Default_Baud and then T.Speed.Confirmation_Time = 0;
+
    --  Answers a pending proposal, applies an accepted rate after the confirm
    --  delay (New_Baud non-zero), sends a heartbeat while telemetry is off
    --  and the negotiated rate is in use, or pings an unknown link at most
@@ -435,15 +441,41 @@ package Adaflight.CRSF_Telemetry with SPARK_Mode is
      with Pre  => Fits (S, B) and then Remaining (S) >= Frame_Size_Max,
           Post => S.Last = S.Last'Old and then S.Next in S.Next'Old + 1 .. S.Next'Old + Frame_Size_Max;
 
-   --  One telemetry pass: nothing during a negotiation, the device info reply
-   --  first, then with the event-driven gate open a cleared display's clear
-   --  frame, the next chunk of an updated display while the display is ready
-   --  and the chunk interval has passed, the timed frames or the next slot,
-   --  else an inertial frame when configured. A display update starts a new
-   --  batch over the screen's rows and columns.
-   procedure Update (T : in out Telemetry; Now : Time_Us; Src : Sources; Display : in out CRSF_Display_Port.Screen;
-                     Display_Ready : Boolean; B : in out Byte_Array; S : in out Stream)
+   --  What a pass reads ahead of its sources to choose its timed GPS frames:
+   --  whether the craft is armed, whether its GPS date is valid, and its
+   --  solution stamp.
+   type Timed_Inputs is record
+      Armed      : Boolean := False;
+      Date_Valid : Boolean := False;
+      Solution   : Unsigned_32 := 0;
+   end record;
+
+   --  The frame that a pass sends from its sources.
+   type Source_Frame is
+     (No_Frame, Device_Info_Frame, GPS_Time_Frame, GPS_Extended_Frame, GPS_Frame, Baro_Frame, Slot_Frames,
+      Inertial_Frame);
+
+   --  One telemetry pass up to its sources. A pass does nothing during a
+   --  negotiation. With its event-driven gate open it sends a cleared
+   --  display's clear frame, or an updated display's next chunk while
+   --  that display is ready and its chunk interval has passed. Otherwise
+   --  Frame is what Send_Frame has to send: a device info reply ahead of that
+   --  gate, a timed frame or the next slot, else an inertial frame when
+   --  configured. A display update starts a new batch over the screen's rows
+   --  and columns.
+   procedure Start_Pass (T : in out Telemetry; Now : Time_Us; Timed : Timed_Inputs;
+                         Display : in out CRSF_Display_Port.Screen; Display_Ready : Boolean;
+                         B : in out Byte_Array; S : in out Stream; Frame : out Source_Frame)
      with Pre  => Fits (S, B) and then Remaining (S) >= Update_Room,
+          Post => S.Last = S.Last'Old and then S.Next in S.Next'Old .. S.Next'Old + Frame_Size_Max
+                  and then (if Frame /= No_Frame then S.Next = S.Next'Old)
+                  and then (if Frame = Slot_Frames then T.Count > 0);
+
+   --  Sends the frame that Start_Pass returned, with values from Src.
+   procedure Send_Frame (T : in out Telemetry; Now : Time_Us; Frame : Source_Frame; Src : Sources;
+                         B : in out Byte_Array; S : in out Stream)
+     with Pre  => Fits (S, B) and then Remaining (S) >= Update_Room
+                  and then (if Frame = Slot_Frames then T.Count > 0),
           Post => S.Last = S.Last'Old and then S.Next in S.Next'Old .. S.Next'Old + Update_Room;
 
 end Adaflight.CRSF_Telemetry;

@@ -84,6 +84,17 @@ package Adaflight.Timer_Tables with SPARK_Mode is
      (Timer : Timer_Number; Channel : Channel_Number; Option : Integer; Found : out Boolean; Stream : out DMA_Stream)
      with Global => null;
 
+   --  Whether this family's table lists streams of timer update requests, a
+   --  timer has one, and that stream. An STM32H7's and AT32F435's lists none:
+   --  a multiplexer takes any channel's request to any stream there, so each
+   --  motor can have a stream of its own.
+   function Lists_Update_Streams return Boolean
+     with Global => null;
+   function Has_Update_Stream (Timer : Timer_Number) return Boolean
+     with Global => null;
+   function Update_Stream (Timer : Timer_Number) return DMA_Stream
+     with Global => null, Pre => Has_Update_Stream (Timer);
+
    --  Whether a peripheral device has a DMA option of a number, and the stream.
    procedure Peripheral_Option
      (Which : Peripheral; Device : Natural; Option : Integer; Found : out Boolean; Stream : out DMA_Stream)

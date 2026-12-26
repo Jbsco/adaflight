@@ -18,7 +18,8 @@ package body Adaflight.MPU_Gyro.MPU6500 with SPARK_Mode is
    High_Range_2000       : constant Byte := 2;
    High_Range_4000       : constant Byte := 3;
    High_Range_16G        : constant Byte := 2;
-   Any_Read_Clears       : constant Byte := 16#10#;
+   --  Interrupt pin: pulsed, any-read clear not set.
+   Pulsed_Interrupt      : constant Byte := 16#00#;
    Raw_Ready_Enable      : constant Byte := 16#01#;
    I2C_Disable           : constant Byte := 16#10#;
    Max_SPI_Clock_Hz      : constant := 20_000_000;
@@ -81,7 +82,7 @@ package body Adaflight.MPU_Gyro.MPU6500 with SPARK_Mode is
       Delay_Ms (D, 15);
       Bus_Write_Register (D, Sample_Rate_Register, Divider_Drops);
       Delay_Ms (D, 100);
-      Bus_Write_Register (D, Pin_Config_Register, Any_Read_Clears);
+      Bus_Write_Register (D, Pin_Config_Register, Pulsed_Interrupt);
       Delay_Ms (D, 15);
       Bus_Write_Register (D, Interrupt_Register, Raw_Ready_Enable);
       Delay_Ms (D, 15);

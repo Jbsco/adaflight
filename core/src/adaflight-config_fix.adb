@@ -940,7 +940,7 @@ package body Adaflight.Config_Fix with SPARK_Mode is
       GPS_Built : constant Boolean := (H.Build_Features and Feature_GPS) /= 0;
    begin
       R := (others => <>);
-      Fix_Mixer_Mode (C.Mixer_Config.Mixer_Mode, H.Servos);
+      Fix_Mixer_Mode (C.Mixer_Config.Mixer_Mode, (H.Build_Features and Feature_Servo_Tilt) /= 0);
       Validate_Providers (C.Telemetry_Config.Providers);
       Fix_Serial
         (C.Msp_Config, C.Gps_Config, C.Rx_Config, C.Blackbox_Config, C.Esc_Sensor_Config, C.Rcdevice_Config,
@@ -955,7 +955,9 @@ package body Adaflight.Config_Fix with SPARK_Mode is
       Align_From_Standard (C.Compass_Config.Mag_Custom_Alignment, C.Compass_Config.Mag_Alignment);
       Align_Gyros (C.Gyro_Device_Config);
       Fix_Acc_Zero (C.Accelerometer_Config.Acc_Zero);
-      Fix_Receiver_Features (C.Feature_Config.Enabled_Features, Runtime_Features, H.UDP_Receiver, H.Default_RX_Feature);
+      Fix_Receiver_Features
+        (C.Feature_Config.Enabled_Features, Runtime_Features, (H.Build_Features and Feature_RX_UDP) /= 0,
+         H.Default_RX_Feature);
       Fix_RSSI (C.Rx_Config, C.Feature_Config.Enabled_Features);
       Fix_GPS_Rescue
         (GPS_Built, C.Feature_Config.Enabled_Features, C.Mixer_Config.Mixer_Mode, C.Failsafe_Config,
@@ -967,7 +969,7 @@ package body Adaflight.Config_Fix with SPARK_Mode is
       Fix_Hardware_LPF (C.Gyro_Config.Gyro_Hardware_Lpf);
       Fix_Features
         (C.Feature_Config.Enabled_Features, Runtime_Features, C.System_Config.Configuration_State,
-         C.Serial_Pin_Config, H.Build_Features or (if H.UDP_Receiver then Feature_RX_UDP else 0));
+         C.Serial_Pin_Config, H.Build_Features);
       Fix_Beeper (C.Beeper_Dev_Config, C.Beeper_Config, H.Timers);
       Fix_DShot (C.Motor_Config.Dev, H);
       Fix_OSD_Timers (C.Osd_Config.Timers);

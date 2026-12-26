@@ -109,13 +109,29 @@ package body Adaflight.STM32.MAVLink is
       Adaflight.STM32.USART.Put (Line, Out_Bytes);
    end Put;
 
-   procedure Run
-     (Now_Us, Now_Ms : Interfaces.Unsigned_32;
-      Inp            : Telemetry.Inputs;
-      Cmd            : Commands.Inputs;
-      R              : out Commands.Requests)
-   is
-      Count     : Natural;
+   function On_Link return Boolean is (Adaflight.STM32.MAVLink_Link.Present and then Shared_On);
+
+   procedure Take_Input (Any : out Boolean) is
+      Count : Natural;
+   begin
+      Any := False;
+      if not Running then
+         return;
+      end if;
+      if On_Link then
+         Any := Adaflight.STM32.MAVLink_Link.Slot (1).Tail /= Adaflight.STM32.MAVLink_Link.Slot (1).Head;
+      else
+         Adaflight.STM32.USART.Take (Port_Of.Line, Input, Count);
+         for I in 0 .. Count - 1 loop
+            exit when Waiting = Pending_Size;
+            Waiting := Waiting + 1;
+            Pending (Waiting) := Input (I);
+         end loop;
+         Any := Waiting > 0;
+      end if;
+   end Take_Input;
+
+   procedure Run (Cmd : Commands.Inputs; R : out Commands.Requests) is
       Consumed  : Natural;
       Replies   : Commands.Output;
    begin
@@ -123,44 +139,22 @@ package body Adaflight.STM32.MAVLink is
       if not Running then
          return;
       end if;
-      if Adaflight.STM32.MAVLink_Link.Present and then Shared_On then
+      if On_Link then
          Commands.Process_Queue
            (Station, Tlm, Tlm_Set, Station_Set, Cmd, Adaflight.STM32.MAVLink_Link.Slot (1), Replies, R);
       else
-         Adaflight.STM32.USART.Take (Port_Of.Line, Input, Count);
-         for I in 0 .. Count - 1 loop
-            exit when Waiting = Pending_Size;
-            Waiting := Waiting + 1;
-            Pending (Waiting) := Input (I);
-         end loop;
          Commands.Process_Port
            (Station, Tlm, Tlm_Set, Station_Set, Cmd, Pending (1 .. Waiting), Consumed, Replies, R);
          Pending (1 .. Waiting - Consumed) := Pending (Consumed + 1 .. Waiting);
          Waiting := Waiting - Consumed;
       end if;
       Put (Replies.Data (1 .. Replies.Length));
-      Send_Streams (Now_Us, Now_Ms, Inp);
    end Run;
 
    procedure Begin_Drain is
-      Count : Natural;
    begin
-      Budget := 0;
       Taken := 0;
-      if not Running then
-         return;
-      end if;
-      if Adaflight.STM32.MAVLink_Link.Present and then Shared_On then
-         Budget := Commands.Queue_Budget;
-      else
-         Adaflight.STM32.USART.Take (Port_Of.Line, Input, Count);
-         for I in 0 .. Count - 1 loop
-            exit when Waiting = Pending_Size;
-            Waiting := Waiting + 1;
-            Pending (Waiting) := Input (I);
-         end loop;
-         Budget := Commands.Port_Budget;
-      end if;
+      Budget := (if not Running then 0 elsif On_Link then Commands.Queue_Budget else Commands.Port_Budget);
    end Begin_Drain;
 
    procedure Drain_Step
@@ -178,7 +172,7 @@ package body Adaflight.STM32.MAVLink is
       if not Running then
          return;
       end if;
-      if Adaflight.STM32.MAVLink_Link.Present and then Shared_On then
+      if On_Link then
          Commands.Process_Queue_Step
            (Station, Tlm, Tlm_Set, Station_Set, Cmd, Adaflight.STM32.MAVLink_Link.Slot (1), Budget, Replies, R,
             Other, Msg);
@@ -220,24 +214,47 @@ package body Adaflight.STM32.MAVLink is
       Started_Now := False;
    end Take_Started;
 
-   procedure Send_Streams (Now_Us, Now_Ms : Interfaces.Unsigned_32; Inp : Telemetry.Inputs) is
-      Stream    : Telemetry.Output;
+   --  The receiver's last radio status, where one runs: whether it reports
+   --  its buffer, and whether that report asks for a pass.
+   procedure Read_Link_Report (Tx_Valid, Tx_Should : out Boolean) is
+   begin
+      Tx_Valid := Adaflight.STM32.MAVLink_Link.Present and then Adaflight.STM32.MAVLink_Link.Open
+        and then Adaflight.STM32.MAVLink_Link.Slot (1).Tx_Buffer_Valid;
+      Tx_Should := Tx_Valid
+        and then Adaflight.MAVLink.Should_Send_Telemetry (Adaflight.STM32.MAVLink_Link.Slot (1), Min_Free);
+   end Read_Link_Report;
+
+   --  A due pass with these inputs, sent on the port.
+   procedure Send_Pass
+     (Now_Us, Now_Ms : Interfaces.Unsigned_32; Inp : Telemetry.Inputs; Tx_Valid, Tx_Should : Boolean)
+     with No_Inline
+   is
+      Stream : Telemetry.Output;
+   begin
+      Telemetry.Handle
+        (Tlm, Tlm_Set, Inp, Now_Us, Now_Ms, Tx_Valid => Tx_Valid, Tx_Should_Send => Tx_Should, O => Stream);
+      Adaflight.MAVLink_Debug.Record_Telemetry
+        (Adaflight.STM32.Debug_Values.State, Tlm, Tx_Valid => Tx_Valid, Tx_Should_Send => Tx_Should);
+      Put (Stream.Data (1 .. Stream.Length));
+   end Send_Pass;
+
+   procedure Send_Streams (Now_Us, Now_Ms : Interfaces.Unsigned_32; Disable_Flags : Adaflight.Arming.Disable_Set) is
       Tx_Valid  : Boolean;
       Tx_Should : Boolean;
    begin
       if not Running then
          return;
       end if;
-      --  The receiver's last radio status, where one runs.
-      Tx_Valid := Adaflight.STM32.MAVLink_Link.Present and then Adaflight.STM32.MAVLink_Link.Open
-        and then Adaflight.STM32.MAVLink_Link.Slot (1).Tx_Buffer_Valid;
-      Tx_Should := Tx_Valid
-        and then Adaflight.MAVLink.Should_Send_Telemetry (Adaflight.STM32.MAVLink_Link.Slot (1), Min_Free);
-      Telemetry.Handle
-        (Tlm, Tlm_Set, Inp, Now_Us, Now_Ms, Tx_Valid => Tx_Valid, Tx_Should_Send => Tx_Should, O => Stream);
-      Adaflight.MAVLink_Debug.Record_Telemetry
-        (Adaflight.STM32.Debug_Values.State, Tlm, Tx_Valid => Tx_Valid, Tx_Should_Send => Tx_Should);
-      Put (Stream.Data (1 .. Stream.Length));
+      Read_Link_Report (Tx_Valid, Tx_Should);
+      if not Telemetry.Pass_Due (Tlm, Now_Us, Tx_Valid => Tx_Valid, Tx_Should_Send => Tx_Should) then
+         Telemetry.Skip_Pass (Tlm);
+         Adaflight.MAVLink_Debug.Record_Telemetry
+           (Adaflight.STM32.Debug_Values.State, Tlm, Tx_Valid => Tx_Valid, Tx_Should_Send => Tx_Should);
+      elsif Telemetry.Stream_Due (Tlm, Now_Ms) then
+         Send_Pass (Now_Us, Now_Ms, Inputs, Tx_Valid, Tx_Should);
+      else
+         Send_Pass (Now_Us, Now_Ms, (Disable_Flags => Disable_Flags, others => <>), Tx_Valid, Tx_Should);
+      end if;
    end Send_Streams;
    procedure Finish_Transmit is
    begin

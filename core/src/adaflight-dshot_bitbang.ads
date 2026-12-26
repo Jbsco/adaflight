@@ -42,10 +42,9 @@ package Adaflight.DShot_Bitbang with SPARK_Mode is
    Max_Ports : constant := 4;
    subtype Port_Index is Natural range 0 .. Max_Ports - 1;
    subtype Port_Total is Natural range 0 .. Max_Ports;
-   subtype Input_Buffer is Adaflight.DShot.Samples (0 .. Adaflight.DShot.Max_Samples - 1);
 
    --  Each port's samples of its pins.
-   type Port_Samples is array (Port_Index) of Input_Buffer;
+   type Port_Samples is array (Port_Index) of Adaflight.DShot.Samples;
 
    --  The samples a port's stream took, and whether the wait for them gave
    --  up.

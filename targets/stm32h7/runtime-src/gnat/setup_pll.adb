@@ -1,8 +1,11 @@
---  The STM32H7's clocks at start-up: the LDO supply, the voltage scale its
---  system clock needs, the crystal, PLL1 from it with the core on its P
---  output, the flash wait states for the bus clock, and the buses at half
---  the core's bus clock. A PLL1 that already drives the system clock, as a
---  boot loader leaves it, stays as it is.
+--  STM32H7 clocks at start-up: LDO supply and voltage scale, crystal, PLL1
+--  with the core on its P output, flash wait states, and buses at half the
+--  core's bus clock.
+--  A boot loader leaves clocks of its own. The core moves to its internal
+--  oscillator first, since PLL1 cannot be stopped while the core runs from
+--  it. Each peripheral's kernel clock returns to its reset selection before
+--  any PLL stops. External flash keeps its selection, since code may run
+--  there.
 
 pragma Suppress (All_Checks);
 
@@ -31,6 +34,14 @@ procedure Setup_Pll is
      with Volatile, Import, Address => System'To_Address (RCC + 16#2C#);
    RCC_PLL1DIVR  : Unsigned_32
      with Volatile, Import, Address => System'To_Address (RCC + 16#30#);
+   RCC_D1CCIPR   : Unsigned_32
+     with Volatile, Import, Address => System'To_Address (RCC + 16#4C#);
+   RCC_D2CCIP1R  : Unsigned_32
+     with Volatile, Import, Address => System'To_Address (RCC + 16#50#);
+   RCC_D2CCIP2R  : Unsigned_32
+     with Volatile, Import, Address => System'To_Address (RCC + 16#54#);
+   RCC_D3CCIPR   : Unsigned_32
+     with Volatile, Import, Address => System'To_Address (RCC + 16#58#);
    PWR_CSR1      : Unsigned_32
      with Volatile, Import, Address => System'To_Address (PWR + 16#04#);
    PWR_CR3       : Unsigned_32
@@ -40,10 +51,15 @@ procedure Setup_Pll is
    FLASH_ACR     : Unsigned_32
      with Volatile, Import, Address => System'To_Address (FLASH);
 
+   HSION     : constant Unsigned_32 := 2 ** 0;
+   HSIRDY    : constant Unsigned_32 := 2 ** 2;
    HSEON     : constant Unsigned_32 := 2 ** 16;
    HSERDY    : constant Unsigned_32 := 2 ** 17;
    PLL1ON    : constant Unsigned_32 := 2 ** 24;
    PLL1RDY   : constant Unsigned_32 := 2 ** 25;
+   PLLs_On   : constant Unsigned_32 := PLL1ON or 2 ** 26 or 2 ** 28;
+   PLLs_RDY  : constant Unsigned_32 := PLL1RDY or 2 ** 27 or 2 ** 29;
+   Flash_SEL : constant Unsigned_32 := 2#11# * 2 ** 4;
    ACTVOSRDY : constant Unsigned_32 := 2 ** 13;
    VOSRDY    : constant Unsigned_32 := 2 ** 13;
    VOS_Mask  : constant Unsigned_32 := 2#11# * 2 ** 14;
@@ -66,29 +82,41 @@ begin
       exit when (PWR_D3CR and VOSRDY) /= 0;
    end loop;
 
-   if (RCC_CFGR and 2#111_000#) /= 2#011_000# then
-      RCC_CR := RCC_CR or HSEON;
-      loop
-         exit when (RCC_CR and HSERDY) /= 0;
-      end loop;
+   RCC_CR := RCC_CR or HSION;
+   loop
+      exit when (RCC_CR and HSIRDY) /= 0;
+   end loop;
+   RCC_CFGR := RCC_CFGR and not 2#111#;
+   loop
+      exit when (RCC_CFGR and 2#111_000#) = 0;
+   end loop;
 
-      RCC_CR := RCC_CR and not PLL1ON;
-      loop
-         exit when (RCC_CR and PLL1RDY) = 0;
-      end loop;
-      RCC_PLLCKSELR := (RCC_PLLCKSELR and not 2#11_1111_0011#)
-        or 2#10# or Unsigned_32 (PLL1_M) * 2 ** 4;
-      RCC_PLLCFGR := (RCC_PLLCFGR and not (2#1111# or 2#111# * 2 ** 16))
-        or Unsigned_32 (PLL1_Range) * 2 ** 2 or 2#111# * 2 ** 16;
-      RCC_PLL1DIVR := Unsigned_32 (PLL1_N - 1)
-        or Unsigned_32 (PLLP_Value - 1) * 2 ** 9
-        or Unsigned_32 (PLLQ_Value - 1) * 2 ** 16
-        or Unsigned_32 (PLL1_R - 1) * 2 ** 24;
-      RCC_CR := RCC_CR or PLL1ON;
-      loop
-         exit when (RCC_CR and PLL1RDY) /= 0;
-      end loop;
-   end if;
+   RCC_CR := RCC_CR or HSEON;
+   loop
+      exit when (RCC_CR and HSERDY) /= 0;
+   end loop;
+
+   RCC_D1CCIPR := RCC_D1CCIPR and Flash_SEL;
+   RCC_D2CCIP1R := 0;
+   RCC_D2CCIP2R := 0;
+   RCC_D3CCIPR := 0;
+
+   RCC_CR := RCC_CR and not PLLs_On;
+   loop
+      exit when (RCC_CR and PLLs_RDY) = 0;
+   end loop;
+   RCC_PLLCKSELR := (RCC_PLLCKSELR and not 2#11_1111_0011#)
+     or 2#10# or Unsigned_32 (PLL1_M) * 2 ** 4;
+   RCC_PLLCFGR := (RCC_PLLCFGR and not (2#1111# or 2#111# * 2 ** 16))
+     or Unsigned_32 (PLL1_Range) * 2 ** 2 or 2#111# * 2 ** 16;
+   RCC_PLL1DIVR := Unsigned_32 (PLL1_N - 1)
+     or Unsigned_32 (PLLP_Value - 1) * 2 ** 9
+     or Unsigned_32 (PLLQ_Value - 1) * 2 ** 16
+     or Unsigned_32 (PLL1_R - 1) * 2 ** 24;
+   RCC_CR := RCC_CR or PLL1ON;
+   loop
+      exit when (RCC_CR and PLL1RDY) /= 0;
+   end loop;
 
    --  Wait states and write delay for the bus clock, before it rises.
    FLASH_ACR := (FLASH_ACR and not 2#11_1111#) or Latency

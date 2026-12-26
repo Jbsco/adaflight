@@ -620,6 +620,19 @@ package body Adaflight.CRSF_Telemetry with SPARK_Mode is
       T.Speed.New_Speed_Valid := False;
    end Process_Command;
 
+   -----------------------
+   -- Set_Default_Speed --
+   -----------------------
+
+   procedure Set_Default_Speed (T : in out Telemetry) is
+   begin
+      T.Speed.Pending_Reply := False;
+      T.Speed.New_Speed_Valid := False;
+      T.Speed.Confirmation_Time := 0;
+      T.Speed.Index := Baud_Count;
+      T.V3_Running := False;
+   end Set_Default_Speed;
+
    ---------------
    -- Negotiate --
    ---------------
@@ -677,102 +690,54 @@ package body Adaflight.CRSF_Telemetry with SPARK_Mode is
       end if;
    end Handle_Device_Info;
 
-   -------------
-   -- Process --
-   -------------
+   ----------------
+   -- Next_Frame --
+   ----------------
 
    --  The timed frames first, one per pass, then the next slot once the
-   --  cycle time divided by the slot count has passed.
-   procedure Process (T : in out Telemetry; Now : Time_Us; Src : Sources; B : in out Byte_Array; S : in out Stream;
-                      Sent : out Boolean)
-     with Pre  => Fits (S, B) and then Remaining (S) >= Update_Room,
-          Post => S.Last = S.Last'Old and then S.Next in S.Next'Old .. S.Next'Old + Update_Room
-                  and then (if not Sent then S.Next = S.Next'Old)
+   --  cycle time divided by the slot count has passed, else an inertial
+   --  frame when configured.
+   function Next_Frame (T : Telemetry; Now : Time_Us; Timed : Timed_Inputs) return Source_Frame
+     with Post => (if Next_Frame'Result = Slot_Frames then T.Count > 0)
    is
-      Current : Unsigned_16;
    begin
-      Sent := True;
-      if (T.Timed and Timed_GPS_Time) /= 0 and then not Src.Flight.Armed and then Src.GPS.Date_Valid
-        and then Src.GPS.Time /= T.Last_GPS_Time_Solution_Time
+      if (T.Timed and Timed_GPS_Time) /= 0 and then not Timed.Armed and then Timed.Date_Valid
+        and then Timed.Solution /= T.Last_GPS_Time_Solution_Time
         and then Adaflight.Clock.Elapsed (Now, T.Last_GPS_Time_Frame_Time) > GPS_Time_Interval_Us
       then
-         Write_GPS_Time (B, S, Src.GPS);
-         T.Last_GPS_Time_Solution_Time := Src.GPS.Time;
-         T.Last_GPS_Time_Frame_Time := Now;
-         return;
-      end if;
-      if T.V3_Running and then (T.Timed and Timed_GPS_Extended) /= 0
-        and then Src.GPS.Time /= T.Last_GPS_Solution_Time
+         return GPS_Time_Frame;
+      elsif T.V3_Running and then (T.Timed and Timed_GPS_Extended) /= 0
+        and then Timed.Solution /= T.Last_GPS_Solution_Time
       then
-         Write_GPS_Extended (B, S, Src.GPS);
-         T.Timed := T.Timed and not Timed_GPS_Extended;
-         return;
+         return GPS_Extended_Frame;
+      elsif (T.Timed and Timed_GPS) /= 0 and then Timed.Solution /= T.Last_GPS_Solution_Time then
+         return GPS_Frame;
+      elsif (T.Timed and Timed_Baro) /= 0 and then Adaflight.Clock.Elapsed (Now, T.Last_Baro_Time) > Baro_Interval_Us
+      then
+         return Baro_Frame;
+      elsif T.Count /= 0 and then Now >= T.Last_Cycle_Time + Unsigned_32 (Cycle_Time_Us / T.Count) then
+         return Slot_Frames;
+      elsif T.Inertial_Frames and then T.Event_Driven then
+         return Inertial_Frame;
+      else
+         return No_Frame;
       end if;
-      if (T.Timed and Timed_GPS) /= 0 and then Src.GPS.Time /= T.Last_GPS_Solution_Time then
-         Write_GPS (B, S, Src.GPS);
-         if T.V3_Running then
-            T.Timed := T.Timed or Timed_GPS_Extended or Timed_GPS_Time;
-         end if;
-         T.Last_GPS_Solution_Time := Src.GPS.Time;
-         return;
-      end if;
-      if (T.Timed and Timed_Baro) /= 0 and then Adaflight.Clock.Elapsed (Now, T.Last_Baro_Time) > Baro_Interval_Us then
-         Write_Baro (B, S, Src.Baro);
-         T.Last_Baro_Time := Now;
-         return;
-      end if;
-      Sent := False;
-      if T.Count = 0 then
-         return;
-      end if;
-      if Now < T.Last_Cycle_Time + Unsigned_32 (Cycle_Time_Us / T.Count) then
-         return;
-      end if;
-      Current := T.Schedule (T.Index);
-      if (Current and Slot_Attitude) /= 0 then
-         Write_Attitude (B, S, Src.Attitude);
-      end if;
-      if (Current and Slot_Baro_Altitude) /= 0 then
-         Write_Altitude (B, S, Src.Baro, Src.Vario);
-      end if;
-      if (Current and Slot_Battery) /= 0 then
-         Write_Battery (B, S, Src.Battery);
-      end if;
-      if (Current and Slot_Flight_Mode) /= 0 then
-         Write_Flight_Mode (B, S, Src.Flight, Src.GPS.Satellites, Src.GPS.Fix);
-      end if;
-      if (Current and Slot_Mag) /= 0 then
-         Write_Mag (B, S, Src.Mag);
-      end if;
-      if (Current and Slot_GPS) /= 0 then
-         Write_GPS (B, S, Src.GPS);
-      end if;
-      if (Current and Slot_Vario) /= 0 then
-         Write_Vario (B, S, Src.Vario);
-      end if;
-      if (Current and Slot_Heartbeat) /= 0 then
-         Write_Heartbeat (B, S);
-      end if;
-      T.Index := (T.Index + 1) mod T.Count;
-      Sent := True;
-   end Process;
+   end Next_Frame;
 
-   ------------
-   -- Update --
-   ------------
+   ----------------
+   -- Start_Pass --
+   ----------------
 
-   procedure Update (T : in out Telemetry; Now : Time_Us; Src : Sources; Display : in out CRSF_Display_Port.Screen;
-                     Display_Ready : Boolean; B : in out Byte_Array; S : in out Stream) is
-      Sent : Boolean;
+   procedure Start_Pass (T : in out Telemetry; Now : Time_Us; Timed : Timed_Inputs;
+                         Display : in out CRSF_Display_Port.Screen; Display_Ready : Boolean;
+                         B : in out Byte_Array; S : in out Stream; Frame : out Source_Frame) is
    begin
+      Frame := No_Frame;
       if not T.Enabled or else Negotiation_In_Progress (T) then
          return;
       end if;
       if T.Device_Info_Pending then
-         Write_Device_Info (B, S, Src.Name (1 .. Src.Name_Last));
-         T.Device_Info_Pending := False;
-         T.Response_Pending := False;
-         T.Last_Cycle_Time := Now;
+         Frame := Device_Info_Frame;
          return;
       end if;
       if T.Event_Driven and then not T.Response_Pending then
@@ -807,13 +772,76 @@ package body Adaflight.CRSF_Telemetry with SPARK_Mode is
             return;
          end if;
       end if;
-      Process (T, Now, Src, B, S, Sent);
-      if Sent then
+      Frame := Next_Frame (T, Now, Timed);
+      if Frame = No_Frame then
+         T.Response_Pending := False;
+      end if;
+   end Start_Pass;
+
+   ----------------
+   -- Send_Frame --
+   ----------------
+
+   procedure Send_Frame (T : in out Telemetry; Now : Time_Us; Frame : Source_Frame; Src : Sources;
+                         B : in out Byte_Array; S : in out Stream) is
+      Current : Unsigned_16;
+   begin
+      case Frame is
+         when No_Frame =>
+            return;
+         when Device_Info_Frame =>
+            Write_Device_Info (B, S, Src.Name (1 .. Src.Name_Last));
+            T.Device_Info_Pending := False;
+         when GPS_Time_Frame =>
+            Write_GPS_Time (B, S, Src.GPS);
+            T.Last_GPS_Time_Solution_Time := Src.GPS.Time;
+            T.Last_GPS_Time_Frame_Time := Now;
+         when GPS_Extended_Frame =>
+            Write_GPS_Extended (B, S, Src.GPS);
+            T.Timed := T.Timed and not Timed_GPS_Extended;
+         when GPS_Frame =>
+            Write_GPS (B, S, Src.GPS);
+            if T.V3_Running then
+               T.Timed := T.Timed or Timed_GPS_Extended or Timed_GPS_Time;
+            end if;
+            T.Last_GPS_Solution_Time := Src.GPS.Time;
+         when Baro_Frame =>
+            Write_Baro (B, S, Src.Baro);
+            T.Last_Baro_Time := Now;
+         when Slot_Frames =>
+            Current := T.Schedule (T.Index);
+            if (Current and Slot_Attitude) /= 0 then
+               Write_Attitude (B, S, Src.Attitude);
+            end if;
+            if (Current and Slot_Baro_Altitude) /= 0 then
+               Write_Altitude (B, S, Src.Baro, Src.Vario);
+            end if;
+            if (Current and Slot_Battery) /= 0 then
+               Write_Battery (B, S, Src.Battery);
+            end if;
+            if (Current and Slot_Flight_Mode) /= 0 then
+               Write_Flight_Mode (B, S, Src.Flight, Src.GPS.Satellites, Src.GPS.Fix);
+            end if;
+            if (Current and Slot_Mag) /= 0 then
+               Write_Mag (B, S, Src.Mag);
+            end if;
+            if (Current and Slot_GPS) /= 0 then
+               Write_GPS (B, S, Src.GPS);
+            end if;
+            if (Current and Slot_Vario) /= 0 then
+               Write_Vario (B, S, Src.Vario);
+            end if;
+            if (Current and Slot_Heartbeat) /= 0 then
+               Write_Heartbeat (B, S);
+            end if;
+            T.Index := (T.Index + 1) mod T.Count;
+         when Inertial_Frame =>
+            Write_Inertial (B, S, Now, Src.IMU);
+      end case;
+      if Frame /= Inertial_Frame then
          T.Last_Cycle_Time := Now;
-      elsif T.Inertial_Frames and then T.Event_Driven then
-         Write_Inertial (B, S, Now, Src.IMU);
       end if;
       T.Response_Pending := False;
-   end Update;
+   end Send_Frame;
 
 end Adaflight.CRSF_Telemetry;

@@ -68,8 +68,12 @@ package Adaflight.LTM_Telemetry with SPARK_Mode is
       Count : Output_Count := 0;
    end record;
 
-   --  One task call: a cycle goes out when 100 ms have passed since the
-   --  last one and the stream is enabled.
+   --  Whether a task call at this time sends a cycle: 100 ms have passed
+   --  since the last one.
+   function Due (S : Stream; Now_Ms : Unsigned_32) return Boolean is (Now_Ms - S.Last_Cycle_Ms >= Cycle_Ms);
+
+   --  One task call: a cycle goes out when one is due and the stream is
+   --  enabled.
    procedure Update (S : in out Stream; Inp : Inputs; Now_Ms : Unsigned_32; Enabled : Boolean; O : out Output);
 
 end Adaflight.LTM_Telemetry;

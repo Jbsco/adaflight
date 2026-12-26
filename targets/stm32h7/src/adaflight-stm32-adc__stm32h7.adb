@@ -85,9 +85,11 @@ package body Adaflight.STM32.ADC is
    function Preselects (Device : Device_Number) return Boolean is (Device /= 2 or else not Twelve_Bit_ADC3);
 
 
-   --  The boost range for a 50 MHz converter clock: revision Y up to the
-   --  revision identifier 16#1003# takes its one boost bit above 20 MHz,
-   --  revision V halves the clock inside and takes the 12.5 to 25 MHz range.
+   --  The boost range for a converter clock at a quarter of the bus clock,
+   --  50 MHz on an STM32H743. Revisions up to identifier 16#1003# have one
+   --  boost bit, set for clocks above 20 MHz. Later revisions halve the clock
+   --  inside and take the 12.5 to 25 MHz range. An STM32H730 halves its 65 MHz
+   --  too and takes the range above 25 MHz.
    function Boost return Unsigned_32 is
      (if Twelve_Bit_ADC3 then 2#11# * 2 ** 8
       elsif Interfaces.Shift_Right (DBGMCU_IDCODE, 16) <= 16#1003# then 2#01# * 2 ** 8 else 2#10# * 2 ** 8);

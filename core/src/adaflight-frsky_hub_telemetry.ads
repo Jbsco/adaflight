@@ -99,6 +99,10 @@ package Adaflight.FrSky_Hub_Telemetry with SPARK_Mode is
       Count : Output_Count := 0;
    end record;
 
+   --  Whether a task call at this time sends frames: the cycle time has
+   --  passed since the last ones.
+   function Due (S : Stream; Now_Us : Unsigned_32) return Boolean;
+
    --  One task call: nothing before the cycle time has passed, else the
    --  frames of this cycle and the tail.
    procedure Update (S : in out Stream; C : Settings; Inp : Inputs; O : out Output);
