@@ -21104,3 +21104,89 @@ Over both flash regions, images grow by 12 to 44 bytes:
 | BETAFPVF4SX1280 | 489,030 bytes | 489,042 bytes |
 
 Sizes are from builds without D1069 and D1071 to D1079. No board has run this change.
+
+## D1086. MAVLink writes without a wait for transmit room (2026-12-26)
+
+A UART write queues its bytes in the port's transmit ring of 256 bytes and waits for room (D411). A board's MAVLink
+unit wrote each stream pass and each command step's replies that way, from output buffers of 640 and 1,792 bytes.
+While a write waited, no other task ran. At 57600 baud a port sends one byte in 174 us, 10 bits at 57,600 bits per
+second.
+
+On an OMNIBUSF4 at an 8 kHz PID loop, the longest telemetry task run was 6,443 us in one of five starts and 873 us in
+another. In the other three it was 147 to 179 us. Less 160 us for a usual run, those two waits are the time it takes
+to send about 36 bytes and about 4 bytes. That board had MAVLink telemetry on UART6 at 57600 baud, GPS solutions and
+receiver frames over MSP, an MSP display port and 32 LEDs.
+
+`Adaflight.Unsent_Bytes` is a store of 1,024 bytes, the oldest first. `Put` adds one byte if the store has room.
+`Drop` removes the oldest bytes and keeps the order of the rest. A board's MAVLink unit puts each byte of a write in
+its store and moves as many bytes as fit into the port's ring. At each stream check, once in every telemetry task run,
+it moves over bytes still in the store. No write waits. A command line session stops those checks, and bytes in the
+store stay there until it ends.
+
+A stream pass starts only when the store is empty. A pass is 640 bytes at most, so each fits whole and no stream
+message is cut. A ground station that asks for more than its line can send gets its streams at that line's rate.
+Replies and mission messages go into the store when they are written. With the ring, 1,280 bytes can be queued. A
+reply byte past that is dropped, which cuts a message.
+
+A telemetry start empties the store. Before a reboot that a ground station asked for, `Finish_Transmit` moves the
+store's bytes over until the port has sent them all. It ends 300 ms after the ring last took a byte, the limit D1020
+gave a restart, and at once on a port that takes none. D428 gave this wait 100 ms, enough for a full ring at 38400
+baud and above. 1,280 bytes take 222 ms at 57600 baud and 1,333 ms at 9600 baud, and this wait has no limit on its
+total.
+
+On that board with this change, the longest telemetry task run was 147 to 196 us in each of five starts. Gyro, filter
+and PID tasks take 7.3 to 7.4 us, 19.3 to 19.4 us and 41.4 to 41.7 us in both images. No status answer of either image
+has the LOAD flag.
+
+No host check reaches a pass that waits, because a host port has no bit rate. A board run with every MAVLink stream at
+50 Hz reaches it. At 57600 baud that rate leaves 115 bytes for each pass, and no pass in the host check below has
+fewer than 187. Bytes of a board pass were not counted. Three images ran with that setting for three loaded starts
+each.
+
+Late runs are per 1,000 runs of every task but the gyro, filter and PID tasks, over a whole start. The LOAD flag
+compares that share with 10 over shorter windows.
+
+| Image | Status answers with LOAD | Gyro task runs | Telemetry task time | Longest telemetry task run | Late runs per 1,000 | Late runs per 1,000 without telemetry task |
+| --- | --- | --- | --- | --- | --- | --- |
+| Before this change | 49 of 49, 49 of 49, 46 of 47 | 336,267 to 344,832 | 35,076 to 36,022 ms | 34,383 to 35,803 us | 14.0 to 14.3 | 6.1 to 6.4 |
+| Without the wait for an empty store | 47 of 47, 52 of 52, 50 of 50 | 612,554 to 615,182 | 1,050 to 1,055 ms | 333 to 394 us | 24.3 to 24.5 | 5.5 |
+| With this change | 12 of 49, 12 of 50, 12 of 47 | 617,578 to 619,993 | 549 to 551 ms | 220 to 252 us | 10.6 to 10.7 | 6.2 to 6.3 |
+
+Before this change, single telemetry task runs waited up to 35,803 us, and the gyro task ran little more than half as
+often as in both other images. Without the wait for an empty store, most telemetry task runs are late and the LOAD
+flag is in every status answer. With that wait, the task's own late runs still put that share over 10 in about a
+quarter of status answers. At default rates the other tasks' late runs are 6.2 to 6.5 per 1,000.
+
+A write no longer copies its bytes on the stack. Static RAM of an OMNIBUSF4 image grows by 1,024 bytes, which leaves
+11,416 of 12,440 bytes of main RAM free.
+
+The unit is SPARK because a release image runs its index arithmetic without run-time checks. Its postconditions state
+the count and every byte after each call, and both procedures are proved. GNATprove proves none of these wrong
+versions:
+
+- `Put` that leaves the count as it was
+- `Put` that writes its byte at index 0
+- `Put` that adds a byte to a full store
+- `Drop` that moves no byte
+- `Drop` that leaves the count as it was
+- `Drop` that moves bytes from one index earlier
+- `Drop` that does nothing when `Taken` is 1
+
+The host image is built with a board's MAVLink unit. Its software serial port takes 255 bytes at a time. A host smoke
+stage puts MAVLink telemetry on that port with every stream at 50 Hz and reads it for 3 s. 1,307 frames follow one
+another with good checksums and sequence numbers that rise by one, and 128 of 148 passes are over 255 bytes, so the
+store moves each of those over in parts. That stage passes in run 52004790631.
+
+Over both flash regions, images with MAVLink telemetry grow by 120 to 152 bytes. GEPRCF411 and HOBBYWING_XROTORF7CONV
+are built without it. Each of their sections has its size from before, and a compressed range of each comes out 36 and
+29 bytes shorter. GEPRCF411's symbols all have their addresses from before except its linker veneers, which have the
+same addresses in another order. HOBBYWING_XROTORF7CONV's symbols were not compared.
+
+| Board | Before | After |
+| --- | --- | --- |
+| OMNIBUSF4 | 776,928 bytes | 777,048 bytes |
+| GEPRCF411 | 476,818 bytes | 476,782 bytes |
+| KAKUTEF7 | 740,188 bytes | 740,340 bytes |
+| HOBBYWING_XROTORF7CONV | 504,146 bytes | 504,117 bytes |
+| MATEKH743 | 753,208 bytes | 753,356 bytes |
+| BETAFPVF435 | 760,320 bytes | 760,456 bytes |
