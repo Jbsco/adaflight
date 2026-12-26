@@ -121,7 +121,7 @@ def main() -> int:
             hs.time.sleep(2.5)
             ids = (hs.msp(sock, 119) or b"") + (hs.msp(sock, 119, bytes([1])) or b"")
             hs.check("box ids without the flight plan keep altitude and position hold",
-                     len(ids) > 30 and 3 in ids and 11 in ids, repr(list(ids)))
+                     0 in ids and 3 in ids and 11 in ids, repr(list(ids)))
             hs.check("box ids without the flight plan leave out the autopilot", 56 not in ids, repr(list(ids)))
             hs.check("box ids without the flight plan leave out waypoint capture", 57 not in ids, repr(list(ids)))
             osd = hs.msp(sock, 84) or b""
