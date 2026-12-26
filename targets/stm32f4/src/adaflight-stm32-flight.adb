@@ -2314,7 +2314,10 @@ package body Adaflight.STM32.Flight is
       Failed := Result = MSP.Error;
    end Telemetry_Request;
 
-   procedure Telemetry_Step is new Adaflight.STM32.Radio.Telemetry_Step (Telemetry_Request);
+   function Telemetry_Timed return Adaflight.CRSF_Telemetry.Timed_Inputs;
+   function Telemetry_Sources return Adaflight.CRSF_Telemetry.Sources;
+   procedure Telemetry_Step is new Adaflight.STM32.Radio.Telemetry_Step
+     (Telemetry_Request, Telemetry_Timed, Telemetry_Sources);
    function SmartPort_Inputs return Adaflight.SmartPort_Telemetry.Inputs;
    procedure Receiver_Step is new Adaflight.STM32.Radio.Process (Telemetry_Request, SmartPort_Inputs);
    procedure SmartPort_Run is new Adaflight.STM32.SmartPort.Run (Telemetry_Request, SmartPort_Inputs);
@@ -6257,8 +6260,15 @@ package body Adaflight.STM32.Flight is
          Fix_Home      => G.Fix_Home);
    end LTM_Inputs;
 
+   --  What a telemetry pass reads to choose its timed GPS frames.
+   function Telemetry_Timed return Adaflight.CRSF_Telemetry.Timed_Inputs is
+     ((Armed      => Adaflight.STM32.Pilot.Armed,
+       Date_Valid => Adaflight.STM32.GPS.Time.Valid,
+       Solution   => Adaflight.STM32.GPS.Current.Solution_Ms));
+
    --  What the telemetry reads: the GPS solution with its date, the battery,
-   --  the attitude, the flight state, the inertial sample and the craft name.
+   --  the climb rate, the attitude, the flight state, the inertial sample and
+   --  the craft name.
    function Telemetry_Sources return Adaflight.CRSF_Telemetry.Sources is
       Src      : Adaflight.CRSF_Telemetry.Sources;
       G        : constant Adaflight.STM32.GPS.Readings := Adaflight.STM32.GPS.Current;
@@ -6388,16 +6398,12 @@ package body Adaflight.STM32.Flight is
 
    procedure Run_Telemetry (Now_Us : Scheduler.Time_Us) is
    begin
-      if Adaflight.STM32.Radio.Is_CRSF or else Adaflight.Build_Features.SPI_Receiver then
-         declare
-            Src : constant Adaflight.CRSF_Telemetry.Sources := Telemetry_Sources;
-         begin
-            Telemetry_Step (Now_Us, Src);
-            if Adaflight.Build_Features.SPI_Receiver then
-               Adaflight.STM32.RX_SPI.Set_Telemetry_Sources (Src);
-               Serve_ExpressLRS_MSP;
-            end if;
-         end;
+      if Adaflight.STM32.Radio.Is_CRSF then
+         Telemetry_Step (Now_Us);
+      end if;
+      if Adaflight.Build_Features.SPI_Receiver then
+         Adaflight.STM32.RX_SPI.Set_Telemetry_Sources (Telemetry_Sources);
+         Serve_ExpressLRS_MSP;
       end if;
    end Run_Telemetry;
 

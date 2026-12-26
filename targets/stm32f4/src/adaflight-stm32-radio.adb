@@ -600,9 +600,11 @@ package body Adaflight.STM32.Radio is
       end if;
    end Telemetry_Events;
 
-   procedure Telemetry_Step (Now_Us : Time_Us; Src : Adaflight.CRSF_Telemetry.Sources) is
+   procedure Telemetry_Step (Now_Us : Time_Us) is
+      use type Adaflight.CRSF_Telemetry.Source_Frame;
       Run      : Boolean;
       New_Baud : Interfaces.Unsigned_32;
+      Frame    : Adaflight.CRSF_Telemetry.Source_Frame;
       --  Where this run's frames start after the negotiation's, which go out
       --  at once on their own.
       First    : Natural;
@@ -673,11 +675,14 @@ package body Adaflight.STM32.Radio is
          Tlm.Last_Cycle_Time := Now_Us;
          Tlm.Response_Pending := False;
       else
-         Adaflight.CRSF_Telemetry.Update
-           (Tlm, Now_Us, Src, Screen,
+         Adaflight.CRSF_Telemetry.Start_Pass
+           (Tlm, Now_Us, Timed, Screen,
             Display_Ready =>
               Adaflight.CRSF_Display_Port.Ready (Screen, Adaflight.STM32.Time.Millis, Menu_Open, Menu_Here),
-            B => Out_Bytes, S => Out_Stream);
+            B => Out_Bytes, S => Out_Stream, Frame => Frame);
+         if Frame /= Adaflight.CRSF_Telemetry.No_Frame then
+            Adaflight.CRSF_Telemetry.Send_Frame (Tlm, Now_Us, Frame, Sources, Out_Bytes, Out_Stream);
+         end if;
       end if;
       if Out_Stream.Next > 0 then
          USART.Put (Port, Out_Bytes (0 .. Out_Stream.Next - 1));
