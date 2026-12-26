@@ -20150,6 +20150,19 @@ of each task's runs:
 The `LOAD` flag blocks arming while that last share, taken over one second, is above `cpu_late_limit_permille`, by
 default 1 % (D202). This board ran D1064 only together with those other entries.
 
+## D1065. LED strip layers by function (2026-12-26)
+
+An LED strip's battery, signal and GPS layers repaint LEDs that have their function. They selected these LEDs by a bit
+mask, which also matches each function whose number contains the same bits (D70). A satellite bar therefore flashed like
+a GPS LED and never lit one LED per satellite. A weak signal blanked GPS, ring and satellite bar LEDs too. A low battery
+also blanked satellite bars.
+
+Each of these layers now paints only LEDs that have its function. This replaces D70's rule on function masks.
+
+LED strip vectors were recorded from the reference with this change and those of D1060. Sequence 16 is new. Its
+satellite bar has more LEDs than satellites in most steps, with battery bar LEDs between them. OMNIBUSF4's image grows
+from 763,676 to 763,796 bytes. No board with LEDs has run this.
+
 ## D1069. Board time from boot (2026-12-25)
 
 D652 says that the runtime clock's tick count starts at zero at boot. That was wrong. The pinned toolchain's runtime
