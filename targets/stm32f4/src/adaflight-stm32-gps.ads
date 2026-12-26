@@ -78,8 +78,7 @@ package Adaflight.STM32.GPS is
    --  The fix and the satellite count of the current solution.
    function Has_Fix return Boolean;
    function Satellites return Interfaces.Unsigned_8;
-   --  When the last solution from a u-blox or NMEA module arrived, in
-   --  milliseconds.
+   --  When the last solution arrived, in milliseconds.
    function Solution_Ms return Interfaces.Unsigned_32;
    --  The 3D speed in meters per second, zero without a fix.
    function Speed_3D_M_S return Float;
