@@ -1062,6 +1062,32 @@ def mavlink_sequences(data):
     return seqs
 
 
+MAVLINK_STREAM_CRC_EXTRA = {0: 50, 1: 124, 24: 24, 30: 39, 33: 104, 35: 244, 49: 39, 74: 20, 147: 154, 242: 104,
+                            253: 83}
+
+
+def mavlink_stream_walk(data):
+    """The MAVLink 2 stream messages that follow one another in a byte stream from its first frame with a good
+    checksum, as (id, sequence number, size) triples, and how many bytes are left after the last of them."""
+    frames = []
+    i = data.find(b"\xfd")
+    while 0 <= i and i + 12 <= len(data):
+        length = data[i + 1]
+        end = i + 12 + length
+        msg = data[i + 7] | data[i + 8] << 8 | data[i + 9] << 16
+        good = (data[i] == 0xFD and data[i + 2] == 0 and msg in MAVLINK_STREAM_CRC_EXTRA and end <= len(data)
+                and x25(bytes(data[i + 1:i + 10 + length]) + bytes([MAVLINK_STREAM_CRC_EXTRA[msg]]))
+                == data[i + 10 + length] | data[i + 11 + length] << 8)
+        if good:
+            frames.append((msg, data[i + 4], end - i))
+            i = end
+        elif frames:
+            break
+        else:
+            i = data.find(b"\xfd", i + 1)
+    return frames, (len(data) - i if frames else len(data))
+
+
 def mavlink_command_long(command, param1):
     """A COMMAND_LONG from a ground station (system 255) to system 1, component 1."""
     payload = struct.pack("<7fHBBB", param1, 0, 0, 0, 0, 0, 0, command, 1, 1, 0)
@@ -8557,8 +8583,9 @@ class Checks:
 
         # Software serial: two ports on the timer channels of the pins the configuration assigns them, their
         # lines on the host's TCP ports 5767 and 5768. With the feature on, an NMEA GPS runs on the first port's
-        # two pins at 9600 baud and LTM telemetry leaves on the second port's send pin. A SmartAudio transmitter
-        # then answers half duplex on the second port's send pin. A rate above 19200 and a receive pin without
+        # two pins at 9600 baud and LTM telemetry leaves on the second port's send pin. MAVLink telemetry then
+        # leaves there with every stream at 50 Hz, in passes larger than that port's transmit room. A SmartAudio
+        # transmitter then answers half duplex on the second port's send pin. A rate above 19200 and a receive pin without
         # a timer channel open no port, and MSP on a software port resets the serial assignments.
         def soft_serial_checks():
             store = os.path.join(work, "softserial.bin")
@@ -8657,8 +8684,12 @@ class Checks:
                 text = cli(sock, "peripherals", 1.5)
                 check("peripheral list names the software serial ports' functions",
                       "serial SOFT1: gps" in text and "serial SOFT2: telemetry_1" in text, text[-300:])
-                for line in ("set gps_baud = 57600", "set telemetry_1_uart = NONE", "set vtx_uart = SOFT2",
-                             "set vtx_type = SMARTAUDIO"):
+                soft_vtx_lines = ("set gps_baud = 57600", "set telemetry_1_uart = NONE", "set vtx_uart = SOFT2",
+                                  "set vtx_type = SMARTAUDIO")
+                soft_mavlink_lines = ("set telemetry_1_protocol = MAVLINK",) + tuple(
+                    f"set mavlink_{name}_rate = 50"
+                    for name in ("ext_status", "rc_chan", "pos", "extra1", "extra2", "extra3"))
+                for line in soft_mavlink_lines if built("MAVLink_Telemetry") else soft_vtx_lines:
                     cli(sock, line)
                 cli(sock, "save", wait=2.0)
                 proc.wait(timeout=10)
@@ -8666,6 +8697,45 @@ class Checks:
                 gps.stop.set()
                 stop(proc)
                 sock.close()
+            if built("MAVLink_Telemetry"):
+                gps = GPS(port=first)
+                proc, sock = start(image, store)
+                gps.start()
+                try:
+                    until(lambda: msp(sock, 106),
+                          lambda r: r is not None and len(r) >= 2 and r[0] == 2 and r[1] == 10, wait=12.0)
+                    data = b""
+                    try:
+                        mav = socket.create_connection(("127.0.0.1", second), timeout=2)
+                        mav.settimeout(0.5)
+                        data = read_all(mav, 3.0)
+                        mav.close()
+                    except OSError:
+                        pass
+                    walked, left = mavlink_stream_walk(data)
+                    ids = [m for m, _, _ in walked]
+                    check("MAVLink frames on a software serial port follow one another with good checksums",
+                          len(walked) >= 100 and left < 80, f"{len(data)} bytes, {len(walked)} frames, {left} left")
+                    steps = {(b - a) % 256 for (_, a, _), (_, b, _) in zip(walked, walked[1:])}
+                    check("MAVLink sequence numbers on a software serial port rise by one", steps == {1},
+                          repr(sorted(steps)))
+                    starts = [k for k, m in enumerate(ids) if m == 1]
+                    sizes = sorted(sum(size for _, _, size in walked[a:b]) for a, b in zip(starts, starts[1:]))
+                    check("MAVLink stream passes on a software serial port exceed its transmit room of 255 bytes",
+                          len(sizes) >= 20 and sizes[len(sizes) // 2] > 255,
+                          f"{len(sizes)} passes, sizes {sizes[:3]} to {sizes[-3:]}, ids {ids[:24]}")
+                    check("MAVLink heartbeats arrive among the larger passes on a software serial port",
+                          ids.count(0) >= 20, f"{ids.count(0)} of {len(ids)}")
+                    sock.sendall(b"#")
+                    read_all(sock, 0.8)
+                    for line in soft_vtx_lines:
+                        cli(sock, line)
+                    cli(sock, "save", wait=2.0)
+                    proc.wait(timeout=10)
+                finally:
+                    gps.stop.set()
+                    stop(proc)
+                    sock.close()
             vtx = SmartAudio(port=second)
             proc, sock = start(image, store)
             vtx.start()
