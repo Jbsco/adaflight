@@ -1,7 +1,7 @@
 #!/bin/bash
 # Gate: host images without flight plan, each build followed by its checks.
 # - multirotor build without servos, LED strip, SD card, flash chip, compass, barometer and rangefinders: no box, build
-#   option, command, line or pin of these or of the flight plan
+#   option, command, line or pin of these or of the flight plan. MAVLink telemetry sends streams and answers requests.
 # - multirotor build without GPS, flight log, pitot sensor, OLED dashboard, race transponder, gimbal control, software
 #   serial ports and iBus and MAVLink telemetry: no command, line, setting, message or pin of these, and no msc command
 # - wing build: wing boxes, build options and settings, then a board's alignment, mixer and gyro axes in its readings
