@@ -4,11 +4,10 @@ with Adaflight.Pins; use Adaflight.Pins;
 with Adaflight.STM32.GPIO;
 with Adaflight.STM32.Platform;
 with Adaflight.STM32.Time;
---  The STM32H743's SDMMC1 on PC8 to PC12 and PD2: its 100 MHz kernel clock
---  divided to 400 kHz for the card's identification and to 25 MHz with four
---  data lines and hardware flow control after it, commands run by its
---  command path, and block transfers through its internal DMA into a buffer
---  in the uncached D2 RAM.
+--  The STM32H7's SDMMC1 on PC8 to PC12 and PD2. Its kernel clock is divided
+--  to at most 400 kHz while it identifies a card, then to at most 25 MHz with
+--  four data lines and hardware flow control. Its command path runs commands,
+--  and its internal DMA moves blocks through a buffer in uncached D2 RAM.
 package body Adaflight.STM32.SDIO is
    use type Interfaces.Unsigned_32;
    subtype Unsigned_32 is Interfaces.Unsigned_32;
@@ -41,8 +40,12 @@ package body Adaflight.STM32.SDIO is
    SDMMC1_Bit   : constant Unsigned_32 := 2 ** 16;
 
    Power_On     : constant Unsigned_32 := 2#11#;
-   Divide_400K  : constant Unsigned_32 := 125;
-   Divide_25M   : constant Unsigned_32 := 2;
+   --  Half the divisor of the kernel clock, which runs at APB2's rate.
+   Kernel_Hz    : constant := Adaflight.STM32.Platform.APB2_Hz;
+   Divide_400K  : constant Unsigned_32 := (Kernel_Hz + 799_999) / 800_000;
+   Divide_25M   : constant Unsigned_32 := (Kernel_Hz + 49_999_999) / 50_000_000;
+   --  Half a second in data clock ticks.
+   Half_Second  : constant Unsigned_32 := Kernel_Hz / (4 * Divide_25M);
    Wide_4       : constant Unsigned_32 := 2#01# * 2 ** 14;
    Flow_Control : constant Unsigned_32 := 2 ** 17;
 
@@ -302,7 +305,7 @@ package body Adaflight.STM32.SDIO is
          return;
       end if;
       Regs.ICR := Clear_All;
-      Regs.DTIMER := 25_000_000 / 2;
+      Regs.DTIMER := Half_Second;
       Regs.DLEN := Unsigned_32 (Blocks) * 512;
       Regs.IDMABASE0 := Bus_Address (Buffer'Address);
       Regs.IDMACTRL := DMA_On;

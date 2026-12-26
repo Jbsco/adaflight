@@ -6,7 +6,7 @@ with Adaflight.STM32.Memory;
 --  The STM32H7's SPI: eight-bit frames with one frame per FIFO threshold,
 --  the pins held by their alternate function while the bus is off, and each
 --  transfer started for its length and ended once the bus reports it sent.
---  Every bus runs from a 100 MHz kernel clock, so no divisor is halved.
+--  Every bus's kernel clock runs at APB2's rate, so no divisor is halved.
 package body Adaflight.STM32.SPI is
    use type Interfaces.Unsigned_16;
    use type Interfaces.Unsigned_32;

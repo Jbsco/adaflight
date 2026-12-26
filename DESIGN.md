@@ -20505,3 +20505,38 @@ and CPU load is the value read at that time:
 OMNIBUSF4's image grows from 778,204 to 778,356 bytes and HOBBYWING_XROTORF7CONV's from 505,142 to 505,405, both flash
 parts together. This decoder has not run on an STM32F7, STM32H7 or AT32F435 board. Decoding replies from a real ESC is
 untested.
+
+## D1074. STM32H7 driver and start-up clocks (2026-12-26)
+
+An STM32H730's run-time library sets its core to 520 MHz and its peripheral buses to 130 MHz (D942). Drivers in that
+image still used an STM32H743's 400 and 100 MHz. UART rates would have been 1.3 times too high. Timer periods, DShot
+bits and microseconds would have been too short by the same factor.
+
+Drivers of both MCUs now take their clocks from `Adaflight.STM32.Clocks`, as those of STM32F4 and AT32F435 do. An SD
+card's clock dividers and data timeout follow from it too, and stay as they were on an STM32H743. An STM32H730
+identifies a card at 130 MHz / (2 * 163), 399 kHz, and then runs it at 130 MHz / (2 * 3), 21.7 MHz. Limits are 400 kHz
+and 25 MHz.
+
+Those figures are true only if start-up sets the clock itself. D942 kept a PLL1 that already drove the core, so an image
+started by a boot loader kept the boot loader's clock. Start-up now moves the core to its internal oscillator and
+returns each peripheral's kernel clock to its reset selection. Then it stops all three PLLs and sets PLL1 up as after a
+reset. External flash alone keeps its kernel clock, because an STM32H730 runs its code from there.
+
+That flash must not take its clock from a PLL, since start-up turns all of them off. We infer that it does not on SP
+Racing's boards, because Betaflight's image stops them there as well.
+
+`tools/bench/echo.py` now starts STM32H7 bring-up images with their core on PLL1 at 480 MHz, a clock that a boot loader
+can leave. After 2.5 s of emulated time, clock registers must give the image's own 400 or 520 MHz, and the image must
+have printed two lines of timer counts, 1,000 apart. Continuous integration builds SPRACINGH7EVO's images as well and
+checks both MCUs. Images built before this change stayed at 480 MHz on both.
+
+D942 says that 1,300 timer counts per second seem to follow from Renode's fixed timer clock. That was wrong: Renode had
+the right timer clock, and the driver's figures were at fault. After a reset, SPRACINGH7EVO's timers counted 1,301 per
+second before this change and count 1,001 now.
+
+D927's explanation of 1,251 counts on an STM32H743 is right. In Renode 1.17.0, a timer's reset returns its model to 250
+MHz until a clock register changes again. That image prescales for 200 MHz, as its registers say, and its timers count
+1,001 per second once a clock register changes after that reset.
+
+SPRACINGH7EVO's image grows from 751,056 to 751,128 bytes and MATEKH743's from 753,912 to 753,980, both flash parts
+together. No STM32H7 board has run one.

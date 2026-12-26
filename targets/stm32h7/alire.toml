@@ -36,7 +36,7 @@ ADAFLIGHT_MCU_FAMILY = "stm32h7"
 
 # The run-time library is generated beside the crate from the toolchain's STM32F746 Discovery
 # runtime, with the H7's clock setup, interrupts and vector table in place of the F7's, the board's
-# crystal and 400 MHz (tools/runtimegen.py); BOARD names the board, MATEKH743 when unset.
+# crystal and its MCU's core clock (tools/runtimegen.py); BOARD names the board, MATEKH743 when unset.
 [[actions]]
 type = "pre-build"
 command = ["sh", "-c", "python3 ../../tools/runtimegen.py ../../third_party/board-configs/configs \"${BOARD:-MATEKH743}\" runtime"]
