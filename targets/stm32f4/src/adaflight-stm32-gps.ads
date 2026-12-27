@@ -16,6 +16,9 @@ package Adaflight.STM32.GPS is
      (Config : Adaflight.Config_Groups.Configuration; Runtime_Features : Interfaces.Unsigned_32;
       Now_Ms : Interfaces.Unsigned_32);
 
+   --  Rescue satellite minimum for status light, ready beep and home point, and whether home is set once.
+   procedure Take_Home_Settings (Min_Sats : Interfaces.Unsigned_8; Set_Home_Once : Boolean);
+
    --  Whether the GPS feature runs with a port.
    function Enabled return Boolean;
    --  Whether the GPS link holds a UART.

@@ -48,6 +48,8 @@ package Adaflight.STM32.Radio is
    --  The failsafe's settings taken again from the configuration and its
    --  state reset, as a configuration's activation does.
    procedure Reset_Failsafe (Config : Adaflight.Config_Groups.Configuration);
+   --  The failsafe's receiver loss policy, taken again with its state kept.
+   procedure Take_Loss_Policy (Config : Adaflight.Config_Groups.Configuration);
    --  One run of the telemetry task: the negotiation, then the next chunk of
    --  a reply to the link's MSP requests, whose commands go through Answer,
    --  or else the frames due from the sources, sent on the port. Answer

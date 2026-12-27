@@ -554,6 +554,11 @@ package body Adaflight.STM32.Radio is
       Adaflight.Failsafe.Reset (FS, FS_Settings);
    end Reset_Failsafe;
 
+   procedure Take_Loss_Policy (Config : Adaflight.Config_Groups.Configuration) is
+   begin
+      FS_Settings.Policy := Failsafe_Settings (Config).Policy;
+   end Take_Loss_Policy;
+
    --  What a received frame asked of the telemetry: a device information
    --  reply to a ping, a response slot, a speed proposal from the frame past
    --  its destination and origin, a device information frame from the same

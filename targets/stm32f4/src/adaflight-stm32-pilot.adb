@@ -304,6 +304,15 @@ package body Adaflight.STM32.Pilot is
       Arm.Runaway_Paused := Paused;
    end Pause_Runaway_Check;
 
+   procedure Take_Hold_Settings
+     (R : Adaflight.Config_Groups.Gps_Rescue_Record; A : Adaflight.Config_Groups.Autopilot_Config_Record)
+   is
+   begin
+      AP_Deadband := Natural'Min (500, Natural (A.Stick_Deadband));
+      Arm_Settings.Rescue_Arming_Without_Fix := R.Allow_Arming_Without_Fix /= 0;
+      Arm_Settings.Rescue_Min_Sats := Natural (R.Min_Sats);
+   end Take_Hold_Settings;
+
    function Armed return Boolean is (Arm.Armed);
 
    function Was_Ever_Armed return Boolean is (Arm.Was_Ever_Armed);
