@@ -2,7 +2,7 @@
 """Checks a wing build of the host image without the flight plan over its UART1 TCP port: the MSP box ids offer
 launch and leave out launch control, the flight plan's boxes and the altitude and position holds, the build options
 list the wing, and the command line has the wing's launch settings and TPA limits without the multirotor rescue
-settings. Arming starts the modelled airspeed from rest.
+settings. Arming starts the modelled airspeed from rest, and a flight log lists the S terms in use.
 
 usage: host-wing-check.py <host image>"""
 import importlib.util
@@ -69,6 +69,39 @@ def airspeed_checks(image, work) -> None:
         sock.close()
 
 
+def log_checks(image, work) -> None:
+    """A wing's flight log on a flash chip lists the S term of each axis whose gain is not zero."""
+    store, chip = os.path.join(work, "wing-log.bin"), os.path.join(work, "wing-log.img")
+    with open(chip, "wb") as f:
+        f.write(b"\xff" * (16 << 20))
+    extra = {"ADAFLIGHT_FLASH_IMAGE": chip}
+    proc, sock = hs.start(image, store, extra)
+    try:
+        hs.time.sleep(2.5)
+        sock.sendall(b"#")
+        hs.read_all(sock, 0.8)
+        replies = [hs.cli(sock, "set " + line) for line in ("s_roll = 40", "s_pitch = 0", "s_yaw = 25",
+                                                            "blackbox_device = SPIFLASH", "blackbox_mode = ALWAYS")]
+        hs.check("a wing for the log checks has S gains on roll and yaw", "s_roll set to 40" in replies[0]
+                 and "s_pitch set to 0" in replies[1] and "s_yaw set to 25" in replies[2], repr(replies))
+        hs.cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        hs.stop(proc)
+        sock.close()
+    proc, sock = hs.start(image, store, extra)
+    try:
+        hs.time.sleep(5.0)
+    finally:
+        hs.stop(proc)
+        sock.close()
+    with open(chip, "rb") as f:
+        head = f.read(1 << 16).split(b"\n")
+    names = next((line for line in head if line.startswith(b"H Field I name:")), b"")
+    hs.check("wing's flight log lists S terms of the axes with an S gain",
+             b"axisS[0],axisS[2]" in names and b"axisS[1]" not in names, repr(names[:200]))
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         raise SystemExit(__doc__)
@@ -110,6 +143,7 @@ def main() -> int:
             hs.stop(proc)
             sock.close()
         airspeed_checks(sys.argv[1], work)
+        log_checks(sys.argv[1], work)
     print("host-wing-check: failures", len(hs.failures))
     return 1 if hs.failures else 0
 
