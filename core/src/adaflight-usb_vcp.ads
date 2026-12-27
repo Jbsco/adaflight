@@ -168,10 +168,15 @@ package Adaflight.USB_VCP with SPARK_Mode is
    procedure Suspend (D : in out Device);
    procedure Resume (D : in out Device);
 
-   --  The flight software's side: bytes toward the host, taken while no
-   --  transfer runs and up to the free room, and bytes from the host.
-   procedure Send (D : in out Device; Data : Byte_Array; Accepted : out Natural)
-     with Post => Accepted <= Data'Length;
+   --  The flight software's side: bytes toward the host, taken up to the
+   --  free room while no transfer runs or as the rest of a write under way,
+   --  and bytes from the host.
+   procedure Send (D : in out Device; Data : Byte_Array; Accepted : out Natural; Rest : Boolean := False)
+     with Post =>
+       Send_Pending (D) = Send_Pending (D)'Old + Accepted
+       and then Accepted <= Data'Length
+       and then (if D.Sending'Old /= Transmit_Idle and then not Rest then Accepted = 0
+                 else Accepted = Data'Length or else Send_Pending (D) = Buffer_Size - 1);
    procedure Receive (D : in out Device; Into : out Byte_Array; Count : out Natural)
      with Post => Count <= Into'Length;
    function Receive_Available (D : Device) return Natural

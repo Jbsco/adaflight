@@ -17,9 +17,9 @@ package Adaflight.STM32.USB is
    function Configured return Boolean;
    --  Whether the host took every byte sent to it.
    function All_Taken return Boolean;
-   --  Bytes toward the host, taken while no transfer runs and up to the free
-   --  room.
-   procedure Send (Data : Byte_Array; Accepted : out Natural);
+   --  Bytes toward the host, taken up to the free room while no transfer runs
+   --  or as the rest of a write under way.
+   procedure Send (Data : Byte_Array; Accepted : out Natural; Rest : Boolean := False);
    --  The bytes from the host, up to Into's length.
    procedure Take (Into : out Byte_Array; Count : out Natural);
    --  The bit rate of the host's line coding, zero until the host sets one.
