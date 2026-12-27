@@ -7347,7 +7347,7 @@ package body Adaflight.STM32.Flight is
              (Config.Telemetry_Config, Config.Motor_Config,
               (Gyro => Selection.Found, Acc => Gyro_Report.Acc_Found,
                Baro => Adaflight.STM32.Baro.Detected, Mag => Adaflight.STM32.Compass.Detected),
-              Altitude_Present => Adaflight.STM32.Rangefinder.Detected,
+              Altitude_Present => Adaflight.STM32.Baro.Detected or else Adaflight.STM32.Rangefinder.Detected,
               GPS_Present      => (Runtime_Features and Adaflight.Config_Fix.Feature_GPS) /= 0,
               Acc_1G_Rec       => Float'Max (0.0, Float'Min (1.0, Acc_State.One_G_Reciprocal)));
       begin
