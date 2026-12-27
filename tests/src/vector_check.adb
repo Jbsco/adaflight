@@ -2258,6 +2258,8 @@ procedure Vector_Check is
    --  The autopilot sequences' yaw: held or not, its rate and the stick
    --  deadband.
    RC_Autopilot : Adaflight.RC_Command.Autopilot_Yaw;
+   --  The camera sequences' camera angle mix box.
+   RC_Camera_Box : Boolean := False;
    --  Horizon mode for the next step, and how many passes of that step run
    --  before it is switched, or zero.
    RC_Horizon        : Boolean := False;
@@ -2282,6 +2284,7 @@ procedure Vector_Check is
          RC_Headfree := False;
          RC_Level := False;
          RC_Autopilot := (others => <>);
+         RC_Camera_Box := False;
          RC_Horizon := False;
          RC_Horizon_Passes := 0;
          declare
@@ -2363,6 +2366,10 @@ procedure Vector_Check is
          RC_Headfree := Str (4) = "1";
          RC_Level := Int (5) /= 0;
          RC_Turned := (X => Flt (6), Y => Flt (7), Z => Flt (8));
+      elsif Name = "rccaminit" then
+         RC_Config.Receiver.Camera_Angle := Integer (Int (3));
+      elsif Name = "rccamin" then
+         RC_Camera_Box := Str (4) = "1";
       elsif Name = "rcapin" then
          RC_Autopilot := (Active => Str (4) = "1", Rate_Dps => Flt (5), Deadband => Integer (Int (6)));
       elsif Name = "rchzin" then
@@ -2407,12 +2414,14 @@ procedure Vector_Check is
                RC_Stick := Headfree_Vector (RC_State, RC_Level);
                Apply_Headfree (RC_State, RC_Turned, RC_Level);
             end if;
-            Process (RC_State, RC_Config, RC_Runtime, RC_Horizon, RC_Autopilot);
+            Process (RC_State, RC_Config, RC_Runtime, RC_Horizon, RC_Autopilot,
+                     Camera_Mix => RC_Camera_Box and then not RC_Headfree);
             for J in 2 .. Loops loop
                if J - 1 = RC_Horizon_Passes then
                   RC_Horizon := not RC_Horizon;
                end if;
-               Process (RC_State, RC_Config, RC_Runtime, RC_Horizon, RC_Autopilot);
+               Process (RC_State, RC_Config, RC_Runtime, RC_Horizon, RC_Autopilot,
+                        Camera_Mix => RC_Camera_Box and then not RC_Headfree);
             end loop;
             for Ch in Channel loop
                Expect_Float ("command", RC_State.Command (Ch));
@@ -46869,6 +46878,7 @@ begin
    Run (Dir & "/rcap.csv", "rc");
    Run (Dir & "/rcreload.csv", "rc");
    Run (Dir & "/rchz.csv", "rc");
+   Run (Dir & "/rccam.csv", "rc");
    Run (Dir & "/gyro.csv", "gyro");
    Run (Dir & "/gyromulti.csv", "gyro");
    Run (Dir & "/gyrosel.csv", "gyro");
