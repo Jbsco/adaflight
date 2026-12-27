@@ -115,8 +115,12 @@ package body Adaflight.STM32.MAVLink is
    end Send_Unsent;
 
    procedure Put (Data : Adaflight.MAVLink_Frames.Byte_Buffer) is
+      Moved : Natural := 0;
    begin
-      for B of Data loop
+      if Unsent.Count = 0 and then Data'Length > 0 then
+         Adaflight.STM32.USART.Queue (Current_Line, Byte_Array (Data), Moved);
+      end if;
+      for B of Data (Data'First + Moved .. Data'Last) loop
          if Unsent.Count = Adaflight.Unsent_Bytes.Size then
             Send_Unsent;
             exit when Unsent.Count = Adaflight.Unsent_Bytes.Size;
