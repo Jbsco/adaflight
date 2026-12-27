@@ -151,6 +151,24 @@ package Adaflight.MAVLink_Telemetry with SPARK_Mode is
       Disable_Flags       : Adaflight.Arming.Disable_Set := (others => False);
    end record;
 
+   --  Which readings each stream message sends. A target updates these before
+   --  that message's step. Other readings may be old.
+   type Input_Group is
+     (Battery_Inputs, Receiver_Inputs, Attitude_Inputs, Sensor_Inputs, GPS_Inputs, Home_Inputs, Altitude_Inputs,
+      Flight_Inputs, Clock_Inputs);
+   type Input_Groups is array (Input_Group) of Boolean;
+   Reads : constant array (Output_Message) of Input_Groups :=
+     (Sys_Status          => (Battery_Inputs | Sensor_Inputs | Clock_Inputs => True, others => False),
+      RC_Channels_Raw     => (Receiver_Inputs => True, others => False),
+      GPS_Raw_Int         => (Sensor_Inputs | GPS_Inputs => True, others => False),
+      Global_Position_Int => (Attitude_Inputs | Sensor_Inputs | GPS_Inputs | Altitude_Inputs => True, others => False),
+      GPS_Global_Origin   => (Sensor_Inputs | Home_Inputs => True, others => False),
+      Home_Position       => (Home_Inputs => True, others => False),
+      Attitude            => (Attitude_Inputs => True, others => False),
+      Heartbeat           => (Flight_Inputs => True, others => False),
+      VFR_HUD             => (Clock_Inputs | Flight_Inputs | Home_Inputs => False, others => True),
+      Battery_Status      => (Battery_Inputs => True, others => False));
+
    --  Room for one step, which takes 79 bytes at most with no payload trimmed.
    Max_Output : constant := 80;
    subtype Output_Bytes is Adaflight.MAVLink_Frames.Byte_Buffer (1 .. Max_Output);

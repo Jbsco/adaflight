@@ -5542,66 +5542,93 @@ package body Adaflight.STM32.Flight is
       return W;
    end Mode_Word;
 
-   --  What the MAVLink stream reads: the battery and its meters, the signal
-   --  and the first eight channels, the attitude, the sensors, the GPS
-   --  solution and home, the estimated altitude, the mixer, the arming, the
-   --  failsafe and the flight modes, the clock and the disable reasons.
-   function MAVLink_Inputs return Adaflight.MAVLink_Telemetry.Inputs is
-      Inp   : Adaflight.MAVLink_Telemetry.Inputs;
-      G     : constant Adaflight.STM32.GPS.Readings := Adaflight.STM32.GPS.Current;
-      Volts : constant Natural := Natural'Min (65_535, Bat.Voltage.Display_Filtered);
-      Alt   : constant Integer_32 := Adaflight.MAVLink_Telemetry.Altitude_Bound;
+   --  Sets the readings of this stream message and leaves the others.
+   procedure Read_MAVLink_Inputs
+     (M : Adaflight.MAVLink_Telemetry.Output_Message; Inp : in out Adaflight.MAVLink_Telemetry.Inputs)
+   is
+      package MT renames Adaflight.MAVLink_Telemetry;
+      Alt : constant Integer_32 := MT.Altitude_Bound;
       function Held (V : Integer_32) return Integer_32 is (Integer_32'Max (-Alt, Integer_32'Min (Alt, V)));
+      procedure Read_GPS with No_Inline;
+      procedure Read_GPS is
+         G : constant Adaflight.STM32.GPS.Readings := Adaflight.STM32.GPS.Current;
+      begin
+         Inp.GPS_Fix := G.Fix;
+         Inp.Latitude := G.Latitude;
+         Inp.Longitude := G.Longitude;
+         Inp.Altitude_Cm := Held (G.Altitude_Cm);
+         Inp.HDOP := G.HDOP;
+         Inp.VDOP := G.VDOP;
+         Inp.Ground_Speed := G.Ground_Speed;
+         Inp.Ground_Course := G.Ground_Course;
+         Inp.Satellites := G.Satellites;
+         Inp.H_Acc := G.Accuracy.Horizontal;
+         Inp.V_Acc := G.Accuracy.Vertical;
+         Inp.S_Acc := G.Accuracy.Speed;
+         Inp.Vel_N := G.Velocity.North;
+         Inp.Vel_E := G.Velocity.East;
+         Inp.Vel_D := G.Velocity.Down;
+      end Read_GPS;
    begin
-      Inp.Battery := Bat.Overall;
-      Inp.Voltage_Configured := Adaflight.Battery."/=" (Bat_Settings.Voltage_Meter, Adaflight.Battery.None);
-      Inp.Amperage_Configured := Adaflight.Battery."/=" (Bat_Settings.Current_Meter, Adaflight.Battery.None);
-      Inp.Pack_Voltage := Unsigned_16 (Volts);
-      Inp.Cell_Voltage := (if Bat.Cells > 0 then Unsigned_16 (Volts / Bat.Cells) else 0);
-      Inp.Amperage := Integer_32'Max (-2 ** 31, Integer_32'Min (2 ** 31 - 1, Integer_32 (Bat.Current.Amperage)));
-      Inp.MAh_Drawn := Adaflight.Battery.mAh_Drawn (Bat);
-      Inp.Battery_Percent := Unsigned_8 (Adaflight.Battery.Percentage_Remaining (Bat, Bat_Settings));
-      Inp.Cell_Count := Unsigned_8 (Natural'Min (255, Bat.Cells));
-      Inp.RSSI := Adaflight.STM32.Radio.RSSI;
-      Inp.Channel_Count := Natural'Min (18, Adaflight.STM32.Radio.Channel_Count);
-      for I in Inp.RC'Range loop
-         Inp.RC (I) := Float'Max (0.0, Float'Min (65_535.0, Adaflight.STM32.Radio.Channel (I)));
+      for Group in MT.Input_Group loop
+         if MT.Reads (M) (Group) then
+            case Group is
+               when MT.Battery_Inputs =>
+                  declare
+                     Volts : constant Natural := Natural'Min (65_535, Bat.Voltage.Display_Filtered);
+                  begin
+                     Inp.Battery := Bat.Overall;
+                     Inp.Voltage_Configured :=
+                       Adaflight.Battery."/=" (Bat_Settings.Voltage_Meter, Adaflight.Battery.None);
+                     Inp.Amperage_Configured :=
+                       Adaflight.Battery."/=" (Bat_Settings.Current_Meter, Adaflight.Battery.None);
+                     Inp.Pack_Voltage := Unsigned_16 (Volts);
+                     Inp.Cell_Voltage := (if Bat.Cells > 0 then Unsigned_16 (Volts / Bat.Cells) else 0);
+                     Inp.Amperage :=
+                       Integer_32'Max (-2 ** 31, Integer_32'Min (2 ** 31 - 1, Integer_32 (Bat.Current.Amperage)));
+                     Inp.MAh_Drawn := Adaflight.Battery.mAh_Drawn (Bat);
+                     Inp.Battery_Percent := Unsigned_8 (Adaflight.Battery.Percentage_Remaining (Bat, Bat_Settings));
+                     Inp.Cell_Count := Unsigned_8 (Natural'Min (255, Bat.Cells));
+                  end;
+               when MT.Receiver_Inputs =>
+                  Inp.RSSI := Adaflight.STM32.Radio.RSSI;
+                  Inp.Channel_Count := Natural'Min (18, Adaflight.STM32.Radio.Channel_Count);
+                  for I in Inp.RC'Range loop
+                     Inp.RC (I) := Float'Max (0.0, Float'Min (65_535.0, Adaflight.STM32.Radio.Channel (I)));
+                  end loop;
+               when MT.Attitude_Inputs =>
+                  Inp.Roll := Integer_16 (Att_State.Euler.Roll);
+                  Inp.Pitch := Integer_16 (Att_State.Euler.Pitch);
+                  Inp.Yaw := Integer_16 (Att_State.Euler.Yaw);
+               when MT.Sensor_Inputs =>
+                  Inp.GPS_Present := Adaflight.STM32.GPS.Sensor_Present;
+               when MT.GPS_Inputs =>
+                  Read_GPS;
+               when MT.Home_Inputs =>
+                  declare
+                     G : constant Adaflight.STM32.GPS.Readings := Adaflight.STM32.GPS.Current;
+                  begin
+                     Inp.GPS_Fix_Home := G.Fix_Home;
+                     Inp.Home_Latitude := G.Home.Lat;
+                     Inp.Home_Longitude := G.Home.Lon;
+                     Inp.Home_Altitude_Cm := Held (G.Home.Alt_Cm);
+                  end;
+               when MT.Altitude_Inputs =>
+                  Inp.Estimated_Alt_Cm := Held (Estimated_Altitude_Cm);
+               when MT.Flight_Inputs =>
+                  Inp.Mixer_Mode := Config.Mixer_Config.Mixer_Mode;
+                  Inp.Armed := Adaflight.STM32.Pilot.Armed;
+                  Inp.Failsafe_Active := Adaflight.STM32.Radio.Failsafe_Active;
+                  Inp.Modes := Mode_Word (Adaflight.STM32.Pilot.Flight_Modes);
+               when MT.Clock_Inputs =>
+                  Inp.Has_Time := Adaflight.STM32.RTC.Has_Time;
+                  Inp.RTC_Ms :=
+                    (if Inp.Has_Time then Integer_64'Max (0, Integer_64'Min (2 ** 53, Adaflight.STM32.RTC.Now_Ms))
+                     else 0);
+            end case;
+         end if;
       end loop;
-      Inp.Roll := Integer_16 (Att_State.Euler.Roll);
-      Inp.Pitch := Integer_16 (Att_State.Euler.Pitch);
-      Inp.Yaw := Integer_16 (Att_State.Euler.Yaw);
-      Inp.GPS_Present := G.Present;
-      Inp.GPS_Fix := G.Fix;
-      Inp.GPS_Fix_Home := G.Fix_Home;
-      Inp.Latitude := G.Latitude;
-      Inp.Longitude := G.Longitude;
-      Inp.Altitude_Cm := Held (G.Altitude_Cm);
-      Inp.HDOP := G.HDOP;
-      Inp.VDOP := G.VDOP;
-      Inp.Ground_Speed := G.Ground_Speed;
-      Inp.Ground_Course := G.Ground_Course;
-      Inp.Satellites := G.Satellites;
-      Inp.H_Acc := G.Accuracy.Horizontal;
-      Inp.V_Acc := G.Accuracy.Vertical;
-      Inp.S_Acc := G.Accuracy.Speed;
-      Inp.Vel_N := G.Velocity.North;
-      Inp.Vel_E := G.Velocity.East;
-      Inp.Vel_D := G.Velocity.Down;
-      Inp.Home_Latitude := G.Home.Lat;
-      Inp.Home_Longitude := G.Home.Lon;
-      Inp.Home_Altitude_Cm := Held (G.Home.Alt_Cm);
-      Inp.Estimated_Alt_Cm := Held (Estimated_Altitude_Cm);
-      Inp.Mixer_Mode := Config.Mixer_Config.Mixer_Mode;
-      Inp.Armed := Adaflight.STM32.Pilot.Armed;
-      Inp.Failsafe_Active := Adaflight.STM32.Radio.Failsafe_Active;
-      Inp.Modes := Mode_Word (Adaflight.STM32.Pilot.Flight_Modes);
-      Inp.Has_Time := Adaflight.STM32.RTC.Has_Time;
-      if Inp.Has_Time then
-         Inp.RTC_Ms := Integer_64'Max (0, Integer_64'Min (2 ** 53, Adaflight.STM32.RTC.Now_Ms));
-      end if;
-      Inp.Disable_Flags := Adaflight.STM32.Pilot.Disabled;
-      return Inp;
-   end MAVLink_Inputs;
+   end Read_MAVLink_Inputs;
 
    --  The requests a ground station's messages made, in their order: a
    --  disarm, the mode overrides, the home position, and a reboot once the
@@ -5809,7 +5836,7 @@ package body Adaflight.STM32.Flight is
       Adaflight.STM32.MAVLink.Send (O.Data (1 .. O.Length), Seq);
    end Mission_Message;
 
-   procedure Send_MAVLink_Streams is new Adaflight.STM32.MAVLink.Send_Streams (MAVLink_Inputs);
+   procedure Send_MAVLink_Streams is new Adaflight.STM32.MAVLink.Send_Streams (Read_MAVLink_Inputs);
 
    --  A telemetry pass with the mission protocol. A session of it starts
    --  when the telemetry starts on its port. The drain goes in steps: each

@@ -17404,6 +17404,101 @@ procedure Vector_Check is
       Record_Int (Name & ".seq", Int (F + 20), Integer_64 (MV_State.Tx_Seq));
    end MV_Record_Streams;
 
+   --  These inputs with every reading outside the message's groups changed.
+   function MV_Others_Changed (Inp : MVT.Inputs; M : MVT.Output_Message) return MVT.Inputs is
+      use type Interfaces.Unsigned_8;
+      use type Interfaces.Unsigned_16;
+      R : MVT.Inputs := Inp;
+      procedure Change (V : in out Interfaces.Integer_16) is
+      begin
+         V := (if V = 77 then 78 else 77);
+      end Change;
+      procedure Change (V : in out Interfaces.Integer_32) is
+      begin
+         V := (if V = 77 then 78 else 77);
+      end Change;
+      procedure Change (V : in out Interfaces.Unsigned_8) is
+      begin
+         V := V xor 16#55#;
+      end Change;
+      procedure Change (V : in out Interfaces.Unsigned_16) is
+      begin
+         V := V xor 16#5555#;
+      end Change;
+      procedure Change (V : in out Interfaces.Unsigned_32) is
+      begin
+         V := V xor 16#5555_5555#;
+      end Change;
+      procedure Change (V : in out Boolean) is
+      begin
+         V := not V;
+      end Change;
+   begin
+      for Group in MVT.Input_Group loop
+         if not MVT.Reads (M) (Group) then
+            case Group is
+               when MVT.Battery_Inputs =>
+                  R.Battery := (if Adaflight.Battery."=" (R.Battery, Adaflight.Battery.OK)
+                                then Adaflight.Battery.Not_Present else Adaflight.Battery.OK);
+                  Change (R.Voltage_Configured);
+                  Change (R.Amperage_Configured);
+                  Change (R.Pack_Voltage);
+                  Change (R.Cell_Voltage);
+                  Change (R.Amperage);
+                  Change (R.MAh_Drawn);
+                  Change (R.Battery_Percent);
+                  Change (R.Cell_Count);
+               when MVT.Receiver_Inputs =>
+                  Change (R.RSSI);
+                  R.Channel_Count := (if R.Channel_Count = 8 then 0 else 8);
+                  for V of R.RC loop
+                     V := (if V = 1234.0 then 1235.0 else 1234.0);
+                  end loop;
+               when MVT.Attitude_Inputs =>
+                  Change (R.Roll);
+                  Change (R.Pitch);
+                  Change (R.Yaw);
+               when MVT.Sensor_Inputs =>
+                  Change (R.GPS_Present);
+                  Change (R.Mag_Present);
+                  Change (R.Baro_Present);
+               when MVT.GPS_Inputs =>
+                  Change (R.GPS_Fix);
+                  Change (R.Latitude);
+                  Change (R.Longitude);
+                  Change (R.Altitude_Cm);
+                  Change (R.HDOP);
+                  Change (R.VDOP);
+                  Change (R.Ground_Speed);
+                  Change (R.Ground_Course);
+                  Change (R.Satellites);
+                  Change (R.H_Acc);
+                  Change (R.V_Acc);
+                  Change (R.S_Acc);
+                  Change (R.Vel_N);
+                  Change (R.Vel_E);
+                  Change (R.Vel_D);
+               when MVT.Home_Inputs =>
+                  Change (R.GPS_Fix_Home);
+                  Change (R.Home_Latitude);
+                  Change (R.Home_Longitude);
+                  Change (R.Home_Altitude_Cm);
+               when MVT.Altitude_Inputs =>
+                  Change (R.Estimated_Alt_Cm);
+               when MVT.Flight_Inputs =>
+                  Change (R.Mixer_Mode);
+                  Change (R.Armed);
+                  Change (R.Failsafe_Active);
+                  Change (R.Modes);
+               when MVT.Clock_Inputs =>
+                  Change (R.Has_Time);
+                  R.RTC_Ms := (if R.RTC_Ms = 77_000 then 78_000 else 77_000);
+            end case;
+         end if;
+      end loop;
+      return R;
+   end MV_Others_Changed;
+
    procedure Check_MAVLink_Telemetry_Line is
       Name : constant String := Str (1);
    begin
@@ -17481,9 +17576,10 @@ procedure Vector_Check is
             MV_Config.Report_Cell_Voltage := Int (60) = 1;
             --  Steps run with one clock value until the pass ends, and their
             --  joined bytes are compared with the reference's single pass. A
-            --  target relies on two facts to leave work out of a step: a watch
-            --  with no pass due equals a skipped step, and a step without a
-            --  stream message reads the disable reasons alone.
+            --  target relies on three facts to leave work out of a step. A
+            --  watch with no pass due equals a skipped step. A step without a
+            --  stream message reads the disable reasons alone. A stream
+            --  message reads its own input groups alone.
             loop
                MV_Before := MV_State;
                MVT.Handle (MV_State, MV_Config, Inp, Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)),
@@ -17494,7 +17590,19 @@ procedure Vector_Check is
                   MVT.Skip_Pass (MV_Before);
                   Record_Int
                     ("mvhandle.skipped-pass", 1, Boolean'Pos (MVT."=" (MV_Before, MV_State) and then O.Length = 0));
-               elsif MV_Before.Next not in MVT.Message_Step then
+               elsif MV_Before.Next in MVT.Message_Step then
+                  declare
+                     Changed : MVT.Output;
+                  begin
+                     MVT.Handle
+                       (MV_Before, MV_Config, MV_Others_Changed (Inp, MVT.Output_Message'Val (MV_Before.Next - 1)),
+                        Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)), Int (57) = 1, Int (58) = 1,
+                        Changed);
+                     Record_Int
+                       ("mvhandle.own-inputs-only", 1,
+                        Boolean'Pos (MVT."=" (MV_Before, MV_State) and then MVT."=" (Changed, O)));
+                  end;
+               else
                   declare
                      Bare : MVT.Output;
                   begin

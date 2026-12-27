@@ -75,6 +75,7 @@ package Adaflight.STM32.GPS is
    end record;
 
    function Current return Readings;
+   function Sensor_Present return Boolean;
    --  The fix and the satellite count of the current solution.
    function Has_Fix return Boolean;
    function Satellites return Interfaces.Unsigned_8;

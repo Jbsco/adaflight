@@ -44,13 +44,15 @@ package Adaflight.STM32.MAVLink is
       Other : out Boolean;
       Msg   : out Adaflight.MAVLink.Message);
    procedure End_Drain (R : out Adaflight.MAVLink_Commands.Requests);
-   --  The step of a stream pass that ends a run, one message at most. Inputs
-   --  gives every reading, and only a step that sends a stream message calls
-   --  it. Other steps read the disable reasons alone, and a watch with no pass
-   --  due reads nothing and builds no output. Each call first moves unsent
-   --  bytes into this port's ring, and a step waits while any are left.
+   --  The step of a stream pass that ends a run, one message at most. A
+   --  step that sends a stream message first calls Read_Inputs for that
+   --  message's readings. Other steps read the disable reasons alone, and a
+   --  watch with no pass due reads nothing and builds no output. Each call
+   --  first moves unsent bytes into this port's ring, and a step waits while
+   --  any are left.
    generic
-      with function Inputs return Adaflight.MAVLink_Telemetry.Inputs;
+      with procedure Read_Inputs
+        (M : Adaflight.MAVLink_Telemetry.Output_Message; Inp : in out Adaflight.MAVLink_Telemetry.Inputs);
    procedure Send_Streams (Now_Us, Now_Ms : Interfaces.Unsigned_32; Disable_Flags : Adaflight.Arming.Disable_Set);
    --  What the next call does.
    function Next_Step return Adaflight.MAVLink_Telemetry.Step;
