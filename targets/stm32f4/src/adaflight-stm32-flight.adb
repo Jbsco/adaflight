@@ -3673,7 +3673,8 @@ package body Adaflight.STM32.Flight is
          Mag : constant Adaflight.Vectors.Vector3 := Adaflight.STM32.Compass.Field;
       begin
          F.VBat_Latest := Unsigned_16 (Natural'Min (65_535, Bat.Voltage.Unfiltered));
-         F.Amperage := Integer_32'Max (-2 ** 31, Integer_32'Min (2 ** 31 - 1, Integer_32 (Bat.Current.Amperage)));
+         F.Amperage :=
+           Integer_32'Max (-2 ** 31, Integer_32'Min (2 ** 31 - 1, Integer_32 (Bat.Current.Amperage_Latest)));
          F.RSSI := Adaflight.STM32.Radio.RSSI;
          for A in Adaflight.Axes.Axis loop
             F.Gyro_Filtered (Adaflight.Axes.Axis'Pos (A)) :=
@@ -3732,6 +3733,9 @@ package body Adaflight.STM32.Flight is
       F.Conditions.Current_Meter := Bat_Settings.Current_Meter;
       for A in Adaflight.Axes.Axis loop
          F.Conditions.PID_D (Adaflight.Axes.Axis'Pos (A)) := Integer_32 (Profile.Gains (A).D);
+         if Adaflight.Build_Features.Wing then
+            F.Conditions.PID_S (Adaflight.Axes.Axis'Pos (A)) := Integer_32 (Profile.Gains (A).S);
+         end if;
       end loop;
       F.Slow.Flight_Mode_Flags := Box_Word;
       if Adaflight.STM32.Blackbox.Logging then
