@@ -5325,6 +5325,72 @@ procedure Vector_Check is
       end if;
    end Check_USB_VCP_Line;
 
+   --  A flash read's whole reply, written from each position of the USB port's buffer toward a host that takes a
+   --  packet per millisecond. Every byte arrives in order. The port takes some at least every 20 ms and has them all
+   --  within 90 ms.
+   procedure Check_USB_Long_Writes is
+      use type Interfaces.Unsigned_8;
+      package U renames Adaflight.USB_VCP;
+      Reply    : Byte_Array (0 .. 4_110);
+      D        : U.Device;
+      A        : U.Actions;
+      Next     : Natural;
+      Accepted : Natural;
+      Arrived  : Natural;
+      Waited   : Natural;
+      Longest  : Natural := 0;
+      Whole    : Natural := 0;
+      Wrong    : Natural := 0;
+
+      procedure Take_Packets is
+      begin
+         for K in 1 .. A.Count loop
+            if A.List (K).Kind in U.Transmit and then A.List (K).Address in U.Data_In_Address then
+               for B of A.List (K).Data (0 .. A.List (K).Count - 1) loop
+                  if Arrived not in Reply'Range or else Reply (Arrived) /= B then
+                     Wrong := Wrong + 1;
+                  end if;
+                  Arrived := Arrived + 1;
+               end loop;
+            end if;
+         end loop;
+      end Take_Packets;
+   begin
+      for K in Reply'Range loop
+         Reply (K) := Byte (K mod 251);
+      end loop;
+      U.Init (D, "Test");
+      U.Reset (D, A);
+      U.Setup (D, (0, 5, 5, 0, 0, 0, 0, 0), A);
+      U.Setup (D, (0, 9, 1, 0, 0, 0, 0, 0), A);
+      Record_Int ("usb.long_write.configured", 1, Boolean'Pos (U.Configured (D)));
+      for Start in U.Ring_Index loop
+         Next := 0;
+         Arrived := 0;
+         Waited := 0;
+         for Ms in 1 .. 200 loop
+            if Next in Reply'Range then
+               U.Send (D, Reply (Next .. Reply'Last), Accepted, Rest => Next > 0);
+               Next := Next + Accepted;
+               Waited := (if Accepted > 0 then 0 else Waited + 1);
+               Longest := Natural'Max (Longest, Waited);
+               Whole := Natural'Max (Whole, Ms);
+            end if;
+            exit when Next > Reply'Last and then U.All_Taken (D);
+            U.Data_In (D, 1, A);
+            Take_Packets;
+            U.Start_Of_Frame (D, A);
+            Take_Packets;
+         end loop;
+         if Arrived /= Reply'Length then
+            Wrong := Wrong + 1;
+         end if;
+      end loop;
+      Record_Int ("usb.long_write.wrong", 0, Integer_64 (Wrong));
+      Record_Int ("usb.long_write.longest_wait_ms", 1, Boolean'Pos (Longest <= 20));
+      Record_Int ("usb.long_write.whole_ms", 1, Boolean'Pos (Whole <= 90));
+   end Check_USB_Long_Writes;
+
    procedure Check_Blackbox_Info_Line is
       use type Adaflight.Settings_Table.Setting;
       C     : Adaflight.Config_Groups.Configuration := Adaflight.Config_Groups.Defaults;
@@ -47576,6 +47642,7 @@ begin
    Run (Dir & "/lzma.csv", "lzma");
    Run (Dir & "/imusim.csv", "imusim");
    Run (Dir & "/dshotread.csv", "dshotread");
+   Check_USB_Long_Writes;
    Check_Twiddles;
    Check_Saturation;
    Check_Board_Reset (Wing => False, Gyros => 1);
