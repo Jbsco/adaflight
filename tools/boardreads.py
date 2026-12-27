@@ -5,11 +5,11 @@ usage: boardreads.py
 
 The processor's Views record is what a board fills for the replies, its Effects record is what a board acts on
 after a message, and its Context record is what a board reports for a request. The task setup's Inputs record is
-what a board reports at its start, and the command line's Environment record is what it reports for a command. A
-field of any that no source under targets/ names is a reply or a decision that reads a default, or a write that
-does nothing.
+what a board reports at its start. The command line's Environment record is what it reports for a command, and its
+Effects record is what a board acts on after one. A field of any that no source under targets/ names is a reply or a
+decision that reads a default, or a write that does nothing.
 
-A field counts as named when its path under Out_Views, Effects, Ctx, Inputs or Env appears in a target source
+A field counts as named when its path under Out_Views, Effects, Ctx, Inputs, Env or Changes appears in a target source
 outside a comment, directly or through a renaming of a record on that path in that source. It also counts when
 such a record is assigned or passed whole, or when the aggregate that Env starts with gives it a value other than
 a box or its declared default. An array of records counts as its elements' fields.
@@ -64,7 +64,6 @@ OPEN = {
     "Effects.OSD.Profile": "the boards take the stored profile with every OSD setting on OSD_Settings",
     "Effects.OSD.Save": FOLDED,
     "Effects.OSD.Reboot": FOLDED,
-    "Effects.Profile.PID_Profile": FOLDED,
     "Effects.Profile.Rate_Profile": FOLDED,
     "Effects.VTX.VTX_Ready": FOLDED,
     "Effects.Board.Save": FOLDED,
@@ -73,6 +72,10 @@ OPEN = {
     "Effects.Board.Reply_Value": "the processor writes the reply byte itself",
     "Effects.Font.Size": "the boards write whole characters",
     "Inputs.DroneCAN_Initialised": "no board build has DroneCAN",
+    "Changes.Adjustments": "the boards check the stored adjustment ranges again after every command",
+    "Changes.Leave": "the command line's terminal closes its session",
+    "Changes.Prompt": "the command line writes its own line ends",
+    "Changes.Saving_Line": "the command line writes its own line ends",
     "Env.Acc_Revision": "no board builds the MPU-6050 driver, the one that knows a revision",
     "Env.Status.Has_Build_Key": "no board build has a build key",
     "Env.Status.Build_Key": "no board build has a build key",
@@ -208,7 +211,8 @@ def main():
     start = re.search(r"\bEnv : [\w.]+ :=\s*\(", targets)
     first = aggregate(targets, start.end()) if start else {}
     records = {"Out_Views": ("Views", processor), "Effects": ("Effects", processor), "Ctx": ("Context", processor),
-               "Inputs": ("Inputs", task_init), "Env": ("Environment", command_line)}
+               "Inputs": ("Inputs", task_init), "Env": ("Environment", command_line),
+                "Changes": ("Effects", command_line)}
     named, whole = set(), set()
     for source in sources:
         found = read(source, records)

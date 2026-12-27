@@ -1733,6 +1733,8 @@ package body Adaflight.STM32.Flight is
    end Answer_Flash_Read;
 
    procedure Refresh_Views;
+   --  The confirmation of a PID profile change: as many beeps as its number.
+   procedure Confirm_PID_Profile;
 
    --  Refreshes the views, then reads recorder, OSD, motor and video
    --  transmitter state and the request's link. A command that only brings
@@ -1867,6 +1869,9 @@ package body Adaflight.STM32.Flight is
              Filters      => Effects.Tuning.PID_Filters,
              RPM_Limiter  => Effects.Tuning.Mixer_Profile));
       end if;
+      if Effects.Profile.PID_Profile then
+         Confirm_PID_Profile;
+      end if;
       if Effects.Tuning.Gyro_Filters then
          Reload_Gyro_Filters;
       end if;
@@ -1966,6 +1971,7 @@ package body Adaflight.STM32.Flight is
    end Reboot_If_Asked;
 
    procedure Silence_Beeper;
+   procedure Request_Beep (M : Adaflight.Beeper.Mode);
 
    --  One command frame through the processor, then its reply framed and
    --  sent back through the port it came in on, the forwarding a serial
@@ -2408,6 +2414,9 @@ package body Adaflight.STM32.Flight is
       if Changes.PID_Profile or else Changes.Rate_Profile then
          Reload_Loop_Settings ((RC_Commands => True, others => Changes.PID_Profile));
       end if;
+      if Changes.PID_Profile then
+         Confirm_PID_Profile;
+      end if;
       if Changes.Battery_Profile then
          Change_Battery_Profile;
       end if;
@@ -2422,6 +2431,13 @@ package body Adaflight.STM32.Flight is
          Adaflight.STM32.Control.Reset_Disarmed;
       end if;
       Adaflight.STM32.Radio.Bind (Changes.Bind);
+      if Changes.Sound then
+         Silence_Beeper;
+         Request_Beep (Changes.Sound_Mode);
+      end if;
+      if Changes.Erase_Sound then
+         Request_Beep (Adaflight.Beeper.Blackbox_Erase);
+      end if;
       if Changes.Save then
          Write_Configuration;
       end if;
@@ -2618,6 +2634,11 @@ package body Adaflight.STM32.Flight is
       Adaflight.Beeper.Confirmation_Beeps (Beep, Beep_Settings, Beep_Conditions, Count);
       Follow_Beeper_LED;
    end Confirmation_Beeps;
+
+   procedure Confirm_PID_Profile is
+   begin
+      Confirmation_Beeps (Natural'Min (3, Natural (Config.System_Config.Pid_Profile_Index)) + 1);
+   end Confirm_PID_Profile;
 
    procedure Save_And_Notify is
       Unused_Success : Boolean;
@@ -2979,6 +3000,7 @@ package body Adaflight.STM32.Flight is
          if Chosen /= Current then
             Config.System_Config.Pid_Profile_Index := Unsigned_8 (Chosen);
             Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
+            Confirm_PID_Profile;
          end if;
       end if;
       Adaflight.STM32.Control.Reset_RPM_Limiter (Unsigned_16 (Bat.Voltage.Display_Filtered));
@@ -3425,6 +3447,7 @@ package body Adaflight.STM32.Flight is
               Unsigned_8 (Adaflight.Arming.Stick_Command'Pos (Profile)
                           - Adaflight.Arming.Stick_Command'Pos (Adaflight.Arming.PID_Profile_1));
             Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
+            Confirm_PID_Profile;
          end if;
       end loop;
       for Profile in Adaflight.Arming.Rate_Profile_1 .. Adaflight.Arming.Rate_Profile_4 loop
@@ -4945,6 +4968,9 @@ package body Adaflight.STM32.Flight is
       end if;
       if R.PID_Profile or else R.Rate_Profile or else R.PID_Init then
          Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
+      end if;
+      if R.PID_Profile then
+         Confirm_PID_Profile;
       end if;
       if R.Page_Change or else R.PID_Profile or else R.Rate_Profile then
          Reload_OSD;
