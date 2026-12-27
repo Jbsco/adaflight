@@ -241,6 +241,8 @@ package body Adaflight.STM32.MAVLink is
         and then Adaflight.MAVLink.Should_Send_Telemetry (Adaflight.STM32.MAVLink_Link.Slot (1), Min_Free);
    end Read_Link_Report;
 
+   function Next_Step return Telemetry.Step is (Tlm.Next);
+
    --  A step of a pass with these inputs, sent on the port.
    procedure Send_Step
      (Now_Us, Now_Ms : Interfaces.Unsigned_32; Inp : Telemetry.Inputs; Tx_Valid, Tx_Should : Boolean)

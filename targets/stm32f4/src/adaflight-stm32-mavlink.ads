@@ -52,6 +52,8 @@ package Adaflight.STM32.MAVLink is
    generic
       with function Inputs return Adaflight.MAVLink_Telemetry.Inputs;
    procedure Send_Streams (Now_Us, Now_Ms : Interfaces.Unsigned_32; Disable_Flags : Adaflight.Arming.Disable_Set);
+   --  What the next call does.
+   function Next_Step return Adaflight.MAVLink_Telemetry.Step;
    --  The link's transmit sequence for the frames the mission protocol
    --  builds, and those frames written with the sequence after them.
    function Sequence return Interfaces.Unsigned_8;
