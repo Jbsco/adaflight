@@ -91,13 +91,16 @@ package body Adaflight.STM32.Blackbox is
    end Init;
 
    procedure Erase_All
-     (Config : Adaflight.Config_Groups.Configuration; Loop_Time : Adaflight.Blackbox.Loop_Time_Us)
+     (Config     : Adaflight.Config_Groups.Configuration; Loop_Time : Adaflight.Blackbox.Loop_Time_Us;
+      Any_Device : Boolean := False)
    is
       Stored : constant Core.Settings :=
         Adaflight.Config_Runtime.Blackbox_Settings_Of (Config.Blackbox_Config, Wing => Adaflight.Build_Features.Wing);
    begin
       if Stored.Device = Header.Flash then
          Init (Config, Loop_Time);
+      end if;
+      if Any_Device or else Stored.Device = Header.Flash then
          Adaflight.STM32.Flash_Chip.Erase_Completely;
       end if;
    end Erase_All;
@@ -138,6 +141,8 @@ package body Adaflight.STM32.Blackbox is
    end Set_Facts;
 
    function Logging return Boolean is (L.State in Core.Paused | Core.Running);
+
+   function May_Edit return Boolean is (Core.May_Edit_Config (L));
 
    function Idle return Boolean is
      ((L.State = Core.Stopped and then C.Mode = Core.Normal and then not L.Started_In_Test_Mode

@@ -14,6 +14,7 @@ with Adaflight.STM32.Radio;
 with Adaflight.STM32.Time;
 with Adaflight.Build_Features;
 package body Adaflight.STM32.Menu is
+   use type Interfaces.Unsigned_16;
    use type Interfaces.Unsigned_8;
    use type Interfaces.Unsigned_32;
    subtype Unsigned_8 is Interfaces.Unsigned_8;
@@ -280,6 +281,27 @@ package body Adaflight.STM32.Menu is
       T.Live.PID_Frequency := F.PID_Frequency;
       T.Live.Gate_Set_Readings := F.Gate_Set_Readings;
       T.Live.Gate_Distance_Cm := F.Gate_Distance_Cm;
+      T.Live.Baro_Present := F.Baro_Present;
+      T.Live.Baro_Calibrated := F.Baro_Calibrated;
+      T.Live.Blackbox_May_Edit := F.Blackbox_May_Edit;
+      T.Live.Card_Inserted := F.SD_Card.Inserted;
+      T.Live.Card_Functional := F.SD_Card.Functional;
+      T.Live.Card_File_System :=
+        (case F.SD_Card.State is
+            when Adaflight.MSP_Hardware_Out.Unknown        => Adaflight.Menu_Content.Unknown,
+            when Adaflight.MSP_Hardware_Out.Fatal          => Adaflight.Menu_Content.Fatal,
+            when Adaflight.MSP_Hardware_Out.Initialization => Adaflight.Menu_Content.Initialization,
+            when Adaflight.MSP_Hardware_Out.Ready          => Adaflight.Menu_Content.Ready);
+      T.Live.Card_Free_Bytes := F.SD_Card.Free_Bytes;
+      T.Live.Card_Blocks := F.SD_Card.Block_Count;
+      T.Live.Flash_Supported := F.Flash.Supported;
+      T.Live.Flash_Sectors :=
+        (if F.Flash.Supported and then F.Flash.End_Sector >= F.Flash.Start_Sector
+         then Natural (F.Flash.End_Sector) - Natural (F.Flash.Start_Sector) + 1
+         else 0);
+      T.Live.Flash_Sector_Size := F.Flash_Sector_Size;
+      T.Live.Flash_Offset := F.Flash.Offset;
+      T.Live.Storage_Ready := F.Storage_Ready;
       for I in 0 .. 3 loop
          T.Live.RC_Data (I) := F.Channels (I);
          T.Live.RC_Data (I + 4) := F.Aux (I);
@@ -305,6 +327,7 @@ package body Adaflight.STM32.Menu is
       Asked := T.Asked;
       R.Acc_Calibration := Asked.Acc_Calibrations /= Before.Acc_Calibrations;
       R.Gyro_Calibration := Asked.Gyro_Calibrations /= Before.Gyro_Calibrations;
+      R.Baro_Calibration := Asked.Baro_Calibrations /= Before.Baro_Calibrations;
       R.Gate_Start := Asked.Gate_Starts /= Before.Gate_Starts;
       R.Gate_End := Asked.Gate_Ends /= Before.Gate_Ends;
       Page := (if State.In_Menu then State.Id else -1);
@@ -317,6 +340,9 @@ package body Adaflight.STM32.Menu is
       R.PID_Init := Asked.PID_Config_Inits /= Before.PID_Config_Inits;
       R.MAh_Restore := Asked.MAh_Restores /= Before.MAh_Restores;
       R.MAh_Restored := Asked.MAh_Restored;
+      R.Flash_Erase := Asked.Flash_Erases /= Before.Flash_Erases;
+      R.Mass_Storage := Asked.MSC_Resets /= Before.MSC_Resets;
+      R.Offset_Minutes := Asked.MSC_Reset_Offset;
       R.Save := Save_Asked;
       R.Reset := Reset_Asked;
       Save_Asked := False;

@@ -45,8 +45,10 @@ package Adaflight.STM32.Blackbox is
    procedure Init
      (Config : Adaflight.Config_Groups.Configuration; Loop_Time : Adaflight.Blackbox.Loop_Time_Us);
    --  With the flash chip as the stored log device, the recorder starts over and the chip's volume is erased.
+   --  With another log device, that volume is erased if Any_Device is set.
    procedure Erase_All
-     (Config : Adaflight.Config_Groups.Configuration; Loop_Time : Adaflight.Blackbox.Loop_Time_Us);
+     (Config     : Adaflight.Config_Groups.Configuration; Loop_Time : Adaflight.Blackbox.Loop_Time_Us;
+      Any_Device : Boolean := False);
    --  Whether a log device is configured.
    function Device_Set return Boolean;
    --  Whether the log holds a port the MSP would serve.
@@ -60,6 +62,8 @@ package Adaflight.STM32.Blackbox is
    --  mode with no test-mode start pending, disarmed, and the erase box off,
    --  or disabled on a device that never fills.
    function Idle return Boolean;
+   --  Whether the recorder lets its settings change.
+   function May_Edit return Boolean;
    --  Whether the header waits for the system information, which the flight
    --  builds from the configuration once per log.
    function Needs_Info return Boolean;

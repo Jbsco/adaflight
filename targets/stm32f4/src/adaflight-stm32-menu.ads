@@ -4,12 +4,16 @@
 --  out after each pass.
 with Interfaces;
 with Adaflight.Config_Groups;
+with Adaflight.MSP_Hardware_Out;
 with Adaflight.RC_Command;
 package Adaflight.STM32.Menu is
    --  What the menu reads from the flight at a pass: the sticks, the arming
    --  and the modes that hold the menu off, the sensors with their
    --  calibrations, the loop rate, the running features, and the lap timer's
-   --  gate readings and distance to the gate.
+   --  gate readings and distance to the gate. Storage readings are taken
+   --  while a menu is open: the flash chip's and the SD card's summaries,
+   --  whether the recorder lets its settings change, and whether mass
+   --  storage mode can start.
    type Facts is record
       Channels                  : Adaflight.RC_Command.Channel_Values := (others => 1_500.0);
       Aux                       : Adaflight.RC_Command.Channel_Values := (others => 1_500.0);
@@ -27,17 +31,26 @@ package Adaflight.STM32.Menu is
       Runtime_Features          : Interfaces.Unsigned_32 := 0;
       Gate_Set_Readings         : Interfaces.Unsigned_16 := 0;
       Gate_Distance_Cm          : Interfaces.Unsigned_32 := 0;
+      Baro_Present              : Boolean := False;
+      Baro_Calibrated           : Boolean := False;
+      Blackbox_May_Edit         : Boolean := True;
+      Flash                     : Adaflight.MSP_Hardware_Out.Flash_Values;
+      Flash_Sector_Size         : Interfaces.Unsigned_32 := 0;
+      SD_Card                   : Adaflight.MSP_Hardware_Out.SD_Card_Values;
+      Storage_Ready             : Boolean := False;
    end record;
 
    --  The requests a pass made: the calibrations, the lap timer's gate
    --  setting started and ended, and the PID and rate profiles changed to
    --  the ones asked for. Others set up the PID configuration again, restore
-   --  the stored charge, save the configuration and reset the board.
+   --  the stored charge, erase the flash chip's logs, save the
+   --  configuration, and reset the board into flight or mass storage mode.
    --  Page_Change says that the menu opened, closed or went to another page
    --  since the last pass. A page stores its changes when it is left.
    type Requests is record
       Acc_Calibration  : Boolean := False;
       Gyro_Calibration : Boolean := False;
+      Baro_Calibration : Boolean := False;
       Gate_Start       : Boolean := False;
       Gate_End         : Boolean := False;
       Page_Change      : Boolean := False;
@@ -48,8 +61,11 @@ package Adaflight.STM32.Menu is
       PID_Init         : Boolean := False;
       MAh_Restore      : Boolean := False;
       MAh_Restored     : Interfaces.Unsigned_32 := 0;
+      Flash_Erase      : Boolean := False;
       Save             : Boolean := False;
       Reset            : Boolean := False;
+      Mass_Storage     : Boolean := False;
+      Offset_Minutes   : Interfaces.Integer_16 := 0;
    end record;
 
    --  The firmware's identity for the firmware menu, and the OSD display
