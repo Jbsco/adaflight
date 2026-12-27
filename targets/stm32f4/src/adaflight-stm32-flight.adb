@@ -8,6 +8,7 @@ with Adaflight.Arming;
 with Adaflight.Arming_Beeps;
 with Adaflight.Attitude;
 with Adaflight.Axes;
+with Adaflight.Barometer_Task;
 with Adaflight.Battery;
 with Adaflight.Beeper;
 with Adaflight.Blackbox;
@@ -3063,6 +3064,33 @@ package body Adaflight.STM32.Flight is
       Next_Period_Us := 0;
    end No_Step_Period;
 
+   --  What the barometer's last call gives the scheduler: whether it counts
+   --  towards the task's rate and execution time, and its next phase's time.
+   Baro_Report        : Adaflight.Barometer_Task.Report;
+   Baro_Next_State_Us : Integer_32 := -1;
+
+   procedure Run_Baro (Now_Us : Scheduler.Time_Us; Next_Period_Us : out Scheduler.Time_Delta) is
+   begin
+      Adaflight.STM32.Baro.Update (Now_Us, Baro_Report, Baro_Next_State_Us);
+      Next_Period_Us := Scheduler.Time_Delta (Unsigned_32'Min (Baro_Report.Sleep_Us, 2 ** 30));
+   end Run_Baro;
+
+   procedure Baro_Aftermath
+     with No_Inline
+   is
+   begin
+      if Baro_Report.Ignore_State_Time then
+         Scheduler.Ignore_Task_State_Time (Sched);
+      end if;
+      if Baro_Report.Ignore_Exec_Time then
+         Scheduler.Ignore_Task_Exec_Time (Sched);
+      end if;
+      if Baro_Report.Ignore_Exec_Rate then
+         Scheduler.Ignore_Task_Exec_Rate (Sched);
+      end if;
+      Scheduler.Set_Next_State_Time (Sched, Baro_Next_State_Us);
+   end Baro_Aftermath;
+
    package Tasks is new Adaflight.Task_Functions
      (SD_Card_Poll           => Adaflight.STM32.SD.Poll,
       Flash_Erase            => Adaflight.STM32.Flash_Chip.Erase_Step,
@@ -3072,7 +3100,7 @@ package body Adaflight.STM32.Flight is
       Battery_Alarms         => Battery_Alarms,
       Acc_Update             => Acc_Update,
       GPS_Rescue_Update      => Run_Rescue,
-      Baro_Update            => Adaflight.STM32.Baro.Update,
+      Baro_Update            => Run_Baro,
       Pitot_Update           => Adaflight.STM32.Pitot.Update,
       Compass_Update         => Adaflight.STM32.Compass.Update,
       Position_Update        => No_Step,
@@ -6859,6 +6887,9 @@ package body Adaflight.STM32.Flight is
             Compass_Aftermath;
          when Scheduler.Baro =>
             Tasks.Baro (Sched, Sched_Settings, Inputs, Before);
+            if Inputs.Baro_Detected then
+               Baro_Aftermath;
+            end if;
          when Scheduler.Pitot =>
             Tasks.Pitot (Sched, Sched_Settings, Inputs, Before);
             Pitot_Aftermath;
