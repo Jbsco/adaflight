@@ -462,9 +462,6 @@ package body Adaflight.STM32.Flight is
    Input    : Adaflight.Bytes.Byte_Array (0 .. 63);
    Count    : Natural;
    Now_Ms   : Unsigned_32;
-   --  The devices counted on the buses once they have started.
-   SPI_Devices : Unsigned_8 := 0;
-   I2C_Devices : Unsigned_8 := 0;
    Links    : Adaflight.MSP_Control_In.Link_State;
    --  The ports that serve the MSP and the command line, as the MSP
    --  allocation opens them after the other serial functions, each with its
@@ -832,8 +829,6 @@ package body Adaflight.STM32.Flight is
       V.Board.Board_Info := True;
       V.Board.Board_Name := Text (Adaflight.Board.Board_Name);
       V.Board.Manufacturer := Text (Adaflight.Board.Manufacturer_ID);
-      V.Board.SPI_Devices := SPI_Devices;
-      V.Board.I2C_Devices := I2C_Devices;
       V.Board.VCP := True;
       V.Board.Soft_Serial := Adaflight.Build_Features.Soft_Serial;
       V.Beeper := True;
@@ -1305,10 +1300,10 @@ package body Adaflight.STM32.Flight is
       if Adaflight.STM32.SD.Configured then
          SPI := SPI + 1;
       end if;
-      SPI_Devices := Unsigned_8 (SPI);
-      I2C_Devices := Unsigned_8 (I2C);
-      Env.Status.SPI_Devices := SPI_Devices;
-      Env.Status.I2C_Devices := I2C_Devices;
+      Env.Status.SPI_Devices := Unsigned_8 (SPI);
+      Env.Status.I2C_Devices := Unsigned_8 (I2C);
+      Ctx.Out_Views.Common.Board.SPI_Devices := Env.Status.SPI_Devices;
+      Ctx.Out_Views.Common.Board.I2C_Devices := Env.Status.I2C_Devices;
    end Count_Bus_Devices;
 
    --  The gyros' start, in the reference's order: each gyro the selection
@@ -1371,6 +1366,7 @@ package body Adaflight.STM32.Flight is
       Rate := Adaflight.Config_Fix.Gyro_Rate (Natural'Min (Selection.Sample_Rate_Hz, 32_000));
       Adaflight.Config_Fix.Fix_Gyro (Config, Rate, Adaflight.STM32.Clocks.Limits_DShot_Telemetry);
       Ctx.Gyro_Sample_Rate_Hz := Rate;
+      Ctx.Out_Views.Common.Board.Gyro_Rate_Hz := Unsigned_32 (Rate);
       Ctx.Out_Views.State.Status.Sensors (Adaflight.MSP_Out.Gyro) := True;
       Ctx.Out_Views.State.Status.Sensors (Adaflight.MSP_Out.Acc) := Gyro_Report.Acc_Found;
       Ctx.Out_Views.Detected_Flags := Selection.Detected;
