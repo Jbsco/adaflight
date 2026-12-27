@@ -6075,8 +6075,8 @@ package body Adaflight.STM32.Flight is
    end GHST_Inputs;
 
    --  What the iBus telemetry reads: the battery, the arming, the throttle
-   --  and the modes, the accelerometer, the attitude, the climb rate and the
-   --  GPS, with no barometer and no gyro temperature on the board.
+   --  and the modes, the accelerometer, the attitude, the barometer, the
+   --  climb rate, the GPS and the gyro's temperature.
    function IBus_Inputs return Adaflight.IBus_Telemetry.Inputs is
       package IB renames Adaflight.IBus_Telemetry;
       M     : constant Adaflight.Arming.Mode_Set := Adaflight.STM32.Pilot.Flight_Modes;
@@ -6129,8 +6129,8 @@ package body Adaflight.STM32.Flight is
    end IBus_Inputs;
 
    --  The SmartPort value tables: the sensors the configuration leaves
-   --  enabled, the battery meters configured, the accelerometer and the GPS
-   --  feature, with no barometer on the board.
+   --  enabled, the battery meters configured, the accelerometer, the
+   --  barometer and the GPS feature.
    function SmartPort_Build return Adaflight.SmartPort_Telemetry.Build_Inputs is
       package SP renames Adaflight.SmartPort_Telemetry;
       B        : SP.Build_Inputs;
@@ -6142,6 +6142,7 @@ package body Adaflight.STM32.Flight is
       B.Voltage_Configured := Adaflight.Battery."/=" (Bat_Settings.Voltage_Meter, Adaflight.Battery.None);
       B.Amperage_Configured := Adaflight.Battery."/=" (Bat_Settings.Current_Meter, Adaflight.Battery.None);
       B.Acc_Present := Gyro_Report.Acc_Found;
+      B.Baro_Present := Adaflight.STM32.Baro.Detected;
       B.GPS_Feature := (Runtime_Features and Adaflight.Config_Fix.Feature_GPS) /= 0;
       return B;
    end SmartPort_Build;

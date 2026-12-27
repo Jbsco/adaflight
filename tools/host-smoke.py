@@ -9917,6 +9917,8 @@ class Checks:
             ids = sorted({i for i, _ in frames})
             check("SmartPort answers the polls with checked data frames", len(frames) >= 20, repr(ids))
             check("SmartPort sends the battery voltage", 0x0210 in ids, repr(ids))
+            if contains("Barometer"):
+                check("SmartPort sends a barometer's altitude and climb rate", {0x0100, 0x0110} <= set(ids), repr(ids))
             chunks = sport_msp_frames(msp_bytes)
             check("SmartPort answers an MSP request with server frames", len(chunks) >= 2, repr(chunks[:3]))
             check("SmartPort MSP reply opens with its status, size, command and the API version",
