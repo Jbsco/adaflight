@@ -524,9 +524,10 @@ the rate profile that was active when the pass began.
 
 The unit owns the selections that profiles and peripherals read, the display that names the
 on-screen element for two seconds after a change, and the sticky configuration-dirty flag. It
-reports the confirmation beeps, an OSD profile change (D1050) and the PID, RC, and battery
-reinitializations a pass asks for, since other units own those. The master multiplier runs the
-simplified tuning of the PID gains, which has its own unit. The simplified filter sliders are in D152.
+reports the confirmation beeps, an OSD profile change (D1050), changes for the flight log (D1104)
+and the PID, RC, and battery reinitializations a pass asks for, since other units own those. The
+master multiplier runs the simplified tuning of the PID gains, which has its own unit. The
+simplified filter sliders are in D152.
 
 Two guards cover undefined behavior in the reference. A range whose function is None is skipped,
 where the reference reads outside its function table (finding F27). A dial value is held within two
@@ -21794,7 +21795,8 @@ check resumed it is disarmed as a runaway. No board has run this change.
 Some values that the core computes or needs did not reach their place on a board.
 
 The flight log's `amperageLatest` field has the latest current reading in place of the filtered one. A wing build's
-log also gets each axis' S gain, without which it had no S terms. Adjustment events are still missing from the log.
+log also gets each axis' S gain, without which it had no S terms. D1104 adds adjustment
+events to the flight log.
 
 The Blackbox menu page's PID frequency came from gyro sample time alone. It includes the loop's divider. With a 1 kHz
 gyro and a divider of 4, a host image showed 1000 Hz before and shows 250 Hz.
@@ -21845,3 +21847,20 @@ alone. On an image without this change, those five checks fail.
 
 The hub check with a rangefinder turns the barometer off, since a barometer alone would pass it. No check covers
 heading accuracy, since an MSP GPS sensor sends none. No board has run this change.
+
+## D1104. In-flight adjustments in the flight log (2026-12-27)
+
+A flight log had no sign of an in-flight adjustment. After a switch or a dial changed a gain, a rate or a profile, its
+header still named values from its start.
+
+`Adjustments.Process` lists what a pass sets, each time as a function with its value, in the order it sets them. An
+adjustment of pitch and roll together gives two entries, pitch first. PID audio, OSD profile, LED profile and LED
+dimmer changes give none. Horizon strength gives its switch position, which is limited to 10 to 200 before use.
+
+`Blackbox.Adjusted` writes each entry as an event at once, while a log is running or paused. One pass has at most 60
+entries of at most 6 bytes, which fit its buffer of 512 bytes. A serial port's ring has 256 bytes, and bytes without
+room there are dropped.
+
+`adjust.csv` has events that Betaflight's code gave to its log function in recorded passes. Every function that
+Betaflight logs occurs in it. A host check finds one event for a switch step and one for each of three dial values in
+a log on a serial port. No board has run this change.
