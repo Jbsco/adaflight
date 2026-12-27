@@ -240,20 +240,22 @@ package body Adaflight.STM32.USART is
          Regs : Registers with Import, Address => Base (N);
          S    : constant Slot_Number := Slot_Of (N);
          Next : Ring_Index;
+         --  Bytes that fit before the ring wraps.
+         Before_End : Natural;
       begin
          Taken := 0;
          if S = 0 then
             return;
          end if;
          declare
-            Q : Send_Ring renames Sends (S);
+            Q    : Send_Ring renames Sends (S);
+            Ring : Byte_Array (0 .. Ring_Size - 1) with Import, Address => Q.Bytes'Address;
          begin
             Taken := Natural'Min (Data'Length, Ring_Size - Q.Fill);
             Next := Q.Head + Ring_Index'Mod (Unsigned_32 (Q.Fill));
-            for K in 0 .. Taken - 1 loop
-               Q.Bytes (Next) := Data (Data'First + K);
-               Next := Next + 1;
-            end loop;
+            Before_End := Natural'Min (Taken, Ring_Size - Natural (Next));
+            Ring (Natural (Next) .. Natural (Next) + Before_End - 1) := Data (Data'First .. Data'First + Before_End - 1);
+            Ring (0 .. Taken - Before_End - 1) := Data (Data'First + Before_End .. Data'First + Taken - 1);
             Q.Fill := Q.Fill + Taken;
             if Q.Fill > 0 then
                Regs.CR1 := Regs.CR1 or Transmit_Interrupt;
