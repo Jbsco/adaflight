@@ -323,6 +323,7 @@ package body Adaflight.MAVLink_Telemetry with SPARK_Mode is
 
    procedure Configure_Intervals (S : in out State; C : Settings; Now_Ms : Unsigned_32) is
    begin
+      S.Next := Watch;
       for M in Output_Message loop
          S.Streams (M).Interval_Ms := Config_Interval (C, Stream_Of (M));
          if S.Streams (M).Interval_Ms /= Disabled then
@@ -368,36 +369,54 @@ package body Adaflight.MAVLink_Telemetry with SPARK_Mode is
       S.Taps.Sent := (others => False);
    end Skip_Pass;
 
+   function Following
+     (S : State; After : Step; Now_Ms : Unsigned_32; Disable_Flags : Adaflight.Arming.Disable_Set) return Step is
+   begin
+      for K in After + 1 .. Message_Step'Last loop
+         if Message_Due (S, Output_Message'Val (K - 1), Now_Ms) then
+            return K;
+         end if;
+      end loop;
+      return (if Disable_Flags /= S.Last_Flags then Report else Watch);
+   end Following;
+
    procedure Handle
      (S : in out State; C : Settings; Inp : Inputs; Now_Us, Now_Ms : Unsigned_32; Tx_Valid, Tx_Should_Send : Boolean;
       O : out Output)
    is
-      Should : constant Boolean := Pass_Due (S, Now_Us, Tx_Valid, Tx_Should_Send);
    begin
       O := (others => <>);
       Skip_Pass (S);
-      if not Should then
-         return;
-      end if;
-      for M in Output_Message loop
-         if S.Streams (M).Interval_Ms /= Disabled and then Now_Ms >= S.Streams (M).Due_Ms then
-            case M is
-               when Sys_Status => Send_Sys_Status (S, Inp, Now_Ms, O);
-               when RC_Channels_Raw => Send_RC_Channels (S, Inp, Now_Ms, O);
-               when GPS_Raw_Int => Send_GPS_Raw (S, Inp, Now_Us, O);
-               when Global_Position_Int => Send_Global_Position (S, Inp, Now_Us, O);
-               when GPS_Global_Origin => Send_Global_Origin (S, Inp, Now_Us, O);
-               when Home_Position => Send_Home_Position (S, Inp, Now_Us, O);
-               when Attitude => Send_Attitude (S, Inp, Now_Ms, O);
-               when Heartbeat => Send_Heartbeat (S, Inp, O);
-               when VFR_HUD => Send_HUD (S, C, Inp, O);
-               when Battery_Status => Send_Battery (S, C, Inp, O);
-            end case;
-            S.Streams (M).Due_Ms := Now_Ms + S.Streams (M).Interval_Ms;
-         end if;
-      end loop;
-      Send_Arming_Text (S, Inp, O);
-      S.Last_Message_Us := Now_Us;
+      case S.Next is
+         when Watch =>
+            if Pass_Due (S, Now_Us, Tx_Valid, Tx_Should_Send) then
+               S.Last_Message_Us := Now_Us;
+               S.Next := Following (S, Watch, Now_Ms, Inp.Disable_Flags);
+            end if;
+         when Message_Step =>
+            declare
+               Sent : constant Message_Step := S.Next;
+               M    : constant Output_Message := Output_Message'Val (Sent - 1);
+            begin
+               case M is
+                  when Sys_Status => Send_Sys_Status (S, Inp, Now_Ms, O);
+                  when RC_Channels_Raw => Send_RC_Channels (S, Inp, Now_Ms, O);
+                  when GPS_Raw_Int => Send_GPS_Raw (S, Inp, Now_Us, O);
+                  when Global_Position_Int => Send_Global_Position (S, Inp, Now_Us, O);
+                  when GPS_Global_Origin => Send_Global_Origin (S, Inp, Now_Us, O);
+                  when Home_Position => Send_Home_Position (S, Inp, Now_Us, O);
+                  when Attitude => Send_Attitude (S, Inp, Now_Ms, O);
+                  when Heartbeat => Send_Heartbeat (S, Inp, O);
+                  when VFR_HUD => Send_HUD (S, C, Inp, O);
+                  when Battery_Status => Send_Battery (S, C, Inp, O);
+               end case;
+               S.Streams (M).Due_Ms := Now_Ms + S.Streams (M).Interval_Ms;
+               S.Next := Following (S, Sent, Now_Ms, Inp.Disable_Flags);
+            end;
+         when Report =>
+            Send_Arming_Text (S, Inp, O);
+            S.Next := Watch;
+      end case;
    end Handle;
 
 end Adaflight.MAVLink_Telemetry;

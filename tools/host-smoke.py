@@ -8587,8 +8587,7 @@ class Checks:
         # later answers half duplex on that pin. A rate above 19200 and a receive pin without a timer channel
         # open no port, and MSP on a software port resets the serial assignments.
         #
-        # Between LTM and SmartAudio, MAVLink telemetry leaves on that pin with every stream at 50 Hz, in passes
-        # larger than that port's transmit room.
+        # Between LTM and SmartAudio, MAVLink telemetry leaves on that pin with every stream at 50 Hz.
         def soft_serial_checks():
             store = os.path.join(work, "softserial.bin")
             first, second = 5767, 5768
@@ -8726,7 +8725,7 @@ class Checks:
                     passes = [walked[a:b] for a, b in zip(starts, starts[1:])]
                     sizes = [sum(size for _, _, size in group) for group in passes]
                     large = [group for group, size in zip(passes, sizes) if size > 255]
-                    check("MAVLink stream passes on a software serial port exceed its transmit room of 255 bytes",
+                    check("MAVLink stream passes on a software serial port total more than 255 bytes",
                           len(large) >= 20,
                           f"{len(large)} of {len(sizes)} passes, sizes {sorted(set(sizes))[:8]}, "
                           f"ids {[m for m, _, _ in (large[0] if large else walked[:12])]}")

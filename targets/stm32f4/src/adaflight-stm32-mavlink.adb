@@ -38,7 +38,7 @@ package body Adaflight.STM32.MAVLink is
    --  fit into this port's ring.
    Unsent      : Adaflight.Unsent_Bytes.Store;
    pragma Compile_Time_Error
-     (Telemetry.Max_Output > Adaflight.Unsent_Bytes.Size, "a stream pass needs more room than the store has");
+     (Telemetry.Max_Output > Adaflight.Unsent_Bytes.Size, "a stream step needs more room than the store has");
    MAVLink_Provider : constant Interfaces.Unsigned_8 := 16;
 
    procedure Init
@@ -241,8 +241,8 @@ package body Adaflight.STM32.MAVLink is
         and then Adaflight.MAVLink.Should_Send_Telemetry (Adaflight.STM32.MAVLink_Link.Slot (1), Min_Free);
    end Read_Link_Report;
 
-   --  A due pass with these inputs, sent on the port.
-   procedure Send_Pass
+   --  A step of a pass with these inputs, sent on the port.
+   procedure Send_Step
      (Now_Us, Now_Ms : Interfaces.Unsigned_32; Inp : Telemetry.Inputs; Tx_Valid, Tx_Should : Boolean)
      with No_Inline
    is
@@ -253,7 +253,7 @@ package body Adaflight.STM32.MAVLink is
       Adaflight.MAVLink_Debug.Record_Telemetry
         (Adaflight.STM32.Debug_Values.State, Tlm, Tx_Valid => Tx_Valid, Tx_Should_Send => Tx_Should);
       Put (Stream.Data (1 .. Stream.Length));
-   end Send_Pass;
+   end Send_Step;
 
    procedure Send_Streams (Now_Us, Now_Ms : Interfaces.Unsigned_32; Disable_Flags : Adaflight.Arming.Disable_Set) is
       Tx_Valid  : Boolean;
@@ -264,18 +264,19 @@ package body Adaflight.STM32.MAVLink is
       end if;
       Send_Unsent;
       Read_Link_Report (Tx_Valid, Tx_Should);
-      --  A pass waits until this port's ring has every earlier byte, so no
+      --  A step waits until this port's ring has every earlier byte, so no
       --  stream message is cut.
       if Unsent.Count > 0
-        or else not Telemetry.Pass_Due (Tlm, Now_Us, Tx_Valid => Tx_Valid, Tx_Should_Send => Tx_Should)
+        or else (Tlm.Next = Telemetry.Watch
+                 and then not Telemetry.Pass_Due (Tlm, Now_Us, Tx_Valid => Tx_Valid, Tx_Should_Send => Tx_Should))
       then
          Telemetry.Skip_Pass (Tlm);
          Adaflight.MAVLink_Debug.Record_Telemetry
            (Adaflight.STM32.Debug_Values.State, Tlm, Tx_Valid => Tx_Valid, Tx_Should_Send => Tx_Should);
-      elsif Telemetry.Stream_Due (Tlm, Now_Ms) then
-         Send_Pass (Now_Us, Now_Ms, Inputs, Tx_Valid, Tx_Should);
+      elsif Tlm.Next in Telemetry.Message_Step then
+         Send_Step (Now_Us, Now_Ms, Inputs, Tx_Valid, Tx_Should);
       else
-         Send_Pass (Now_Us, Now_Ms, (Disable_Flags => Disable_Flags, others => <>), Tx_Valid, Tx_Should);
+         Send_Step (Now_Us, Now_Ms, (Disable_Flags => Disable_Flags, others => <>), Tx_Valid, Tx_Should);
       end if;
    end Send_Streams;
    procedure Finish_Transmit is
