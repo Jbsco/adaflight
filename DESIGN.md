@@ -9803,9 +9803,8 @@ and a save writes it. After each pass the flight carries out the menu's requests
 and gyro calibrations, the PID and rate profiles changed to the ones asked for, the configuration
 written, and the reset. It takes the OSD's settings again when the menu's page changes (D1051).
 
-The requests for a flash erase, the mass storage, the LED strip, the gate, a charge restore and the
-motor endpoints have nothing to act on yet, and the VTX menus find no device. The OSD task waits
-while the menu holds the display.
+Later entries connect the menu's other requests and pages, among them the flash erase and mass storage
+(D1095) and the LED strip and VTX pages (D1097). The OSD task waits while the menu holds the display.
 
 The navigation's state and the target, 26440 bytes, live in the core coupled memory through a linker
 section, since the main RAM has no room for them. The image is 592496 bytes of text, 5276 of data,
@@ -21668,3 +21667,40 @@ millisecond. Its longest wait between bytes taken falls from 47 to 15 ms, and a 
 
 With the change, 649 frames in a row arrived whole on that board, at 65 ms for each. A log of 1,691,648 bytes
 downloaded in 41.6 s. The host image serves this port over TCP, so its checks do not reach this path.
+
+## D1097. Transmitter and LED strip pages in on-screen menu (2026-12-27)
+
+`Adaflight.Menu_Content` has pages for SmartAudio, Tramp, MSP and RTC6705 transmitters (D250, D251, D254, D262) and one
+for the LED strip (D242). On a board, `VTX` always led to "VTX NOT RESPONDING", since no board gave the menu a
+transmitter (D403). `ENABLED` on the LED strip page changed the stored feature, and nothing else until a restart.
+
+Those pages work on the VTX control layer's own state and table. `STM32.VTX` now gives both to the menu at the start of
+each pass while a menu is open, and takes that state back at its end. The VTX task runs between passes, so it sees each
+change that a page made, and the next pass starts from its results. The configuration goes the same way (D771).
+
+HoTT's set button can save and close the menu between passes. That exit also reads the state first and stores it
+afterwards, so pit mode set on the RTC6705 page (D262) reaches that transmitter.
+
+The MSP and Tramp pages have a status line, and the Tramp page also shows a temperature (D250, D251). No board filled
+them in, so they would have stayed at dashes. `STM32.Menu` now updates them before each pass of an open menu.
+
+`Flight` also acts on the LED strip page's request. It changes the running feature, and the LED strip task keeps a
+strip dark while that feature is off. A board that starts with its `LED_STRIP` feature off does not start its strip
+driver, so a strip turned on in the menu then still lights only after a save and a restart.
+
+Betaflight's page turns a strip off, and its LED strip task turns that strip on again at its next run, since it looks
+at LED low alone. Its strip code ran on a workstation with that page's calls, at 60 task runs a second. An LED was lit
+again after 56 runs (0.93 s) in its race and beacon profiles, and after 3 runs (0.05 s) in its status profile (finding
+F414).
+
+A menu that opens now ends the start-up screen, as in Betaflight. The end of that screen, 4 s after its start, had
+cleared the display under an open menu. Its cursor then moved on an empty page until that page was drawn again.
+
+Host smoke steps through both pages with sticks. A simulated SmartAudio transmitter's band, channel and frequency are
+on its page, and a channel saved there reaches it and is stored. An LED goes dark, stays dark for 3 s, and lights again.
+A menu opened during the start-up screen still has its title 5 s later.
+
+Host smoke also sets pit mode on a simulated RTC6705's page and leaves the menu with HoTT's set button. That
+transmitter loses power with pit mode on, and has it again with pit mode off. An MSP transmitter's page has its band,
+channel and frequency in its status line.
+No page has run with a real transmitter or strip, and host smoke does not open the Tramp page.
