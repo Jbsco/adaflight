@@ -21446,3 +21446,58 @@ disable reasons. Checks fail for each wrong version tried, such as a step that s
 one message, a missing arming report and a report sent with a message.
 
 An OMNIBUSF4 image grows by 1,040 bytes, from 777,354 to 778,394, and its static RAM by 64 bytes.
+
+## D1091. Shorter MAVLink stream message runs (2026-12-27)
+
+At a PID loop of 8 kHz, free time for a telemetry task run is about 35 us. With one stream message a run (D1090), 1,017
+to 1,036 runs per loaded start took 36 us or longer on a Mini Magnum 2, and about 13 telemetry runs a second were late.
+
+A run read every input of all ten messages before it sent one: battery, channels, attitude, GPS solution, home,
+altitude, modes and clock. `Reads` in `Adaflight.MAVLink_Telemetry` now names which groups of inputs each message uses,
+and a board reads those groups alone. Inputs of other groups stay as an earlier step read them. A vector check gives
+each message changed values in every group outside its own, and expects equal bytes and an equal state.
+
+A message was built in a buffer of 255 bytes, set to zero first. Its bytes were then read for a checksum and read again
+for a copy. A payload is now as long as its message, and one pass over it does both. Command and mission messages use
+that framing too. Bytes on the line do not change.
+
+D1090 describes the trace and both board setups. The image before this change has D1090.
+
+| Telemetry task runs that send, instructions under Renode | Least | Median | Most |
+| --- | --- | --- | --- |
+| Before this change | 2,999 | 4,037 | 6,780 |
+| With this change | 2,039 | 3,529 | 5,283 |
+
+At a PID loop of 8 kHz each image also had the commits that make it an STM32F405 default. D1090 measured two loaded
+starts without its change and two with it. This entry adds two more starts of the image before this change, and two with
+this change.
+
+| Mini Magnum 2 at 8 kHz | Before D1090 | Before this change | With this change |
+| --- | --- | --- | --- |
+| Late runs per second | 31.4 to 33.1 | 39.1 to 40.6 | 30.3 to 32.1 |
+| Time past expected end, us per second | 476 to 477 | 243 to 267 | 148 to 149 |
+| Late telemetry task runs per second | 7.0 to 8.1 | 13.2 to 13.6 | 5.1 to 5.2 |
+| Telemetry task runs of 36 us or longer, per start | 317 to 443 | 1,017 to 1,036 | 171 to 190 |
+
+Late runs are counts of the `tasks` command. D1090's lower counts at 8 kHz are from its diagnostic image, which reads
+its clock before the scheduler does. Time past an expected end comes from that image's log, which misses about a
+quarter of the late runs, so its sums are scaled up as in D1090. One read of that log returned 20 records that are not
+task runs, and they are left out. The cause is unknown.
+
+Two loaded starts with this change also ran at a PID loop of 4 kHz at default message rates, and two with every stream
+at 50 Hz. D1090 has the figures for both older images. The image before D1090 had four starts at default rates and two
+at 50 Hz. The image with D1090 had two at each rate.
+
+| Mini Magnum 2 at 4 kHz | Before D1090 | Before this change | With this change |
+| --- | --- | --- | --- |
+| Longest telemetry task run, default rates | 142 to 193 us | 77 to 79 us | 60 to 63 us |
+| Late telemetry task runs per second, default rates | 4.2 to 5.3 | 1.1 | 1.2 |
+| Late runs per 1,000, default rates | 2.73 to 2.95 | 2.19 to 2.31 | 2.18 to 2.22 |
+| Telemetry task time per start, default rates | 292 to 293 ms | 314 to 315 ms | 293 to 294 ms |
+| Longest telemetry task run, 50 Hz | 213 to 215 us | 91 to 93 us | 79 to 80 us |
+| Late telemetry task runs per second, 50 Hz | 21.3 | 8.1 | 1.7 |
+| Late runs per 1,000, 50 Hz | 5.24 to 5.32 | 3.25 to 3.27 | 2.23 to 2.43 |
+| Telemetry task time per start, 50 Hz | 719 to 720 ms | 829 to 838 ms | 708 to 712 ms |
+
+An OMNIBUSF4 image goes from 778,394 to 778,332 bytes. Its `.bss` goes from 179,896 to 180,072 bytes, for the inputs
+that stay between steps.
