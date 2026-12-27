@@ -21603,3 +21603,19 @@ too, since the task's total run time fell by 6.5 %. No other task lost more than
 whose rate differs by as much between starts of one image.
 
 An OMNIBUSF4 image grows from 778,380 to 778,428 bytes.
+
+## D1094. Gyro rate in board information (2026-12-27)
+
+The board information reply (MSP 4) has fields for the gyro's sample rate and for the number of SPI and I2C devices. An
+OMNIBUSF4 sent zero in all three, while its `status` text listed one SPI device and a gyro rate of 7,981 Hz.
+`Flight` never set the rate. It copied both counts into that reply early in a boot, before `Count_Bus_Devices` had
+counted anything, so it never had the counts that D554 describes.
+
+`Start_Gyro` now sets the rate, once a gyro is found. It is a nominal rate, 8,000 Hz for an MPU6000.
+`Count_Bus_Devices` writes its counts to the reply and to `status`.
+
+With a rate of zero, adaflight-configurator shows "No gyro" on its Configuration tab. PID loop rates there read
+"Gyro / 1", "Gyro / 2" and so on, without frequencies, and its Blackbox tab offers no logging rates. We read that in its
+source at 7d753e34 (2026-11-05).
+
+The host smoke test compares both counts with the `status` text and expects the virtual gyro's rate of 1 kHz.
