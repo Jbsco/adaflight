@@ -357,6 +357,8 @@ package Adaflight.Arming with SPARK_Mode is
       Pending_Trim_Save    : Boolean := False;
       Launch               : Launch_State := Launch_Disabled;
       Runaway_Check_Disabled : Boolean := False;
+      --  A configurator's pause of the runaway takeoff check.
+      Runaway_Paused         : Boolean := False;
       Runaway_Deactivate_Us  : Time_Us := 0;
       Runaway_Accumulated_Us : Time_Us := 0;
       Runaway_Trigger_Us     : Time_Us := 0;

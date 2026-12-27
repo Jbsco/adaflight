@@ -621,7 +621,7 @@ package body Adaflight.Arming with SPARK_Mode is
          Out_Step.Iterm_Reset := True;
          Out_Step.Stabilisation_On := C.PID_At_Min_Throttle;
       end if;
-      if S.Armed and then C.Runaway_Prevention and then not S.Runaway_Check_Disabled
+      if S.Armed and then C.Runaway_Prevention and then not S.Runaway_Check_Disabled and then not S.Runaway_Paused
         and then not S.Crash_Flip_Active and then not C.Fixed_Wing
       then
          Deactivate_Runaway_Check (S, C, M, PID_Sums, Deflection_Abs, Percent, Throttle_Active, Now_Us);
@@ -664,7 +664,7 @@ package body Adaflight.Arming with SPARK_Mode is
    ) is
    begin
       if S.Armed and then not C.Fixed_Wing and then C.Runaway_Prevention and then not S.Runaway_Check_Disabled
-        and then not S.Crash_Flip_Active and then not S.Flight_Modes (GPS_Rescue_Mode)
+        and then not S.Runaway_Paused and then not S.Crash_Flip_Active and then not S.Flight_Modes (GPS_Rescue_Mode)
         and then (not C.Motor_Stop or else M.Airmode_Enabled
                   or else Throttle_Status (C, Channels, Modes.Is_Active (M, Modes.Three_D)) /= Throttle_Low)
       then

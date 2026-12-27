@@ -6126,6 +6126,8 @@ procedure Vector_Check is
          Arm_Wing_Mode := True;
       elsif Name = "armjoyin" then
          Arm_Joystick := Int (4) /= 0;
+      elsif Name = "armpausein" then
+         Arming_State.Runaway_Paused := Int (4) /= 0;
       elsif Name = "armwingin" then
          Arm_Wing_At_Rest := Int (4) /= 0;
          Arm_Wing_State := Integer (Int (5));
@@ -46968,6 +46970,7 @@ begin
    Run (Dir & "/armplan.csv", "arming");
    Run (Dir & "/arminfl.csv", "arming");
    Run (Dir & "/armjoy.csv", "arming");
+   Run (Dir & "/armpause.csv", "arming");
    Run (Dir & "/armmag.csv", "arming");
    Run (Dir & "/arm3d.csv", "arming");
    Run (Dir & "/armbeeps.csv", "arming");

@@ -299,6 +299,11 @@ package body Adaflight.STM32.Pilot is
       Arm.Disabled (Reason) := On;
    end Set_Reason;
 
+   procedure Pause_Runaway_Check (Paused : Boolean) is
+   begin
+      Arm.Runaway_Paused := Paused;
+   end Pause_Runaway_Check;
+
    function Armed return Boolean is (Arm.Armed);
 
    function Was_Ever_Armed return Boolean is (Arm.Was_Ever_Armed);

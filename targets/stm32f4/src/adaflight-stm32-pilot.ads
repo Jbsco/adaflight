@@ -108,6 +108,8 @@ package Adaflight.STM32.Pilot is
    --  the missing gyro, the failsafe's two, the command line, the MSP and the
    --  reboot request.
    procedure Set_Reason (Reason : Adaflight.Arming.Disable_Reason; On : Boolean);
+   --  Pauses or resumes the runaway takeoff check for a configurator.
+   procedure Pause_Runaway_Check (Paused : Boolean);
    --  A box a ground station forces on over the switches, or releases.
    procedure Set_Mode_Override (B : Adaflight.Modes.Box; Enabled : Boolean);
    procedure Clear_Mode_Overrides;
