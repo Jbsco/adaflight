@@ -113,47 +113,47 @@ package body Adaflight.MAVLink_Mission with SPARK_Mode is
      with Pre => Ds >= 0.0;
 
    procedure Frame (Seq : in out Unsigned_8; O : in out Output; Id : MAVLink_Frames.Message_Id; CRC_Extra : Unsigned_8;
-                    P : MAVLink_Frames.Payload; Max_Len : Positive)
-     with Pre => Max_Len <= MAVLink_Frames.Max_Payload
+                    P : MAVLink_Frames.Payload)
+     with Pre => P'First = 0 and then P'Length > 0
    is
       Length : Natural := O.Length;
    begin
-      MAVLink_Frames.Frame (Seq, O.Data, Length, Id, CRC_Extra, P, Max_Len);
+      MAVLink_Frames.Frame (Seq, O.Data, Length, Id, CRC_Extra, P);
       O.Length := Length;
    end Frame;
 
    procedure Send_Ack (Seq : in out Unsigned_8; O : in out Output; Sys, Comp, Mission_Type, Result : Unsigned_8) is
-      P : MAVLink_Frames.Payload := (others => 0);
+      P : MAVLink_Frames.Payload (0 .. 7) := (others => 0);
    begin
       MAVLink_Frames.Put_U8 (P, 0, Sys);
       MAVLink_Frames.Put_U8 (P, 1, Comp);
       MAVLink_Frames.Put_U8 (P, 2, Result);
       MAVLink_Frames.Put_U8 (P, 3, Mission_Type);
-      Frame (Seq, O, Id_Ack, 153, P, 8);
+      Frame (Seq, O, Id_Ack, 153, P);
    end Send_Ack;
 
    procedure Send_Request_Int (Seq : in out Unsigned_8; O : in out Output; Sys, Comp, Mission_Type : Unsigned_8;
                                Item : Unsigned_16)
    is
-      P : MAVLink_Frames.Payload := (others => 0);
+      P : MAVLink_Frames.Payload (0 .. 4) := (others => 0);
    begin
       MAVLink_Frames.Put_U16 (P, 0, Item);
       MAVLink_Frames.Put_U8 (P, 2, Sys);
       MAVLink_Frames.Put_U8 (P, 3, Comp);
       MAVLink_Frames.Put_U8 (P, 4, Mission_Type);
-      Frame (Seq, O, Id_Request_Int, 196, P, 5);
+      Frame (Seq, O, Id_Request_Int, 196, P);
    end Send_Request_Int;
 
    procedure Send_Count (Seq : in out Unsigned_8; O : in out Output; Sys, Comp, Mission_Type : Unsigned_8;
                          Count : Unsigned_16)
    is
-      P : MAVLink_Frames.Payload := (others => 0);
+      P : MAVLink_Frames.Payload (0 .. 8) := (others => 0);
    begin
       MAVLink_Frames.Put_U16 (P, 0, Count);
       MAVLink_Frames.Put_U8 (P, 2, Sys);
       MAVLink_Frames.Put_U8 (P, 3, Comp);
       MAVLink_Frames.Put_U8 (P, 4, Mission_Type);
-      Frame (Seq, O, Id_Count, 221, P, 9);
+      Frame (Seq, O, Id_Count, 221, P);
    end Send_Count;
 
    procedure Send_Item_Int
@@ -168,7 +168,7 @@ package body Adaflight.MAVLink_Mission with SPARK_Mode is
       Z_Bits : Unsigned_32;
       Mission_Type : Unsigned_8)
    is
-      P : MAVLink_Frames.Payload := (others => 0);
+      P : MAVLink_Frames.Payload (0 .. 37) := (others => 0);
    begin
       MAVLink_Frames.Put_U32 (P, 0, Param1_Bits);
       MAVLink_Frames.Put_U32 (P, 4, Param2_Bits);
@@ -184,7 +184,7 @@ package body Adaflight.MAVLink_Mission with SPARK_Mode is
       MAVLink_Frames.Put_U8 (P, 35, Current);
       MAVLink_Frames.Put_U8 (P, 36, 1);
       MAVLink_Frames.Put_U8 (P, 37, Mission_Type);
-      Frame (Seq, O, Id_Item_Int, 38, P, 38);
+      Frame (Seq, O, Id_Item_Int, 38, P);
    end Send_Item_Int;
 
    --  The current item, the plan's size, the mission's state and mode.
@@ -197,13 +197,13 @@ package body Adaflight.MAVLink_Mission with SPARK_Mode is
       Mode   : constant Unsigned_8 := (if Active then 1 else 2);
       Status : constant Unsigned_8 :=
         (if Total = 0 then 1 elsif not Active then 2 elsif I.Executor.Complete then 5 else 3);
-      Pay    : MAVLink_Frames.Payload := (others => 0);
+      Pay    : MAVLink_Frames.Payload (0 .. 17) := (others => 0);
    begin
       MAVLink_Frames.Put_U16 (Pay, 0, Item);
       MAVLink_Frames.Put_U16 (Pay, 2, Total);
       MAVLink_Frames.Put_U8 (Pay, 4, Status);
       MAVLink_Frames.Put_U8 (Pay, 5, Mode);
-      Frame (Seq, O, Id_Current, 28, Pay, 18);
+      Frame (Seq, O, Id_Current, 28, Pay);
    end Send_Current;
 
    --  One stored item for a download: a fence point as stored, or a
@@ -828,10 +828,10 @@ package body Adaflight.MAVLink_Mission with SPARK_Mode is
       end if;
       if M.Pending_Reached >= 0 then
          declare
-            Pay : MAVLink_Frames.Payload := (others => 0);
+            Pay : MAVLink_Frames.Payload (0 .. 1) := (others => 0);
          begin
             MAVLink_Frames.Put_U16 (Pay, 0, Unsigned_16 (M.Pending_Reached));
-            Frame (Seq, O, Id_Item_Reached, 11, Pay, 2);
+            Frame (Seq, O, Id_Item_Reached, 11, Pay);
          end;
          M.Pending_Reached := -1;
       end if;

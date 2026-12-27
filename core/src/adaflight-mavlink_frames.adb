@@ -42,17 +42,16 @@ package body Adaflight.MAVLink_Frames with SPARK_Mode is
       Length    : in out Natural;
       Id        : Message_Id;
       CRC_Extra : Unsigned_8;
-      P         : Payload;
-      Max_Len   : Positive)
+      P         : Payload)
    is
-      Len    : Natural := Max_Len;
+      Len    : Natural := P'Length;
       Header : constant array (1 .. 9) of Unsigned_8 :=
         (0, 0, 0, Seq, System_Id, Component_Id, Unsigned_8 (Id mod 256), Unsigned_8 (Id / 256 mod 256),
          Unsigned_8 (Id / 65_536));
       CRC    : MAVLink.CRC_Word := MAVLink.CRC_Init;
    begin
       while Len > 1 and then P (Len - 1) = 0 loop
-         pragma Loop_Invariant (Len in 2 .. Max_Len);
+         pragma Loop_Invariant (Len in 2 .. P'Length);
          Len := Len - 1;
       end loop;
       if Length > Data'Last - (12 + Len) then

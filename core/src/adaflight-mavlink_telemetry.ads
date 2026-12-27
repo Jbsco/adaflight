@@ -152,7 +152,7 @@ package Adaflight.MAVLink_Telemetry with SPARK_Mode is
    end record;
 
    --  Room for one step, which takes 79 bytes at most with no payload trimmed.
-   Max_Output : constant := 128;
+   Max_Output : constant := 80;
    subtype Output_Bytes is Adaflight.MAVLink_Frames.Byte_Buffer (1 .. Max_Output);
    type Output is record
       Data   : Output_Bytes := (others => 0);
