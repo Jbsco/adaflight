@@ -1736,9 +1736,9 @@ package body Adaflight.STM32.Flight is
 
    procedure Refresh_Views;
 
-   --  What a command reads of the board: the views taken fresh, then the
-   --  recorder, the OSD, the motors, the video transmitter and the request's
-   --  link.
+   --  Refreshes the views, then reads recorder, OSD, motor and video
+   --  transmitter state and the request's link. A command that only brings
+   --  runtime data needs none of it.
    procedure Take_Context
      (Command : Unsigned_16; Request : Adaflight.Bytes.Byte_Array; Source : Adaflight.MSP_Control_In.Link;
       From_Display_Port : Boolean; From_Telemetry : Boolean) with No_Inline
@@ -2173,10 +2173,6 @@ package body Adaflight.STM32.Flight is
                when Adaflight.FAT.Bad_Filesystem_Header => CLI.Bad_Header));
    end SD_Status;
 
-   --  What the MSP replies and the command line read, taken fresh: the
-   --  clock, the loop timing and load, the devices, the ESC readings, the
-   --  altitude estimate, the video transmitter's power levels, the storage,
-   --  the real-time clock, the OSD and the battery.
    --  What the command line's waypoint status reports of the executor.
    function Plan_Status return CLI.Navigation_Status;
 
@@ -2187,44 +2183,32 @@ package body Adaflight.STM32.Flight is
       return Integer_16 (Adaflight.Maths.Round_Half_Even (Float'Max (-32_768.0, Float'Min (32_767.0, Scaled))));
    end Counts;
 
+   --  What the MSP replies read, taken fresh: the loop timing and load, the
+   --  ESC readings, the altitude estimate, the storage, the real-time
+   --  clock, the battery, the motors, the gyro, the pilot and the channels.
+   --  The command line reads clock, battery and arming reasons.
    procedure Refresh_Views is
    begin
       Now_Ms := Adaflight.STM32.Time.Millis;
-      Env.Status.Uptime_Ms := Now_Ms;
       Ctx.Out_Views.State.Status.PID_Delta_Us := Scheduler.Task_Delta_Time (Sched, Scheduler.PID);
       Ctx.Out_Views.State.Status.Load_Percent := Unsigned_16 (Sched.Average_Load_Percent);
       Ctx.Out_Views.State.Status.I2C_Errors := Adaflight.STM32.I2C.Errors;
       Ctx.Out_Views.State.Debug := Adaflight.MSP_Out.Debug_Values (Adaflight.STM32.Debug_Values.State.Data);
-      Env.SD_Card := SD_Status;
-      Env.Timer_Owners := Adaflight.STM32.Timers.Owners;
-      Env.VTX_Present := Adaflight.STM32.VTX.Device.Present;
-      if Plan_Built then
-         Env.Navigation := Plan_Status;
-      end if;
-      Env.Motors := Adaflight.STM32.Control.Motor_Count;
-      Env.Motor_Device := Adaflight.STM32.Motors.Device;
-      Env.DShot_Protocol := Adaflight.STM32.DShot_Output.Protocol_Is_DShot;
-      Env.DShot_Telemetry.Enabled := Adaflight.STM32.Motors.Telemetry_On;
-      Env.DShot_Telemetry.Reads := Adaflight.STM32.DShot_Output.Counts.Reads;
-      Env.DShot_Telemetry.Invalid_Replies := Adaflight.STM32.DShot_Output.Counts.Invalids;
-      Env.DShot_Telemetry.Telemetry := Adaflight.STM32.DShot_Output.Telemetry;
-      Env.DShot_Telemetry.Quality := CLI.Motor_Qualities (Adaflight.STM32.DShot_Output.Qualities);
-      Env.DShot_Telemetry.Edges := CLI.Edge_Times (Adaflight.STM32.DShot_Output.Counts.Saved);
-      Env.ESC_Sensor := Adaflight.STM32.ESC_Sensor.Feature_On;
       Ctx.Out_Views.Hardware.Use_DShot_Telemetry := Adaflight.STM32.Motors.Telemetry_On;
       Ctx.Out_Views.Receiver.Channel_Count :=
         Natural'Min (Adaflight.STM32.Radio.Channel_Count, Adaflight.Receiver.Channel_Count);
       Ctx.Out_Views.State.RSSI_Source := Adaflight.STM32.Radio.RSSI_Source;
       Ctx.Out_Views.State.ESC := Adaflight.STM32.ESC_Sensor.Values (Adaflight.STM32.Control.Motor_Count);
       declare
-         T : Adaflight.DShot.Telemetry renames Env.DShot_Telemetry.Telemetry;
+         T : constant Adaflight.DShot.Telemetry := Adaflight.STM32.DShot_Output.Telemetry;
+         Q : constant Adaflight.DShot.Qualities := Adaflight.STM32.DShot_Output.Qualities;
          V : Adaflight.MSP_Out.ESC_Values renames Ctx.Out_Views.State.ESC;
       begin
          V.DShot_Telemetry := Adaflight.STM32.Motors.Telemetry_On;
          for M in 0 .. V.Count - 1 loop
             V.Motors (M).DShot_Rpm := T.Rpm (M);
             V.Motors (M).DShot_Active := Adaflight.DShot.Motor_Active (T, M);
-            V.Motors (M).Invalid_Percent := Adaflight.DShot.Invalid_Percent (Env.DShot_Telemetry.Quality (M), True);
+            V.Motors (M).Invalid_Percent := Adaflight.DShot.Invalid_Percent (Q (M), True);
             V.Motors (M).Kinds := T.Motors (M).Received;
             V.Motors (M).Temperature := T.Motors (M).Values (Adaflight.DShot.Temperature);
             V.Motors (M).Voltage := T.Motors (M).Values (Adaflight.DShot.Voltage);
@@ -2234,27 +2218,11 @@ package body Adaflight.STM32.Flight is
       Ctx.Out_Views.State.Altitude :=
         (Estimate_Cm    => Estimated_Altitude_Cm, Vario => Estimated_Vario,
          Rangefinder_Cm => Adaflight.STM32.Rangefinder.Altitude_Cm);
-      declare
-         Count          : Natural;
-         Levels, Powers : Adaflight.SmartAudio.Level_Values;
-      begin
-         Adaflight.STM32.VTX.Power_Levels (Count, Levels, Powers);
-         Env.VTX_Power.Count := Natural'Min (CLI.Max_Power_Levels, Count);
-         for I in 1 .. Env.VTX_Power.Count loop
-            Env.VTX_Power.Levels (I) := Levels (I - 1);
-            Env.VTX_Power.Powers (I) := Powers (I - 1);
-         end loop;
-      end;
       Ctx.Out_Views.Hardware.SD_Card := Adaflight.STM32.SD.Summary;
       Ctx.Out_Views.Hardware.Flash := Adaflight.STM32.Flash_Chip.Summary;
       Ctx.Out_Views.Hardware.Motor_Count := Unsigned_8 (Adaflight.STM32.Control.Motor_Count);
-      Env.Flash := Flash_Status;
-      Env.MSC_Ready := Adaflight.STM32.Mass_Storage_Mode.Ready (Config);
       Adaflight.STM32.RTC.Set_Zone (Config.Time_Config.Tz_Offset_Minutes);
       Ctx.Out_Views.State.Clock := Adaflight.STM32.RTC.Clock_Values;
-      Env.Status.OSD_Device := Adaflight.OSD_Task.Device_Kind'Pos (Adaflight.STM32.OSD.Device);
-      Env.Status.OSD_Port := Adaflight.STM32.OSD.Port_Present;
-      Adaflight.STM32.OSD.Dimensions (Env.Status.OSD_Columns, Env.Status.OSD_Rows);
       Report_Battery;
       Ctx.Out_Views.State.Motors.Enabled := Adaflight.STM32.Motors.Enabled;
       for M in Adaflight.MSP_Out.Motor_Index loop
@@ -2358,6 +2326,39 @@ package body Adaflight.STM32.Flight is
       Changed : CLI.DShot_Status renames Env.DShot_Telemetry;
    begin
       Env.Now_Us := Adaflight.STM32.Time.Micros;
+      Env.Status.Uptime_Ms := Now_Ms;
+      Env.SD_Card := SD_Status;
+      Env.Timer_Owners := Adaflight.STM32.Timers.Owners;
+      Env.VTX_Present := Adaflight.STM32.VTX.Device.Present;
+      if Plan_Built then
+         Env.Navigation := Plan_Status;
+      end if;
+      Env.Motors := Adaflight.STM32.Control.Motor_Count;
+      Env.Motor_Device := Adaflight.STM32.Motors.Device;
+      Env.DShot_Protocol := Adaflight.STM32.DShot_Output.Protocol_Is_DShot;
+      Env.DShot_Telemetry.Enabled := Adaflight.STM32.Motors.Telemetry_On;
+      Env.DShot_Telemetry.Reads := Adaflight.STM32.DShot_Output.Counts.Reads;
+      Env.DShot_Telemetry.Invalid_Replies := Adaflight.STM32.DShot_Output.Counts.Invalids;
+      Env.DShot_Telemetry.Telemetry := Adaflight.STM32.DShot_Output.Telemetry;
+      Env.DShot_Telemetry.Quality := CLI.Motor_Qualities (Adaflight.STM32.DShot_Output.Qualities);
+      Env.DShot_Telemetry.Edges := CLI.Edge_Times (Adaflight.STM32.DShot_Output.Counts.Saved);
+      Env.ESC_Sensor := Adaflight.STM32.ESC_Sensor.Feature_On;
+      declare
+         Count          : Natural;
+         Levels, Powers : Adaflight.SmartAudio.Level_Values;
+      begin
+         Adaflight.STM32.VTX.Power_Levels (Count, Levels, Powers);
+         Env.VTX_Power.Count := Natural'Min (CLI.Max_Power_Levels, Count);
+         for I in 1 .. Env.VTX_Power.Count loop
+            Env.VTX_Power.Levels (I) := Levels (I - 1);
+            Env.VTX_Power.Powers (I) := Powers (I - 1);
+         end loop;
+      end;
+      Env.Flash := Flash_Status;
+      Env.MSC_Ready := Adaflight.STM32.Mass_Storage_Mode.Ready (Config);
+      Env.Status.OSD_Device := Adaflight.OSD_Task.Device_Kind'Pos (Adaflight.STM32.OSD.Device);
+      Env.Status.OSD_Port := Adaflight.STM32.OSD.Port_Present;
+      Adaflight.STM32.OSD.Dimensions (Env.Status.OSD_Columns, Env.Status.OSD_Rows);
       Env.Debug_Mode := Unsigned_8 (Adaflight.STM32.Debug_Values.State.Selected);
       Env.Three_D := (Runtime_Features and Adaflight.Config_Fix.Feature_3D) /= 0;
       Report_Smoothing;
