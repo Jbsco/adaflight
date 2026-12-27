@@ -4934,7 +4934,10 @@ package body Adaflight.STM32.Flight is
       F.Gyro_Present := Selection.Found;
       F.Gyro_Calibration_Complete := Adaflight.Gyro_Filters.Calibration_Complete (Gyro_State);
       F.Used_MAh := Has_Used_MAh;
-      F.PID_Frequency := Float'Min (65_535.0, 1.0e6 / Float (Natural'Max (1, Natural (Sample_Us))));
+      F.PID_Frequency :=
+        Float'Min (65_535.0, 1.0e6 / Float (Natural'Max (1, (if Selection.Sample_Rate_Hz > 0
+                                                            then 1_000_000 * Loop_Ratio / Selection.Sample_Rate_Hz
+                                                            else Natural (Sample_Us) * Loop_Ratio))));
       F.Runtime_Features := Runtime_Features;
       F.Gate_Set_Readings := Lap.Set_Readings;
       F.Gate_Distance_Cm := Lap.Distance_To_Gate_Cm;
