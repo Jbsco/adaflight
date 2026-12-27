@@ -21787,3 +21787,24 @@ that boards apply with each save. They are listed in the tool with those reasons
 `armpause.csv` has recorded arming sequences in which the check is paused and resumed, also within a stable spell and
 while a trigger runs. A host check rolls an armed craft fast twice: with the check paused it stays armed, and with the
 check resumed it is disarmed as a runaway. No board has run this change.
+
+## D1101. Board values for the flight log, menu, scheduler and GPS setup (2026-12-27)
+
+Some values that the core computes or needs did not reach their place on a board.
+
+The flight log's `amperageLatest` field has the latest current reading in place of the filtered one. A wing build's
+log also gets each axis' S gain, without which it had no S terms. Adjustment events are still missing from the log.
+
+The Blackbox menu page's PID frequency came from gyro sample time alone. It includes the loop's divider. With a 1 kHz
+gyro and a divider of 4, a host image showed 1000 Hz before and shows 250 Hz.
+
+The barometer task's report says which calls count towards its rate and execution time. Boards dropped that report,
+together with the next phase's time, and `tasks` counted each phase as a run. With models of eight chips, a host image
+showed 125 to 270 Hz before. It shows 83 Hz for an LPS22DF and 20 to 40 Hz for the other seven, one run per cycle.
+
+GPS setup steps wait until a port has sent its bytes. Boards always reported an empty transmit buffer, so a step could
+follow before its previous message was out. They report that port's own state.
+
+Host checks read that menu page, each barometer model's rate in `tasks`, and a wing log's field names. They do not
+cover four parts: the current reading, the GPS steps, execution time in `tasks`, and the next phase's time. Analog
+inputs of a host image read zero, and its hardware ports send at once. No board has run this change.
