@@ -12,6 +12,8 @@ with Adaflight.STM32.Motors;
 with Adaflight.STM32.OSD;
 with Adaflight.STM32.Radio;
 with Adaflight.STM32.Time;
+with Adaflight.STM32.VTX;
+with Adaflight.VTX;
 with Adaflight.Build_Features;
 package body Adaflight.STM32.Menu is
    use type Interfaces.Unsigned_16;
@@ -254,6 +256,7 @@ package body Adaflight.STM32.Menu is
       Sticks   : Nav.Stick_Inputs;
       Before   : constant Adaflight.Menu_Content.Requests := Asked;
       Page     : Integer range -1 .. Adaflight.Menu.Menu_Id'Last;
+      Unused_Pit, Unused_Ready : Boolean;
    begin
       R := (others => <>);
       Armed_Now := F.Armed;
@@ -268,6 +271,16 @@ package body Adaflight.STM32.Menu is
                  Joystick_Active         => F.Joystick_Active);
       if State.In_Menu or else Nav.Opens (State, Sticks) then
          T.Config := C;
+         Adaflight.STM32.VTX.Read_State (T.VTX, T.VTX_Table);
+         Adaflight.STM32.VTX.Peripheral (T.Live.VTX_Present, Unused_Pit, Unused_Ready, T.Live.VTX_Type);
+         case T.VTX.Kind is
+            when Adaflight.VTX.MSP_Device =>
+               Adaflight.Menu_Content.Update_MSP_Status (T);
+            when Adaflight.VTX.Tramp_Device =>
+               Adaflight.Menu_Content.Update_Tramp_Status (T);
+            when Adaflight.VTX.No_Device | Adaflight.VTX.SmartAudio_Device | Adaflight.VTX.RTC6705_Device =>
+               null;
+         end case;
       end if;
       T.Live.Acc_Present := F.Acc_Present;
       T.Live.Acc_Calibration_Needed := F.Acc_Present and then not F.Acc_Calibrated;
@@ -323,6 +336,7 @@ package body Adaflight.STM32.Menu is
       end if;
       if Was_Open or else State.In_Menu then
          C := T.Config;
+         Adaflight.STM32.VTX.Write_State (T.VTX);
       end if;
       Asked := T.Asked;
       R.Acc_Calibration := Asked.Acc_Calibrations /= Before.Acc_Calibrations;
@@ -343,6 +357,8 @@ package body Adaflight.STM32.Menu is
       R.Flash_Erase := Asked.Flash_Erases /= Before.Flash_Erases;
       R.Mass_Storage := Asked.MSC_Resets /= Before.MSC_Resets;
       R.Offset_Minutes := Asked.MSC_Reset_Offset;
+      R.LED_Strip_On := Asked.LED_Strip_Enables /= Before.LED_Strip_Enables;
+      R.LED_Strip_Off := Asked.LED_Strip_Disables /= Before.LED_Strip_Disables;
       R.Save := Save_Asked;
       R.Reset := Reset_Asked;
       Save_Asked := False;
@@ -417,8 +433,10 @@ package body Adaflight.STM32.Menu is
    begin
       if State.In_Menu and then State.Has_Menu then
          T.Config := C;
+         Adaflight.STM32.VTX.Read_State (T.VTX, T.VTX_Table);
          Nav.Exit_Menu (State, T, Adaflight.Menu.Save);
          C := T.Config;
+         Adaflight.STM32.VTX.Write_State (T.VTX);
       end if;
    end Leave_Saving;
 

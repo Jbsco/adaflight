@@ -607,11 +607,11 @@ package Adaflight.Menu_Content with SPARK_Mode is
    function Hooks_Of (Id : Menu_Id) return Adaflight.Menu.Hook_Set;
 
    --  The MSP VTX menu's status line from the VTX device, which the target
-   --  updates when the VTX layer's events ask for it.
+   --  updates before each pass of an open menu.
    procedure Update_MSP_Status (T : in out Target);
 
    --  The Tramp VTX menu's status line and temperature from the VTX device,
-   --  which the target updates when the VTX layer's events ask for them.
+   --  which the target updates before each pass of an open menu.
    procedure Update_Tramp_Status (T : in out Target);
 
    procedure Load (T : Target; Id : Menu_Id; M : out Adaflight.Menu.Table)

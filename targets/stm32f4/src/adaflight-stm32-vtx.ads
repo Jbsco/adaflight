@@ -16,6 +16,7 @@ with Adaflight.MSP_VTX_In;
 with Adaflight.MSP_VTX_Status_Out;
 with Adaflight.SmartAudio;
 with Adaflight.STM32.USART;
+with Adaflight.VTX;
 with Adaflight.VTX_MSP;
 with Adaflight.VTX_Table;
 package Adaflight.STM32.VTX is
@@ -68,6 +69,10 @@ package Adaflight.STM32.VTX is
    function Device return Adaflight.MSP_VTX_In.Device;
    function Table return Adaflight.VTX_Table.Table;
    function Status return Adaflight.MSP_VTX_Status_Out.Snapshot;
+   --  The control layer's state and the running table for the menu's pages,
+   --  and that state back with what the pages changed.
+   procedure Read_State (State : out Adaflight.VTX.State; Running : out Adaflight.VTX_Table.Table);
+   procedure Write_State (State : Adaflight.VTX.State);
    procedure Peripheral (Present, Pit_Mode, Ready : out Boolean; Type_Code : out Interfaces.Unsigned_8);
    --  The power levels in dBm and milliwatts the device reports, none
    --  without levels.
