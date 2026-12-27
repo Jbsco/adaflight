@@ -14697,7 +14697,7 @@ library nests over them. With a context switch and a USB setup request underneat
 2,164 bytes on an STM32F405 image. It takes four events at once, and no board has shown it.
 
 Most of it was one frame. `USB_VCP` emptied its action list with a whole-record aggregate, whose temporary took
-1,096 bytes of a USB handler's stack. It now empties each action in a loop.
+1,096 bytes of a USB handler's stack. It now sets only that list's count to 0 (D1088).
 
 `stackdepth.py` now adds up that worst case for every image: a context switch, a handler of each priority, then an
 alarm. Each level costs its entry code and deepest path, and each level above a first an exception frame, extended
@@ -21263,3 +21263,35 @@ The flight loop benchmark needs 3,902 instructions per gyro sample, against 3,90
 An OMNIBUSF4 image grows by 200 bytes, from 777,048 to 777,248. KAKUTEF7, MATEKH743 and BETAFPVF435 images keep their
 size. GEPRCF411 and HOBBYWING_XROTORF7CONV images grow by 92 and 36 bytes. Every function and section in them has the
 same size as before, but the linker's jump stubs are in another order, and the packed data comes out longer.
+
+## D1088. USB action list emptied by its count (2026-12-26)
+
+A board asks `USB_VCP` for a list of up to 12 operations at each USB event but suspend and resume. Every such call first
+set all 12 entries, 960 bytes, to their defaults. That includes a start of frame event each millisecond.
+
+An OMNIBUSF4 image with receiver frames over MSP was sampled 303,633 times in 60 s at an 8 kHz PID loop. Interrupt
+handlers took 48.3 ms per second, and about 10.7 ms of that went into setting those defaults. Reading the samples over
+USB added events of its own.
+
+`Clear` now sets a list's count to 0 and leaves its entries as they are. A board reads entries only up to that count.
+Lists pass as `in out`, since an `out` list would need every entry set. An OMNIBUSF4 image shrinks by 88 bytes, from
+777,248 to 777,160.
+
+Both images below ran on a Mini Magnum 2 (OMNIBUSF4) at rest and at a PID loop of 4 kHz. The first start had receiver
+frames over MSP alone. Five more starts had a layout of 32 LEDs, an MSP display port, MAVLink telemetry and GPS solutions
+as well. Late runs are per 1,000 runs of every task but the gyro, filter and PID tasks.
+
+| Image | Late runs, first start | Late runs, five loaded starts | Longest gyro task run, loaded | Longest filter task run, loaded | Longest PID task run, loaded |
+| --- | --- | --- | --- | --- | --- |
+| Before this change | 1.70 | 3.62 to 3.87 | 57 to 63 µs | 77 to 81 µs | 116 to 122 µs |
+| With this change | 1.56 | 2.78 to 3.03 | 41 to 44 µs | 61 to 62 µs | 92 to 111 µs |
+
+Average gyro, filter and PID task times differ by less than 0.3 µs. A USB handler that interrupts a task adds to that
+task's time, so shorter handlers seem to be why the longest runs are shorter. A board in flight has no USB host and no
+such events. This change makes bench measurements over USB closer to flight.
+
+This change needs D1087's wait on boards that read an MPU6000 by DMA. An image with this change and a PID divider default
+of 1, but without that wait, had wrong gyro rates in all 20 starts of D1087's table.
+
+In the vector checks, the list is full of other operations before each event that empties it. The checks fail when any
+one event lacks its `Clear`, and when `Clear` sets a count of 1.
