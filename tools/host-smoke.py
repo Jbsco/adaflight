@@ -4823,6 +4823,181 @@ def menu_live_config_checks(image, work):
           "small_angle = 33" in angle and "craft_name = LIVENAME" in name, repr((angle[:60], name[:60])))
 
 
+def menu_storage_checks(image, work):
+    """The on-screen menu's Blackbox and calibration pages, with sticks for keys. A flash chip that has 64 KB of data
+    shows as ready with that much used, an erase from its page empties the chip, and mass storage mode starts from its
+    page. An SD card shows as ready with its size, a log that starts after an erase has its header, and a barometer
+    calibration starts again from its line. Over a configuration store of its own."""
+    if not all([built(feature) for feature in ("Menus", "SD_Card", "Mass_Storage")]):
+        return
+    store = os.path.join(work, "menu-storage-eeprom.bin")
+    chip, card = os.path.join(work, "menu-flash.img"), os.path.join(work, "menu-card.img")
+    request = os.path.join(work, "menu-msc-request.txt")
+    for path in (store, store + ".osd.txt", request):
+        if os.path.exists(path):
+            os.remove(path)
+    size, used = 16 * 1024 * 1024, 64 * 1024
+    with open(chip, "wb") as f:
+        f.write(b"\x55" * used + b"\xff" * (size - used))
+    fat16_image(card, 40960)
+    rest = [1500, 1500, 1000, 1500, 1000, 1000, 1500, 1500]
+    keys = {"open": [1500, 2000, 1500, 1000, 1000, 1000, 1500, 1500], "down": [1500, 1000] + rest[2:],
+            "right": [2000, 1500] + rest[2:]}
+
+    def configure(*lines):
+        proc, sock = start(image, store)
+        try:
+            time.sleep(2.0)
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            replies = [cli(sock, line) for line in lines]
+            cli(sock, "save", wait=2.0)
+            proc.wait(timeout=10)
+        finally:
+            stop(proc)
+            sock.close()
+        return replies
+
+    def rows():
+        """The OSD screen's rows, read again if the file is only partly written."""
+        for _ in range(5):
+            try:
+                with open(store + ".osd.txt") as f:
+                    found = f.read().splitlines()
+                if len(found) == 16:
+                    return found
+            except OSError:
+                pass
+            time.sleep(0.05)
+        return []
+
+    def press(sock, key):
+        """One key for 160 ms, inside the menu's 250 ms repeat time."""
+        for _ in range(8):
+            sock.sendall(msp_frame(200, struct.pack("<8H", *keys[key])))
+            time.sleep(0.02)
+        rc_stream(sock, rest, 20)
+
+    def choose(sock, label):
+        """Moves the cursor to the line with that label and presses right there. False if no line has that label."""
+        for _ in range(14):
+            if any(re.search(r">\s*" + re.escape(label), row) for row in rows()):
+                press(sock, "right")
+                return True
+            press(sock, "down")
+        return False
+
+    def open_page(sock, *labels):
+        rc_stream(sock, rest, 50)
+        press(sock, "open")
+        path = (("MAIN",) if any("-- QUICK --" in row for row in rows()) else ()) + labels
+        return all([choose(sock, label) for label in path])
+
+    def value(label):
+        found = [row.split(label, 1)[1].strip(" >") for row in rows() if label in row]
+        return found[0] if found else None
+
+    replies = configure("feature RX_MSP", "feature OSD", "set osd_displayport_device = MAX7456",
+                        "set vcd_video_system = PAL", "set blackbox_device = SPIFLASH",
+                        "set acc_calibration = 0,0,0,1", "beeper -ALL", "beeper ON_USB",
+                        "beeper BLACKBOX_ERASE")
+    beeps = store + ".beeper.txt"
+    if os.path.exists(beeps):
+        os.remove(beeps)
+
+    def beeped():
+        return os.path.exists(beeps) and os.path.getsize(beeps) > 0
+
+    check("menu storage checks have the MSP receiver, an OSD and a flash chip's log",
+          "RX_MSP" in replies[0] and "osd_displayport_device set to MAX7456" in replies[2]
+          and "blackbox_device set to SPIFLASH" in replies[4] and "acc_calibration set to 0,0,0,1" in replies[5],
+          repr(replies))
+    extra = {"ADAFLIGHT_FLASH_IMAGE": chip, "ADAFLIGHT_MASS_STORAGE_REQUEST": request}
+    proc, sock = start(image, store, extra)
+    try:
+        time.sleep(3.0)
+        reached = open_page(sock, "FEATURES", "BLACKBOX")
+        shown = [value(label) for label in ("(STATUS)", "(USED)", "(FREE)")]
+        check("the Blackbox page shows a flash chip ready with its used and free space",
+              reached and shown == ["READY", "64KB", "16320KB"], repr((reached, shown, rows())))
+        early = beeped()
+        erased = choose(sock, "ERASE FLASH") and choose(sock, "YES")
+        deadline = time.time() + 8.0
+        left = None
+        while time.time() < deadline:
+            summary = msp(sock, 70)
+            left = int.from_bytes(summary[9:13], "little") if summary and len(summary) == 13 else None
+            if left == 0 and summary[0] & 1:
+                break
+            time.sleep(0.3)
+        shown = value("(USED)")
+        with open(chip, "rb") as f:
+            head = f.read(used)
+        check("a flash erase from the menu empties the chip", erased and left == 0 and head == b"\xff" * used,
+              repr((erased, left, head[:16].hex())))
+        check("the Blackbox page shows no space used after its erase", shown == "0KB", repr((shown, rows())))
+        check("a beep follows the menu's flash erase", not early and until(beeped, bool, 3.0)[0], repr(early))
+        asked = choose(sock, "USB MASS STORAGE")
+        try:
+            asked = asked and choose(sock, "YES")
+        except OSError:
+            pass    # The image can restart into mass storage mode during the key press.
+        try:
+            code = proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            code = None
+        check("the menu restarts into mass storage mode", asked and code == 3 and os.path.exists(request),
+              repr((asked, code, rows())))
+    finally:
+        stop(proc)
+        sock.close()
+    configure("set blackbox_device = SDCARD")
+    proc, sock = start(image, store, {"ADAFLIGHT_SD_IMAGE": card})
+    try:
+        time.sleep(3.0)
+        reached = open_page(sock, "FEATURES", "BLACKBOX")
+        shown = [value(label) for label in ("(STATUS)", "(USED)", "(FREE)")]
+        check("the Blackbox page shows an SD card ready with its space",
+              reached and shown[0] == "READY" and all(re.fullmatch(r"\d+MB", text or "") for text in shown[1:])
+              and int(shown[2][:-2]) > 0 and sum(int(text[:-2]) for text in shown[1:]) in (19, 20),
+              repr((reached, shown, rows())))
+    finally:
+        stop(proc)
+        sock.close()
+    configure("set blackbox_device = SPIFLASH", "set blackbox_mode = ALWAYS")
+    proc, sock = start(image, store, extra)
+    try:
+        time.sleep(3.0)
+        erased = open_page(sock, "FEATURES", "BLACKBOX") and choose(sock, "ERASE FLASH") and choose(sock, "YES")
+        time.sleep(2.0)
+    finally:
+        stop(proc)
+        sock.close()
+    with open(chip, "rb") as f:
+        head = f.read(10)
+    check("a log that starts after the menu's erase begins with its header", erased and head == b"H Product:",
+          repr((erased, head)))
+    if not contains("Barometer"):
+        return
+    proc, sock = start(image, store)
+    try:
+        time.sleep(6.0)
+        reached = open_page(sock, "FC&FIRMWARE", "CALIBRATE")
+        before = value("BARO")
+        pressed = choose(sock, "BARO")
+        seen = [value("BARO")]
+        deadline = time.time() + 8.0
+        while time.time() < deadline and "OK" not in (seen[-1] or ""):
+            time.sleep(0.1)
+            seen.append(value("BARO"))
+        check("a barometer calibration from the menu starts again and ends",
+              reached and before == "OK" and pressed and "WAIT" in seen and seen[-1] == "OK",
+              repr((reached, before, pressed, sorted(set(map(str, seen))), rows())))
+    finally:
+        stop(proc)
+        sock.close()
+
+
 GYRO_CHIPS = (("MPU6000", 0x68, 8000, "8 kHz"), ("LSM6DSK320X", None, 8000, "8 kHz"), ("LSM6DSV32X", None, 8000, "8 kHz"),
               ("ICM20689", 0x98, 8000, "8 kHz"), ("ICM20602", 0x12, 8000, "8 kHz"), ("MPU9250", 0x71, 8000, "8 kHz"),
               ("BMI270", None, 3200, "3.2 kHz"), ("ICM42688P", 0x47, 8000, "8 kHz"), ("IIM42653", 0x56, 8000, "8 kHz"),
@@ -12544,7 +12719,7 @@ PARTS = {"1": (Checks.first_store, Checks.first_store_storage),
                boot_beep_checks, board_problem_checks, small_angle_save_checks, pid_disarm_checks),
          "4": (Checks.displays,),
          "5": (nand_flash_checks, failure_mode_checks, hott_checks, hott_menu_checks, menu_live_config_checks,
-               gyro_chip_checks, board_gyro_checks, acc_zero_restart_checks, ppm_checks, pwm_checks,
+               menu_storage_checks, gyro_chip_checks, board_gyro_checks, acc_zero_restart_checks, ppm_checks, pwm_checks,
                gyro_clock_checks, baro_chip_checks)}
 
 
