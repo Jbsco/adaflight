@@ -34,6 +34,8 @@ package body Adaflight.STM32.Blackbox is
 
    procedure Disarmed (Reason : Adaflight.Arming.Disarm_Reason; Now_Us, Now_Ms : Interfaces.Unsigned_32) is null;
 
+   procedure Adjusted (Changes : Adaflight.Adjustments.Outputs) is null;
+
    function Recorder return Adaflight.Blackbox.Recorder is
    begin
       return R : Adaflight.Blackbox.Recorder;

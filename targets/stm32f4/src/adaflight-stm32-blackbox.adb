@@ -380,6 +380,19 @@ package body Adaflight.STM32.Blackbox is
       Flush;
    end Disarmed;
 
+   procedure Adjusted (Changes : Adaflight.Adjustments.Outputs) is
+      D : Core.Event_Data;
+   begin
+      for Change of Changes.Log (1 .. Changes.Logged) loop
+         D.Adjustment_Function := Adaflight.Adjustments.Function_Kind'Pos (Change.Kind);
+         D.New_Value := Interfaces.Integer_32 (Change.Value);
+         Core.Log_Event (L, Core.Inflight_Adjustment, D, Buffer, Stream);
+      end loop;
+      if Changes.Logged > 0 then
+         Flush;
+      end if;
+   end Adjusted;
+
    function Recorder return Adaflight.Blackbox.Recorder is (L);
 
    procedure Device_State (Working, Full : out Boolean; Log_Number : out Interfaces.Integer_32) is
