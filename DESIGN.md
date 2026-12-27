@@ -21704,3 +21704,29 @@ Host smoke also sets pit mode on a simulated RTC6705's page and leaves the menu 
 transmitter loses power with pit mode on, and has it again with pit mode off. An MSP transmitter's page has its band,
 channel and frequency in its status line.
 No page has run with a real transmitter or strip, and host smoke does not open the Tramp page.
+
+## D1098. FPV camera angle mix (2026-12-27)
+
+`fpv_mix_degrees` is a stored setting, and a board with an accelerometer offers an FPV ANGLE MIX box. Neither had an
+effect, since no flight code read that setting or that box.
+
+`RC_Command.Process` has a `Camera_Mix` parameter. With it set and a camera angle above zero, a receiver frame's roll
+and yaw setpoints turn by that angle about the pitch axis. Roll becomes roll times cosine minus yaw times sine. Yaw
+becomes yaw times cosine plus roll times sine. Each result is limited to 1,998 degrees per second. A yaw stick then
+turns the craft about the tilted camera's vertical axis.
+
+The mix follows each axis's feedforward, which works from stick setpoints before the mix. Setpoint smoothing and the
+PID controller get mixed setpoints. `Config_Runtime` gives `Process` the setting as `Receiver.Camera_Angle`, limited to
+90 degrees. `STM32.Pilot` sets `Camera_Mix` while that box is active and headfree mode is off.
+
+`RC_Debug` took its feedforward and feedforward limit setpoint values from the raw setpoint, which a mix would have
+changed. It takes them from the setpoint that feedforward saved before the mix.
+
+Each sequence of `rccam.csv` draws a camera angle and changes it twice. Some of those angles are zero. Sequences switch
+the box in one step of six and set headfree mode in one step of four. Roll and yaw rate limits stay at 1,998, and both
+sticks go to an end in one step of eight, so mixed setpoints reach their limit. The checker compares commands,
+setpoints, feedforward, deflections and debug values exactly.
+
+A host check arms a level craft with a 30 degree camera and its yaw stick at one end. Roll's setpoint is zero with the
+box off, and half of yaw's 670 degrees per second with it on. It is zero again with headfree mode on beside the box. No
+board has run this change.
