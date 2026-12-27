@@ -21864,3 +21864,31 @@ room there are dropped.
 `adjust.csv` has events that Betaflight's code gave to its log function in recorded passes. Every function that
 Betaflight logs occurs in it. A host check finds one event for a switch step and one for each of three dial values in
 a log on a serial port. No board has run this change.
+
+## D1105. Rescue and hold settings without a restart (2026-12-27)
+
+Boards copied settings for GPS rescue, altitude hold, position hold and the position estimator once at start. A write
+over MSP, from the command line or from a menu page was stored and took effect after a restart. GPS status had copies
+of the satellite minimum and of `gps_set_home_point_once` too. Arming checks, the yaw stick's deadband under the
+autopilot and the failsafe's receiver loss policy followed a save. Betaflight reads most of these settings at each
+use.
+
+`Take_Hold_Settings` builds these settings from the configuration, at start and in a later run of the position task or
+the heading hold task. A craft with a compass alone has no position task. Settings are taken again after an MSP
+command, a command line input, a configuration load or a pass of an open menu.
+
+Some values act later, since a core state copies them at a certain moment. Betaflight copies them at that moment too:
+
+- Gains, feedforward and drag of the altitude and position controllers, and the position controller's angle limit: at
+  a restart.
+- Stick deadbands of both hold modes, and altitude hold climb limit: at a restart. A climb limit of zero stops target
+  changes at once, and flight plan legs read that limit at each use.
+- Altitude filter cutoffs: at the next arm or disarm.
+- Position controller's filter cutoff: at a restart, at the start of a navigation leg, or when the measured task
+  interval moves by a twentieth.
+- Initial climb and descent distance of a rescue: at a restart in a build without flight plans. A rescue flown as a
+  flight plan reads both at each use.
+
+A host check lowers the satellite minimum over MSP, which lets a craft with a rescue switch arm. It then writes a
+higher hover throttle in altitude hold, which raises the motors. On an image without this change, both fail. No check
+writes a setting from the command line or a menu page in flight, and no board has run this change.
