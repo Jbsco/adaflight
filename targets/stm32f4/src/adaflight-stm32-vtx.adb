@@ -11,7 +11,6 @@ with Adaflight.STM32.RTC6705;
 with Adaflight.Tramp;
 with Adaflight.VTX_Debug;
 with Adaflight.STM32.Debug_Values;
-with Adaflight.VTX;
 with Adaflight.VTX_Table_Store;
 package body Adaflight.STM32.VTX is
    use type Interfaces.Integer_8;
@@ -333,6 +332,17 @@ package body Adaflight.STM32.VTX is
    end Device;
 
    function Table return Adaflight.VTX_Table.Table is (T);
+
+   procedure Read_State (State : out Adaflight.VTX.State; Running : out Adaflight.VTX_Table.Table) is
+   begin
+      State := V;
+      Running := T;
+   end Read_State;
+
+   procedure Write_State (State : Adaflight.VTX.State) is
+   begin
+      V := State;
+   end Write_State;
 
    procedure OSD_Readings
      (Present, Status_Known : out Boolean; Status : out Interfaces.Unsigned_8; Power_Known : out Boolean;

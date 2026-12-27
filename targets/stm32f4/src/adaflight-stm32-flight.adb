@@ -4856,10 +4856,11 @@ package body Adaflight.STM32.Flight is
    Menu_Erase_Runs : Boolean := False;
 
    --  The menu task: the flight's readings for the pass, one pass of the
-   --  menu system, then its requests. Those are the calibrations, the flash
-   --  chip's erase with a beep once it ends, the OSD's elements, the
-   --  profiles, the restored charge, the configuration written, and the
-   --  reset into flight or mass storage mode.
+   --  menu system, then its requests. Those are the calibrations, the LED
+   --  strip turned on or off, and the flash chip's erase with a beep once it
+   --  ends. Then come the OSD's elements, the profiles, the restored charge,
+   --  the configuration written, and the reset into flight or mass storage
+   --  mode.
    procedure Run_Menu (Before : Unsigned_32) is
       F : Adaflight.STM32.Menu.Facts;
       R : Adaflight.STM32.Menu.Requests;
@@ -4917,6 +4918,11 @@ package body Adaflight.STM32.Flight is
       if R.Flash_Erase then
          Adaflight.STM32.Blackbox.Erase_All (Config, Loop_Time_Us, Any_Device => True);
          Menu_Erase_Runs := True;
+      end if;
+      if R.LED_Strip_On then
+         Runtime_Features := Runtime_Features or Adaflight.Config_Fix.Feature_LED_Strip;
+      elsif R.LED_Strip_Off then
+         Runtime_Features := Runtime_Features and not Adaflight.Config_Fix.Feature_LED_Strip;
       end if;
       if R.Gate_Start then
          Adaflight.GPS_Lap_Timer.Start_Set_Gate (Lap);
@@ -6590,7 +6596,9 @@ package body Adaflight.STM32.Flight is
          return;
       end if;
       Adaflight.LED_Strip.Switch
-        (Strip, Led_Low => Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.LED_Low));
+        (Strip,
+         Led_Low => Adaflight.STM32.Pilot.Box_Active (Adaflight.Modes.LED_Low)
+           or else (Runtime_Features and Adaflight.Config_Fix.Feature_LED_Strip) = 0);
       if Strip.Enabled and then Strip.Stage = Adaflight.LED_Strip.Waiting then
          Start_Strip_Update (Before);
       end if;

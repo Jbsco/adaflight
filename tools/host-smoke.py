@@ -4823,6 +4823,66 @@ def menu_live_config_checks(image, work):
           "small_angle = 33" in angle and "craft_name = LIVENAME" in name, repr((angle[:60], name[:60])))
 
 
+class MenuSticks:
+    """Sticks as keys for a menu on the OSD chip's screen, which the image writes beside its configuration store."""
+
+    rest = [1500, 1500, 1000, 1500, 1000, 1000, 1500, 1500]
+    keys = {"open": [1500, 2000, 1500, 1000, 1000, 1000, 1500, 1500], "down": [1500, 1000] + rest[2:],
+            "right": [2000, 1500] + rest[2:], "left": [1000, 1500] + rest[2:]}
+
+    def __init__(self, store):
+        self.screen = store + ".osd.txt"
+
+    def rows(self):
+        """The OSD screen's rows, read again if the file is only partly written."""
+        for _ in range(5):
+            try:
+                with open(self.screen) as f:
+                    found = f.read().splitlines()
+                if len(found) == 16:
+                    return found
+            except OSError:
+                pass
+            time.sleep(0.05)
+        return []
+
+    def press(self, sock, key):
+        """One key for 160 ms, inside the menu's 250 ms repeat time."""
+        for _ in range(8):
+            sock.sendall(msp_frame(200, struct.pack("<8H", *self.keys[key])))
+            time.sleep(0.02)
+        rc_stream(sock, self.rest, 20)
+
+    def choose(self, sock, label, key="right"):
+        """Moves the cursor to the line with that whole label and presses a key there, right unless another is named.
+        False if no line has that label."""
+        for _ in range(14):
+            if any(re.search(r">\s*" + re.escape(label) + r"(\s\s|\s*$)", row) for row in self.rows()):
+                self.press(sock, key)
+                return True
+            self.press(sock, "down")
+        return False
+
+    def open(self, sock):
+        """Opens the menu and returns its first page's title, or an empty text if none shows within about 4 s."""
+        rc_stream(sock, self.rest, 50)
+        self.press(sock, "open")
+        for _ in range(10):
+            for row in self.rows():
+                if "-- QUICK --" in row or "-- MAIN --" in row:
+                    return row.strip()
+            rc_stream(sock, self.rest, 5)
+        return ""
+
+    def open_page(self, sock, *labels):
+        path = (("MAIN",) if self.open(sock) == "-- QUICK --" else ()) + labels
+        return all([self.choose(sock, label) for label in path])
+
+    def value(self, label):
+        found = [row.split(label, 1)[1].strip(" >") for row in self.rows() if label in row]
+        return found[0] if found else None
+
+
 def menu_storage_checks(image, work):
     """The on-screen menu's Blackbox and calibration pages, with sticks for keys. A flash chip that has 64 KB of data
     shows as ready with that much used, an erase from its page empties the chip, and mass storage mode starts from its
@@ -4840,9 +4900,8 @@ def menu_storage_checks(image, work):
     with open(chip, "wb") as f:
         f.write(b"\x55" * used + b"\xff" * (size - used))
     fat16_image(card, 40960)
-    rest = [1500, 1500, 1000, 1500, 1000, 1000, 1500, 1500]
-    keys = {"open": [1500, 2000, 1500, 1000, 1000, 1000, 1500, 1500], "down": [1500, 1000] + rest[2:],
-            "right": [2000, 1500] + rest[2:]}
+    sticks = MenuSticks(store)
+    open_page, choose, value, rows = sticks.open_page, sticks.choose, sticks.value, sticks.rows
 
     def configure(*lines):
         proc, sock = start(image, store)
@@ -4857,45 +4916,6 @@ def menu_storage_checks(image, work):
             stop(proc)
             sock.close()
         return replies
-
-    def rows():
-        """The OSD screen's rows, read again if the file is only partly written."""
-        for _ in range(5):
-            try:
-                with open(store + ".osd.txt") as f:
-                    found = f.read().splitlines()
-                if len(found) == 16:
-                    return found
-            except OSError:
-                pass
-            time.sleep(0.05)
-        return []
-
-    def press(sock, key):
-        """One key for 160 ms, inside the menu's 250 ms repeat time."""
-        for _ in range(8):
-            sock.sendall(msp_frame(200, struct.pack("<8H", *keys[key])))
-            time.sleep(0.02)
-        rc_stream(sock, rest, 20)
-
-    def choose(sock, label):
-        """Moves the cursor to the line with that label and presses right there. False if no line has that label."""
-        for _ in range(14):
-            if any(re.search(r">\s*" + re.escape(label), row) for row in rows()):
-                press(sock, "right")
-                return True
-            press(sock, "down")
-        return False
-
-    def open_page(sock, *labels):
-        rc_stream(sock, rest, 50)
-        press(sock, "open")
-        path = (("MAIN",) if any("-- QUICK --" in row for row in rows()) else ()) + labels
-        return all([choose(sock, label) for label in path])
-
-    def value(label):
-        found = [row.split(label, 1)[1].strip(" >") for row in rows() if label in row]
-        return found[0] if found else None
 
     replies = configure("feature RX_MSP", "feature OSD", "set osd_displayport_device = MAX7456",
                         "set vcd_video_system = PAL", "set blackbox_device = SPIFLASH",
@@ -4994,6 +5014,211 @@ def menu_storage_checks(image, work):
               reached and before == "OK" and pressed and "WAIT" in seen and seen[-1] == "OK",
               repr((reached, before, pressed, sorted(set(map(str, seen))), rows())))
     finally:
+        stop(proc)
+        sock.close()
+
+
+def menu_transmitter_checks(image, work):
+    """The on-screen menu's SmartAudio and LED strip pages, with sticks for keys. A transmitter's channel shows on its
+    page, and a new one goes to the transmitter and into the stored settings. A menu that opens during the start-up
+    screen keeps its text. An LED strip that its page turns off goes dark and stays so, and lights again once its page
+    turns it on. Over a configuration store of its own."""
+    if not all([built(feature) for feature in ("Menus", "LED_Strip")]):
+        return
+    store = os.path.join(work, "menu-transmitter.bin")
+    for path in (store, store + ".osd.txt", store + ".led.txt"):
+        if os.path.exists(path):
+            os.remove(path)
+    sticks = MenuSticks(store)
+    lines = ("feature RX_MSP", "feature OSD", "set osd_displayport_device = MAX7456", "set vcd_video_system = PAL",
+             "set acc_calibration = 0,0,0,1", "beeper -ALL", "feature LED_STRIP", "led 0 0,0::C:2",
+             "vtxtable bands 1", "vtxtable channels 8",
+             "vtxtable band 1 RACEBAND R FACTORY 5658 5695 5732 5769 5806 5843 5880 5917",
+             "vtxtable powerlevels 2", "vtxtable powervalues 0 1", "vtxtable powerlabels 25 200",
+             "set vtx_uart = UART6", "set vtx_type = SMARTAUDIO", "set vtx_band = 1", "set vtx_channel = 1",
+             "set vtx_power = 1")
+    proc, sock = start(image, store)
+    try:
+        time.sleep(2.0)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in lines]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("menu transmitter checks have the MSP receiver, an OSD and a SmartAudio transmitter",
+          "RX_MSP" in replies[0] and "osd_displayport_device set to MAX7456" in replies[2]
+          and "vtx_type set to SMARTAUDIO" in replies[15], repr(replies))
+    vtx = SmartAudio()
+    proc, sock = start(image, store)
+    vtx.start()
+    try:
+        answered = until(lambda: any(c == 1 for c, _ in vtx.commands), bool, 10.0)[0]
+        time.sleep(1.5)
+        reached = answered and sticks.open_page(sock, "FEATURES", "VTX")
+        shown = [sticks.value(label) for label in ("BAND", "CHAN", "(FREQ)")]
+        check("the SmartAudio page shows the transmitter's band, channel and frequency",
+              reached and shown == ["RACEBAND", "1", "5658"], repr((answered, reached, shown, sticks.rows())))
+        before = len(vtx.commands)
+        saved = sticks.choose(sock, "CHAN") and sticks.choose(sock, "SAVE&EXIT") and sticks.choose(sock, "YES")
+        sent = until(lambda: (3, 1) in vtx.commands[before:], bool, 6.0)[0]
+        check("a channel saved on the SmartAudio page reaches the transmitter", saved and sent,
+              repr((saved, vtx.commands[before:][-8:], sticks.rows())))
+    finally:
+        vtx.stop.set()
+        stop(proc)
+        sock.close()
+    proc, sock = start(image, store)
+    try:
+        time.sleep(3.0)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        channel = cli(sock, "get vtx_channel")
+        check("a channel saved on the SmartAudio page is stored", "vtx_channel = 2" in channel, repr(channel[:80]))
+    finally:
+        stop(proc)
+        sock.close()
+
+    def led():
+        return ([line[2] for line in led_lines(store) if line[1] == "0"] or [None])[-1]
+
+    proc, sock = start(image, store)
+    try:
+        splash = until(lambda: any("MENU:THR MID" in row for row in sticks.rows()), bool, 8.0)[0]
+        title = sticks.open(sock)
+        rc_stream(sock, sticks.rest, 250)
+        check("a menu opened during the start-up screen keeps its text",
+              splash and title and any(title in row for row in sticks.rows()), repr((splash, title, sticks.rows())))
+        lit = until(led, lambda color: color == "FF0000", 8.0)
+        path = (("MAIN",) if title == "-- QUICK --" else ()) + ("FEATURES", "LED STRIP")
+        off = all([sticks.choose(sock, label) for label in path]) and sticks.choose(sock, "ENABLED", "left")
+        off = off and sticks.value("ENABLED") == "NO" and sticks.choose(sock, "BACK")
+        dark = until(led, lambda color: color == "000000", 4.0)
+        rc_stream(sock, sticks.rest, 150)
+        check("an LED strip that its menu page turns off goes dark and stays dark",
+              lit[0] and off and dark[0] and led() == "000000", repr((lit, off, dark, led(), sticks.rows())))
+        on = sticks.choose(sock, "LED STRIP") and sticks.value("ENABLED") == "NO"
+        on = on and sticks.choose(sock, "ENABLED") and sticks.choose(sock, "BACK")
+        again = until(led, lambda color: color == "FF0000", 6.0)
+        check("an LED strip that its menu page turns on lights again", on and again[0],
+              repr((on, again, sticks.rows())))
+    finally:
+        stop(proc)
+        sock.close()
+
+
+def menu_device_page_checks(image, work):
+    """The on-screen menu's RTC6705 and MSP transmitter pages, with sticks for keys. Pit mode is set on an RTC6705's
+    page and the menu is left with HoTT's set button: that transmitter loses power with pit mode on, and has it again
+    with pit mode off. An MSP transmitter's page shows that transmitter's band, channel and frequency in its status
+    line. Each over a configuration store of its own."""
+    if not all([built(feature) for feature in ("Menus", "HoTT_Telemetry")]):
+        return
+    common = ("feature RX_MSP", "feature OSD", "set osd_displayport_device = MAX7456", "set vcd_video_system = PAL",
+              "set acc_calibration = 0,0,0,1", "beeper -ALL")
+
+    def configure(store, lines):
+        for path in (store, store + ".osd.txt"):
+            if os.path.exists(path):
+                os.remove(path)
+        proc, sock = start(image, store)
+        try:
+            time.sleep(2.0)
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            replies = [cli(sock, line) for line in common + lines]
+            cli(sock, "save", wait=2.0)
+            proc.wait(timeout=10)
+            return replies
+        finally:
+            stop(proc)
+            sock.close()
+
+    store = os.path.join(work, "menu-pit.bin")
+    log = os.path.join(work, "menu-pit-pins.txt")
+    if os.path.exists(log):
+        os.remove(log)
+    sticks = MenuSticks(store)
+    replies = configure(store, ("feature TELEMETRY", "set telemetry_1_protocol = HOTT", "set telemetry_1_uart = UART3",
+                                "resource VTX_CS 1 C13", "resource VTX_CLK 1 C14", "resource VTX_DATA 1 C15",
+                                "resource VTX_POWER 1 B11", "vtxtable bands 1", "vtxtable channels 8",
+                                "vtxtable band 1 RACEBAND R CUSTOM 5658 5695 5732 5769 5806 5843 5880 5917",
+                                "vtxtable powerlevels 2", "vtxtable powervalues 1 2", "vtxtable powerlabels 25 200",
+                                "set vtx_band = 1", "set vtx_channel = 1", "set vtx_power = 1"))
+    check("menu pit mode checks have the MSP receiver, HoTT on UART3 and an RTC6705's pins",
+          "RX_MSP" in replies[0] and "telemetry_1_protocol set to HOTT" in replies[7]
+          and "Resource is set to B11" in replies[12], repr(replies))
+
+    def powered():
+        """Whether the transmitter's power pin was last driven low, which gives it power. None before any level."""
+        try:
+            with open(log) as f:
+                levels = [line.split() for line in f.read().splitlines()]
+        except OSError:
+            levels = []
+        levels = [line[3] for line in levels if len(line) == 4 and line[1] == "pin" and line[2] == "B11"]
+        return levels[-1] == "0" if levels else None
+
+    def set_pit(sock, link, key, shows):
+        """Opens the transmitter's page, changes pit mode with that key, and leaves the menu with HoTT's set button.
+        Returns whether each step was seen, and the pit mode line's value before that exit."""
+        reached = sticks.open_page(sock, "FEATURES", "VTX") and any("--- VTX ---" in row for row in sticks.rows())
+        turned = reached and sticks.choose(sock, "PIT", key)
+        value = sticks.value("PIT")
+        link.sendall(bytes([0x7F, 0xE9]))
+        rc_stream(sock, sticks.rest, 25)
+        closed = until(lambda: not any("--" in row for row in sticks.rows()), bool, 3.0)[0]
+        return reached and turned and value == shows and closed, value
+
+    proc, sock = start(image, store, extra={"ADAFLIGHT_PIN_LOG": log, "ADAFLIGHT_PIN_LOG_PINS": "B11"})
+    link = None
+    try:
+        began = until(powered, bool, 8.0)[0]
+        time.sleep(1.0)
+        link = socket.create_connection(("127.0.0.1", RX_PORT), timeout=1)
+        on = set_pit(sock, link, "right", "ON")
+        dark = until(powered, lambda level: level is False, 4.0)
+        check("an RTC6705 loses power after pit mode on and a menu exit with HoTT's set button",
+              began and on[0] and dark[0], repr((began, on, dark, sticks.rows())))
+        off = set_pit(sock, link, "left", "OFF")
+        again = until(powered, bool, 4.0)
+        check("an RTC6705 has power again after pit mode off and a menu exit with HoTT's set button",
+              dark[0] and off[0] and again[0], repr((dark, off, again, sticks.rows())))
+    finally:
+        if link is not None:
+            link.close()
+        stop(proc)
+        sock.close()
+
+    store = os.path.join(work, "menu-msp-vtx.bin")
+    sticks = MenuSticks(store)
+    replies = configure(store, ("set vtx_type = MSP", "set vtx_uart = UART3", "vtxtable bands 1",
+                                "vtxtable channels 8",
+                                "vtxtable band 1 BOSCAM_A A FACTORY 5865 5845 5825 5805 5785 5765 5745 5725",
+                                "vtxtable powerlevels 2", "vtxtable powervalues 25 200", "vtxtable powerlabels 25 200",
+                                "set vtx_band = 1", "set vtx_channel = 1", "set vtx_power = 1"))
+    check("menu transmitter status checks have an MSP transmitter on UART3",
+          "vtx_type set to MSP" in replies[6] and "vtx_uart set to UART3" in replies[7], repr(replies))
+    proc, sock = start(image, store)
+    goggle = None
+    try:
+        time.sleep(3.0)
+        goggle = socket.create_connection(("127.0.0.1", RX_PORT), timeout=1)
+        goggle.settimeout(0.3)
+        goggle.sendall(b"$M<\x00\x58\x58")
+        answer = read_all(goggle, 0.6)
+        reached = sticks.open_page(sock, "FEATURES", "VTX")
+        rc_stream(sock, sticks.rest, 25)
+        rows = sticks.rows()
+        title = [k for k, row in enumerate(rows) if "- MSP -" in row]
+        status = rows[title[0] + 1].strip() if title and title[0] + 1 < len(rows) else None
+        check("an MSP transmitter's page shows its band, channel and frequency in its status line",
+              reached and status is not None and "A1 5865" in status, repr((answer[:12], reached, status, rows)))
+    finally:
+        if goggle is not None:
+            goggle.close()
         stop(proc)
         sock.close()
 
@@ -12719,8 +12944,9 @@ PARTS = {"1": (Checks.first_store, Checks.first_store_storage),
                boot_beep_checks, board_problem_checks, small_angle_save_checks, pid_disarm_checks),
          "4": (Checks.displays,),
          "5": (nand_flash_checks, failure_mode_checks, hott_checks, hott_menu_checks, menu_live_config_checks,
-               menu_storage_checks, gyro_chip_checks, board_gyro_checks, acc_zero_restart_checks, ppm_checks, pwm_checks,
-               gyro_clock_checks, baro_chip_checks)}
+               menu_storage_checks, menu_transmitter_checks, menu_device_page_checks, gyro_chip_checks,
+               board_gyro_checks, acc_zero_restart_checks, ppm_checks, pwm_checks, gyro_clock_checks,
+               baro_chip_checks)}
 
 
 def main():

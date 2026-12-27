@@ -44,7 +44,8 @@ package Adaflight.STM32.Menu is
    --  setting started and ended, and the PID and rate profiles changed to
    --  the ones asked for. Others set up the PID configuration again, restore
    --  the stored charge, erase the flash chip's logs, save the
-   --  configuration, and reset the board into flight or mass storage mode.
+   --  configuration, reset the board into flight or mass storage mode, and
+   --  turn the LED strip on or off.
    --  Page_Change says that the menu opened, closed or went to another page
    --  since the last pass. A page stores its changes when it is left.
    type Requests is record
@@ -66,6 +67,8 @@ package Adaflight.STM32.Menu is
       Reset            : Boolean := False;
       Mass_Storage     : Boolean := False;
       Offset_Minutes   : Interfaces.Integer_16 := 0;
+      LED_Strip_On     : Boolean := False;
+      LED_Strip_Off    : Boolean := False;
    end record;
 
    --  The firmware's identity for the firmware menu, and the OSD display
