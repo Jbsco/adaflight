@@ -21639,7 +21639,7 @@ change. Storage is read only then, which saves those reads in flight.
 
 The main task erases the chip in steps while the menu goes on, and the `BLACKBOX_ERASE` beep comes once the chip is
 ready again, as D243 asks. The page shows an empty chip from the start of its erase. Betaflight's menu erases with the
-recorder running and waits for the end.
+recorder running and waits for the end. On a Lumenier LUX F4 OSD its next log had no header (finding F412).
 
 ## D1096. USB buffer refilled during a long write (2026-12-27)
 
