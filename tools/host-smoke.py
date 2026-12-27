@@ -2459,6 +2459,172 @@ def pid_disarm_checks(image, work):
           after[0] == 0 and after[1] & (1 << 6) != 0, repr((after[0], hex(after[1]))))
 
 
+def beep_request_checks(image, work):
+    """Beeps asked for outside the beeper's own task, over the simulator link and a configuration store of its own. The
+    flight log's erase box beeps twice as the erase of a NAND chip begins and twice as it ends. A craft armed in crash
+    flip has its arming tone first, with the crash flip tone asked for in the same pass. A crash with crash_recovery at
+    BEEP sounds the beeper until its recovery ends, once the craft is level again, with that craft still armed.
+
+    A PID profile selected by sticks, over MSP or on the command line beeps as often as its number. On the command
+    line, play_sound sounds an arming tone and flash_erase beeps twice."""
+    if not contains("Flash_Chip"):
+        return
+    store, chip = os.path.join(work, "beep-requests.bin"), os.path.join(work, "beep-requests-nand.img")
+    with open(chip, "wb") as f:
+        for _ in range(128):
+            f.write(b"\xff" * (1024 * 1024))
+        f.seek(0)
+        f.write(b"\x55" * 65536)
+    extra = {"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1", "ADAFLIGHT_FLASH_IMAGE": chip}
+    proc, sock = start(image, store, extra)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in ("set rx_uart = UART3", "aux 0 0 0 1700 2100 0 0",
+                                                "aux 1 35 1 1700 2100 0 0", "aux 2 31 2 1700 2100 0 0",
+                                                "set runaway_takeoff_prevention = OFF",
+                                                "set blackbox_device = SPIFLASH", "set crash_recovery = BEEP",
+                                                "beeper -ALL", "beeper ON_USB", "beeper ARMING", "beeper CRASHFLIP",
+                                                "beeper BLACKBOX_ERASE", "beeper MULTI_BEEPS")]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("beep request checks have crash flip and erase boxes, a flash chip's log and a crash recovery that beeps",
+          "aux 1 35 1 1700 2100 0 0" in replies[2] and "aux 2 31 2 1700 2100 0 0" in replies[3]
+          and "blackbox_device set to SPIFLASH" in replies[5] and "crash_recovery set to BEEP" in replies[6],
+          repr(replies))
+
+    def beeps():
+        """The beeper's times on and off in milliseconds, in pairs, the last pair without its end while it is on."""
+        try:
+            with open(store + ".beeper.txt") as f:
+                times = [int(line.split(",")[0]) for line in f.read().split()]
+        except (OSError, ValueError):
+            return []
+        return [tuple(times[n:n + 2]) for n in range(0, len(times), 2)]
+
+    def lengths(pairs):
+        return [pair[1] - pair[0] for pair in pairs if len(pair) == 2]
+
+    if os.path.exists(store + ".beeper.txt"):
+        os.remove(store + ".beeper.txt")
+    proc, sock = start(image, store, extra)
+    receiver = Receiver()
+    receiver.channels = [992, 992, 172, 992, 172, 172, 172] + [992] * 9
+    receiver.start()
+    sim = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    done = threading.Event()
+    feed = {"roll": 0.0}
+
+    def feed_sim():
+        tick = 0
+        while not done.is_set():
+            sim.sendto(struct.pack("<18d", tick * 0.01, feed["roll"], 0.0, 0.0, 0.0, 0.0, -9.80665, 1.0, 0.0, 0.0, 0.0,
+                                   0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), ("127.0.0.1", 9003))
+            tick += 1
+            time.sleep(0.01)
+    threading.Thread(target=feed_sim, daemon=True).start()
+    try:
+        time.sleep(8.0)
+        arming_free(sock)
+        quiet = len(beeps())
+        receiver.channels[6] = 1811
+        until(lambda: len(beeps()), lambda n: n >= quiet + 4, wait=60.0)
+        time.sleep(0.5)
+        erase = beeps()[quiet:]
+        with open(chip, "rb") as f:
+            empty = f.read(65536) == b"\xff" * 65536
+        receiver.channels[6] = 172
+        time.sleep(1.0)
+        quiet = len(beeps())
+        receiver.channels[5] = 1811
+        time.sleep(0.5)
+        receiver.channels[4] = 1811
+        flipped, _ = arm_flag(sock)
+        until(lambda: len(beeps()), lambda n: n >= quiet + 3, wait=4.0)
+        flip = beeps()[quiet:]
+        receiver.channels[4:6] = [172, 172]
+        time.sleep(2.0)
+        arming_free(sock)
+        receiver.channels[4] = 1811
+        armed, _ = arm_flag(sock)
+        receiver.channels[2] = 992
+        time.sleep(1.5)
+        quiet = beeps()
+        feed["roll"] = 10.0
+        time.sleep(0.3)
+        feed["roll"] = 0.0
+        time.sleep(1.0)
+        tilted = beeps()[len(quiet):]
+        feed["roll"] = -10.0
+        time.sleep(0.3)
+        feed["roll"] = 0.0
+        time.sleep(3.0)
+        crash = beeps()[len(quiet):]
+        still, status = arm_flag(sock, wait=1.0)
+        receiver.channels[2:5] = [172, 992, 172]
+        time.sleep(2.0)
+        quiet = len(beeps())
+        receiver.channels[0:4] = [1811, 992, 172, 172]
+        time.sleep(1.5)
+        receiver.channels[0:4] = [992, 992, 172, 992]
+        time.sleep(0.5)
+        by_sticks = len(lengths(beeps()[quiet:]))
+        quiet = len(beeps())
+        msp(sock, 210, bytes([2]))
+        time.sleep(1.5)
+        by_message = len(lengths(beeps()[quiet:]))
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        quiet = len(beeps())
+        cli(sock, "profile 1", wait=1.5)
+        by_command = len(lengths(beeps()[quiet:]))
+        quiet = len(beeps())
+        played = cli(sock, "play_sound 4", wait=1.5)
+        sound = lengths(beeps()[quiet:])
+    finally:
+        done.set()
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+        sim.close()
+    with open(chip, "wb") as f:
+        f.write(b"\x55" * 65536 + b"\xff" * (16 * 1024 * 1024 - 65536))
+    proc, sock = start(image, store, {"ADAFLIGHT_FLASH_IMAGE": chip})
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        quiet = len(beeps())
+        reply = cli(sock, "flash_erase", wait=2.0)
+        until(lambda: lengths(beeps()[quiet:]), lambda n: len(n) >= 2)
+        time.sleep(1.0)
+        erase_command = lengths(beeps()[quiet:])
+    finally:
+        stop(proc)
+        sock.close()
+    with open(chip, "rb") as f:
+        blank = f.read(65536) == b"\xff" * 65536
+    check("the erase box empties a NAND chip and beeps twice as its erase begins and twice as it ends",
+          empty and len(lengths(erase)) == 4 and erase[2][0] - erase[1][1] >= 200, repr((empty, erase)))
+    check("a craft armed in crash flip has its arming tone before the crash flip tone",
+          flipped and len(lengths(flip)) >= 3 and lengths(flip)[0] >= 260 and lengths(flip)[1] <= 100
+          and 150 <= lengths(flip)[2] <= 250, repr((flipped, lengths(flip))))
+    check("a crash with crash_recovery at BEEP sounds the beeper while the craft is tilted", armed and len(tilted) == 1
+          and len(tilted[0]) == 1, repr((armed, tilted)))
+    check("PID profile three by sticks and over MSP beeps three times, and profile two on the command line twice",
+          (by_sticks, by_message, by_command) == (3, 3, 2), repr((by_sticks, by_message, by_command)))
+    check("play_sound sounds the arming tone", "ARMING" in played and len(sound) == 2 and sound[0] >= 260
+          and sound[1] <= 100, repr((played, sound)))
+    check("flash_erase empties a NOR chip and beeps twice", blank and "Done." in reply and len(erase_command) == 2,
+          repr((blank, reply[-200:], erase_command)))
+    check("the beeper is off again once the craft is level, still armed",
+          still and bool(crash) and len(crash[-1]) == 2, repr((crash, status[:8] if status else status)))
+
+
 def acro_trainer_checks(image, work):
     """Acro trainer over the simulator link, over a configuration store of its own: armed in acro with the acro trainer
     debug values and roll stick right, the trainer writes nothing with its box on AUX2 off, passes the roll setpoint
@@ -13021,7 +13187,7 @@ PARTS = {"1": (Checks.first_store, Checks.first_store_storage),
          "2": (Checks.sensors_and_plans,),
          "3": (Checks.telemetry, rtc6705_checks, joystick_checks, attitude_rate_checks, status_led_checks,
                boot_beep_checks, board_problem_checks, small_angle_save_checks, pid_disarm_checks,
-               camera_angle_checks),
+               camera_angle_checks, beep_request_checks),
          "4": (Checks.displays,),
          "5": (nand_flash_checks, failure_mode_checks, hott_checks, hott_menu_checks, menu_live_config_checks,
                menu_storage_checks, menu_transmitter_checks, menu_device_page_checks, gyro_chip_checks,
