@@ -60,11 +60,23 @@ package body Adaflight.Arming with SPARK_Mode is
       end if;
    end Bump;
 
-   procedure Request (B : in out Beeps; Tone : Beep; Count : Small_Count := 0) is
+   procedure Request (B : in out Beeps; Tone : Beep; Count : Small_Count := 0)
+     with Global => null,
+          Post   => (if Tone = Silence then B.Silenced and then B.Sound = Silence
+                     else B.Silenced = B.Silenced'Old and then B.Sound /= Silence)
+   is
+      function Shared (T : Beep) return Beep is (if T = Confirmation_Tones then Warning_Tones else T);
    begin
       Bump (B.Calls);
       B.Last := Tone;
       B.Count := Count;
+      if Tone = Silence then
+         B.Silenced := True;
+      end if;
+      if Tone = Silence or else B.Sound = Silence or else Shared (Tone) <= Shared (B.Sound) then
+         B.Sound := Tone;
+         B.Sound_Count := Count;
+      end if;
    end Request;
 
    --  The one-based position of the first set reason, zero for none.

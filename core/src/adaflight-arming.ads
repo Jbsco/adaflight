@@ -49,18 +49,25 @@ package Adaflight.Arming with SPARK_Mode is
    type Stick_Position is (Unplaced, Low, High, Center);
    type Stick_Positions is array (RC_Command.Channel) of Stick_Position;
 
+   --  The beeper requests of a pass, the sounds in the beeper's priority
+   --  order; warning and confirmation tones share one priority.
    type Beep is
-     (Silence, Arm_Tone, Disarm_Tone, Armed_Tone, Disarm_Repeat_Tone, Rx_Set_Tone, Warning_Tones, Confirmation_Tones,
-      Crash_Flip_Tone, GPS_Fix_Arm_Tone, GPS_No_Fix_Arm_Tone, Acc_Calibration_Tone, Acc_Calibration_Fail_Tone);
+     (Silence, Disarm_Tone, Arm_Tone, GPS_Fix_Arm_Tone, GPS_No_Fix_Arm_Tone, Rx_Set_Tone, Acc_Calibration_Tone,
+      Acc_Calibration_Fail_Tone, Warning_Tones, Confirmation_Tones, Disarm_Repeat_Tone, Armed_Tone, Crash_Flip_Tone);
 
    subtype Small_Count is Natural range 0 .. 255;
 
    --  The beeper requests of one pass: their number, the last one, and the
-   --  number of tones it asked for.
+   --  number of tones it asked for. Silenced is set if one was a silence.
+   --  Sound is the sound of highest priority requested after the last
+   --  silence, and Sound_Count its number of tones.
    type Beeps is record
-      Calls : Small_Count := 0;
-      Last  : Beep := Silence;
-      Count : Small_Count := 0;
+      Calls       : Small_Count := 0;
+      Last        : Beep := Silence;
+      Count       : Small_Count := 0;
+      Silenced    : Boolean := False;
+      Sound       : Beep := Silence;
+      Sound_Count : Small_Count := 0;
    end record;
 
    type Stick_Command is

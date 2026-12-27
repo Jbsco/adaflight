@@ -5,6 +5,7 @@ with Adaflight.Adjustments;
 with Adaflight.Altitude_Control;
 with Adaflight.Altitude_Hold;
 with Adaflight.Arming;
+with Adaflight.Arming_Beeps;
 with Adaflight.Attitude;
 with Adaflight.Axes;
 with Adaflight.Battery;
@@ -3496,23 +3497,11 @@ package body Adaflight.STM32.Flight is
          Save_And_Notify;
       end if;
       if Step.Beeper.Calls > 0 then
-         case Step.Beeper.Last is
-            when Adaflight.Arming.Silence => Silence_Beeper;
-            when Adaflight.Arming.Arm_Tone => Request_Beep (Adaflight.Beeper.Arming);
-            when Adaflight.Arming.Disarm_Tone => Request_Beep (Adaflight.Beeper.Disarming);
-            when Adaflight.Arming.Armed_Tone => Request_Beep (Adaflight.Beeper.Armed);
-            when Adaflight.Arming.Disarm_Repeat_Tone => Request_Beep (Adaflight.Beeper.Disarm_Repeat);
-            when Adaflight.Arming.Rx_Set_Tone => Request_Beep (Adaflight.Beeper.Rx_Set);
-            when Adaflight.Arming.Warning_Tones =>
-               Adaflight.Beeper.Warning_Beeps (Beep, Beep_Settings, Beep_Conditions, Step.Beeper.Count);
-               Follow_Beeper_LED;
-            when Adaflight.Arming.Confirmation_Tones => Confirmation_Beeps (Step.Beeper.Count);
-            when Adaflight.Arming.Crash_Flip_Tone => Request_Beep (Adaflight.Beeper.Crash_Flip);
-            when Adaflight.Arming.GPS_Fix_Arm_Tone => Request_Beep (Adaflight.Beeper.Arming_GPS_Fix);
-            when Adaflight.Arming.GPS_No_Fix_Arm_Tone => Request_Beep (Adaflight.Beeper.Arming_GPS_No_Fix);
-            when Adaflight.Arming.Acc_Calibration_Tone => Request_Beep (Adaflight.Beeper.Acc_Calibration);
-            when Adaflight.Arming.Acc_Calibration_Fail_Tone => Request_Beep (Adaflight.Beeper.Acc_Calibration_Fail);
-         end case;
+         Adaflight.Arming_Beeps.Play (Beep, Beep_Settings, Beep_Conditions, Step.Beeper);
+         Follow_Beeper_LED;
+         if Step.Beeper.Silenced then
+            Adaflight.STM32.Sound.Set (False);
+         end if;
       end if;
       if Step.First_Arm_Gyro_Cal > 0 then
          Adaflight.Gyro_Filters.Start_Calibration (Gyro_State, Gyro_Settings, First_Arm => True);
