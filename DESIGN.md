@@ -21730,3 +21730,41 @@ setpoints, feedforward, deflections and debug values exactly.
 A host check arms a level craft with a 30 degree camera and its yaw stick at one end. Roll's setpoint is zero with the
 box off, and half of yaw's 670 degrees per second with it on. It is zero again with headfree mode on beside the box. No
 board has run this change.
+
+## D1099. Beeps for arming passes, log erases, crash recovery and play_sound (2026-12-27)
+
+Boards dropped some beeps that their core units ask for. This entry replaces two statements of D393: that a board
+sounds the last request of an arming pass, and that the beeper's output follows its own state alone.
+
+An arming pass can ask for several sounds. A board played the last one, so a sound of low priority could replace one
+of high priority. Arming in crash flip asks for an arming tone and then a crash flip tone, and only the crash flip tone
+was heard. The flight log's sync event has the start time of an arming tone, so that flight's log had no such event.
+
+`Arming.Request` keeps the sound with the highest priority since a pass's last silence, and whether there was one. New
+unit `Arming_Beeps` plays that result on the beeper: silence first, then that sound against whichever one is playing.
+
+The flight log's erase box asks for a `BLACKBOX_ERASE` beep as an erase begins and as it ends. The recorder counted
+both requests, and no board read that count. The beeper task reads it before each update.
+
+On the command line, `flash_erase` asks for the same beep once a chip is erased, and `play_sound` asks for one sound
+by its index. Boards printed the replies. No board read either request, so no sound was played. A board requests both
+after the command.
+
+A change of PID profile is confirmed with as many beeps as its number. Boards gave no such beep. A profile is selected
+by stick commands, over MSP, on the command line, in the menu or by a battery's cell count, and `Confirm_PID_Profile`
+runs after each.
+
+With `crash_recovery` at BEEP, the PID controller turns the beeper on while it levels a craft after a crash. No board
+read that request either. The beeper's output is on while the controller asks for it, whichever sounds are switched
+off. It follows within one period of the beeper task.
+
+`armbeeps.csv` has arming sequences with each beeper call in order, from crash flip, GPS and in-flight calibration
+settings. Some passes silence the beeper and then ask for a sound. The checker makes those calls one by one on one
+beeper, and plays the pass's requests on a second one. It then compares the two beepers' sound, position, next change
+and multi-beep buffer up to its stop. This runs for every sound that may be playing, with the mute switch on and off.
+
+Host checks erase a NAND chip from the erase box and a NOR chip from the command line. They arm a craft in crash flip,
+and crash a craft with `crash_recovery` at BEEP. They change a PID profile by sticks, over MSP and on the command
+line, and play an arming tone by `play_sound`. Each reads when the simulated beeper goes on and off.
+`tools/boardreads.py` also reads the command line's effects. It fails on one that no board source names, unless its
+open list gives a reason. No board has run this change.

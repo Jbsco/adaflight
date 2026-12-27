@@ -66,6 +66,7 @@ with Adaflight.DShot_Debug;
 with Adaflight.Receiver_Debug;
 with Adaflight.Serial_Receiver_Debug;
 with Adaflight.GHST_Debug;
+with Adaflight.Arming_Beeps;
 with Adaflight.Arming_Debug;
 with Adaflight.VTX_Debug;
 with Adaflight.MAVLink_Debug;
@@ -5586,6 +5587,62 @@ procedure Vector_Check is
    Arm_Wing_At_Rest  : Boolean := True;
    Arm_Wing_State    : Integer := -1;
 
+   --  The beeper requests of an arming step against the recorded calls: the
+   --  beeper after each call in turn, and after the step's requests at once,
+   --  over every sound that may be playing, muted or not.
+   procedure Check_Pass_Beeps is
+      use type Adaflight.Beeper.Mode;
+      C    : constant Adaflight.Beeper.Settings := (others => <>);
+      Cond : Adaflight.Beeper.Conditions;
+
+      --  Equal up to the stop, past which an earlier sequence may be left.
+      function Same_Beeps (A, B : Adaflight.Beeper.Sequence) return Boolean is
+      begin
+         for J in A'Range loop
+            if A (J) /= B (J) then
+               return False;
+            end if;
+            exit when A (J) = Adaflight.Beeper.Stop;
+         end loop;
+         return True;
+      end Same_Beeps;
+   begin
+      for Muted in Boolean loop
+         Cond.Mute_Switch := Muted;
+         for Playing in Adaflight.Beeper.Mode range Adaflight.Beeper.Silence .. Adaflight.Beeper.Arming_GPS_No_Fix loop
+            declare
+               Each : Adaflight.Beeper.State := (Current => Playing, Pos => 3, Next_Toggle_Us => 77, others => <>);
+               Once : Adaflight.Beeper.State := Each;
+            begin
+               for Call in 1 .. Integer (Int (4)) loop
+                  declare
+                     Kind : constant String := Str (3 + 2 * Call);
+                     Arg  : constant Integer := Integer (Int (4 + 2 * Call));
+                  begin
+                     if Kind = "m" then
+                        Adaflight.Beeper.Request (Each, C, Cond, Adaflight.Beeper.Mode'Val (Arg));
+                     elsif Kind = "c" then
+                        Adaflight.Beeper.Confirmation_Beeps (Each, C, Cond, Arg);
+                     elsif Kind = "w" then
+                        Adaflight.Beeper.Warning_Beeps (Each, C, Cond, Arg);
+                     else
+                        Adaflight.Beeper.Silence_Beeper (Each);
+                     end if;
+                  end;
+               end loop;
+               Adaflight.Arming_Beeps.Play (Once, C, Cond, Arm_Last_Step.Beeper);
+               Record_Int ("armbeeps.sound", Adaflight.Beeper.Mode'Pos (Each.Current),
+                           Adaflight.Beeper.Mode'Pos (Once.Current));
+               Record_Int ("armbeeps.pos", Integer_64 (Each.Pos), Integer_64 (Once.Pos));
+               Record_Int ("armbeeps.next_toggle", Integer_64 (Each.Next_Toggle_Us), Integer_64 (Once.Next_Toggle_Us));
+               if Each.Current = Adaflight.Beeper.Multi_Beeps then
+                  Record_Int ("armbeeps.multi", 1, Boolean'Pos (Same_Beeps (Each.Multi, Once.Multi)));
+               end if;
+            end;
+         end loop;
+      end loop;
+   end Check_Pass_Beeps;
+
    procedure Check_Arming_Line is
       use Adaflight.Arming;
       Name : constant String := Str (1);
@@ -6084,6 +6141,8 @@ procedure Vector_Check is
          Record_Int ("armstats.osd", Int (6),
                      (case Arm_Last_Step.OSD_Stats is
                          when Unchanged => -1, when Allow_Stats => 0, when Suppress_Stats => 1));
+      elsif Name = "armbeeps" then
+         Check_Pass_Beeps;
       elsif Name = "armflipinit" then
          Arming_Settings.Crashflip_Auto_Rearm := Int (3) /= 0;
       elsif Name = "armflip" then
@@ -46911,6 +46970,7 @@ begin
    Run (Dir & "/armjoy.csv", "arming");
    Run (Dir & "/armmag.csv", "arming");
    Run (Dir & "/arm3d.csv", "arming");
+   Run (Dir & "/armbeeps.csv", "arming");
    Run (Dir & "/compass.csv", "compass");
    Run (Dir & "/compread.csv", "compass");
    Run (Dir & "/position.csv", "position");

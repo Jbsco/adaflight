@@ -53,6 +53,7 @@ package body Adaflight.STM32.Blackbox is
    Closes    : Interfaces.Unsigned_32 := 0;
    Flushes   : Interfaces.Unsigned_32 := 0;
    Erases    : Interfaces.Unsigned_32 := 0;
+   Erase_Beeps : Interfaces.Unsigned_32 := 0;
    Header_Flushes : Interfaces.Unsigned_32 := 0;
 
    procedure Init
@@ -87,6 +88,7 @@ package body Adaflight.STM32.Blackbox is
       Closes := L.Closes;
       Flushes := L.Flush_Requests;
       Erases := L.Erase_Requests;
+      Erase_Beeps := L.Beeps;
       Header_Flushes := L.Writer.Flushes;
    end Init;
 
@@ -361,6 +363,12 @@ package body Adaflight.STM32.Blackbox is
       Core.Update (L, C, In_Flight, Buffer, Stream);
       Finish_Update;
    end Update;
+
+   procedure Take_Erase_Beep (Beep : out Boolean) is
+   begin
+      Beep := L.Beeps /= Erase_Beeps;
+      Erase_Beeps := L.Beeps;
+   end Take_Erase_Beep;
 
    procedure Disarmed (Reason : Adaflight.Arming.Disarm_Reason; Now_Us, Now_Ms : Interfaces.Unsigned_32) is
       D : Core.Event_Data;

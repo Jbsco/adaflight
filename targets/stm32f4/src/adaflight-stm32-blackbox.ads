@@ -70,6 +70,9 @@ package Adaflight.STM32.Blackbox is
    procedure Set_Info (I : Adaflight.Blackbox_Header.Sysinfo);
    --  The PID loop's log step.
    procedure Update;
+   --  Whether an erase from the erase box began or ended since the last
+   --  call, each of which beeps.
+   procedure Take_Erase_Beep (Beep : out Boolean);
    --  A disarm: its event, then the log's end.
    procedure Disarmed (Reason : Adaflight.Arming.Disarm_Reason; Now_Us, Now_Ms : Interfaces.Unsigned_32);
    --  The recorder, which the MSP replies read.

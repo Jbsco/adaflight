@@ -5,6 +5,7 @@ with Adaflight.Adjustments;
 with Adaflight.Altitude_Control;
 with Adaflight.Altitude_Hold;
 with Adaflight.Arming;
+with Adaflight.Arming_Beeps;
 with Adaflight.Attitude;
 with Adaflight.Axes;
 with Adaflight.Battery;
@@ -1732,6 +1733,8 @@ package body Adaflight.STM32.Flight is
    end Answer_Flash_Read;
 
    procedure Refresh_Views;
+   --  The confirmation of a PID profile change: as many beeps as its number.
+   procedure Confirm_PID_Profile;
 
    --  Refreshes the views, then reads recorder, OSD, motor and video
    --  transmitter state and the request's link. A command that only brings
@@ -1866,6 +1869,9 @@ package body Adaflight.STM32.Flight is
              Filters      => Effects.Tuning.PID_Filters,
              RPM_Limiter  => Effects.Tuning.Mixer_Profile));
       end if;
+      if Effects.Profile.PID_Profile then
+         Confirm_PID_Profile;
+      end if;
       if Effects.Tuning.Gyro_Filters then
          Reload_Gyro_Filters;
       end if;
@@ -1965,6 +1971,7 @@ package body Adaflight.STM32.Flight is
    end Reboot_If_Asked;
 
    procedure Silence_Beeper;
+   procedure Request_Beep (M : Adaflight.Beeper.Mode);
 
    --  One command frame through the processor, then its reply framed and
    --  sent back through the port it came in on, the forwarding a serial
@@ -2407,6 +2414,9 @@ package body Adaflight.STM32.Flight is
       if Changes.PID_Profile or else Changes.Rate_Profile then
          Reload_Loop_Settings ((RC_Commands => True, others => Changes.PID_Profile));
       end if;
+      if Changes.PID_Profile then
+         Confirm_PID_Profile;
+      end if;
       if Changes.Battery_Profile then
          Change_Battery_Profile;
       end if;
@@ -2421,6 +2431,13 @@ package body Adaflight.STM32.Flight is
          Adaflight.STM32.Control.Reset_Disarmed;
       end if;
       Adaflight.STM32.Radio.Bind (Changes.Bind);
+      if Changes.Sound then
+         Silence_Beeper;
+         Request_Beep (Changes.Sound_Mode);
+      end if;
+      if Changes.Erase_Sound then
+         Request_Beep (Adaflight.Beeper.Blackbox_Erase);
+      end if;
       if Changes.Save then
          Write_Configuration;
       end if;
@@ -2618,6 +2635,11 @@ package body Adaflight.STM32.Flight is
       Follow_Beeper_LED;
    end Confirmation_Beeps;
 
+   procedure Confirm_PID_Profile is
+   begin
+      Confirmation_Beeps (Natural'Min (3, Natural (Config.System_Config.Pid_Profile_Index)) + 1);
+   end Confirm_PID_Profile;
+
    procedure Save_And_Notify is
       Unused_Success : Boolean;
    begin
@@ -2634,11 +2656,18 @@ package body Adaflight.STM32.Flight is
       Adaflight.STM32.Sound.Set (False);
    end Silence_Beeper;
 
-   --  The beeper task: the update with its DShot beacon queued, the output
-   --  following it, and the scheduler told when the update was short.
+   --  The beeper task: requests the beep of a flight log erase, then runs
+   --  the update with its DShot beacon. The output is on with the update or
+   --  during a crash recovery that beeps. The scheduler is told when the
+   --  update was short.
    procedure Run_Beeper (Before : Unsigned_32) is
       Result : Adaflight.Beeper.Update_Outputs;
+      Erase  : Boolean;
    begin
+      Adaflight.STM32.Blackbox.Take_Erase_Beep (Erase);
+      if Erase then
+         Request_Beep (Adaflight.Beeper.Blackbox_Erase);
+      end if;
       Adaflight.Beeper.Update (Beep, Beep_Settings, Beep_Conditions, Before, Result);
       Follow_Beeper_LED;
       if Result.Visual_Beep then
@@ -2650,7 +2679,7 @@ package body Adaflight.STM32.Flight is
             Unsigned_8 (Beep_Settings.Beacon_Tone),
             Adaflight.DShot_Command.Inline);
       end if;
-      Adaflight.STM32.Sound.Set (Adaflight.Beeper.Is_On (Beep));
+      Adaflight.STM32.Sound.Set (Adaflight.Beeper.Is_On (Beep) or else Adaflight.STM32.Control.Crash_Beep);
       if Result.Ignore_Exec_Time then
          Scheduler.Ignore_Task_Exec_Time (Sched);
       end if;
@@ -2971,6 +3000,7 @@ package body Adaflight.STM32.Flight is
          if Chosen /= Current then
             Config.System_Config.Pid_Profile_Index := Unsigned_8 (Chosen);
             Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
+            Confirm_PID_Profile;
          end if;
       end if;
       Adaflight.STM32.Control.Reset_RPM_Limiter (Unsigned_16 (Bat.Voltage.Display_Filtered));
@@ -3417,6 +3447,7 @@ package body Adaflight.STM32.Flight is
               Unsigned_8 (Adaflight.Arming.Stick_Command'Pos (Profile)
                           - Adaflight.Arming.Stick_Command'Pos (Adaflight.Arming.PID_Profile_1));
             Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
+            Confirm_PID_Profile;
          end if;
       end loop;
       for Profile in Adaflight.Arming.Rate_Profile_1 .. Adaflight.Arming.Rate_Profile_4 loop
@@ -3496,23 +3527,11 @@ package body Adaflight.STM32.Flight is
          Save_And_Notify;
       end if;
       if Step.Beeper.Calls > 0 then
-         case Step.Beeper.Last is
-            when Adaflight.Arming.Silence => Silence_Beeper;
-            when Adaflight.Arming.Arm_Tone => Request_Beep (Adaflight.Beeper.Arming);
-            when Adaflight.Arming.Disarm_Tone => Request_Beep (Adaflight.Beeper.Disarming);
-            when Adaflight.Arming.Armed_Tone => Request_Beep (Adaflight.Beeper.Armed);
-            when Adaflight.Arming.Disarm_Repeat_Tone => Request_Beep (Adaflight.Beeper.Disarm_Repeat);
-            when Adaflight.Arming.Rx_Set_Tone => Request_Beep (Adaflight.Beeper.Rx_Set);
-            when Adaflight.Arming.Warning_Tones =>
-               Adaflight.Beeper.Warning_Beeps (Beep, Beep_Settings, Beep_Conditions, Step.Beeper.Count);
-               Follow_Beeper_LED;
-            when Adaflight.Arming.Confirmation_Tones => Confirmation_Beeps (Step.Beeper.Count);
-            when Adaflight.Arming.Crash_Flip_Tone => Request_Beep (Adaflight.Beeper.Crash_Flip);
-            when Adaflight.Arming.GPS_Fix_Arm_Tone => Request_Beep (Adaflight.Beeper.Arming_GPS_Fix);
-            when Adaflight.Arming.GPS_No_Fix_Arm_Tone => Request_Beep (Adaflight.Beeper.Arming_GPS_No_Fix);
-            when Adaflight.Arming.Acc_Calibration_Tone => Request_Beep (Adaflight.Beeper.Acc_Calibration);
-            when Adaflight.Arming.Acc_Calibration_Fail_Tone => Request_Beep (Adaflight.Beeper.Acc_Calibration_Fail);
-         end case;
+         Adaflight.Arming_Beeps.Play (Beep, Beep_Settings, Beep_Conditions, Step.Beeper);
+         Follow_Beeper_LED;
+         if Step.Beeper.Silenced then
+            Adaflight.STM32.Sound.Set (False);
+         end if;
       end if;
       if Step.First_Arm_Gyro_Cal > 0 then
          Adaflight.Gyro_Filters.Start_Calibration (Gyro_State, Gyro_Settings, First_Arm => True);
@@ -4949,6 +4968,9 @@ package body Adaflight.STM32.Flight is
       end if;
       if R.PID_Profile or else R.Rate_Profile or else R.PID_Init then
          Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
+      end if;
+      if R.PID_Profile then
+         Confirm_PID_Profile;
       end if;
       if R.Page_Change or else R.PID_Profile or else R.Rate_Profile then
          Reload_OSD;
