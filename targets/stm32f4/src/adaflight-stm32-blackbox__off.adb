@@ -6,7 +6,8 @@ package body Adaflight.STM32.Blackbox is
      (Config : Adaflight.Config_Groups.Configuration; Loop_Time : Adaflight.Blackbox.Loop_Time_Us) is null;
 
    procedure Erase_All
-     (Config : Adaflight.Config_Groups.Configuration; Loop_Time : Adaflight.Blackbox.Loop_Time_Us) is null;
+     (Config     : Adaflight.Config_Groups.Configuration; Loop_Time : Adaflight.Blackbox.Loop_Time_Us;
+      Any_Device : Boolean := False) is null;
 
    function Device_Set return Boolean is (False);
 
@@ -18,6 +19,7 @@ package body Adaflight.STM32.Blackbox is
 
    function Logging return Boolean is (False);
    function Idle return Boolean is (True);
+   function May_Edit return Boolean is (True);
 
    function Needs_Info return Boolean is (False);
 

@@ -4852,10 +4852,14 @@ package body Adaflight.STM32.Flight is
       OSD_Frames.Run (Before, Adaflight.STM32.Pilot.Armed, Config.Pilot_Config.Craft_Name, Sched);
    end Run_OSD;
 
+   --  Whether a flash erase from the menu has not ended yet.
+   Menu_Erase_Runs : Boolean := False;
+
    --  The menu task: the flight's readings for the pass, one pass of the
-   --  menu system, then its requests: the calibrations, the OSD's elements,
-   --  the profiles, the restored charge, the configuration written and the
-   --  reset.
+   --  menu system, then its requests. Those are the calibrations, the flash
+   --  chip's erase with a beep once it ends, the OSD's elements, the
+   --  profiles, the restored charge, the configuration written, and the
+   --  reset into flight or mass storage mode.
    procedure Run_Menu (Before : Unsigned_32) is
       F : Adaflight.STM32.Menu.Facts;
       R : Adaflight.STM32.Menu.Requests;
@@ -4879,6 +4883,15 @@ package body Adaflight.STM32.Flight is
       F.Runtime_Features := Runtime_Features;
       F.Gate_Set_Readings := Lap.Set_Readings;
       F.Gate_Distance_Cm := Lap.Distance_To_Gate_Cm;
+      F.Baro_Present := Adaflight.STM32.Baro.Detected;
+      F.Baro_Calibrated := Adaflight.STM32.Baro.Calibrated;
+      if Adaflight.STM32.Menu.Open then
+         F.Blackbox_May_Edit := Adaflight.STM32.Blackbox.May_Edit;
+         F.Flash := Adaflight.STM32.Flash_Chip.Summary;
+         F.Flash_Sector_Size := Adaflight.STM32.Flash_Chip.Geometry.Sector_Size;
+         F.SD_Card := Adaflight.STM32.SD.Summary;
+         F.Storage_Ready := Adaflight.STM32.Mass_Storage_Mode.Ready (Config);
+      end if;
       Adaflight.STM32.Menu.Run (Config, F, Before, Adaflight.STM32.Time.Millis, R);
       Adaflight.STM32.Radio.Set_Menu_State (Adaflight.STM32.Menu.Open, Adaflight.STM32.Menu.On_CRSF);
       if R.Acc_Calibration then
@@ -4886,6 +4899,24 @@ package body Adaflight.STM32.Flight is
       end if;
       if R.Gyro_Calibration then
          Adaflight.Gyro_Filters.Start_Calibration (Gyro_State, Gyro_Settings, First_Arm => False);
+      end if;
+      if R.Baro_Calibration then
+         Adaflight.STM32.Baro.Start_Calibration;
+      end if;
+      if Menu_Erase_Runs then
+         declare
+            Ready : Boolean;
+         begin
+            Adaflight.STM32.Flash_Chip.Is_Ready (Ready);
+            if Ready then
+               Menu_Erase_Runs := False;
+               Request_Beep (Adaflight.Beeper.Blackbox_Erase);
+            end if;
+         end;
+      end if;
+      if R.Flash_Erase then
+         Adaflight.STM32.Blackbox.Erase_All (Config, Loop_Time_Us, Any_Device => True);
+         Menu_Erase_Runs := True;
       end if;
       if R.Gate_Start then
          Adaflight.GPS_Lap_Timer.Start_Set_Gate (Lap);
@@ -4921,6 +4952,10 @@ package body Adaflight.STM32.Flight is
       end if;
       if R.Reset then
          Reset;
+      end if;
+      if R.Mass_Storage then
+         Adaflight.STM32.Motors.Shutdown;
+         Reset_To_Mass_Storage (R.Offset_Minutes);
       end if;
    end Run_Menu;
 
