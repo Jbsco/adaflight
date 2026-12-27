@@ -9973,7 +9973,8 @@ field definitions and the first frames from UART6's port. The image is 591420 by
 ## D412. STM32F4 Crossfire telemetry (2026-10-26)
 
 The receiver link sends the CRSF telemetry of D71 back on its port. The telemetry task runs the
-negotiation, then the frames due from the sources the flight gives it: the GPS solution with its date,
+negotiation, then the frames due from the sources the flight gives it: the GPS solution with its date
+and accuracies, a barometer, a compass,
 the battery with its cell voltage option, the attitude, the flight state with the mode word, the
 arming hold, the switches and the rescue settings, the inertial sample and the craft name. The frames
 leave through the port's transmit ring. The receiver's frames feed the telemetry as they arrive: a
@@ -10597,7 +10598,8 @@ hub protocol, at 9,600 baud whatever rate the provider names and inverted unless
 setting says otherwise. The core's hub stream sends its burst of frames every 125 ms from the clocks, the
 accelerometer, the combined ESC reading, the GPS, the battery, the altitude estimate with its climb rate,
 and the heading. Its settings come from the telemetry and motor groups with the accelerometer's scale and
-no barometer, and the GPS counts as present with the GPS feature on, where the reference asks whether the
+a barometer or a rangefinder as source of altitude (D1103).
+The GPS counts as present with the GPS feature on, where the reference asks whether the
 GPS sensor reports at each cycle. The hub stream runs first in the port checks and the telemetry task.
 
 The host smoke check sets the hub protocol on UART3 with a fresh store and counts six to fourteen
@@ -10637,7 +10639,7 @@ inverted when the telemetry's inversion setting asks. Each telemetry task run ha
 the core's iBus sensors, which find a request through a four-byte window, skip the echo of each answer by
 its length, and answer from the sensor table the configuration names, with the first address polled as its
 base. The values come from the battery, the arming, the throttle and the modes, the accelerometer, the
-attitude, the climb rate and the GPS, with no barometer and no gyro temperature on the board. iBus runs last
+attitude, the climb rate, the GPS, a barometer and gyro temperature. iBus runs last
 in the port checks and the telemetry task, after the CRSF telemetry. The telemetry port generic gains the
 single-wire choice for a protocol that always takes one wire.
 
@@ -10650,8 +10652,8 @@ answered and the type and value replies.
 The board sends Ghost telemetry on the Ghost receiver's wire when the telemetry feature is on and a Ghost
 link is open at boot. The schedule comes from the configuration: the battery pack frame when a configured
 voltage or current meter has its telemetry sensor enabled, and the two GPS frames when the GPS feature is
-on with their sensors enabled. The board has no barometer and no magnetometer, so the frame with the heading
-and the barometric altitude never enters the schedule.
+on with their sensors enabled. A frame with heading and barometric altitude enters the schedule with a barometer
+or a compass that has its telemetry sensor enabled.
 
 The receiver's link statistics turn the telemetry on when they name the normal, race, long range or race 250
 RF protocol. From then on the telemetry task builds the next frame in the schedule once 100 ms divided by
@@ -10659,11 +10661,11 @@ the schedule's length has passed since the last one, after the CRSF telemetry an
 waits in the radio until the Ghost processing finds the receiver's quiet window, between 1 and 2 ms after
 the end of a received frame, and the radio writes it on the same wire. A newer frame replaces one still
 waiting. The values come from the battery, the arming, the GPS with its home, the altitude estimate and the
-attitude's heading. MSP over the Ghost link is not on the board, so the receiver's MSP frames go unanswered.
+attitude's heading. D454 describes MSP over this link.
 
 The host smoke check turns the telemetry feature on with the Ghost receiver on UART3 and a fresh store,
 sends the two Ghost frames in turn, and finds at least ten 14-byte frames addressed to the receiver with a
-CRC8 that checks, all of them the battery pack frame.
+CRC8 that checks, battery pack and barometer frames among them.
 
 ## D452. STM32F4 MSP over CRSF (2026-10-27)
 
@@ -10833,8 +10835,8 @@ The host smoke check's lidar phase places the element on the MAX7456 with the PA
 ## D462. STM32F4 FrSky hub altitude from the rangefinder (2026-10-27)
 
 The FrSky hub telemetry sends its vario and altitude frames when a barometer, a rangefinder or a GPS is
-present. The board has no barometer and had passed no altitude sensor at all, so with the GPS feature off the
-hub never sent them. A rangefinder found at the start now counts. The frames carry the estimated altitude
+present. A rangefinder or a barometer (D1103) found at the start counts.
+The frames carry the estimated altitude
 and climb rate, as with the other sensors.
 
 The host smoke check's FrSky hub phase adds a TFmini on UART4 and finds the vario frame and both altitude
@@ -21822,3 +21824,24 @@ starts and ends between two receiver steps has no effect on a spell. This differ
 
 `armpause.csv` was recorded from a host build of Betaflight's code with this change. Without the call in `Process_Rx`,
 a replay fails on its pause sequences. No board has run this change.
+
+## D1103. Sensor readings in CRSF and FrSky hub telemetry (2026-12-27)
+
+CRSF telemetry has a barometer frame, a barometer altitude frame, a compass frame and, after a speed negotiation, an
+extended GPS frame. Boards sent these with zeros as air pressure, temperature, barometer altitude, field and GPS
+accuracies.
+
+A board gives these readings to CRSF telemetry: air pressure, temperature and barometer altitude, compass field, and
+GPS accuracies for position, height, speed and heading.
+
+FrSky hub telemetry sends altitude and climb rate where a craft has GPS or another source of altitude. Boards counted
+only a rangefinder as that other source, so a craft with a barometer, no GPS and no rangefinder sent neither. Boards
+count a barometer as well.
+
+Host checks compare a barometer frame with air pressure at 1000 m and a barometer altitude frame with a climb from
+there to 1050 m. They compare a compass frame with a field reading over MSP, and an extended GPS frame with an MSP GPS
+sensor's accuracies. Another check finds altitude and climb rate frames in hub telemetry of a craft with a barometer
+alone. On an image without this change, those five checks fail.
+
+The hub check with a rangefinder turns the barometer off, since a barometer alone would pass it. No check covers
+heading accuracy, since an MSP GPS sensor sends none. No board has run this change.
