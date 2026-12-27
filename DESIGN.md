@@ -14832,8 +14832,9 @@ No board has run this layout.
 that answers zero. `Gyro.Dump_Register` now reads one register of a board's gyro over its SPI bus, as that gyro's
 start and sample reads do. A position without a gyro that start found answers zero.
 
-A dump runs in that same task as sample reads, and a data ready interrupt only counts and times a sample, so
-nothing else is on that bus during a read. With this step every command line step has its board driver.
+A dump runs in that same task as sample reads. A data ready interrupt only counts and times a sample, and where it also
+starts reads by DMA (D1012), a dump keeps it from starting one. Nothing else is then on that bus during a read. With
+this step every command line step has its board driver.
 
 A host image's virtual gyro has no registers. Its read answers a register's own address, so host smoke sees which
 registers a dump asked for.
@@ -18582,16 +18583,15 @@ and that gyro is polled until the next start. That limit is judged before a read
 ended while interrupt handlers ran is taken. A data ready interrupt that comes while a read runs starts none.
 
 A read that its gyro task did not collect leaves its select pin low. Its next data ready interrupt raises that pin and
-starts a read at once. On a Mini Magnum 2, an MPU6000 gave fresh samples with every read begun this way. A BMI270 asks
-for 2 µs with its select pin high after a read, and that interrupt waits for them. No other gyro's data sheet read for
-this names such a time.
+starts a read. A BMI270 asks for 2 µs with its select pin high after a read. With any gyro, each access waits until that
+pin has been high for that long (D1087).
 
 A gyro task that finds no read begun in eight runs in a row takes its data ready line as stopped. That gyro then
 counts as one without interrupts and is polled until the next start. A working line starts a read for each run.
 Betaflight goes on with a gyro's last sample while its line is stopped.
 
 Gyro tasks follow data ready by one read's duration. The first DMA read measures that duration, with any interrupt
-that preempts it.
+that preempts it and with the rest of the 2 µs wait after a polled read.
 
 A gyro that shares its bus stays polled: a flash chip's or OSD chip's polled transfer cannot run while a stream does.
 Each bus now counts its devices for this. A gyro position with no chip on it does not count, and two chips on one bus
@@ -21189,3 +21189,77 @@ addresses in another order. HOBBYWING_XROTORF7CONV's symbols were not compared.
 | HOBBYWING_XROTORF7CONV | 504,146 bytes | 504,117 bytes |
 | MATEKH743 | 753,208 bytes | 753,356 bytes |
 | BETAFPVF435 | 760,320 bytes | 760,456 bytes |
+
+## D1087. Select pin high time between gyro reads by DMA (2026-12-26)
+
+An MPU6000 read by DMA can miss the start of a read. A data ready interrupt that finds a finished read not yet taken by
+its gyro task ends that read and starts the next (D1012). It raised the gyro's select pin and lowered it again about 1
+µs later.
+
+An MPU6000 that misses so short a pulse stays in its earlier read and answers with the registers that follow. Those are
+its external sensor registers, all zero on a board with no sensor behind that gyro. This is inferred from its register
+map.
+
+An earlier counting image also stored five bad reads with some bytes that are not zero: 0x10 and 0x03 after four zero
+bytes, then zeros or 0xFF. The driver writes 0x10 and 0x03 to registers 0x6A and 0x6B. A read that goes on through three
+misses would reach those registers.
+
+An image that counts such reads ran on a Mini Magnum 2 (OMNIBUSF4, MPU6000) at an 8 kHz PID loop, in three starts of
+about 405,000 reads each. It is the first image of the table below with counters added.
+
+In each start 2,466 to 2,510 reads replaced one that was not taken, with that pin high for 0.95 to 1.54 µs. 306 to 348
+of them, 12 to 14 percent, differed from the read before by more than 1,500 counts on an axis. The image stored 60 of
+those, and each is zero in every byte. The good read after each one differs by as much, so the image counted it too. It
+counted no other read.
+
+`Deselect_Chip` now stores when it raises the pin, and `Select_Chip` waits until 2 µs have passed since then. Every
+access to a gyro goes through them. Before, `Keep_Idle` waited 2 µs for a BMI270 alone, and not after a read that its
+gyro task takes. STM32F405 and STM32F446 boards have this wait, also where they poll a gyro. Other boards have none.
+
+2 µs is what a BMI270 asks for. An MPU6000's data sheet names no high time, and 2 µs is an empirical value for it. No
+other gyro was tried.
+
+Four images ran on that board at rest, on USB power, at an 8 kHz PID loop with receiver frames over MSP. Each start was
+read for 39 s, about 95 times per second. Two images have a USB change and a divider default that are not part of this
+change. A rate over 15 deg/s on any axis counts as wrong.
+
+| Image | Starts | Starts with wrong rates | Highest rate | Starts with gyro settings lost |
+| --- | --- | --- | --- | --- |
+| USB change, without this wait | 20 | 20 | 67 to 122 deg/s | 9 |
+| USB change, with this wait | 8 | 0 | 4 to 11 deg/s | 0 |
+| Without either | 6 | 0 | 4 to 8 deg/s | 0 |
+| With this wait alone | 3 | 0 | 4 to 5 deg/s | 0 |
+
+Four of the first image's starts ran between two runs of four with this wait. An earlier form, `Keep_Idle` with its 2 µs
+for every gyro, showed no wrong rate either, in 8 starts with the USB change and 3 without.
+
+In a start with gyro settings lost, accelerometer readings go to zero and stay there, and that gyro is then polled. How
+a missed pulse leads there is not known.
+
+The image without either change has that short pulse too, and it showed no wrong rate. Its replaced reads were not
+counted.
+
+An image with the divider default and without the USB change showed none in 6 starts that alternated with the first
+image's. Its gyro, SPI and DMA functions have the same instructions and data addresses as the first image's, 60 bytes
+later in flash. A pulse of 1 µs seems to be about the shortest that this chip detects, so a small change in timing from
+another flash address could be enough to miss it.
+
+Two more starts of that image are not among those 6. One had no wrong rate. The other had rates up to 41 deg/s within 50
+ms, and its accelerometer's Z axis moved between 1,967 and 2,286 counts with no zero. That looks like a bumped desk. Two
+images with polled gyro reads also passed 15 deg/s for a moment on that desk within the same 20 minutes.
+
+`gyroregisters` shows the same fault. Its first register read follows a DMA read's end at once. WHO_AM_I read 0x0 in
+each of the six starts without either change, where an MPU6000 has 0x68, and 0x68 in all 11 starts with this wait.
+
+A wait of 500 ns between a read's last clock and raising the select pin, which that gyro's data sheet asks for, was
+tried alone. It was in `Take_Read`, where the gyro task takes a read. All 8 starts still had wrong rates, and none lost
+its gyro settings. A read that gets replaced ended about one gyro period before, so its pin had been low for longer than
+that already. This change does not add that wait.
+
+No host check or emulated board has a gyro that misses a pulse.
+
+The flight loop benchmark needs 3,902 instructions per gyro sample, against 3,904 without this change.
+
+An OMNIBUSF4 image grows by 200 bytes, from 777,048 to 777,248. KAKUTEF7, MATEKH743 and BETAFPVF435 images keep their
+size. GEPRCF411 and HOBBYWING_XROTORF7CONV images grow by 92 and 36 bytes. Every function and section in them has the
+same size as before, but the linker's jump stubs are in another order, and the packed data comes out longer.
