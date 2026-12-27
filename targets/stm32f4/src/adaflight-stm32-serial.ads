@@ -9,7 +9,7 @@ package Adaflight.STM32.Serial is
    end record;
    --  Every byte toward the port: a UART's after its transmit register
    --  empties, the virtual serial port's while the host has it configured,
-   --  for up to 50 ms.
+   --  until it takes none for 50 ms, for up to 100 ms.
    procedure Put (Into : in out Port; Text : String);
    procedure Put (Into : in out Port; Data : Byte_Array);
    --  Waits until a UART's ring is empty or the USB host took every byte, for

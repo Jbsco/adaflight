@@ -163,7 +163,7 @@ package body Adaflight.STM32.USB is
 
    protected Controller with Interrupt_Priority => System.Interrupt_Priority'First, Linker_Section => ".bss.ccm" is
       procedure Start (Product : String; Composite : Boolean);
-      procedure Send (Data : Byte_Array; Accepted : out Natural);
+      procedure Send (Data : Byte_Array; Accepted : out Natural; Rest : Boolean := False);
       procedure Send_Report (Report : Byte_Array);
       procedure Take (Into : out Byte_Array; Count : out Natural);
       function Configured return Boolean;
@@ -515,9 +515,9 @@ package body Adaflight.STM32.USB is
          end if;
       end Send_Report;
 
-      procedure Send (Data : Byte_Array; Accepted : out Natural) is
+      procedure Send (Data : Byte_Array; Accepted : out Natural; Rest : Boolean := False) is
       begin
-         U.Send (D, Data, Accepted);
+         U.Send (D, Data, Accepted, Rest);
       end Send;
 
       procedure Take (Into : out Byte_Array; Count : out Natural) is
@@ -602,9 +602,9 @@ package body Adaflight.STM32.USB is
 
    function All_Taken return Boolean is (Controller.All_Taken);
 
-   procedure Send (Data : Byte_Array; Accepted : out Natural) is
+   procedure Send (Data : Byte_Array; Accepted : out Natural; Rest : Boolean := False) is
    begin
-      Controller.Send (Data, Accepted);
+      Controller.Send (Data, Accepted, Rest);
    end Send;
 
    procedure Take (Into : out Byte_Array; Count : out Natural) is

@@ -21619,3 +21619,30 @@ With a rate of zero, adaflight-configurator shows "No gyro" on its Configuration
 source at 7d753e34 (2026-11-05).
 
 The host smoke test compares both counts with the `status` text and expects the virtual gyro's rate of 1 kHz.
+
+## D1096. USB buffer refilled during a long write (2026-12-27)
+
+On a Lumenier LUX F4 OSD, a flight log download over USB stopped at 552,960 bytes in both of its tries. A flash read's
+reply is a frame of 4,111 bytes (D974), and its last bytes were missing.
+
+The virtual serial port sends from a 2,048-byte ring. `USB_VCP.Send` took bytes only while no transfer ran, so a long
+write put 2,047 bytes in, waited for a transfer to end, then put more in. A transfer starts at every sixteenth frame,
+so each one costs up to 16 ms before its first packet. `Write_VCP` gave a whole write 50 ms, then dropped the rest.
+
+A transfer also ends at the ring's end, so where a frame starts in the ring sets how many transfers it needs. Each
+frame moves that start by 15 bytes, so the slowest start position came back about every 137 frames.
+
+`Send` now has a `Rest` parameter for later pieces of one write: they go into free room while a transfer runs. A first
+piece still waits for an idle port. `Write_VCP` counts its 50 ms from the last byte the port took, where D409 counts
+from the write's start. It ends any write after 100 ms.
+
+The flight loop waits during a write, so this limit bounds that wait if a host reads slowly. If a host takes nothing,
+a long write ends within about 70 ms.
+
+SPARK proves that `Send` takes a whole piece or fills the ring. While a transfer runs, it takes nothing unless `Rest`
+is set. A test writes a whole frame to an idle port from each ring position, toward a host that takes one packet per
+millisecond. Its longest wait between bytes taken falls from 47 to 15 ms, and a whole frame is in the port within
+81 ms. The test fails if that wait is over 20 ms or a whole frame needs over 90 ms.
+
+With the change, 649 frames in a row arrived whole on that board, at 65 ms for each. A log of 1,691,648 bytes
+downloaded in 41.6 s. The host image serves this port over TCP, so its checks do not reach this path.

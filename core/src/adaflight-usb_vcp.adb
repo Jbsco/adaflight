@@ -912,10 +912,11 @@ package body Adaflight.USB_VCP with SPARK_Mode is
       end if;
    end Send_Report;
 
-   procedure Send (D : in out Device; Data : Byte_Array; Accepted : out Natural) is
+   procedure Send (D : in out Device; Data : Byte_Array; Accepted : out Natural; Rest : Boolean := False) is
+      Pending : constant Natural := Send_Pending (D) with Ghost;
    begin
       Accepted := 0;
-      if D.Sending /= Transmit_Idle then
+      if D.Sending /= Transmit_Idle and then not Rest then
          return;
       end if;
       for K in Data'Range loop
@@ -924,6 +925,7 @@ package body Adaflight.USB_VCP with SPARK_Mode is
          D.To_Host_In := (D.To_Host_In + 1) mod Buffer_Size;
          Accepted := Accepted + 1;
          pragma Loop_Invariant (Accepted = K - Data'First + 1);
+         pragma Loop_Invariant (Send_Pending (D) = Pending + Accepted);
       end loop;
    end Send;
 

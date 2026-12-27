@@ -173,7 +173,8 @@ package body Adaflight.STM32.USB is
       Count := Line.Changes;
    end Control_Line;
 
-   procedure Send (Data : Byte_Array; Accepted : out Natural) is
+   procedure Send (Data : Byte_Array; Accepted : out Natural; Rest : Boolean := False) is
+      pragma Unreferenced (Rest);
       use Ada.Streams;
       Buffer : Stream_Element_Array (1 .. Stream_Element_Offset (Data'Length));
       Last   : Stream_Element_Offset;

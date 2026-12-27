@@ -7,15 +7,18 @@ package body Adaflight.STM32.Serial is
    package USART renames Adaflight.STM32.USART;
 
    Write_Timeout_Ms : constant := 50;
+   Write_Limit_Ms   : constant := 100;
 
    function Number_Of (Which : Line) return USART.Number is
      (USART.Number'Val (Line'Pos (Which) - 1))
      with Pre => Which /= VCP;
 
    --  The bytes toward the host while it has the port configured, retried
-   --  while a transfer runs, for up to the write timeout.
+   --  until the port takes none for the write timeout, for up to the write
+   --  limit.
    procedure Write_VCP (Data : Byte_Array) is
       Start    : constant Interfaces.Unsigned_32 := Adaflight.STM32.Time.Millis;
+      Taken_At : Interfaces.Unsigned_32 := Start;
       Next     : Natural := Data'First;
       Accepted : Natural;
    begin
@@ -23,9 +26,13 @@ package body Adaflight.STM32.Serial is
          return;
       end if;
       while Next <= Data'Last loop
-         Adaflight.STM32.USB.Send (Data (Next .. Data'Last), Accepted);
-         Next := Next + Accepted;
-         exit when Adaflight.STM32.Time.Millis - Start > Write_Timeout_Ms;
+         Adaflight.STM32.USB.Send (Data (Next .. Data'Last), Accepted, Rest => Next > Data'First);
+         if Accepted > 0 then
+            Next := Next + Accepted;
+            Taken_At := Adaflight.STM32.Time.Millis;
+         end if;
+         exit when Adaflight.STM32.Time.Millis - Taken_At > Write_Timeout_Ms
+           or else Adaflight.STM32.Time.Millis - Start > Write_Limit_Ms;
       end loop;
    end Write_VCP;
 
