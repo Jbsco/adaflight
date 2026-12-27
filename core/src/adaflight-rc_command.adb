@@ -501,12 +501,30 @@ package body Adaflight.RC_Command with SPARK_Mode is
       end if;
    end Process_Smoothing;
 
+   --  Roll and yaw setpoints turned by the camera's angle, each within the
+   --  setpoint limit.
+   procedure Mix_Camera_Angle (S : in out State; Degrees : Natural)
+     with Global => null,
+          Pre    => Degrees <= 90
+   is
+      Limit   : constant := Adaflight.Rates.Setpoint_Limit;
+      Roll_In : constant Signal := S.Raw_Setpoint (Roll);
+      Yaw_In  : constant Signal := S.Raw_Setpoint (Yaw);
+      Sin_F   : Cosine;
+      Cos_F   : Cosine;
+   begin
+      Sin_Cos_Approx (Float (Degrees) * Rad_Per_Degree, Sin_F, Cos_F);
+      S.Raw_Setpoint (Roll) := Constrain_F (Roll_In * Cos_F - Yaw_In * Sin_F, -Limit, Limit);
+      S.Raw_Setpoint (Yaw) := Constrain_F (Yaw_In * Cos_F + Roll_In * Sin_F, -Limit, Limit);
+   end Mix_Camera_Angle;
+
    -------------
    -- Process --
    -------------
 
    procedure Process
-     (S : in out State; C : Config; R : Runtime; Horizon : Boolean; Autopilot : Autopilot_Yaw := (others => <>))
+     (S : in out State; C : Config; R : Runtime; Horizon : Boolean; Autopilot : Autopilot_Yaw := (others => <>);
+      Camera_Mix : Boolean := False)
    is
    begin
       if S.Data_New then
@@ -555,6 +573,9 @@ package body Adaflight.RC_Command with SPARK_Mode is
                Calculate_Feedforward (S, R, A);
             end;
          end loop;
+         if Camera_Mix and then C.Receiver.Camera_Angle /= 0 then
+            Mix_Camera_Angle (S, C.Receiver.Camera_Angle);
+         end if;
       end if;
       Process_Smoothing (S, C, Horizon);
       S.Data_New := False;

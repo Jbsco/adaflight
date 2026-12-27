@@ -90,7 +90,7 @@ package body Adaflight.RC_Debug with SPARK_Mode is
             if T.Passed then
                Debug.Set (D, Debug.Feedforward, 6, R001 (T.Yaw_FF_No_Hold));
                Debug.Set (D, Debug.Feedforward, 7, R001 (T.Yaw_Hold));
-               Debug.Set (D, Debug.Feedforward, 0, R1 (S.Raw_Setpoint (Debug_Axis)));
+               Debug.Set (D, Debug.Feedforward, 0, R1 (S.Prev_Setpoint (Debug_Axis)));
                Debug.Set (D, Debug.Feedforward, 1, R001 (S.Prev_Speed (Debug_Axis)));
                Debug.Set (D, Debug.Feedforward, 2, R001 (T.Boost (Debug_Axis)));
                Debug.Set (D, Debug.Feedforward, 3, R10 (S.Prev_Delta_Abs (Debug_Axis)));
@@ -105,7 +105,7 @@ package body Adaflight.RC_Debug with SPARK_Mode is
             if T.Passed then
                Debug.Set (D, Debug.Feedforward_Limit, 0, R100 (T.Jitter (Debug_Axis)));
                Debug.Set (D, Debug.Feedforward_Limit, 1, R1 (S.Max_Rate (Debug_Axis)));
-               Debug.Set (D, Debug.Feedforward_Limit, 2, R1 (S.Raw_Setpoint (Debug_Axis)));
+               Debug.Set (D, Debug.Feedforward_Limit, 2, R1 (S.Prev_Setpoint (Debug_Axis)));
                Debug.Set (D, Debug.Feedforward_Limit, 3, R001 (T.FF_Before_Average (Debug_Axis)));
                Debug.Set (D, Debug.Feedforward_Limit, 4, R001 (T.Speed_Unsmoothed (Debug_Axis)));
                Debug.Set (D, Debug.Feedforward_Limit, 5, R001 (S.Prev_Speed (Debug_Axis)));
