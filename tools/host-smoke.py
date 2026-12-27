@@ -2300,6 +2300,18 @@ def small_angle_save_checks(image, work):
           and readback[2] == 60, repr(readback))
 
 
+def board_information_field(info, offset, size):
+    """Unsigned field of a board information reply, at an offset past its names, signature and MCU type."""
+    try:
+        i = 8 + 1 + info[8]
+        i += 1 + info[i]
+        i += 1 + info[i]
+        i += 32 + 1 + offset
+        return int.from_bytes(info[i:i + size], "little") if len(info) >= i + size else None
+    except IndexError:
+        return None
+
+
 def board_problem_checks(image, work):
     """Board information over a configuration store of its own: a fresh accelerometer asks for its calibration and an
     MSP calibration clears that problem, a fresh board reports itself unconfigured until an MSP save, without a
@@ -2307,15 +2319,7 @@ def board_problem_checks(image, work):
     proc, sock = start(image, os.path.join(work, "board-problems.bin"))
 
     def field(offset, size):
-        info = msp(sock, 4) or b""
-        try:
-            i = 8 + 1 + info[8]
-            i += 1 + info[i]
-            i += 1 + info[i]
-            i += 32 + 1 + offset
-            return int.from_bytes(info[i:i + size], "little") if len(info) >= i + size else None
-        except IndexError:
-            return None
+        return board_information_field(msp(sock, 4) or b"", offset, size)
 
     def problems():
         return field(1 + 2, 4)
@@ -3704,8 +3708,9 @@ def filter_order_checks(image, work):
 
 
 def command_line_fact_checks(image, work):
-    """What a board reports to the command line alone, over a configuration store of its own: the debug mode in use,
-    the failed I2C transfers, each gyro's bus, and the function that each serial port is open for."""
+    """What a board reports to the command line, over a configuration store of its own: the debug mode in use, the
+    failed I2C transfers, each gyro's bus, and the function that each serial port is open for. Board information has
+    the same device counts as `status`, and a gyro rate of 1 kHz."""
     store = os.path.join(work, "command-line-facts.bin")
     gps, flow, log = built("GPS"), built("Optical_Flow"), built("Blackbox")
 
@@ -3714,9 +3719,17 @@ def command_line_fact_checks(image, work):
         time.sleep(2.5)
         status = msp(sock, 101)
         counted = int.from_bytes(status[2:4], "little") if status is not None and len(status) >= 4 else None
+        board = msp(sock, 4) or b""
         sock.sendall(b"#")
         read_all(sock, 0.8)
         text = cli(sock, "status", 1.5)
+        gyro_rate = board_information_field(board, 1, 2)
+        check("board information gives the gyro's sample rate", gyro_rate == 1000, repr(gyro_rate))
+        devices = re.search(r"DEVICES DETECTED: SPI=(\d+), I2C=(\d+)", text)
+        listed = tuple(int(n) for n in devices.groups()) if devices else None
+        told = (board_information_field(board, 7, 1), board_information_field(board, 8, 1))
+        check("board information counts the devices that status lists", listed is not None and sum(listed) > 0
+              and told == listed, repr((told, listed)))
         found = re.search(r"I2C=\d+ \((\d+) errors\)", text)
         check("status counts the I2C transfers that failed at this start",
               found is not None and int(found.group(1)) > 0, text[text.find("DEVICES"):][:60])
