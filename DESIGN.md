@@ -21776,8 +21776,7 @@ motor tests on a bench. The MSP decoder read that byte into an effect, and no bo
 could still be disarmed as a runaway.
 
 `Arming.State` contains the pause. While it is on, a loop neither starts nor keeps a trigger, and the check's
-deactivation does not run. A stable spell that is open when the pause starts keeps its start time, so paused time
-counts once the check resumes. A message that disables arming ends the pause.
+deactivation does not run. A pause ends an open stable spell (D1102). A message that disables arming ends the pause.
 
 `tools/boardreads.py` missed this gap. A board passed the whole control effects record to `Send_DShot_Commands`, and
 the tool took every field in it as read. For a record that is the one argument of a procedure in the same source, it
@@ -21808,3 +21807,18 @@ follow before its previous message was out. They report that port's own state.
 Host checks read that menu page, each barometer model's rate in `tasks`, and a wing log's field names. They do not
 cover four parts: the current reading, the GPS steps, execution time in `tasks`, and the next phase's time. Analog
 inputs of a host image read zero, and its hardware ports send at once. No board has run this change.
+
+## D1102. Runaway takeoff check spell ended by a pause (2026-12-27)
+
+Betaflight's runaway takeoff check adds up time in stable flight and is disabled for good once that passes its delay.
+A pause over MSP (D1100) left an open stable spell with its old start time, so paused time counted at the resume. In a
+recorded sequence, Betaflight's code ran with a delay of 1000 ms. It counted 54 ms of stable flight and a 4.6 s pause
+as 4.7 s and disabled the check.
+
+`End_Stable_Spell` adds an open spell's time and closes it. `Deactivate_Runaway_Check` calls it when stable flight
+ends, and `Process_Rx` calls it at each step of a pause. Time up to a pause's first receiver step counts. A pause that
+starts and ends between two receiver steps has no effect on a spell. This differs from Betaflight on purpose (F415,
+`docs/upstream/runaway-pause-spell.md`).
+
+`armpause.csv` was recorded from a host build of Betaflight's code with this change. Without the call in `Process_Rx`,
+a replay fails on its pause sequences. No board has run this change.
