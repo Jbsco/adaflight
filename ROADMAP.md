@@ -46,8 +46,11 @@ Silver with no assume, and pass the gates on `main`.
 ## After parity
 
 Parity comes first, with loop speed worked on alongside it. Its goal is Betaflight's 8 kHz
-PID loop on STM32F405 boards with time to spare, and 4 kHz on STM32F411 boards. Until 8
-kHz fits, STM32F4 boards default `pid_process_denom` to 2.
+PID loop on STM32F405 boards with time to spare, and 4 kHz on STM32F411 boards. An STM32F405
+board runs its PID loop at its gyro's rate by default if its board file shows one gyro read by
+DMA, unless that file sets a larger divider. Other STM32F405 boards default
+`pid_process_denom` to 2, until 8 kHz is measured with other devices on a gyro's bus and with
+longer gyro reads.
 
 After parity, size and speed of the port get measured on STM32F4, F7 and H7 boards against
 Betaflight's images for the same feature set. A proved core runs with its run-time checks

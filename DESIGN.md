@@ -21501,3 +21501,70 @@ at 50 Hz. The image with D1090 had two at each rate.
 
 An OMNIBUSF4 image goes from 778,394 to 778,332 bytes. Its `.bss` goes from 179,896 to 180,072 bytes, for the inputs
 that stay between steps.
+
+## D1092. PID loop at gyro rate by default with DMA gyro reads on STM32F405 (2026-12-27)
+
+Every STM32F4 board defaulted to a PID loop divider of at least 2 (D992). At a divider of 1, flight tasks then took 108
+µs of a Mini Magnum 2's 8 kHz gyro period and left other tasks almost no time. They take 72.5 µs now with polled reads,
+as that image had, and 67.6 µs with DMA reads.
+
+That floor is now 1 on an STM32F405 or STM32F446 board whose default configuration reads one gyro by DMA. A board file
+that sets a larger divider keeps it. Boards that may poll their gyro keep a floor of 2, and so do STM32F411 boards,
+which poll every gyro.
+
+Three images ran on an OMNIBUSF4 (Mini Magnum 2, MPU6000 at 8 kHz), for five loaded starts each. One had a divider of 2,
+its default before this change. One had this change and its default of 1. A third had this change too and was built to
+refuse DMA. Each ran from its default configuration with a load added. That load is an OSD over an MSP display port, a
+layout of 32 LEDs with none connected, MAVLink telemetry, and GPS solutions and receiver frames over MSP.
+
+The board was disarmed and wrote no flight log. A log's default rate is a quarter of the PID loop rate, so it doubles
+too. Its load at a divider of 1 was not measured.
+
+Late runs are per 1,000 runs of every task but the gyro, filter and PID tasks.
+
+| Gyro reads, divider | Status answers with LOAD | Late runs per 1,000 | Gyro task | One run each of gyro, filter and PID tasks | PID loop rate | Accelerometer task rate |
+| --- | --- | --- | --- | --- | --- | --- |
+| DMA, 2 | 0 of 46, 0 of 48, 0 of 50, 0 of 45, 0 of 43 | 2.1 to 2.3 | 7.3 µs | 69.9 µs | 3,987 to 3,989 Hz | 992 to 996 Hz |
+| DMA, 1 | 0 of 52, 0 of 51, 0 of 50, 0 of 52, 0 of 50 | 3.8 to 4.0 | 7.2 µs | 67.6 µs | 7,974 Hz | 862 to 978 Hz |
+| Polled, 1 | 0 of 48, 0 of 51, 0 of 53, 0 of 51, 0 of 51 | 6.4 to 6.7 | 14.2 µs | 72.4 to 72.5 µs | 7,968 to 7,974 Hz | 861 to 965 Hz |
+
+LOAD prevents arming while it is set. It is set anew each second, from whether more than 10 of 1,000 runs in that second
+were late. No answer showed it in any of these runs. The new default raises the late share, which stays below half of
+that limit. With polled reads it came closer to that limit.
+
+A polled gyro does not get this default yet. This board's gyro is alone on its bus. Boards that poll can have a flash or
+an OSD chip on that bus, or a gyro with longer reads, and neither case was measured at 8 kHz.
+
+At rest, with receiver frames alone, late runs were 1.3 per 1,000 at a divider of 2 and 1.6 at 1, both with DMA reads.
+No status answer showed LOAD.
+
+`one_gyro_by_dma` in `tools/boardgen.py` decides from a board file, and the memory generator writes the floor. It
+needs all of these:
+
+- MCU whose SPI buses take DMA streams
+- no gyro driver that always polls (LSM6DSO, ICM456xx)
+- one gyro enabled by default, with its data ready line named
+- no flash, OSD chip or other device on that gyro's bus
+- no bit-banged DShot by default for a gyro on SPI1
+- DMA streams left for both directions of that bus
+
+Motors, the LED strip and the ADC take their streams before an SPI bus does. If no stream is left for one direction,
+that gyro is polled. The rule reads their claims from the port's own stream tables. It counts every motor output that a
+board file defines, and an LED strip whether its feature is on or off. It can therefore refuse a board that reads by
+DMA, such as a quadcopter whose file defines more motors.
+
+Of 180 board files for these two MCUs, 139 meet the rule and 41 do not. A stored configuration can still change a gyro
+to polled reads at a divider of 1, for example with both gyros enabled. The LOAD flag then shows whether other tasks
+still get enough time.
+
+A second gyro on the same bus counted as another device (D1012), even with only one gyro enabled. A gyro that is not
+enabled is never read in flight, so it no longer counts. `gyroregisters` can still read it, after a change of
+`gyro_enabled_bitmask` that is not saved. A register read now stops DMA reads of every gyro on that bus until it is
+done. No board with two gyros was at hand, so neither change ran on one.
+
+This was measured on one board with one gyro type. Other gyros have longer reads or need a pause between two reads,
+which these figures do not cover.
+
+`tools/gyro-dma-check.py` changes one part of a board file at a time and compares the rule's answer and the floor with
+listed ones. The Renode bench runs its OMNIBUSF4 image at its default, now 8,000 PID loops per second. It counts 6,312
+instructions per gyro sample there, against 3,914 with a divider of 2. Its limit goes from 4,020 to 6,480.
