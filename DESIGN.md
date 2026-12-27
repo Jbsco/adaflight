@@ -21343,3 +21343,106 @@ An OMNIBUSF4 image grows by 194 bytes, from 777,160 to 777,354.
 
 In the vector checks, CRC-8 data from the reference uses every entry of both tables. Checks fail with a wrong first,
 middle or last entry in either table, with a wrong shift, and with these tables used for another polynomial.
+
+## D1090. MAVLink stream messages one run at a time (2026-12-27)
+
+The scheduler starts a task when its expected time fits before the next gyro sample. On every eighth pass it also tries
+one that does not fit (D38). A telemetry task run that began a MAVLink stream pass sent every message due. In the trace
+below, each run that sent any had 2.5 frames on average. On a Mini Magnum 2 most of those runs took about 77 or 120 us.
+
+Between two passes the task runs for 8 to 24 us at a time. Each of those runs lowers its expected time a little. Once a
+run is overdue by a period, each of those tries that finds no room lowers that time by a tenth. A log of late task runs
+had most of the runs that sent a message, each with an expected time under 70 us.
+
+A stream pass now goes in steps, one in each telemetry task run, in place of the whole pass of D428 and D1086. A watch
+step sends nothing and starts a pass when one is due. Every other step sends one stream message or the arming report. A
+system status and the system time leave together. A GPS message takes a step and sends nothing without a GPS module.
+Each step chooses the one after it, so the next run's work is known when a run ends. Messages keep the order and
+contents of a whole pass.
+
+`Adaflight.Step_Times` keeps a learned time for every step. A longer run raises that time at once, and any other run
+lowers it by a 32nd of a microsecond. After each run, a board gives the scheduler the time of the step that comes next,
+as OSD and receiver tasks do. The scheduler still cuts an overdue run's time by a tenth, and the learned time replaces
+it after that run. The time of a run that saves a mission to flash is not learned.
+
+A message's bytes went one at a time into a store of unsent bytes, and one at a time from there into its port's
+transmit ring. A message now goes straight to that ring when the store is empty, and the UART bodies copy it in two
+blocks at most.
+
+A step's time falls only when that step runs. RC channels and battery status default to 1 Hz, so one run that is a
+microsecond longer raises that time for 32 s. Until then that step waits for a longer gap.
+
+An OMNIBUSF4 image ran under Renode for 300 receiver frames with MAVLink telemetry on UART6. Counts are instructions of
+each telemetry task run that sends a message, with interrupts during that run. The emulated UART is always ready for
+its next byte, so transmit interrupts add more than they do on a board.
+
+| Image | Least | Median | Most |
+| --- | --- | --- | --- |
+| Before this change | 5,721 | 10,147 | 14,313 |
+| One message a run | 3,210 | 4,759 | 8,372 |
+| With this change | 2,999 | 4,037 | 6,780 |
+
+Images ran on a Mini Magnum 2 (OMNIBUSF4) at rest, at a gyro rate of 8 kHz and a PID loop of 4 kHz. Each start had 62 s
+of receiver frames over USB, a layout of 32 LEDs, an MSP display port, MAVLink telemetry and GPS solutions. Late runs
+are per 1,000 runs of every task but the gyro, filter and PID tasks.
+
+| Image | Starts | Longest telemetry task run | Late telemetry task runs per second | Late runs per 1,000 |
+| --- | --- | --- | --- | --- |
+| Before this change | 4 | 142 to 193 us | 4.2 to 5.3 | 2.73 to 2.95 |
+| One message a run, without step times | 2 | 83 to 91 us | 3.6 to 3.8 | 2.65 to 2.74 |
+| One message a run, with step times | 2 | 91 to 93 us | 1.5 | 2.18 to 2.31 |
+| With this change | 2 | 77 to 79 us | 1.1 | 2.19 to 2.31 |
+
+At a PID loop of 8 kHz a telemetry task run finds a gap of about 35 us, and most runs that send a message take longer.
+More runs are late there. Late telemetry runs end closer to their expected end, at a median of 7 or 8 us past it in
+place of 27 or 58 us, so the total time past it falls. Other tasks together stay at about 120 us per second.
+
+A diagnostic image logged late runs in two loaded starts of each version. All three images also had the commits that
+make 8 kHz an STM32F405 default. A quarter of the late runs are missing from its log, so sums are scaled up for them.
+
+| Image at 8 kHz | Late runs per second | Late by over 30 us, per second | Time past expected end, us per second |
+| --- | --- | --- | --- |
+| Before this change | 25.3 to 26.9 | 3.4 to 4.8 | 476 to 477 |
+| One message a run, with step times | 32.3 to 32.4 | 0.7 | 334 to 336 |
+| With this change | 33.7 to 33.8 | 0.1 | 243 to 263 |
+
+A pass takes longer from its first message to its last: a watch step and ten stream messages take 11 telemetry task
+runs. That task runs at 500 Hz with a CRSF or Jeti EX Bus receiver and at 250 Hz with any other, so each message can
+leave at most 45 or 23 times a second. A slower line lowers that further. At 57600 baud a pass of 187 bytes takes 32 ms
+(D1086), so 31 passes a second at most.
+
+A host port has no bit rate. A host check there, with every stream at 50 Hz, read 1,195 frames in 3 s, where D1086 has
+1,307. No stream write is over 79 bytes, so that check no longer fills its port's transmit room in one write.
+
+The Mini Magnum 2 ran two more loaded starts of each version with every stream at 50 Hz and a PID loop of 4 kHz. Block
+copies made more runs late there. The cause is unknown.
+
+| Image, streams at 50 Hz | Late telemetry task runs per second | Late runs per 1,000 | Telemetry task time per start |
+| --- | --- | --- | --- |
+| Before this change | 21.3 | 5.24 to 5.32 | 719 to 720 ms |
+| One message a run, with step times | 5.2 | 2.84 to 3.07 | 835 to 839 ms |
+| With this change | 8.1 | 3.25 to 3.27 | 829 to 838 ms |
+
+Telemetry task time per start of about 79 s also rises at default rates, from 292 or 293 ms to 314 or 315 ms. Block
+copies cut the median instructions of a run that sends a message by 15 percent under Renode, and telemetry task time on
+a board by about 1 percent.
+
+One start of main and one of this change counted their messages at 50 Hz. Both sent every counted stream 19.7 times a
+second, which is probably the limit of a 57600 baud line with GPS messages in a pass.
+
+`Step_Times` is SPARK because its value goes to the scheduler and a release image runs its arithmetic without run-time
+checks. GNATprove proves its postcondition and none of these wrong versions:
+
+- time that never rises
+- rise only past one more microsecond
+- time that falls after a run at its upper limit
+- time that never falls
+- fall by two 32nds
+- run counted at half its time
+
+Vectors compare the joined steps of a pass with a whole pass from the reference. They check that a step sends one
+message at most, that a watch with no pass due changes nothing, and that a step without a stream message reads only the
+disable reasons. Checks fail for each wrong version tried, such as a step that skips a message, a pass that ends after
+one message, a missing arming report and a report sent with a message.
+
+An OMNIBUSF4 image grows by 1,040 bytes, from 777,354 to 778,394, and its static RAM by 64 bytes.
