@@ -76,6 +76,7 @@ with Adaflight.Mixer;
 with Adaflight.Mixer_Init;
 with Adaflight.MSP_Common_Out;
 with Adaflight.MSP_Control_In;
+with Adaflight.MSP_Runtime_In;
 with Adaflight.MSP_Views;
 with Adaflight.MSP_Box;
 with Adaflight.MSP_Hardware_Out;
@@ -1733,18 +1734,17 @@ package body Adaflight.STM32.Flight is
       Effects := (others => <>);
    end Answer_Flash_Read;
 
-   --  One command through the processor, with the link it came in on. A
-   --  request that came in on the MSP display port's serial port gets the
-   --  replies its device expects, and one from the telemetry link's MSP
-   --  tunnel is marked as such.
-   procedure Process_Command
+   procedure Refresh_Views;
+
+   --  What a command reads of the board: the views taken fresh, then the
+   --  recorder, the OSD, the motors, the video transmitter and the request's
+   --  link.
+   procedure Take_Context
      (Command : Unsigned_16; Request : Adaflight.Bytes.Byte_Array; Source : Adaflight.MSP_Control_In.Link;
-      From_Display_Port : Boolean; From_Telemetry : Boolean; Room : Positive)
+      From_Display_Port : Boolean; From_Telemetry : Boolean) with No_Inline
    is
-      Unused_Success : Boolean;
-      Asked          : Adaflight.Arming.Outputs;
    begin
-      Adaflight.Stream_Buffers.Init (Stream, 0, Room);
+      Refresh_Views;
       Ctx.OSD_Port := Adaflight.STM32.OSD.Port_Present;
       Ctx.Font_Write_Taken := Adaflight.STM32.OSD.Font_Write_Taken;
       Ctx.Log := Adaflight.STM32.Blackbox.Recorder;
@@ -1799,12 +1799,28 @@ package body Adaflight.STM32.Flight is
           (Adaflight.STM32.Radio.Source, Adaflight.STM32.Radio.Serial_Protocol,
            Natural (Config.Rx_Spi_Config.Rx_Spi_Protocol)) not in Adaflight.RX_Bind.No_Bind;
       Ctx.Out_Views.OSD.VTX_Port := From_Display_Port;
-      Report_Status;
       Ctx.Control.From_Telemetry := From_Telemetry;
       Ctx.Control.RX_SPI_Active := (Runtime_Features and Adaflight.Config_Fix.Feature_RX_SPI) /= 0;
       Ctx.Control.Source := Source;
       Ctx.Control.MSC_Ready := Adaflight.STM32.Mass_Storage_Mode.Ready (Config);
       Ctx.Three_D := (Runtime_Features and Adaflight.Config_Fix.Feature_3D) /= 0;
+   end Take_Context;
+
+   --  One command through the processor, with the link it came in on. A
+   --  request that came in on the MSP display port's serial port gets the
+   --  replies its device expects, and one from the telemetry link's MSP
+   --  tunnel is marked as such.
+   procedure Process_Command
+     (Command : Unsigned_16; Request : Adaflight.Bytes.Byte_Array; Source : Adaflight.MSP_Control_In.Link;
+      From_Display_Port : Boolean; From_Telemetry : Boolean; Room : Positive)
+   is
+      Unused_Success : Boolean;
+      Asked          : Adaflight.Arming.Outputs;
+   begin
+      Adaflight.Stream_Buffers.Init (Stream, 0, Room);
+      if not Adaflight.MSP_Runtime_In.Handles (Command) then
+         Take_Context (Command, Request, Source, From_Display_Port, From_Telemetry);
+      end if;
       if Command = MSP.Dataflash_Read_Command and then Adaflight.STM32.Flash_Chip.Summary.Built then
          Answer_Flash_Read (Request, Room);
       else
@@ -2065,7 +2081,6 @@ package body Adaflight.STM32.Flight is
      (Line_Serial (L) /= Adaflight.STM32.Serial.VCP
       and then Adaflight.STM32.OSD.Peripheral (UART_Of (Line_Serial (L))));
 
-   procedure Refresh_Views;
    procedure Report_Pilot;
    procedure Report_Channels;
 
@@ -2083,7 +2098,6 @@ package body Adaflight.STM32.Flight is
          Drop_Consumed (S);
          case Event is
             when Adaflight.MSP_Port.Command_Frame =>
-               Refresh_Views;
                Answer (L);
             when Adaflight.MSP_Port.CLI_Opened | Adaflight.MSP_Port.CLI_Command_Entered =>
                Refresh_Views;
@@ -2305,7 +2319,6 @@ package body Adaflight.STM32.Flight is
                                 Answer_Bytes : out Adaflight.Bytes.Byte_Array; Length : out Natural;
                                 Failed : out Boolean) is
    begin
-      Refresh_Views;
       Process_Command
         (Command, Request, Source => Adaflight.MSP_Allocation.Max_Ports, From_Display_Port => False,
          From_Telemetry => True, Room => MSP.Max_Reply_Length);
