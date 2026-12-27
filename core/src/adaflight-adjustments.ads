@@ -139,9 +139,22 @@ package Adaflight.Adjustments with SPARK_Mode is
 
    subtype Beep_Count is Natural range 0 .. 255;
 
+   --  The changes a pass makes, for the flight log: a function of one axis
+   --  or setting with its value. An adjustment of both pitch and roll makes two.
+   type Logged_Value is range 0 .. 65_535 with Size => 16;
+
+   type Log_Entry is record
+      Kind  : Function_Kind := None;
+      Value : Logged_Value := 0;
+   end record;
+
+   Max_Logged : constant := 2 * Max_Ranges;
+   subtype Logged_Count is Natural range 0 .. Max_Logged;
+   type Log_Entries is array (Positive range 1 .. Max_Logged) of Log_Entry;
+
    --  The effects of one pass: the confirmation beeps requested and the last
-   --  count, the reinitializations the changed settings ask for, and an OSD
-   --  profile change.
+   --  count, the reinitializations the changed settings ask for, an OSD
+   --  profile change, and the changes for the flight log in their order.
    type Outputs is record
       Beep_Requests      : Range_Count := 0;
       Beeps              : Beep_Count := 0;
@@ -149,6 +162,8 @@ package Adaflight.Adjustments with SPARK_Mode is
       RC_Reinit          : Boolean := False;
       Battery_Reinit     : Boolean := False;
       OSD_Profile_Change : Boolean := False;
+      Logged             : Logged_Count := 0;
+      Log                : Log_Entries := (others => <>);
    end record;
    No_Requests : constant Outputs := (others => <>);
 
