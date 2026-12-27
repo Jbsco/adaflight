@@ -8721,6 +8721,22 @@ class Checks:
                     steps = {(b - a) % 256 for (_, a, _), (_, b, _) in zip(walked, walked[1:])}
                     check("MAVLink sequence numbers on a software serial port rise by one", steps == {1},
                           repr(sorted(steps)))
+                    status = msp(sock, 101)
+                    detected = status[4] if status is not None and len(status) > 5 else 0
+                    expected = 35843
+                    for sensor, bits in ((2, 8200), (4, 4100), (8, 16416)):
+                        expected |= bits if detected & sensor else 0
+                    named = []
+                    at = len(data) - left - sum(size for _, _, size in walked)
+                    for m, _, size in walked:
+                        if m == 1:
+                            named.append(int.from_bytes(data[at + 10:at + 14], "little"))
+                        at += size
+                    found = named.index(expected) if expected in named else len(named)
+                    check("MAVLink system status names the sensors that MSP status has, a GPS once it is found",
+                          len(named) - found >= 10 and set(named[found:]) == {expected}
+                          and (detected & 2 != 0 or not contains("Barometer")),
+                          f"sensors {detected:#x}, named {named[:3]} to {named[-3:]}, expected {expected} from {found}")
                     starts = [k for k, m in enumerate(ids) if m == 1]
                     passes = [walked[a:b] for a, b in zip(starts, starts[1:])]
                     sizes = [sum(size for _, _, size in group) for group in passes]

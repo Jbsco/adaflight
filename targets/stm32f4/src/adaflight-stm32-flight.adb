@@ -5602,6 +5602,8 @@ package body Adaflight.STM32.Flight is
                   Inp.Yaw := Integer_16 (Att_State.Euler.Yaw);
                when MT.Sensor_Inputs =>
                   Inp.GPS_Present := Adaflight.STM32.GPS.Sensor_Present;
+                  Inp.Mag_Present := Adaflight.STM32.Compass.Detected;
+                  Inp.Baro_Present := Adaflight.STM32.Baro.Detected;
                when MT.GPS_Inputs =>
                   Read_GPS;
                when MT.Home_Inputs =>
