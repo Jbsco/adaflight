@@ -2590,6 +2590,85 @@ def horizon_stick_checks(image, work):
     check("horizon mode stops levelling roll once its pitch stick stays at one end", stops, repr(kept))
 
 
+def camera_angle_checks(image, work):
+    """FPV camera angle mix over the simulator link, over a configuration store of its own: a level craft is armed
+    with fpv_mix_degrees at 30 and its yaw stick at one end. Roll's setpoint stays at zero with the FPV ANGLE MIX box
+    off. With that box on it is half of yaw's full rate of 670 degrees per second, sine of 30 degrees being one half.
+    With headfree mode on beside that box it is zero again. An iterm relax debug value shows the roll setpoint."""
+    store = os.path.join(work, "camera-angle.bin")
+    sim_link = {"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1"}
+    proc, sock = start(image, store, extra=sim_link)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in ("set rx_uart = UART3", "aux 0 0 0 1700 2100 0 0",
+                                                "aux 1 30 1 1700 2100 0 0", "aux 2 6 2 1700 2100 0 0",
+                                                "set runaway_takeoff_prevention = OFF",
+                                                "set fpv_mix_degrees = 30", "set debug_mode = ITERM_RELAX")]
+        rate = cli(sock, "get yaw_srate")
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("camera angle checks have FPV ANGLE MIX and headfree boxes, a 30 degree camera and a 670 degree yaw rate",
+          "aux 1 30 1 1700 2100 0 0" in replies[2] and "aux 2 6 2 1700 2100 0 0" in replies[3]
+          and "fpv_mix_degrees set to 30" in replies[5] and "debug_mode set to ITERM_RELAX" in replies[6]
+          and "yaw_srate = 67" in rate, repr((replies, rate)))
+    proc, sock = start(image, store, extra=sim_link)
+    receiver = Receiver()
+    receiver.start()
+    sim = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    done = threading.Event()
+
+    def level_feed():
+        tick = 0
+        while not done.is_set():
+            sim.sendto(struct.pack("<18d", tick * 0.01, 0.0, 0.0, 0.0, 0.0, 0.0, -9.80665, 1.0, 0.0, 0.0, 0.0, 0.0,
+                                   0.0, 0.0, 0.0, 0.0, 0.0, 0.0), ("127.0.0.1", 9003))
+            tick += 1
+            time.sleep(0.01)
+
+    def roll_setpoint(ok):
+        return until(lambda: debug_values(sock), lambda d: len(d) == 8 and ok(abs(d[2])), wait=4.0)
+    threading.Thread(target=level_feed, daemon=True).start()
+    try:
+        time.sleep(8.0)
+        arming_free(sock)
+        receiver.channels = [992, 992, 172, 992, 1811, 172, 172] + [992] * 9
+        time.sleep(1.0)
+        armed, status = arm_flag(sock)
+        receiver.channels[3] = 1811
+        time.sleep(1.5)
+        alone, before = roll_setpoint(lambda roll: roll < 10)
+        receiver.channels[5] = 1811
+        time.sleep(1.0)
+        mixed, during = roll_setpoint(lambda roll: 320 <= roll <= 350)
+        receiver.channels[6] = 1811
+        time.sleep(1.0)
+        headfree, held = roll_setpoint(lambda roll: roll < 10)
+        receiver.channels[6] = 172
+        time.sleep(1.0)
+        again, resumed = roll_setpoint(lambda roll: 320 <= roll <= 350)
+        receiver.channels[5] = 172
+        time.sleep(1.0)
+        back, after = roll_setpoint(lambda roll: roll < 10)
+    finally:
+        done.set()
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+        sim.close()
+    check("a level craft arms with its camera angle mix box off", armed, repr(status))
+    check("yaw stick at one end leaves roll's setpoint at zero with the FPV ANGLE MIX box off", alone, repr(before))
+    check("yaw stick at one end gives roll half of yaw's full rate with the box on and a 30 degree camera", mixed,
+          repr(during))
+    check("roll's setpoint is zero with headfree mode on beside the FPV ANGLE MIX box", headfree, repr(held))
+    check("roll has half of yaw's full rate again once headfree mode is off", again, repr(resumed))
+    check("roll's setpoint is zero again once the FPV ANGLE MIX box is off", back, repr(after))
+
+
 def chirp_checks(image, work):
     """Chirp excitation over the simulator link, over a configuration store of its own: armed in acro with the chirp
     debug values, its box on AUX2 off names no axis, on it sweeps roll with a rising frequency and an excitation, and
@@ -12941,7 +13020,8 @@ class Checks:
 PARTS = {"1": (Checks.first_store, Checks.first_store_storage),
          "2": (Checks.sensors_and_plans,),
          "3": (Checks.telemetry, rtc6705_checks, joystick_checks, attitude_rate_checks, status_led_checks,
-               boot_beep_checks, board_problem_checks, small_angle_save_checks, pid_disarm_checks),
+               boot_beep_checks, board_problem_checks, small_angle_save_checks, pid_disarm_checks,
+               camera_angle_checks),
          "4": (Checks.displays,),
          "5": (nand_flash_checks, failure_mode_checks, hott_checks, hott_menu_checks, menu_live_config_checks,
                menu_storage_checks, menu_transmitter_checks, menu_device_page_checks, gyro_chip_checks,

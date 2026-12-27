@@ -36,6 +36,8 @@ package Adaflight.RC_Command with SPARK_Mode, Pure is
       Auto_Factor_Throttle : Natural range 0 .. 250 := 30;
       Setpoint_Cutoff      : Natural range 0 .. 255 := 0;
       Throttle_Cutoff      : Natural range 0 .. 255 := 0;
+      --  The FPV camera's tilt in degrees, zero for no camera angle mix.
+      Camera_Angle         : Natural range 0 .. 90 := 0;
    end record;
 
    type Control_Settings is record
@@ -218,9 +220,12 @@ package Adaflight.RC_Command with SPARK_Mode, Pure is
    --  autopilot's rate takes the yaw setpoint while it holds the yaw and the
    --  yaw stick stays inside its deadband, with no yaw deflection. In horizon
    --  mode with RC smoothing on, roll and pitch deflections pass smoothing
-   --  filters of their own.
+   --  filters of their own. With Camera_Mix and a camera angle, new roll and
+   --  yaw setpoints turn by that angle about the pitch axis, so the yaw stick
+   --  turns the camera's view about its vertical axis.
    procedure Process
-     (S : in out State; C : Config; R : Runtime; Horizon : Boolean; Autopilot : Autopilot_Yaw := (others => <>));
+     (S : in out State; C : Config; R : Runtime; Horizon : Boolean; Autopilot : Autopilot_Yaw := (others => <>);
+      Camera_Mix : Boolean := False);
 
    function Setpoint_Rate (S : State; C : Config; A : Axis) return Signal is
      (if C.Receiver.Smoothing then S.Setpoint_Rate (A) else S.Raw_Setpoint (A));

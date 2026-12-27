@@ -197,7 +197,8 @@ package body Adaflight.STM32.Pilot is
    begin
       Adaflight.RC_Command.Process
         (RC, RC_Config, Runtime, Arm.Flight_Modes (Horizon_Mode),
-         (Active => AP_Yaw_Held and then Served, Rate_Dps => AP_Yaw_Rate, Deadband => AP_Deadband));
+         (Active => AP_Yaw_Held and then Served, Rate_Dps => AP_Yaw_Rate, Deadband => AP_Deadband),
+         Camera_Mix => Box_Active (Adaflight.Modes.FPV_Angle_Mix) and then not Arm.Flight_Modes (Headfree_Mode));
       if Adaflight.STM32.Debug_Values.Recording then
          Adaflight.RC_Debug.Record_Pass
            (Adaflight.STM32.Debug_Values.State, RC, Adaflight.STM32.Debug_Values.Axis,
