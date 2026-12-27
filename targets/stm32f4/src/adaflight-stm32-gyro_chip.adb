@@ -218,14 +218,30 @@ package body Adaflight.STM32.Gyro_Chip is
       end if;
    end Data_Ready_Second;
 
+   --  A BMI270 asks for 2 us with its select pin high between accesses, and
+   --  an MPU6000 missed reads after 1 us. A read by DMA can follow another at
+   --  once, so a select on a board with those reads waits for the rest of
+   --  2 us.
+   Idle_Time : constant := 2 * Time.Cycles_Per_Us;
+   type Cycle_List is array (Gyro_Position) of Unsigned_32 with Volatile_Components;
+   Raised    : Cycle_List := (others => 0);
+
    procedure Select_Chip (D : Device) is
    begin
+      if Adaflight.Board.SPI_Streams then
+         loop
+            exit when Time.Cycle_Count - Raised (D.Index) >= Idle_Time;
+         end loop;
+      end if;
       GPIO.Set_Low (D.CS);
    end Select_Chip;
 
    procedure Deselect_Chip (D : Device) is
    begin
       GPIO.Set_High (D.CS);
+      if Adaflight.Board.SPI_Streams then
+         Raised (D.Index) := Time.Cycle_Count;
+      end if;
    end Deselect_Chip;
 
    procedure Preinit_CS (D : in out Device; Tag : Byte) is
@@ -363,20 +379,6 @@ package body Adaflight.STM32.Gyro_Chip is
       Now := Time.Cycle_Count;
    end Cycle_Count;
 
-   --  A BMI270 asks for 2 us with its select pin high after a read.
-   Idle_After_Read : constant := 2 * Time.Cycles_Per_Us;
-
-   procedure Keep_Idle (D : Device) is
-      Raised : Unsigned_32;
-   begin
-      if Adaflight.Board.Gyro_BMI270 and then States (D.Index).Sensor = BMI270.Sensor_BMI270 then
-         Raised := Time.Cycle_Count;
-         loop
-            exit when Time.Cycle_Count - Raised >= Idle_After_Read;
-         end loop;
-      end if;
-   end Keep_Idle;
-
    --  A read's start: the select pin goes low once the receive stream is
    --  set, and the transmit stream then starts the clock.
    procedure Begin_Read (D : Device; Count : Positive) is
@@ -401,7 +403,6 @@ package body Adaflight.STM32.Gyro_Chip is
          end if;
          Deselect_Chip (D);
          SPI.Streams.Finish (D.Bus);
-         Keep_Idle (D);
       end if;
       Begin_Read (D, Count);
    end Start_Read;
@@ -738,7 +739,6 @@ package body Adaflight.STM32.Gyro_Chip is
       else
          SPI.Streams.Give_Up (D.Bus);
          Deselect_Chip (D);
-         Keep_Idle (D);
          States (P).Mode := Layer.EXTI_Int;
       end if;
       In_Flight (P) := False;
@@ -895,7 +895,6 @@ package body Adaflight.STM32.Gyro_Chip is
          if By_DMA then
             Armed (Position) := False;
             Take_Read (Position, OK);
-            Keep_Idle (Devices (Position));
          end if;
          Read_Register (Devices (Position), Register, Value);
          if By_DMA then
