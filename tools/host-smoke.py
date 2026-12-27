@@ -732,13 +732,14 @@ class Receiver(threading.Thread):
         self.sent = 0.0
         self.stop = threading.Event()
         self.frames = {}
+        self.last = {}
         self.pending = b""
         self.outbox = []
         self.msp_replies = []
         self.display_frames = []
 
     def count_frames(self, data):
-        """Counts the telemetry frames by type in the bytes read back from the port."""
+        """Counts telemetry frames in the bytes read back from the port, and keeps the last payload, by frame type."""
         self.pending += data
         while len(self.pending) >= 2:
             length = self.pending[1]
@@ -751,6 +752,7 @@ class Receiver(threading.Thread):
             self.pending = self.pending[length + 2:]
             if crc8(frame[2:-1]) == frame[-1]:
                 self.frames[frame[2]] = self.frames.get(frame[2], 0) + 1
+                self.last[frame[2]] = frame[3:-1]
                 if frame[2] == 0x7B:
                     self.msp_replies.append(frame)
                 if frame[2] == 0x7D:
@@ -4313,6 +4315,12 @@ def gps_frame_source_checks(image, work):
         check("a speed proposal gets one response, and extended GPS frames follow it beside GPS frames",
               receiver.frames.get(0x32, 0) == 1 and extended > 5 and plain > 5,
               repr((extended, plain, dict(receiver.frames))))
+        gps_frames(receiver, sensor, 20)
+        read_all(sock, 0.3)
+        payload = receiver.last.get(0x06, b"")
+        accuracy = struct.unpack(">7xH4x2H", payload[:17]) if len(payload) >= 17 else ()
+        check("an extended GPS frame has an MSP GPS sensor's speed, horizontal and vertical accuracy",
+              accuracy == (25, 120, 180), repr((accuracy, payload.hex())))
         channels = crsf_frame(receiver.channels)
         receiver.outbox.append((channels[:-1] + bytes([channels[-1] ^ 0xFF])) * 3)
         time.sleep(0.5)
@@ -4342,6 +4350,57 @@ def gps_frame_source_checks(image, work):
         virtual = gps_frames(receiver, lambda index: None, 20)
         check("the receiver port gets GPS frames for a virtual GPS", virtual > 5,
               repr((virtual, dict(receiver.frames))))
+    finally:
+        feed.stop.set()
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+
+
+def crsf_sensor_checks(image, work):
+    """CRSF barometer and compass frames at the receiver port, over a configuration store of its own. The simulator link
+    feeds both sensors: air pressure at 1000 m and the field of a level craft. A climb to 1050 m then shows in the
+    barometer altitude frame, which counts from sea level, since that link's barometer has no ground calibration."""
+    if not contains("Barometer") or not contains("Compass"):
+        return
+    store = os.path.join(work, "crsf-sensors.bin")
+    if os.path.exists(store):
+        os.remove(store)
+    proc, sock = start(image, store)
+    try:
+        time.sleep(2.0)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in ("feature TELEMETRY", "set rx_uart = UART3")]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("CRSF sensor checks have a receiver port", "rx_uart set to UART3" in replies[1], repr(replies))
+    proc, sock = start(image, store, {"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1"})
+    receiver, feed = Receiver(), RateFeed()
+    feed.place = (0.0, 0.0, 1000.0)
+    pascals = 101325.0 * (1.0 - 2.25577e-5 * 1000.0) ** 5.25588
+    receiver.start()
+    feed.start()
+    try:
+        time.sleep(7.0)
+        reply = msp(sock, 102) or b""
+        field = struct.unpack("<3h", reply[12:18]) if len(reply) >= 18 else ()
+        baro = struct.unpack(">2i", receiver.last.get(0x11, bytes(8)))
+        mag = struct.unpack(">3h", receiver.last.get(0x12, bytes(6)))
+        seen = repr((baro, mag, field, dict(receiver.frames)))
+        check("a CRSF barometer frame has air pressure and temperature",
+              abs(baro[0] - pascals) <= 1 and baro[1] == 2500, seen)
+        check("a CRSF compass frame has three times the compass's field",
+              any(field) and all(abs(m - 3 * f) <= 3 for m, f in zip(mag, field)), seen)
+        low = int.from_bytes(receiver.last.get(0x09, bytes(3))[:2], "big") - 10000
+        feed.place = (0.0, 0.0, 1050.0)
+        time.sleep(3.0)
+        high = int.from_bytes(receiver.last.get(0x09, bytes(3))[:2], "big") - 10000
+        check("a CRSF barometer altitude frame follows a climb from 1000 m to 1050 m, in decimeters",
+              abs(low - 10000) <= 20 and abs(high - 10500) <= 20, repr((low, high)))
     finally:
         feed.stop.set()
         receiver.stop.set()
@@ -10486,6 +10545,10 @@ class Checks:
                     check(f"FrSky hub rangefinder {line}", line.replace(" = ", " set to ") in text, text[-120:])
                 text = cli(sock, "feature RANGEFINDER")
                 check("rangefinder feature on for the FrSky hub", "Enabled" in text, text[-120:])
+                if contains("Barometer"):
+                    text = cli(sock, "set baro_hardware = NONE")
+                    check("FrSky hub rangefinder check has no barometer", "baro_hardware set to NONE" in text,
+                          text[-120:])
             cli(sock, "save", wait=2.0)
             proc.wait(timeout=10)
         finally:
@@ -10509,6 +10572,35 @@ class Checks:
             lidar.stop.set()
             stop(proc)
             sock.close()
+        if built("Barometer"):
+            proc, sock = start(image, store)
+            try:
+                time.sleep(2.5)
+                sock.sendall(b"#")
+                read_all(sock, 0.8)
+                cli(sock, "feature -RANGEFINDER")
+                text = cli(sock, "set rangefinder_hardware = NONE")
+                check("FrSky hub barometer check has no rangefinder",
+                      "rangefinder_hardware set to NONE" in text or not contains("Rangefinder"), text[-120:])
+                text = cli(sock, "set baro_hardware = AUTO")
+                check("FrSky hub barometer check has a barometer", "baro_hardware set to AUTO" in text, text[-120:])
+                cli(sock, "save", wait=2.0)
+                proc.wait(timeout=10)
+            finally:
+                stop(proc)
+                sock.close()
+            proc, sock = start(image, store)
+            try:
+                time.sleep(2.5)
+                hub = socket.create_connection(("127.0.0.1", RX_PORT), timeout=1)
+                hub.settimeout(0.3)
+                ids = {i for i, _ in hub_frames(read_all(hub, 1.3))}
+                hub.close()
+                check("FrSky hub sends the vario and altitude frames with a barometer alone",
+                      0x30 in ids and 0x10 in ids and 0x21 in ids, repr(sorted(ids)))
+            finally:
+                stop(proc)
+                sock.close()
         if built("IBus_Telemetry"):
             store = os.path.join(work, "ibustlm.bin")
             proc, sock = start(image, store)
@@ -13204,7 +13296,7 @@ PARTS = {"1": (Checks.first_store, Checks.first_store_storage),
          "2": (Checks.sensors_and_plans,),
          "3": (Checks.telemetry, rtc6705_checks, joystick_checks, attitude_rate_checks, status_led_checks,
                boot_beep_checks, board_problem_checks, small_angle_save_checks, pid_disarm_checks,
-               camera_angle_checks, beep_request_checks),
+               camera_angle_checks, beep_request_checks, crsf_sensor_checks),
          "4": (Checks.displays,),
          "5": (nand_flash_checks, failure_mode_checks, hott_checks, hott_menu_checks, menu_live_config_checks,
                menu_storage_checks, menu_transmitter_checks, menu_device_page_checks, gyro_chip_checks,
