@@ -21620,6 +21620,28 @@ source at 7d753e34 (2026-11-05).
 
 The host smoke test compares both counts with the `status` text and expects the virtual gyro's rate of 1 kHz.
 
+## D1095. Storage and barometer readings in on-screen menu (2026-12-27)
+
+`Adaflight.Menu_Content` shows storage and barometer readings that a board gives it (D243). No board gave any of them
+(D403), so on a board its Blackbox page said "FAULT" for a flash chip and "NO CARD" for an SD card. `YES` on its flash
+erase page did nothing, and mass storage mode was refused. Its calibration page showed no barometer.
+
+`Flight` now gives the menu a barometer's presence and calibration state. While a menu is open it also gives the flash
+chip's and the SD card's summaries, whether mass storage mode can start, and whether the recorder lets its settings
+change. Storage is read only then, which saves those reads in flight.
+
+`Flight` also acts on three menu requests:
+
+- Flash erase erases the chip's logs. If the recorder logs to that chip, it starts over first, as for an erase over
+  MSP (D682), so an always-on recorder begins its next log with a header.
+- Mass storage mode stops the motors, then resets into that mode with the configured timezone offset. An image without
+  that mode still refuses it.
+- Barometer calibration starts again.
+
+The main task erases the chip in steps while the menu goes on, and the `BLACKBOX_ERASE` beep comes once the chip is
+ready again, as D243 asks. The page shows an empty chip from the start of its erase. Betaflight's menu erases with the
+recorder running and waits for the end.
+
 ## D1096. USB buffer refilled during a long write (2026-12-27)
 
 On a Lumenier LUX F4 OSD, a flight log download over USB stopped at 552,960 bytes in both of its tries. A flash read's
