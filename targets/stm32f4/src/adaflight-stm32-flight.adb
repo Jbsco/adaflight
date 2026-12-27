@@ -6403,39 +6403,52 @@ package body Adaflight.STM32.Flight is
        Date_Valid => Adaflight.STM32.GPS.Time.Valid,
        Solution   => Adaflight.STM32.GPS.Solution_Ms));
 
-   --  What the telemetry reads: the GPS solution with its date, the battery,
-   --  the climb rate, the attitude, the flight state, the inertial sample and
-   --  the craft name.
+   --  What the telemetry reads: the GPS solution with its accuracy and date,
+   --  the barometer, the compass, the battery, the climb rate, the attitude,
+   --  the flight state, the inertial sample and the craft name.
    function Telemetry_Sources return Adaflight.CRSF_Telemetry.Sources is
       Src      : Adaflight.CRSF_Telemetry.Sources;
       G        : constant Adaflight.STM32.GPS.Readings := Adaflight.STM32.GPS.Current;
       T        : constant Adaflight.GPS_Frames.Date_Time := Adaflight.STM32.GPS.Time;
       Volts    : constant Natural := Natural'Min (65_535, Bat.Voltage.Display_Filtered);
       Disabled : constant Adaflight.Arming.Disable_Set := Adaflight.STM32.Pilot.Disabled;
+      Field    : constant Adaflight.Vectors.Vector3 := Adaflight.STM32.Compass.Field;
+      function Held (V : Float) return Adaflight.CRSF_Telemetry.Mag_Field is
+        (Float'Max (Adaflight.CRSF_Telemetry.Mag_Field'First, Float'Min (Adaflight.CRSF_Telemetry.Mag_Field'Last, V)));
    begin
       Src.GPS :=
-        (Latitude       => G.Latitude,
-         Longitude      => G.Longitude,
-         Altitude_Cm    => G.Altitude_Cm,
-         Ground_Speed   => G.Ground_Speed,
-         Ground_Course  => G.Ground_Course,
-         Satellites     => G.Satellites,
-         Fix            => G.Fix,
-         Time           => G.Solution_Ms,
-         Velocity_North => G.Velocity.North,
-         Velocity_East  => G.Velocity.East,
-         Velocity_Down  => G.Velocity.Down,
-         HDOP           => G.HDOP,
-         VDOP           => G.VDOP,
-         Date_Valid     => T.Valid,
-         Year           => T.Year,
-         Month          => T.Month,
-         Day            => T.Day,
-         Hour           => T.Hour,
-         Minute         => T.Minute,
-         Second         => T.Second,
-         Millisecond    => T.Millis,
-         others         => <>);
+        (Latitude            => G.Latitude,
+         Longitude           => G.Longitude,
+         Altitude_Cm         => G.Altitude_Cm,
+         Ground_Speed        => G.Ground_Speed,
+         Ground_Course       => G.Ground_Course,
+         Satellites          => G.Satellites,
+         Fix                 => G.Fix,
+         Time                => G.Solution_Ms,
+         Velocity_North      => G.Velocity.North,
+         Velocity_East       => G.Velocity.East,
+         Velocity_Down       => G.Velocity.Down,
+         Horizontal_Accuracy => G.Accuracy.Horizontal,
+         Vertical_Accuracy   => G.Accuracy.Vertical,
+         Speed_Accuracy      => G.Accuracy.Speed,
+         Heading_Accuracy    => G.Accuracy.Heading,
+         HDOP                => G.HDOP,
+         VDOP                => G.VDOP,
+         Date_Valid          => T.Valid,
+         Year                => T.Year,
+         Month               => T.Month,
+         Day                 => T.Day,
+         Hour                => T.Hour,
+         Minute              => T.Minute,
+         Second              => T.Second,
+         Millisecond         => T.Millis);
+      Src.Baro :=
+        (Pressure    => Adaflight.STM32.Baro.Pressure,
+         Temperature => Adaflight.STM32.Baro.Temperature_Centi,
+         Altitude_Cm =>
+           Float'Max (Adaflight.CRSF_Telemetry.Baro_Altitude'First,
+                      Float'Min (Adaflight.CRSF_Telemetry.Baro_Altitude'Last, Adaflight.STM32.Baro.Altitude_Cm)));
+      Src.Mag := (X => Held (Field.X), Y => Held (Field.Y), Z => Held (Field.Z));
       Src.Battery :=
         (Legacy_Voltage      => Unsigned_16 ((Volts + 5) / 10),
          Cell_Voltage        => (if Bat.Cells > 0 then Unsigned_16 (Volts / Bat.Cells) else 0),
