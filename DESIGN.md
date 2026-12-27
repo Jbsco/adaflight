@@ -21568,3 +21568,38 @@ which these figures do not cover.
 `tools/gyro-dma-check.py` changes one part of a board file at a time and compares the rule's answer and the floor with
 listed ones. The Renode bench runs its OMNIBUSF4 image at its default, now 8,000 PID loops per second. It counts 6,312
 instructions per gyro sample there, against 3,914 with a divider of 2. Its limit goes from 4,020 to 6,480.
+
+## D1093. Learned LED strip run time (2026-12-27)
+
+An LED strip run takes steps of an update until 10 µs have passed (D1066). The scheduler kept its expected time as it
+does for other tasks: a longer run raises it, and any other run lowers it by a 128th of a microsecond. It also cuts that
+time by a tenth, again and again, while an overdue task does not fit before the next gyro loop. A run of its usual
+length can then end late, and the gyro task may have to wait for it.
+
+The LED strip task now keeps a learned time of its own in `Adaflight.Step_Times` (D1090). After each run that takes
+steps, it gives the scheduler that time plus 1 µs. A cut by the scheduler therefore lasts at most until the next run
+that takes steps. A learned time falls by a 32nd of a microsecond per run.
+
+Images ran on an OMNIBUSF4 (Mini Magnum 2) at a PID loop of 8 kHz, with five loaded starts each under the conditions of
+D1092. One had no part of this change. A second had this change. A third had a learned time for each of four update
+stages. Values are per start, from the `tasks` command.
+
+| Loaded starts | Before | One learned time | One per stage |
+| --- | --- | --- | --- |
+| Late LED strip runs per second | 5.3 to 5.8 | 1.8 to 2.1 | 2.4 to 2.5 |
+| Late runs per second, all tasks | 19.9 to 22.2 | 16.9 to 18.4 | 16.8 to 18.3 |
+| Late runs per 1,000, all tasks but gyro, filter and PID | 3.7 to 4.2 | 3.2 to 3.6 | 3.2 to 3.5 |
+| LED strip runs per second | 1,173 to 1,180 | 1,029 to 1,088 | 1,051 to 1,121 |
+| Strip updates per second at a start's end | 59 | 59 | 34 to 60 |
+
+We chose one learned time. The first stage of an update has one run per update, so a time per stage falls slowly after
+an interrupt has lengthened that run. At 59 updates a second it needs about half a second per microsecond. One start
+ended at 34 updates a second, with an expected time of 41 µs. A gap between PID loops is about 35 µs at 8 kHz (D1090).
+One learned time falls with every run, so a microsecond takes about 30 ms.
+
+The task now waits for longer gaps and has 10 % fewer runs on average, or 8 % with one time per stage. The table's
+update rate covers only the last moments of a start. Updates over a whole start were not counted. They probably fell
+too, since the task's total run time fell by 6.5 %. No other task lost more than 2.6 % of its runs. That was telemetry,
+whose rate differs by as much between starts of one image.
+
+An OMNIBUSF4 image grows from 778,380 to 778,428 bytes.
