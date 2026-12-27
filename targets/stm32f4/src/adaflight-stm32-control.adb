@@ -516,6 +516,8 @@ package body Adaflight.STM32.Control is
 
    function Crash_Recovery_Active return Boolean is (Adaflight.PID_Controller.Crash_Recovery_Active (Ctl));
 
+   function Crash_Beep return Boolean is (Ctl.Crash_Beep);
+
    function PID_Sums return Adaflight.Arming.Axis_Sums is
      (Ctl.Data (Adaflight.Axes.Roll).Sum, Ctl.Data (Adaflight.Axes.Pitch).Sum, Ctl.Data (Adaflight.Axes.Yaw).Sum);
 end Adaflight.STM32.Control;

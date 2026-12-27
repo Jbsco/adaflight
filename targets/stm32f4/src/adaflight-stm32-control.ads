@@ -123,6 +123,8 @@ package Adaflight.STM32.Control is
    function Output_High return Float;
    --  Whether the controller's crash recovery runs, which the failsafe reads.
    function Crash_Recovery_Active return Boolean;
+   --  Whether that recovery sounds the beeper.
+   function Crash_Beep return Boolean;
    function PID_Sums return Adaflight.Arming.Axis_Sums;
    --  The last pass's controller, motor update and subprocess times, and
    --  the motor update interval, in microseconds, for the debug values.

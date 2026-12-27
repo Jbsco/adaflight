@@ -2635,11 +2635,18 @@ package body Adaflight.STM32.Flight is
       Adaflight.STM32.Sound.Set (False);
    end Silence_Beeper;
 
-   --  The beeper task: the update with its DShot beacon queued, the output
-   --  following it, and the scheduler told when the update was short.
+   --  The beeper task: requests the beep of a flight log erase, then runs
+   --  the update with its DShot beacon. The output is on with the update or
+   --  during a crash recovery that beeps. The scheduler is told when the
+   --  update was short.
    procedure Run_Beeper (Before : Unsigned_32) is
       Result : Adaflight.Beeper.Update_Outputs;
+      Erase  : Boolean;
    begin
+      Adaflight.STM32.Blackbox.Take_Erase_Beep (Erase);
+      if Erase then
+         Request_Beep (Adaflight.Beeper.Blackbox_Erase);
+      end if;
       Adaflight.Beeper.Update (Beep, Beep_Settings, Beep_Conditions, Before, Result);
       Follow_Beeper_LED;
       if Result.Visual_Beep then
@@ -2651,7 +2658,7 @@ package body Adaflight.STM32.Flight is
             Unsigned_8 (Beep_Settings.Beacon_Tone),
             Adaflight.DShot_Command.Inline);
       end if;
-      Adaflight.STM32.Sound.Set (Adaflight.Beeper.Is_On (Beep));
+      Adaflight.STM32.Sound.Set (Adaflight.Beeper.Is_On (Beep) or else Adaflight.STM32.Control.Crash_Beep);
       if Result.Ignore_Exec_Time then
          Scheduler.Ignore_Task_Exec_Time (Sched);
       end if;

@@ -27,6 +27,11 @@ package body Adaflight.STM32.Blackbox is
 
    procedure Update is null;
 
+   procedure Take_Erase_Beep (Beep : out Boolean) is
+   begin
+      Beep := False;
+   end Take_Erase_Beep;
+
    procedure Disarmed (Reason : Adaflight.Arming.Disarm_Reason; Now_Us, Now_Ms : Interfaces.Unsigned_32) is null;
 
    function Recorder return Adaflight.Blackbox.Recorder is
