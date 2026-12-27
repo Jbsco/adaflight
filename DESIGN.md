@@ -21295,3 +21295,51 @@ of 1, but without that wait, had wrong gyro rates in all 20 starts of D1087's ta
 
 In the vector checks, the list is full of other operations before each event that empties it. The checks fail when any
 one event lacks its `Clear`, and when `Clear` sets a count of 1.
+
+## D1089. MSP frame handling without unused work (2026-12-27)
+
+At each MSP receiver frame, a board gathered values for MSP replies and for the command line, such as storage state,
+motor telemetry and a video transmitter's power levels. On a Mini Magnum 2 at an 8 kHz PID loop, the serial task ran for
+about 140 µs at such a frame. The gyro task then started late, and about 14 gyro samples a second were lost. MSP version
+2 frames also have a CRC-8, which took eight shifts for each byte.
+
+A command that only brings runtime data (receiver channels, a GPS solution, a range, optical flow, RSSI or the clock)
+goes to `MSP_Runtime_In`, which gets that command and its bytes alone. The board now gathers nothing for these commands.
+Every other command still gets fresh values. Most values that only the command line shows are now gathered only before
+it handles input. Battery state and arming reasons stay with those for replies.
+
+`CRC8` looks up both halves of a byte in two tables of 16 entries for the DVB-S2 polynomial, which MSP version 2, CRSF
+and GHST use. Two such tables take 32 bytes, where one table of 256 entries takes 256. Any other polynomial still takes
+eight shifts.
+
+An OMNIBUSF4 image ran under Renode with GPS solutions over MSP version 2 on UART6. Counts are instructions of one
+serial task run that takes a whole solution, with interrupts during that run.
+
+| Image | Instructions |
+| --- | --- |
+| Before this change | 18,854 |
+| Without unused values | 12,534 |
+| With checksum tables | 14,948 |
+| With both | 8,628 |
+
+The first and last of these images ran on a Mini Magnum 2 (OMNIBUSF4) at rest and at a PID loop of 4 kHz, two rounds
+each. A round has one start with receiver frames alone and a loaded one, which adds a layout of 32 LEDs, an MSP display
+port, MAVLink telemetry and GPS solutions. In each, 5,580 receiver frames came over USB in 62 s as MSP version 1, whose
+checksum is an exclusive or.
+
+Serial task time is the total since that start. Late runs are per 1,000 runs of every task but the gyro, filter and PID
+tasks.
+
+| Image | Serial task, frames alone | Serial task, loaded | Late runs, frames alone | Late runs, loaded |
+| --- | --- | --- | --- | --- |
+| Before this change | 757 to 785 ms | 769 to 778 ms | 1.45 to 1.55 | 2.85 to 2.95 |
+| With this change | 370 to 374 ms | 378 to 401 ms | 1.24 | 2.77 to 2.82 |
+
+Images that count lost gyro samples ran on that board in turn, two starts each, at a PID loop of 8 kHz with receiver
+frames alone. Counting began about 15 s after a start and lasted about 35 s. Before this change, 484 and 490 samples
+were lost. With it, 7 and 5 were. Both images still lose about 1,900 samples in the first 15 s after a start.
+
+An OMNIBUSF4 image grows by 194 bytes, from 777,160 to 777,354.
+
+In the vector checks, CRC-8 data from the reference uses every entry of both tables. Checks fail with a wrong first,
+middle or last entry in either table, with a wrong shift, and with these tables used for another polynomial.
