@@ -3010,12 +3010,52 @@ def single_frame_checks(image, work):
         sock.close()
 
 
+class FlightLog(threading.Thread):
+    """Reader of the flight log on UART6's port."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.stop = threading.Event()
+        self.data = b""
+
+    def run(self):
+        sock = None
+        while sock is None and not self.stop.is_set():
+            try:
+                sock = socket.create_connection(("127.0.0.1", LOG_PORT), timeout=1)
+                sock.settimeout(0.2)
+            except OSError:
+                time.sleep(0.05)
+        while sock is not None and not self.stop.is_set():
+            try:
+                part = sock.recv(65536)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            if not part:
+                break
+            self.data += part
+        if sock is not None:
+            sock.close()
+
+    def adjustments(self, function, value):
+        """Number of logged events with this function and value. The value is a signed variable byte number."""
+        code, number = 2 * value, b""
+        while code > 127:
+            number += bytes([code & 127 | 128])
+            code >>= 7
+        return self.data.count(b"E" + bytes([13, function]) + number + bytes([code]))
+
+
 def settings_in_flight_checks(image, work):
     """Settings that change on an armed craft, over the simulator link and a configuration store of its own. A rate
     profile selected over MSP and an adjustment on AUX3 bring their throttle curves. A steady roll rate builds up an
-    integral correction, which an adjustment step on AUX2 and MSP writes of PID gains, advanced PID settings and
-    filters keep. The filter write moves the gyro's dynamic lowpass at a steady throttle. Yaw spin recovery leaves
-    roll alone from 870 degrees per second of yaw, 200 past the maximum rate. An adjustment on AUX4 lowers that."""
+    integral correction, which an adjustment step on AUX2 and MSP writes of PID gains, advanced PID settings and filters
+    keep. The filter write moves the gyro's dynamic lowpass at a steady throttle.
+
+    Yaw spin recovery leaves roll alone from 870 degrees per second of yaw, 200 past the maximum rate. An adjustment on
+    AUX4 lowers that. A flight log on UART6 has an event for each of these adjustments."""
     store = os.path.join(work, "settings-in-flight.bin")
     sim_link = {"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1"}
     proc, sock = start(image, store, extra=sim_link)
@@ -3027,7 +3067,8 @@ def settings_in_flight_checks(image, work):
                                                 "adjrange 0 0 1 900 2100 1 1 0 0", "set runaway_takeoff_prevention = OFF",
                                                 "rateprofile 1", "set thr_expo = 100", "rateprofile 0",
                                                 "adjrange 1 0 2 900 2100 3 2 50 50",
-                                                "adjrange 2 0 3 900 2100 5 3 47 20", "set debug_mode = DYN_LPF")]
+                                                "adjrange 2 0 3 900 2100 5 3 47 20", "set debug_mode = DYN_LPF",
+                                                "set blackbox_device = SERIAL", "set blackbox_uart = UART6")]
         cli(sock, "save", wait=2.0)
         proc.wait(timeout=10)
     finally:
@@ -3043,6 +3084,8 @@ def settings_in_flight_checks(image, work):
     receiver.start()
     feed = RateFeed()
     feed.start()
+    log = FlightLog()
+    log.start()
 
     def spinning():
         """Whether five readings in a row leave roll alone while yaw steers."""
@@ -3099,7 +3142,9 @@ def settings_in_flight_checks(image, work):
         slowed = until(spinning, lambda seen: seen[0], wait=4.0)
         feed.yaw = 0.0
         settled, last = until(lambda: roll_correction(sock), lambda part: part > 0.8 * built, wait=6.0)
+        time.sleep(0.5)
     finally:
+        log.stop.set()
         feed.stop.set()
         receiver.stop.set()
         stop(proc)
@@ -3127,6 +3172,11 @@ def settings_in_flight_checks(image, work):
     check("yaw rate adjustment in flight starts yaw spin recovery at 602 degrees per second", slowed[0],
           repr(slowed[1][1]))
     check("yaw spin recovery ends with the spin", settled, repr((built, last)))
+    if contains("Blackbox"):
+        events = [log.adjustments(function, value) for function, value in
+                  ((3, 100), (3, 0), (1, new_rate[0] if new_rate else 0), (5, 26))]
+        check("flight log has one event for each throttle expo and yaw rate that a dial sets and for a rate step",
+              events == [1, 1, 1, 1], repr((len(log.data), events)))
 
 
 def saved_settings_checks(image, work):
