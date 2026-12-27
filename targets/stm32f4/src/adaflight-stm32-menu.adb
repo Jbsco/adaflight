@@ -51,7 +51,8 @@ package body Adaflight.STM32.Menu is
       elsif HoTT_Built and then On = HoTT_Display then HoTT
       else OSD);
 
-   --  Layers, background and redraw are the OSD's alone. The OLED display
+   --  Layers, background and redraw are the OSD's alone. A grab ends the
+   --  OSD's refresh pause, whose end would clear the screen. The OLED display
    --  counts a grab and a release. The HoTT display's heartbeat notes the
    --  text mode's run and its end.
    procedure Act (On : Adaflight.Menu.Display_Index; A : Adaflight.Menu.Action; Arg : Integer) is
@@ -70,6 +71,7 @@ package body Adaflight.STM32.Menu is
                      HoTT_Ran := not Adaflight.STM32.HoTT.Text_Stopped;
                   end if;
             end case;
+            Adaflight.STM32.OSD.Resume_Refresh;
          when Adaflight.Menu.Release =>
             case To is
                when CRSF => Adaflight.STM32.Radio.Display_Release (Adaflight.STM32.Time.Millis);
