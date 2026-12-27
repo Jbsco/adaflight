@@ -6540,6 +6540,9 @@ package body Adaflight.STM32.Flight is
       end case;
    end Step_Strip;
 
+   --  Learned time of an LED strip run, for the scheduler.
+   Strip_Time : Adaflight.Step_Times.Estimate := 0;
+
    --  The LED strip task. A run takes steps of an update until Run_Us have
    --  passed, and further runs follow until its colors are sent. Fast_Us keeps
    --  their age low, so they wait for tasks of higher priority. The next look
@@ -6581,6 +6584,8 @@ package body Adaflight.STM32.Flight is
          Scheduler.Ignore_Task_Exec_Rate (Sched);
          Scheduler.Reschedule (Sched, Sched_Settings, Scheduler.LED_Strip, Fast_Us);
       end if;
+      Adaflight.Step_Times.Learn (Strip_Time, Adaflight.STM32.Time.Micros - Before);
+      Scheduler.Set_Next_State_Time (Sched, Adaflight.Step_Times.Next_Run_Us (Strip_Time) + 1);
    end Run_LED_Strip;
 
    --  The VTX task with its MSP frame and the save it asks for, kept out of
