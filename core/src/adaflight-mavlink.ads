@@ -11,6 +11,9 @@ with Adaflight.Receiver;
 with Adaflight.MAVLink_Entries;
 
 package Adaflight.MAVLink with SPARK_Mode is
+   use type Interfaces.Unsigned_8;
+   use type Interfaces.Unsigned_16;
+
    subtype Unsigned_32 is Interfaces.Unsigned_32;
    subtype CRC_Word is Interfaces.Unsigned_16;
    subtype Time_Us is Unsigned_32;
@@ -42,6 +45,17 @@ package Adaflight.MAVLink with SPARK_Mode is
 
    --  The X.25 checksum over one more byte, as the library accumulates it.
    function Accumulate (CRC : CRC_Word; Data : Byte) return CRC_Word;
+
+   --  That same step, compiled into its caller.
+   function Mixed (V : Interfaces.Unsigned_8) return Interfaces.Unsigned_8 is (V xor Interfaces.Shift_Left (V, 4))
+     with Inline_Always;
+   function Folded (CRC : CRC_Word; Low : Interfaces.Unsigned_8) return CRC_Word is
+     (Interfaces.Shift_Right (CRC, 8) xor Interfaces.Shift_Left (CRC_Word (Low), 8)
+      xor Interfaces.Shift_Left (CRC_Word (Low), 3) xor CRC_Word (Interfaces.Shift_Right (Low, 4)))
+     with Inline_Always;
+   function Folded_Byte (CRC : CRC_Word; Data : Interfaces.Unsigned_8) return CRC_Word is
+     (Folded (CRC, Mixed (Data xor Interfaces.Unsigned_8 (CRC and 16#FF#))))
+     with Inline_Always;
 
    type Framing is (Incomplete, OK, Bad_CRC, Bad_Signature);
 

@@ -207,19 +207,19 @@ package body Adaflight.MAVLink_Commands with SPARK_Mode is
       Sysid, Compid : Unsigned_8)
      with Global => null
    is
-      P : Payload := (others => 0);
+      P : Payload (0 .. 9) := (others => 0);
    begin
       Put_U16 (P, 0, Command);
       Put_U8 (P, 2, Unsigned_8 (Result'Pos (Res)));
       Put_U8 (P, 8, Sysid);
       Put_U8 (P, 9, Compid);
-      Frame (T.Tx_Seq, O.Data, O.Length, Command_Ack_Id, 143, P, 10);
+      Frame (T.Tx_Seq, O.Data, O.Length, Command_Ack_Id, 143, P);
    end Send_Ack;
 
    procedure Send_Autopilot_Version (T : in out Adaflight.MAVLink_Telemetry.State; C : Settings; O : in out Output)
      with Global => null
    is
-      P : Payload := (others => 0);
+      P : Payload (0 .. 77) := (others => 0);
    begin
       Put_U64 (P, 0, 8_192);
       Put_U64 (P, 8, Interfaces.Shift_Left (Unsigned_64 (C.UID (0)), 32) or Unsigned_64 (C.UID (1)));
@@ -231,33 +231,33 @@ package body Adaflight.MAVLink_Commands with SPARK_Mode is
       for K in 0 .. 2 loop
          Put_U32 (P, 60 + 4 * K, C.UID (K));
       end loop;
-      Frame (T.Tx_Seq, O.Data, O.Length, Autopilot_Version_Id, 178, P, 78);
+      Frame (T.Tx_Seq, O.Data, O.Length, Autopilot_Version_Id, 178, P);
    end Send_Autopilot_Version;
 
    procedure Send_Protocol_Version (T : in out Adaflight.MAVLink_Telemetry.State; O : in out Output)
      with Global => null
    is
-      P : Payload := (others => 0);
+      P : Payload (0 .. 21) := (others => 0);
    begin
       Put_U16 (P, 0, 200);
       Put_U16 (P, 2, 100);
       Put_U16 (P, 4, 200);
-      Frame (T.Tx_Seq, O.Data, O.Length, Protocol_Version_Id, 217, P, 22);
+      Frame (T.Tx_Seq, O.Data, O.Length, Protocol_Version_Id, 217, P);
    end Send_Protocol_Version;
 
    procedure Send_Component_Information (T : in out Adaflight.MAVLink_Telemetry.State; Inp : Inputs; O : in out Output)
      with Global => null
    is
-      P : Payload := (others => 0);
+      P : Payload (0 .. 211) := (others => 0);
    begin
       Put_U32 (P, 0, Inp.Now_Ms);
-      Frame (T.Tx_Seq, O.Data, O.Length, Component_Information_Id, 0, P, 212);
+      Frame (T.Tx_Seq, O.Data, O.Length, Component_Information_Id, 0, P);
    end Send_Component_Information;
 
    procedure Send_Available_Mode (T : in out Adaflight.MAVLink_Telemetry.State; I : Mode_Index; O : in out Output)
      with Global => null
    is
-      P    : Payload := (others => 0);
+      P    : Payload (0 .. 45) := (others => 0);
       Name : constant String := Mode_Name (I);
    begin
       Put_U32 (P, 0, Unsigned_32 (I - 1));
@@ -268,22 +268,22 @@ package body Adaflight.MAVLink_Commands with SPARK_Mode is
       for K in Name'Range loop
          Put_U8 (P, 10 + K, Character'Pos (Name (K)));
       end loop;
-      Frame (T.Tx_Seq, O.Data, O.Length, Available_Modes_Id, 134, P, 46);
+      Frame (T.Tx_Seq, O.Data, O.Length, Available_Modes_Id, 134, P);
    end Send_Available_Mode;
 
    procedure Send_Modes_Monitor (T : in out Adaflight.MAVLink_Telemetry.State; O : in out Output)
      with Global => null
    is
-      P : Payload := (others => 0);
+      P : Payload (0 .. 0) := (others => 0);
    begin
       Put_U8 (P, 0, 1);
-      Frame (T.Tx_Seq, O.Data, O.Length, Modes_Monitor_Id, 30, P, 1);
+      Frame (T.Tx_Seq, O.Data, O.Length, Modes_Monitor_Id, 30, P);
    end Send_Modes_Monitor;
 
    procedure Send_Message_Interval (T : in out Adaflight.MAVLink_Telemetry.State; Id : Unsigned_32; O : in out Output)
      with Global => null
    is
-      P        : Payload := (others => 0);
+      P        : Payload (0 .. 5) := (others => 0);
       Interval : constant Integer_32 :=
         (if Id <= Unsigned_32 (Natural'Last) then Adaflight.MAVLink_Telemetry.Message_Interval_Us (T, Natural (Id))
          else 0);
@@ -292,7 +292,7 @@ package body Adaflight.MAVLink_Commands with SPARK_Mode is
         (P, 0,
          (if Interval >= 0 then Unsigned_32 (Interval) else Unsigned_32 (Interfaces.Integer_64 (Interval) + 2 ** 32)));
       Put_U16 (P, 4, Unsigned_16 (Id mod 65_536));
-      Frame (T.Tx_Seq, O.Data, O.Length, Message_Interval_Id, 95, P, 6);
+      Frame (T.Tx_Seq, O.Data, O.Length, Message_Interval_Id, 95, P);
    end Send_Message_Interval;
 
    ------------------------------------------------------------------
@@ -624,7 +624,7 @@ package body Adaflight.MAVLink_Commands with SPARK_Mode is
    procedure Ping (T : in out Adaflight.MAVLink_Telemetry.State; Msg : Adaflight.MAVLink.Message; O : in out Output)
      with Global => null
    is
-      P : Payload := (others => 0);
+      P : Payload (0 .. 13) := (others => 0);
    begin
       if Byte_At (Msg, 12) /= 0 or else Byte_At (Msg, 13) /= 0 then
          return;
@@ -633,14 +633,14 @@ package body Adaflight.MAVLink_Commands with SPARK_Mode is
       Put_U32 (P, 8, U32_At (Msg, 8));
       Put_U8 (P, 12, Unsigned_8 (Msg.Sysid));
       Put_U8 (P, 13, Unsigned_8 (Msg.Compid));
-      Frame (T.Tx_Seq, O.Data, O.Length, Ping_Id, 237, P, 14);
+      Frame (T.Tx_Seq, O.Data, O.Length, Ping_Id, 237, P);
    end Ping;
 
    procedure Timesync
      (T : in out Adaflight.MAVLink_Telemetry.State; Inp : Inputs; Msg : Adaflight.MAVLink.Message; O : in out Output)
      with Global => null
    is
-      P : Payload := (others => 0);
+      P : Payload (0 .. 17) := (others => 0);
    begin
       if U64_At (Msg, 0) /= 0 or else not For_Us (Byte_At (Msg, 16), Byte_At (Msg, 17)) then
          return;
@@ -649,7 +649,7 @@ package body Adaflight.MAVLink_Commands with SPARK_Mode is
       Put_U64 (P, 8, U64_At (Msg, 8));
       Put_U8 (P, 16, Unsigned_8 (Msg.Sysid));
       Put_U8 (P, 17, Unsigned_8 (Msg.Compid));
-      Frame (T.Tx_Seq, O.Data, O.Length, Timesync_Id, 34, P, 18);
+      Frame (T.Tx_Seq, O.Data, O.Length, Timesync_Id, 34, P);
    end Timesync;
 
    --------------

@@ -1,16 +1,8 @@
 package body Adaflight.MAVLink with SPARK_Mode is
-   use type Interfaces.Unsigned_8;
-   use type Interfaces.Unsigned_16;
    use type Receiver.Link_Quality_Source;
 
-   --  One byte folded into the X.25 checksum.
    function Accumulate (CRC : CRC_Word; Data : Byte) return CRC_Word is
-      Tmp0 : constant Interfaces.Unsigned_8 := Interfaces.Unsigned_8 (Data) xor Interfaces.Unsigned_8 (CRC and 16#FF#);
-      Tmp  : constant Interfaces.Unsigned_8 := Tmp0 xor Interfaces.Shift_Left (Tmp0, 4);
-   begin
-      return Interfaces.Shift_Right (CRC, 8) xor Interfaces.Shift_Left (CRC_Word (Tmp), 8)
-        xor Interfaces.Shift_Left (CRC_Word (Tmp), 3) xor CRC_Word (Interfaces.Shift_Right (Tmp, 4));
-   end Accumulate;
+     (Folded_Byte (CRC, Interfaces.Unsigned_8 (Data)));
 
    function In_V1 (St : Parser) return Boolean is (St.Flags mod 2 = 1);
 

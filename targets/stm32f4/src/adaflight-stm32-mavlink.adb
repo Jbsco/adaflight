@@ -39,6 +39,8 @@ package body Adaflight.STM32.MAVLink is
    Unsent      : Adaflight.Unsent_Bytes.Store;
    pragma Compile_Time_Error
      (Telemetry.Max_Output > Adaflight.Unsent_Bytes.Size, "a stream step needs more room than the store has");
+   --  Readings kept between steps. Each step updates those its message uses.
+   Stream_Inputs : Telemetry.Inputs;
    MAVLink_Provider : constant Interfaces.Unsigned_8 := 16;
 
    procedure Init
@@ -247,15 +249,15 @@ package body Adaflight.STM32.MAVLink is
 
    function Next_Step return Telemetry.Step is (Tlm.Next);
 
-   --  A step of a pass with these inputs, sent on the port.
+   --  A step of a pass, sent on the port.
    procedure Send_Step
-     (Now_Us, Now_Ms : Interfaces.Unsigned_32; Inp : Telemetry.Inputs; Tx_Valid, Tx_Should : Boolean)
+     (Now_Us, Now_Ms : Interfaces.Unsigned_32; Tx_Valid, Tx_Should : Boolean)
      with No_Inline
    is
       Stream : Telemetry.Output;
    begin
       Telemetry.Handle
-        (Tlm, Tlm_Set, Inp, Now_Us, Now_Ms, Tx_Valid => Tx_Valid, Tx_Should_Send => Tx_Should, O => Stream);
+        (Tlm, Tlm_Set, Stream_Inputs, Now_Us, Now_Ms, Tx_Valid => Tx_Valid, Tx_Should_Send => Tx_Should, O => Stream);
       Adaflight.MAVLink_Debug.Record_Telemetry
         (Adaflight.STM32.Debug_Values.State, Tlm, Tx_Valid => Tx_Valid, Tx_Should_Send => Tx_Should);
       Put (Stream.Data (1 .. Stream.Length));
@@ -279,10 +281,12 @@ package body Adaflight.STM32.MAVLink is
          Telemetry.Skip_Pass (Tlm);
          Adaflight.MAVLink_Debug.Record_Telemetry
            (Adaflight.STM32.Debug_Values.State, Tlm, Tx_Valid => Tx_Valid, Tx_Should_Send => Tx_Should);
-      elsif Tlm.Next in Telemetry.Message_Step then
-         Send_Step (Now_Us, Now_Ms, Inputs, Tx_Valid, Tx_Should);
       else
-         Send_Step (Now_Us, Now_Ms, (Disable_Flags => Disable_Flags, others => <>), Tx_Valid, Tx_Should);
+         Stream_Inputs.Disable_Flags := Disable_Flags;
+         if Tlm.Next in Telemetry.Message_Step then
+            Read_Inputs (Telemetry.Output_Message'Val (Tlm.Next - 1), Stream_Inputs);
+         end if;
+         Send_Step (Now_Us, Now_Ms, Tx_Valid, Tx_Should);
       end if;
    end Send_Streams;
    procedure Finish_Transmit is

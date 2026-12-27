@@ -198,6 +198,8 @@ package body Adaflight.STM32.GPS is
 
    function Has_Fix return Boolean is (Rx.Fix);
 
+   function Sensor_Present return Boolean is (Link.Sensor_Present);
+
    function Satellites return Interfaces.Unsigned_8 is (Rx.Sol.Num_Sat);
 
    function Solution_Ms return Interfaces.Unsigned_32 is (Solution_At);

@@ -42,38 +42,34 @@ package body Adaflight.MAVLink_Frames with SPARK_Mode is
       Length    : in out Natural;
       Id        : Message_Id;
       CRC_Extra : Unsigned_8;
-      P         : Payload;
-      Max_Len   : Positive)
+      P         : Payload)
    is
-      Len    : Natural := Max_Len;
-      Header : constant array (1 .. 9) of Unsigned_8 :=
-        (0, 0, 0, Seq, System_Id, Component_Id, Unsigned_8 (Id mod 256), Unsigned_8 (Id / 256 mod 256),
-         Unsigned_8 (Id / 65_536));
-      CRC    : MAVLink.CRC_Word := MAVLink.CRC_Init;
+      Len : Natural := P'Length;
+      CRC : MAVLink.CRC_Word := MAVLink.CRC_Init;
    begin
       while Len > 1 and then P (Len - 1) = 0 loop
-         pragma Loop_Invariant (Len in 2 .. Max_Len);
+         pragma Loop_Invariant (Len in 2 .. P'Length);
          Len := Len - 1;
       end loop;
       if Length > Data'Last - (12 + Len) then
          return;
       end if;
-      CRC := MAVLink.Accumulate (CRC, Len);
-      for K in 2 .. Header'Last loop
-         CRC := MAVLink.Accumulate (CRC, Natural (Header (K)));
-      end loop;
-      for K in 0 .. Len - 1 loop
-         CRC := MAVLink.Accumulate (CRC, Natural (P (K)));
-      end loop;
-      CRC := MAVLink.Accumulate (CRC, Natural (CRC_Extra));
-      Data (Length + 1) := 16#FD#;
-      Data (Length + 2) := Unsigned_8 (Len);
-      for K in 2 .. Header'Last loop
-         Data (Length + 1 + K) := Header (K);
-      end loop;
+      declare
+         Header : constant array (1 .. 10) of Unsigned_8 :=
+           (16#FD#, Unsigned_8 (Len), 0, 0, Seq, System_Id, Component_Id, Unsigned_8 (Id mod 256),
+            Unsigned_8 (Id / 256 mod 256), Unsigned_8 (Id / 65_536));
+      begin
+         Data (Length + 1) := Header (1);
+         for K in 2 .. Header'Last loop
+            Data (Length + K) := Header (K);
+            CRC := MAVLink.Folded_Byte (CRC, Header (K));
+         end loop;
+      end;
       for K in 0 .. Len - 1 loop
          Data (Length + 11 + K) := P (K);
+         CRC := MAVLink.Folded_Byte (CRC, P (K));
       end loop;
+      CRC := MAVLink.Folded_Byte (CRC, CRC_Extra);
       Data (Length + 11 + Len) := Unsigned_8 (CRC and 16#FF#);
       Data (Length + 12 + Len) := Unsigned_8 (Interfaces.Shift_Right (CRC, 8));
       Length := Length + 12 + Len;
