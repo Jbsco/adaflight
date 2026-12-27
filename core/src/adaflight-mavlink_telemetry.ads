@@ -61,7 +61,7 @@ package Adaflight.MAVLink_Telemetry with SPARK_Mode is
    type Schedules is array (Output_Message) of Schedule;
 
    --  The streams' schedules, the link's sequence, the disable reasons last
-   --  reported and the time of the last send.
+   --  reported, the time the last pass began and what the next step does.
    --  Debug slots two to seven count the system status, RC channels, GPS
    --  raw, attitude, heartbeat and battery status messages sent, modulo 100.
    subtype Counted_Slot is Natural range 2 .. 7;
@@ -76,8 +76,16 @@ package Adaflight.MAVLink_Telemetry with SPARK_Mode is
       Counts : Transmit_Counts := (others => 0);
    end record;
 
+   --  A step looks for a due pass, sends one stream message or sends the
+   --  arming report.
+   subtype Step is Natural range 0 .. Output_Message'Pos (Output_Message'Last) + 2;
+   Watch  : constant Step := 0;
+   Report : constant Step := Step'Last;
+   subtype Message_Step is Step range Watch + 1 .. Report - 1;
+
    type State is record
       Streams         : Schedules;
+      Next            : Step := Watch;
       Tx_Seq          : Unsigned_8 := 0;
       Last_Flags      : Adaflight.Arming.Disable_Set := (others => False);
       Last_Message_Us : Unsigned_32 := 0;
@@ -143,7 +151,8 @@ package Adaflight.MAVLink_Telemetry with SPARK_Mode is
       Disable_Flags       : Adaflight.Arming.Disable_Set := (others => False);
    end record;
 
-   Max_Output : constant := 640;
+   --  Room for one step, which takes 79 bytes at most with no payload trimmed.
+   Max_Output : constant := 128;
    subtype Output_Bytes is Adaflight.MAVLink_Frames.Byte_Buffer (1 .. Max_Output);
    type Output is record
       Data   : Output_Bytes := (others => 0);
@@ -152,7 +161,8 @@ package Adaflight.MAVLink_Telemetry with SPARK_Mode is
 
    --  The streams' intervals from the settings, each first due one interval
    --  and three milliseconds a place from now, a stream off staying off.
-   procedure Configure_Intervals (S : in out State; C : Settings; Now_Ms : Unsigned_32);
+   procedure Configure_Intervals (S : in out State; C : Settings; Now_Ms : Unsigned_32)
+     with Post => S.Next = Watch;
 
    --  A message's interval in microseconds, at most Integer_32'Last: minus one
    --  when off, zero when not a stream message.
@@ -169,24 +179,34 @@ package Adaflight.MAVLink_Telemetry with SPARK_Mode is
    function Pass_Due (S : State; Now_Us : Unsigned_32; Tx_Valid, Tx_Should_Send : Boolean) return Boolean is
      (if Tx_Valid then Tx_Should_Send else Now_Us - S.Last_Message_Us >= Delay_Us);
 
-   --  Whether a stream message is due at this time. A pass without one
-   --  reads only the disable reasons of its inputs.
-   function Stream_Due (S : State; Now_Ms : Unsigned_32) return Boolean is
-     (for some M in Output_Message => S.Streams (M).Interval_Ms /= Disabled and then Now_Ms >= S.Streams (M).Due_Ms);
+   function Message_Due (S : State; M : Output_Message; Now_Ms : Unsigned_32) return Boolean is
+     (S.Streams (M).Interval_Ms /= Disabled and then Now_Ms >= S.Streams (M).Due_Ms);
 
-   --  A pass that is not due: it sends nothing and marks no debug count as
-   --  written.
+   --  The step after this one in a pass: the next message due in table order,
+   --  then a report of changed disable reasons, then a watch for a new pass.
+   function Following
+     (S : State; After : Step; Now_Ms : Unsigned_32; Disable_Flags : Adaflight.Arming.Disable_Set) return Step
+     with Global => null,
+          Pre    => After < Report,
+          Post   => Following'Result = Watch or else Following'Result > After;
+
+   --  A step with nothing to do: it sends nothing and marks no debug count
+   --  as written.
    procedure Skip_Pass (S : in out State)
      with Global => null,
           Post   => S.Streams = S.Streams'Old and then S.Tx_Seq = S.Tx_Seq'Old
+                    and then S.Next = S.Next'Old
                     and then S.Last_Flags = S.Last_Flags'Old and then S.Last_Message_Us = S.Last_Message_Us'Old
                     and then S.Transmits = S.Transmits'Old and then S.Taps.Counts = S.Taps.Counts'Old
                     and then (for all K in Counted_Slot => not S.Taps.Sent (K));
 
-   --  One telemetry pass: when one is due, every stream message due and the
-   --  arming report; a skipped pass otherwise.
+   --  One step of a telemetry pass. A watch sends nothing and starts a pass
+   --  when one is due. Every other step sends its own message or the arming
+   --  report. A stream message reads its inputs. Other steps read only the
+   --  disable reasons.
    procedure Handle
      (S : in out State; C : Settings; Inp : Inputs; Now_Us, Now_Ms : Unsigned_32; Tx_Valid, Tx_Should_Send : Boolean;
-      O : out Output);
+      O : out Output)
+     with Post => S.Next = Watch or else S.Next > S.Next'Old;
 
 end Adaflight.MAVLink_Telemetry;

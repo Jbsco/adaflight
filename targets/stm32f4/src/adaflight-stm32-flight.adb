@@ -106,6 +106,7 @@ with Adaflight.USB_Joystick;
 with Adaflight.Scheduler;
 with Adaflight.Serial_Feature_Map;
 with Adaflight.Servo_Mixer;
+with Adaflight.Step_Times;
 with Adaflight.STM32.ADC;
 with Adaflight.STM32.Baro;
 with Adaflight.STM32.Camera_Control;
@@ -6631,6 +6632,23 @@ package body Adaflight.STM32.Flight is
       end if;
    end Run_Late_Telemetry;
 
+   --  A time for every step of a MAVLink stream pass, so that the scheduler
+   --  knows how long the next telemetry run takes.
+   type Stream_Step_Times is array (Adaflight.MAVLink_Telemetry.Step) of Adaflight.Step_Times.Estimate;
+   Stream_Times : Stream_Step_Times := (others => 0);
+   Stream_Step  : Adaflight.MAVLink_Telemetry.Step := Adaflight.MAVLink_Telemetry.Watch;
+
+   procedure Learn_Stream_Step (Before : Unsigned_32) with No_Inline is
+   begin
+      if Adaflight.STM32.MAVLink.Running then
+         if not Scheduler.Ignoring_Task_Exec_Time (Sched) then
+            Adaflight.Step_Times.Learn (Stream_Times (Stream_Step), Adaflight.STM32.Time.Micros - Before);
+         end if;
+         Stream_Step := Adaflight.STM32.MAVLink.Next_Step;
+         Scheduler.Set_Next_State_Time (Sched, Adaflight.Step_Times.Next_Run_Us (Stream_Times (Stream_Step)) + 1);
+      end if;
+   end Learn_Stream_Step;
+
    procedure Run_Dashboard (Now_Us : Unsigned_32) with No_Inline is
    begin
       Adaflight.STM32.Dashboard.Update (Now_Us, Dashboard_Readings);
@@ -6761,6 +6779,9 @@ package body Adaflight.STM32.Flight is
             Run_Port_Telemetry;
             Tasks.Telemetry (Inputs, Before);
             Run_Late_Telemetry;
+            if Adaflight.Build_Features.MAVLink_Telemetry then
+               Learn_Stream_Step (Before);
+            end if;
          when Scheduler.LED_Strip =>
             Run_LED_Strip (Before);
          when Scheduler.Transponder =>

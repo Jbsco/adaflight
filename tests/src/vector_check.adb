@@ -17421,9 +17421,11 @@ procedure Vector_Check is
          Failures := Failures + 1;
       elsif Name = "mvhandle" then
          declare
-            Inp   : MVT.Inputs;
-            O     : MVT.Output;
-            Flags : constant Unsigned_32 := Bits (56);
+            Inp    : MVT.Inputs;
+            O      : MVT.Output;
+            Actual : Byte_Array (0 .. 1_023);
+            Length : Natural := 0;
+            Flags  : constant Unsigned_32 := Bits (56);
          begin
             Inp.Battery := Adaflight.Battery.Battery_State'Val (Int (5));
             Inp.Voltage_Configured := Int (6) = 1;
@@ -17477,41 +17479,59 @@ procedure Vector_Check is
             end loop;
             MV_Config.MAh_Heading_Divisor := Interfaces.Unsigned_16 (Int (59));
             MV_Config.Report_Cell_Voltage := Int (60) = 1;
-            MV_Before := MV_State;
-            MVT.Handle (MV_State, MV_Config, Inp, Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)),
-                    Int (57) = 1, Int (58) = 1, O);
-            --  What a target relies on to leave work out of a pass: a pass that
-            --  is not due equals a skipped one, and a due pass without a stream
-            --  message reads the disable reasons alone.
-            if not MVT.Pass_Due (MV_Before, Interfaces.Unsigned_32 (Int (3)), Int (57) = 1, Int (58) = 1) then
-               MVT.Skip_Pass (MV_Before);
-               Record_Int
-                 ("mvhandle.skipped-pass", 1, Boolean'Pos (MVT."=" (MV_Before, MV_State) and then O.Length = 0));
-            elsif not MVT.Stream_Due (MV_Before, Interfaces.Unsigned_32 (Int (4))) then
-               declare
-                  Bare : MVT.Output;
-               begin
-                  MVT.Handle
-                    (MV_Before, MV_Config, (Disable_Flags => Inp.Disable_Flags, others => <>),
-                     Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)), Int (57) = 1, Int (58) = 1,
-                     Bare);
+            --  Steps run with one clock value until the pass ends, and their
+            --  joined bytes are compared with the reference's single pass. A
+            --  target relies on two facts to leave work out of a step: a watch
+            --  with no pass due equals a skipped step, and a step without a
+            --  stream message reads the disable reasons alone.
+            loop
+               MV_Before := MV_State;
+               MVT.Handle (MV_State, MV_Config, Inp, Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)),
+                       Int (57) = 1, Int (58) = 1, O);
+               if MV_Before.Next = MVT.Watch
+                 and then not MVT.Pass_Due (MV_Before, Interfaces.Unsigned_32 (Int (3)), Int (57) = 1, Int (58) = 1)
+               then
+                  MVT.Skip_Pass (MV_Before);
                   Record_Int
-                    ("mvhandle.reasons-only-pass", 1,
-                     Boolean'Pos (MVT."=" (MV_Before, MV_State) and then MVT."=" (Bare, O)));
-               end;
-            end if;
-            Adaflight.MAVLink_Debug.Record_Telemetry (MV_Dbg, MV_State, Int (57) = 1, Int (58) = 1);
+                    ("mvhandle.skipped-pass", 1, Boolean'Pos (MVT."=" (MV_Before, MV_State) and then O.Length = 0));
+               elsif MV_Before.Next not in MVT.Message_Step then
+                  declare
+                     Bare : MVT.Output;
+                  begin
+                     MVT.Handle
+                       (MV_Before, MV_Config, (Disable_Flags => Inp.Disable_Flags, others => <>),
+                        Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)), Int (57) = 1, Int (58) = 1,
+                        Bare);
+                     Record_Int
+                       ("mvhandle.reasons-only-step", 1,
+                        Boolean'Pos (MVT."=" (MV_Before, MV_State) and then MVT."=" (Bare, O)));
+                  end;
+               end if;
+               --  One message a step, or a system status and the system time.
+               if O.Length > 0 then
+                  declare
+                     First : constant Positive := 12 + Natural (O.Data (2));
+                  begin
+                     Record_Int
+                       ("mvhandle.one-message", 1,
+                        Boolean'Pos
+                          (O.Length = First
+                           or else (Natural (O.Data (8)) = 1 and then O.Length > First + 12
+                                    and then Natural (O.Data (First + 8)) = 2
+                                    and then O.Length = First + 12 + Natural (O.Data (First + 2)))));
+                  end;
+               end if;
+               Adaflight.MAVLink_Debug.Record_Telemetry (MV_Dbg, MV_State, Int (57) = 1, Int (58) = 1);
+               for K in 1 .. O.Length loop
+                  Actual (Length) := Byte (O.Data (K));
+                  Length := Length + 1;
+               end loop;
+               exit when MV_State.Next = MVT.Watch;
+            end loop;
             Record_Int (Name & ".lastsend", Int (61), Integer_64 (MV_State.Last_Message_Us));
             MV_Record_Streams (Name, 62);
-            declare
-               Actual : Byte_Array (0 .. O.Length - 1);
-            begin
-               for K in Actual'Range loop
-                  Actual (K) := Byte (O.Data (K + 1));
-               end loop;
-               Record_Int (Name & ".length", Int (83), Integer_64 (O.Length));
-               Record_Bytes (Name & ".bytes", Hex_Bytes (84), Actual);
-            end;
+            Record_Int (Name & ".length", Int (83), Integer_64 (Length));
+            Record_Bytes (Name & ".bytes", Hex_Bytes (84), Actual (0 .. Length - 1));
          end;
       elsif Name = "mvdebug" then
          MV_Dbg := (others => <>);
