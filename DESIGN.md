@@ -21923,9 +21923,8 @@ Renode, a clock pin that was set to another function during a run kept it.
 
 Seven STM32F405 boards have their LED strip on the clock pin of I2C1. Three of them build a barometer driver:
 MATEKF405CTR, MATEKF405STD and MATEKF405STD_CLONE. A barometer on such a bus is found at the start, and each later
-read fails while the LED strip is on. These failures are not counted as I2C errors. A BMP280 then gets no sample, its
-calibration never ends and arming stays off. MATEKF405STD's DPS310 driver computes a pressure from bytes of zero, so
-its calibration ends on a false altitude.
+read fails while the LED strip is on. These failures are not counted as I2C errors. The barometer then gives no sample
+(D1107), its calibration never ends and arming stays off.
 
 The bus error flag is cleared and a transfer goes on, since ST's errata sheet for STM32F405 lists false bus errors in
 master mode.
@@ -21933,9 +21932,7 @@ master mode.
 Boards that find a barometer with this driver arm only after its calibration. An image with the DPS310 driver waits
 500 ms at start if no DPS310 answers.
 
-A failed transfer gives bytes of zero. The BMP280 driver then skips its sample, and altitude keeps its last value.
-Other barometer drivers convert those bytes. By calculation, an MS5611 with the calibration words from its data sheet
-gives an altitude of -4,900 m.
+A failed transfer gives bytes of zero. D1107 describes what a barometer and a compass do then.
 
 A read of six bytes takes about 84 bus clocks, computed as 210 microseconds, and the flight loop waits for it. A loop
 at 8 kHz has 125 microseconds. With such a loop under Renode, a BMP280 gave 20 samples in one second, and 37 on a bus
@@ -21950,3 +21947,38 @@ and no board has run it.
 
 AOCODAF405V2MPU6000 has a sensor bus on I2C1. Its image grows by 2,980 bytes, from 767,576 to 770,556. Images of
 boards with no I2C pins grow by 1,012 bytes (LUXF4OSD), 31 (GEPRCF411) and 77 (MATEKF411RX).
+
+## D1107. Sensor samples after a failed transfer (2026-12-27)
+
+A read from an I2C sensor can fail, for example when another device keeps the bus busy. The bus then gives bytes of
+zero. Apart from the BMP280 driver, barometer drivers converted these bytes. The HMC5883, QMC5883L, IST8310, LIS3MDL,
+LIS2MDL and AK8975 drivers took them as a field of zero. An MS5611 with the calibration words from its data sheet
+gives an altitude of -4,900 m from two failed reads, by calculation.
+
+A barometer sample is dropped when a transfer failed since the previous sample. Its pressure is then zero, which the
+barometer unit skips: altitude keeps its last value, and a calibration waits for the next sample.
+
+An MS5611 command on I2C is one byte, followed by a stop, in its data sheet of June 2017. Before this change the
+driver sent a second byte after each command. If a chip refuses that byte, every sample would be lost under this rule.
+No board has shown whether an MS5611 refuses it.
+
+A compass sample is dropped when its field read failed, or when a status read after it failed. The compass field stays
+as it is, and heading then follows that field as a craft turns. A failed status read before that field read drops
+nothing, and neither does a failed start of the next measurement. After a step with a failed transfer the compass task
+waits for its read interval and not for the recheck interval of 1 ms, since each try on a jammed bus waits up to 1 ms.
+
+Under Renode, I2C1 of an AOCODAF405V2MPU6000 image was kept jammed for one second. Without this change, an MS5611's
+pressure of 1000 hPa became 1755 hPa, and an HMC5883's field became zero. With it, altitude and field kept their
+values, and both sensors were read again once the bus was free. In that second 58 barometer transfers failed, with and
+without this change. Failed compass transfers fell from 57 to 37. No board has run this change.
+
+After a failed read, seven of Betaflight's barometer drivers convert the bytes left in their buffer. Its MS5611
+driver, run on a host with that data sheet's example, gives 976.9 m in place of 110.1 m after one failed pressure
+read, because the buffer still has the temperature's bytes (finding F416).
+
+Six of Betaflight's compass drivers convert the bytes left in their buffer in the same way, and report a new sample.
+Its HMC5883 driver, run on a host, gives 511 for a field of 256 when a read ends after its first byte, with 255 read
+before (finding F418).
+
+The AOCODAF405V2MPU6000 image grows by 256 bytes, from 770,556 to 770,812, and the LUXF4OSD image by 56 bytes, from
+765,380 to 765,436.
