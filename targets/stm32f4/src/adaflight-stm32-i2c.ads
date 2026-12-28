@@ -9,6 +9,8 @@ with Adaflight.Pins;
 package Adaflight.STM32.I2C is
    type Bus is (I2C1, I2C2, I2C3, I2C4);
    Speed_KHz : constant := 400;
+   --  The register that a transfer leaves out, for a device without registers.
+   No_Register : constant Byte := 16#FF#;
    procedure Init (B : Bus; SCL, SDA : Adaflight.Pins.Pin);
    function Started (B : Bus) return Boolean;
    --  Data'Length bytes from the device's register, OK when every byte was

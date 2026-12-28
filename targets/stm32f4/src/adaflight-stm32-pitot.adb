@@ -25,7 +25,7 @@ package body Adaflight.STM32.Pitot is
 
    procedure Read_Frame (F : out Adaflight.MS4525.Frame; OK : out Boolean) is
    begin
-      I2C.Read (Bus, Address, 16#FF#, F, OK);
+      I2C.Read (Bus, Address, I2C.No_Register, F, OK);
    end Read_Frame;
 
    procedure Init (C : Adaflight.Config_Groups.Configuration) is
