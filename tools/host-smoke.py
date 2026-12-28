@@ -2317,7 +2317,8 @@ def board_information_field(info, offset, size):
 def board_problem_checks(image, work):
     """Board information over a configuration store of its own: a fresh accelerometer asks for its calibration and an
     MSP calibration clears that problem, a fresh board reports itself unconfigured until an MSP save, without a
-    restart, and a simulator's accelerometer counts as calibrated."""
+    restart, a motor protocol that drives no motor is a problem, and a simulator's accelerometer counts as
+    calibrated."""
     proc, sock = start(image, os.path.join(work, "board-problems.bin"))
 
     def field(offset, size):
@@ -2341,6 +2342,24 @@ def board_problem_checks(image, work):
     finally:
         stop(proc)
         sock.close()
+    found = []
+    for protocol in ("PWM", "DISABLED", "DSHOT300", "PROSHOT1000", None):
+        proc, sock = start(image, os.path.join(work, "board-problems.bin"))
+        try:
+            time.sleep(2.5)
+            found.append(problems())
+            if protocol is not None:
+                sock.sendall(b"#")
+                read_all(sock, 0.8)
+                reply = cli(sock, "set motor_pwm_protocol = " + protocol)
+                check(f"board problem checks have motor protocol {protocol}", f"set to {protocol}" in reply, repr(reply))
+                cli(sock, "save", wait=2.0)
+                proc.wait(timeout=10)
+        finally:
+            stop(proc)
+            sock.close()
+    check("board information names a motor protocol that drives no motor", found[2] == 2 and found[4] == 2, repr(found))
+    check("board information has no problem with PWM and DShot motors", found[1] == 0 and found[3] == 0, repr(found))
     # A simulator's accelerometer counts as calibrated: a fresh configuration lists no such problem, and angle mode on
     # a switch leaves no calibration reason, which the same store gives without the simulator link.
     sim_store = os.path.join(work, "board-problems-sim.bin")
