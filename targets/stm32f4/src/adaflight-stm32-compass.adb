@@ -44,7 +44,10 @@ package body Adaflight.STM32.Compass is
       Has_CS        : Boolean := False;
       Interrupt_Tag : Byte := 0;
       Buffer        : Byte_Array (0 .. Buffer_Size - 1) := (others => 0);
+      --  A transfer failed in this step.
       Failed        : Boolean := False;
+      --  The last field read failed, or a later status read did.
+      Missed        : Boolean := False;
    end record;
 
    function Is_I2C (D : Device) return Boolean is (D.Bus = Adaflight.Compass_Detect.Bus_I2C);
@@ -77,6 +80,7 @@ package body Adaflight.STM32.Compass is
       else
          OK := False;
       end if;
+      D.Failed := D.Failed or else not OK;
    end Read_Registers;
    procedure Write_Register (D : in out Device; Register : Byte; Value : Byte; OK : out Boolean) is
    begin
@@ -94,6 +98,7 @@ package body Adaflight.STM32.Compass is
       else
          OK := False;
       end if;
+      D.Failed := D.Failed or else not OK;
    end Write_Register;
    procedure Start_Read (D : in out Device; Register : Byte; Length : Positive; Started : out Boolean) is
       OK : Boolean;
@@ -103,14 +108,15 @@ package body Adaflight.STM32.Compass is
          return;
       end if;
       Read_Registers (D, Register, D.Buffer (0 .. Length - 1), OK);
-      D.Failed := not OK;
+      --  A status has one byte.
+      D.Missed := not OK or else (Length = 1 and then D.Missed);
       Started := True;
    end Start_Read;
    procedure Start_Write (D : in out Device; Register : Byte; Value : Byte; Started : out Boolean) is
       OK : Boolean;
+      pragma Unreferenced (OK);
    begin
       Write_Register (D, Register, Value, OK);
-      D.Failed := not OK;
       Started := True;
    end Start_Write;
    procedure Fetch (D : in out Device; Data : out Byte_Array) is
@@ -362,6 +368,7 @@ package body Adaflight.STM32.Compass is
       if not Live then
          return;
       end if;
+      Dev.Failed := False;
       case Kind is
          when CD.Virtual =>
             declare
@@ -437,11 +444,15 @@ package body Adaflight.STM32.Compass is
          when CD.AK8963 | CD.MPU925X =>
             Got := False;
       end case;
+      Got := Got and then not Dev.Missed;
       Sample := (Adaflight.Vectors.X => Integer (A (0)), Adaflight.Vectors.Y => Integer (A (1)),
                  Adaflight.Vectors.Z => Integer (A (2)));
       Adaflight.Compass.Read_Cycle
         (State, Settings, Bus_Busy => False, Data_Ready => Got, Sample => Sample, Gyro => Gyro_Rates, Now_Us => Now_Us,
          Next_Period_Us => Next);
+      if Dev.Failed then
+         Next := State.Read_Interval_Us;
+      end if;
       --  The first LED is lit at each sample a calibration takes once the
       --  craft moves.
       if Got and then State.Calibrating and then State.Movement_Started then
