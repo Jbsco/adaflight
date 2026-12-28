@@ -352,6 +352,7 @@ with Adaflight.MAVLink_Frames;
 with Adaflight.MAVLink_Mission;
 with Adaflight.MAVLink_Telemetry;
 with Adaflight.LZMA;
+with Adaflight.Thumb_Filter;
 with Adaflight.LZSS;
 with Adaflight.Sim_FDM;
 
@@ -43623,6 +43624,16 @@ procedure Vector_Check is
       Record_Bytes ("lzma.output", Joined (7 + Natural (Int (5)), Positive (Int (6 + Natural (Int (5))))), Target);
    end Check_LZMA_Line;
 
+   procedure Check_Thumb_Filter_Line is
+      Count : constant Positive := Positive (Int (4));
+      Given : constant Byte_Array := Joined (5, Count);
+      First : constant Natural := Natural (Int (2)) mod 5;
+      Code  : Byte_Array (First .. First + Given'Length - 1) := Given;
+   begin
+      Adaflight.Thumb_Filter.Restore (Code, Interfaces.Unsigned_32 (Int (3)));
+      Record_Bytes ("thumbfilter.code", Joined (6 + Count, Positive (Int (5 + Count))), Code);
+   end Check_Thumb_Filter_Line;
+
    procedure Check_LZSS_Line is
       package L renames Adaflight.LZSS;
       Size   : constant Natural := Natural (Int (4));
@@ -46846,6 +46857,8 @@ procedure Vector_Check is
                   Check_LZSS_Line;
                elsif Kind = "lzma" then
                   Check_LZMA_Line;
+               elsif Kind = "thumbfilter" then
+                  Check_Thumb_Filter_Line;
                elsif Kind = "simfdm" then
                   Check_Sim_FDM_Line;
                elsif Kind = "dshotcapture" then
@@ -47725,6 +47738,7 @@ begin
    Run (Dir & "/simfdm.csv", "simfdm");
    Run (Dir & "/lzss.csv", "lzss");
    Run (Dir & "/lzma.csv", "lzma");
+   Run (Dir & "/thumbfilter.csv", "thumbfilter");
    Run (Dir & "/imusim.csv", "imusim");
    Run (Dir & "/dshotread.csv", "dshotread");
    Check_USB_Long_Writes;
