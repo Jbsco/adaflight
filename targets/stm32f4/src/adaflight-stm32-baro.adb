@@ -11,7 +11,6 @@ with Adaflight.Sensor_Debug;
 with Adaflight.STM32.Debug_Values;
 with Interfaces;
 with Adaflight.Barometer;
-with Adaflight.Barometer_Task;
 with Adaflight.Baro_Detect;
 with Adaflight.Baro_Detect.Scan;
 with Adaflight.STM32.MCU;
@@ -459,15 +458,16 @@ package body Adaflight.STM32.Baro is
      (if not Live or else Virtual then 0 elsif Dev.Use_I2C then I2C.Bus'Pos (Dev.I2C_Bus) + 1 else SPI.Bus'Pos (Dev.SPI_Bus) + 1);
    function Bus_Address return Unsigned_8 is (if Live and then Dev.Use_I2C then Dev.Address else 0);
 
-   procedure Update (Now_Us : Adaflight.Scheduler.Time_Us; Next_Period_Us : out Adaflight.Scheduler.Time_Delta) is
+   procedure Update
+     (Now_Us : Adaflight.Scheduler.Time_Us; Report : out Adaflight.Barometer_Task.Report;
+      Next_State_Us : out Integer_32)
+   is
       Done        : Boolean := False;
       Pressure    : Integer_32 := 0;
       Temperature : Adaflight.Barometer.Temperature_Centi := Baro_State.Temperature;
-      Report      : Adaflight.Barometer_Task.Report;
-      Started     : constant Unsigned_32 := Adaflight.STM32.Time.Micros;
-      Next_State  : Integer_32;
    begin
-      Next_Period_Us := 0;
+      Report := (Sleep_Us => 0, others => <>);
+      Next_State_Us := -1;
       if not Live then
          return;
       end if;
@@ -533,8 +533,7 @@ package body Adaflight.STM32.Baro is
         (Task_State, Baro_State, Settings, Task_Device, Now_Us, Bus_Busy => False, Done => Done,
          Pressure => Pressure, Temperature => Temperature, R => Report);
       Adaflight.Sensor_Debug.Record_Baro (Adaflight.STM32.Debug_Values.State, Task_State, Baro_State);
-      Adaflight.Barometer_Task.Finish (Task_State, Report.Ran, Adaflight.STM32.Time.Micros - Started, Next_State);
-      Next_Period_Us := Adaflight.Scheduler.Time_Delta (Unsigned_32'Min (Report.Sleep_Us, 2 ** 30));
+      Adaflight.Barometer_Task.Finish (Task_State, Report.Ran, Adaflight.STM32.Time.Micros - Now_Us, Next_State_Us);
    end Update;
 
    procedure Start_Calibration is

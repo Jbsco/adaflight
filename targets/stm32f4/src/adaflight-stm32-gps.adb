@@ -116,7 +116,8 @@ package body Adaflight.STM32.GPS is
       end if;
       Has_Time := Adaflight.STM32.RTC.Has_Time;
       Adaflight.GPS_Link.Update
-        (Link, Rx, Settings, Now_Ms, Now_Us, Input (0 .. Count - 1), Tx_Empty => True, Armed => Armed,
+        (Link, Rx, Settings, Now_Ms, Now_Us, Input (0 .. Count - 1),
+         Tx_Empty => not Open or else USART.Transmit_Empty (Which), Armed => Armed,
          Clock_Has_Time => Has_Time, E => E);
       Adaflight.GPS_Debug.Record_Update
         (Adaflight.STM32.Debug_Values.State, Link, Rx,

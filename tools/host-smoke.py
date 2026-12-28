@@ -5216,7 +5216,7 @@ def menu_storage_checks(image, work):
     finally:
         stop(proc)
         sock.close()
-    configure("set blackbox_device = SDCARD")
+    configure("set blackbox_device = SDCARD", "set pid_process_denom = 4")
     proc, sock = start(image, store, {"ADAFLIGHT_SD_IMAGE": card})
     try:
         time.sleep(3.0)
@@ -5226,6 +5226,8 @@ def menu_storage_checks(image, work):
               reached and shown[0] == "READY" and all(re.fullmatch(r"\d+MB", text or "") for text in shown[1:])
               and int(shown[2][:-2]) > 0 and sum(int(text[:-2]) for text in shown[1:]) in (19, 20),
               repr((reached, shown, rows())))
+        check("the Blackbox page shows the PID loop's frequency, a quarter of the gyro's with a PID divider of 4",
+              value("(PID FREQ)") == "250HZ", repr((value("(PID FREQ)"), rows())))
     finally:
         stop(proc)
         sock.close()
@@ -6548,9 +6550,14 @@ def baro_chip_checks(image, work):
             sock.sendall(b"#")
             read_all(sock, 0.8)
             status = cli(sock, "status")
+            tasks = cli(sock, "tasks", wait=1.5)
         finally:
             stop(proc)
             sock.close()
+        rate = re.search(r"BARO\)\s+(\d+)", tasks)
+        low, high = (70, 90) if chip == "LPS22DF" else (10, 45)
+        check(f"the task list counts one run for each of the {chip}'s cycles",
+              rate is not None and low <= int(rate.group(1)) <= high, repr(rate and rate.group(0)))
         check(f"the board's barometer code finds the model's {chip}", f"BARO: {chip}" in status, repr(status[:400]))
         check(f"the {chip} model's pressure and temperature reach the barometer",
               values[1:3] == [hectopascal, centidegrees], repr(values))

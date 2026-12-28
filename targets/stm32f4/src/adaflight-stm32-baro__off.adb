@@ -14,9 +14,14 @@ package body Adaflight.STM32.Baro is
 
    function Bus_Address return Interfaces.Unsigned_8 is (0);
 
-   procedure Update (Now_Us : Adaflight.Scheduler.Time_Us; Next_Period_Us : out Adaflight.Scheduler.Time_Delta) is
+   procedure Update
+     (Now_Us : Adaflight.Scheduler.Time_Us; Report : out Adaflight.Barometer_Task.Report;
+      Next_State_Us : out Interfaces.Integer_32)
+   is
+      use type Interfaces.Integer_32;
    begin
-      Next_Period_Us := 0;
+      Report := (Sleep_Us => 0, others => <>);
+      Next_State_Us := -1;
    end Update;
 
    procedure Start_Calibration is null;
