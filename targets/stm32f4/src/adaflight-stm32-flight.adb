@@ -557,6 +557,9 @@ package body Adaflight.STM32.Flight is
    Adj_Config_Read  : Boolean := False;
    --  Whether the ranges were compared since the last load, MSP command or command line input.
    Adj_Config_Checked : Boolean := False;
+   --  Whether the hold and rescue settings were taken since the last load, MSP command, command line input or
+   --  menu pass.
+   Hold_Settings_Taken : Boolean := False;
    --  The attitude task's periods with the level modes on and off.
    Attitude_Period_Slow_Us : constant Scheduler.Time_Delta := 10_000;
    Attitude_Period_Fast_Us : Scheduler.Time_Delta := 2_000;
@@ -573,6 +576,7 @@ package body Adaflight.STM32.Flight is
    procedure Sync_Reasons;
    procedure Report_Battery;
    procedure Reload_Loop_Settings (Changed : Adaflight.STM32.Control.Loop_Parts) with No_Inline;
+   procedure Take_Hold_Settings with No_Inline;
    procedure Change_Battery_Profile;
    function Flight_Channels return Adaflight.RC_Command.Channel_Values;
    function Pos_Hold_Failure return Boolean;
@@ -1169,6 +1173,7 @@ package body Adaflight.STM32.Flight is
       Offered := Available_Boxes;
       Adaflight.STM32.Radio.Resume_Signal;
       Adj_Config_Checked := False;
+      Hold_Settings_Taken := False;
    end Load_Configuration;
 
    --  The configuration reset to its defaults, written and read back.
@@ -1493,6 +1498,30 @@ package body Adaflight.STM32.Flight is
       Adaflight.STM32.Control.Reload (Config, Runtime_Features, Again, Unsigned_16 (Bat.Voltage.Display_Filtered));
       Adaflight.STM32.OSD.Take_Profiles (Config);
    end Reload_Loop_Settings;
+
+   --  Builds position estimator, hold, rescue, arming and GPS status settings
+   --  from the configuration.
+   procedure Take_Hold_Settings is
+   begin
+      Pos_Settings :=
+        Adaflight.Config_Runtime.Position_Estimator_Settings_Of (Config.Position_Config, Config.Pos_Hold_Config);
+      --  A wing build's position hold group has no position source, so both
+      --  sources stay allowed.
+      if Adaflight.Build_Features.Wing then
+         Pos_Settings.Horizontal := Adaflight.Position_Estimator.Auto;
+      end if;
+      Alt_Hold_Settings := Adaflight.Config_Runtime.Altitude_Hold_Settings_Of
+        (Config.Autopilot_Config, Config.Alt_Hold_Config, Config.Rx_Config);
+      Control_Settings := Adaflight.Config_Runtime.Position_Control_Settings_Of
+        (Config.Autopilot_Config, Config.Rc_Controls_Config, Rescue_Plan => Plan_Built);
+      Rescue_Settings := Adaflight.Config_Runtime.GPS_Rescue_Settings_Of
+        (Config.Gps_Rescue_Config, Config.Autopilot_Config, Config.Gps_Config);
+      Adaflight.STM32.Pilot.Take_Hold_Settings (Config.Gps_Rescue_Config, Config.Autopilot_Config);
+      Adaflight.STM32.GPS.Take_Home_Settings
+        (Config.Gps_Rescue_Config.Min_Sats, Set_Home_Once => Config.Gps_Config.Gps_Set_Home_Point_Once);
+      Adaflight.STM32.Radio.Take_Loss_Policy (Config);
+      Hold_Settings_Taken := True;
+   end Take_Hold_Settings;
 
    --  The pilot takes its mode ranges from the configuration, and the tasks
    --  that wait for a range start or stop with it. A heading hold that stops
@@ -1827,6 +1856,7 @@ package body Adaflight.STM32.Flight is
       else
          MSP.Process (Ctx, Config, Board, Links, Command, Request, Ports, Reply, Stream, Result, Effects);
          Adj_Config_Checked := False;
+         Hold_Settings_Taken := False;
       end if;
       if Effects.Runtime.Clock then
          Adaflight.STM32.RTC.Set_Ms (Effects.Runtime.Clock_Ms);
@@ -2409,6 +2439,7 @@ package body Adaflight.STM32.Flight is
    procedure Apply_Command is
    begin
       Adj_Config_Checked := False;
+      Hold_Settings_Taken := False;
       if Changes.LEDs then
          Adaflight.LED_Strip.Evaluate (Strip, Strip_Layout, Config.Led_Strip_Status_Mode_Config);
       end if;
@@ -4951,6 +4982,9 @@ package body Adaflight.STM32.Flight is
          F.SD_Card := Adaflight.STM32.SD.Summary;
          F.Storage_Ready := Adaflight.STM32.Mass_Storage_Mode.Ready (Config);
       end if;
+      if Adaflight.STM32.Menu.Open then
+         Hold_Settings_Taken := False;
+      end if;
       Adaflight.STM32.Menu.Run (Config, F, Before, Adaflight.STM32.Time.Millis, R);
       Adaflight.STM32.Radio.Set_Menu_State (Adaflight.STM32.Menu.Open, Adaflight.STM32.Menu.On_CRSF);
       if R.Acc_Calibration then
@@ -5333,6 +5367,10 @@ package body Adaflight.STM32.Flight is
 
    procedure Run_Heading_Hold is
    begin
+      --  The position task is off on a craft with a compass alone.
+      if not Hold_Settings_Taken then
+         Take_Hold_Settings;
+      end if;
       Adaflight.Position_Control.Update_Heading_Hold
         (Pos_Hold_State.Control, Control_Settings, Hold_Inputs (Scheduler.Mag_Hold), Navigator);
       Adaflight.Autopilot_Debug.Record_Heading (Adaflight.STM32.Debug_Values.State, Pos_Hold_State.Control);
@@ -6875,6 +6913,9 @@ package body Adaflight.STM32.Flight is
             Run_GPS (Before);
          when Scheduler.Position =>
             if Adaflight.Build_Features.GPS then
+               if not Hold_Settings_Taken then
+                  Take_Hold_Settings;
+               end if;
                Adaflight.Position_Estimator.Update (Pos_State, Pos_Settings, Position_Inputs (Before));
                Adaflight.Position_Debug.Record_Update
                  (Adaflight.STM32.Debug_Values.State, Pos_State, Adaflight.STM32.Debug_Values.Axis);
@@ -7310,19 +7351,9 @@ package body Adaflight.STM32.Flight is
          end loop;
          Adaflight.STM32.OSD.Set_Display_Line (Line_On);
       end;
-      Pos_Settings :=
-        Adaflight.Config_Runtime.Position_Estimator_Settings_Of (Config.Position_Config, Config.Pos_Hold_Config);
-      --  A wing build's position hold group has no position source, so both
-      --  sources stay allowed.
-      if Adaflight.Build_Features.Wing then
-         Pos_Settings.Horizontal := Adaflight.Position_Estimator.Auto;
-      end if;
+      Take_Hold_Settings;
       Adaflight.Position_Estimator.Init (Pos_State, Pos_Settings, Armed => Adaflight.STM32.Pilot.Armed);
-      Alt_Hold_Settings := Adaflight.Config_Runtime.Altitude_Hold_Settings_Of
-        (Config.Autopilot_Config, Config.Alt_Hold_Config, Config.Rx_Config);
       Adaflight.Altitude_Hold.Init (Alt_Hold_State, Alt_Hold_Settings, Pos_State.Control_Altitude_Cm);
-      Control_Settings := Adaflight.Config_Runtime.Position_Control_Settings_Of
-        (Config.Autopilot_Config, Config.Rc_Controls_Config, Rescue_Plan => Plan_Built);
       Pos_Hold_Settings := Adaflight.Config_Runtime.Position_Hold_Settings_Of (Config.Pos_Hold_Config);
       Adaflight.Position_Hold.Init (Pos_Hold_State, Pos_Hold_Settings, Control_Settings);
       Adaflight.Position_Nav.Init (Navigator);
@@ -7334,8 +7365,6 @@ package body Adaflight.STM32.Flight is
             Apply_Plan_Calls (Calls, Adaflight.STM32.Time.Micros);
          end;
       end if;
-      Rescue_Settings := Adaflight.Config_Runtime.GPS_Rescue_Settings_Of
-        (Config.Gps_Rescue_Config, Config.Autopilot_Config, Config.Gps_Config);
       Adaflight.GPS_Rescue.Init (Rescue_State, Rescue_Settings);
       if Adaflight.Build_Features.Dashboard
         and then (Runtime_Features and Adaflight.Config_Fix.Feature_Dashboard) /= 0

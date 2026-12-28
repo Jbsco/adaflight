@@ -5,6 +5,8 @@ package body Adaflight.STM32.GPS is
      (Config : Adaflight.Config_Groups.Configuration; Runtime_Features : Interfaces.Unsigned_32;
       Now_Ms : Interfaces.Unsigned_32) is null;
 
+   procedure Take_Home_Settings (Min_Sats : Interfaces.Unsigned_8; Set_Home_Once : Boolean) is null;
+
    function Enabled return Boolean is (False);
 
    function Holds (N : Adaflight.STM32.USART.Number) return Boolean is (False);

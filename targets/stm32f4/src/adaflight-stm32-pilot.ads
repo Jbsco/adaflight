@@ -110,6 +110,9 @@ package Adaflight.STM32.Pilot is
    procedure Set_Reason (Reason : Adaflight.Arming.Disable_Reason; On : Boolean);
    --  Pauses or resumes the runaway takeoff check for a configurator.
    procedure Pause_Runaway_Check (Paused : Boolean);
+   --  Rescue satellite minimum, arming without a fix, and yaw stick deadband under autopilot.
+   procedure Take_Hold_Settings
+     (R : Adaflight.Config_Groups.Gps_Rescue_Record; A : Adaflight.Config_Groups.Autopilot_Config_Record);
    --  A box a ground station forces on over the switches, or releases.
    procedure Set_Mode_Override (B : Adaflight.Modes.Box; Enabled : Boolean);
    procedure Clear_Mode_Overrides;

@@ -3179,6 +3179,87 @@ def settings_in_flight_checks(image, work):
               events == [1, 1, 1, 1], repr((len(log.data), events)))
 
 
+def rescue_settings_checks(image, work):
+    """Rescue and hold settings written over MSP, over the simulator link with a virtual GPS and a store of its own. A
+    lower satellite minimum lets a craft with a rescue switch arm. That minimum is stored for a second start, which
+    flies in altitude hold at a constant altitude, where a deadband of zero turns stick control off. The motors rise
+    after a higher hover throttle is written, and return once the first value is back."""
+    store = os.path.join(work, "rescue-settings.bin")
+    sim_link = {"ADAFLIGHT_SIMULATOR": "gazebo,127.0.0.1"}
+    proc, sock = start(image, store, extra=sim_link)
+    lines = ("feature GPS", "set gps_provider = VIRTUAL", "set gps_rescue_min_sats = 50", "set rx_uart = UART3",
+             "set ap_hover_throttle = 1300", "set alt_hold_deadband = 0", "set runaway_takeoff_prevention = OFF",
+             "aux 0 0 0 1700 2100 0 0", "aux 1 3 1 1700 2100 0 0", "aux 2 46 2 1700 2100 0 0")
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, line) for line in lines]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("rescue settings checks have a satellite minimum of 50 and a hover throttle of 1300",
+          "gps_rescue_min_sats set to 50" in replies[2] and "ap_hover_throttle set to 1300" in replies[4]
+          and "alt_hold_deadband set to 0" in replies[5], repr(replies))
+    feed = RateFeed()
+    feed.place = (-105.25, 40.0, 1600.0)
+    receiver = Receiver()
+    receiver.channels[6] = 172
+    proc, sock = start(image, store, extra=sim_link)
+    feed.start()
+    receiver.start()
+    no_fix = 1 << 18
+
+    def write(first, value):
+        """A rescue settings write with one field changed from the values that the image reports."""
+        now = msp(sock, 135) or bytes(16)
+        return msp(sock, 225, now[:first] + value + now[first + len(value):]) == b""
+
+    def mean():
+        return sum(motor_values(sock)) // 4
+    try:
+        time.sleep(4.0)
+        msp(sock, 205)
+        waiting, before = until(lambda: arming_reasons(sock), lambda r: r == no_fix, wait=20.0)
+        lowered = write(15, bytes([5]))
+        ready, after = until(lambda: arming_reasons(sock), lambda r: r == 0, wait=5.0)
+        stored = msp(sock, 250) == b""
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+        receiver = Receiver()
+        receiver.channels[6] = 172
+        proc, sock = start(image, store, extra=sim_link)
+        receiver.start()
+        time.sleep(4.0)
+        free, reasons = arming_free(sock)
+        receiver.channels[4] = 1811
+        time.sleep(1.0)
+        armed, status = arm_flag(sock)
+        receiver.channels[2] = 992
+        time.sleep(1.0)
+        receiver.channels[5] = 1811
+        time.sleep(2.0)
+        low = mean()
+        raised = write(12, (1600).to_bytes(2, "little"))
+        rose, high = until(mean, lambda m: m > low + 150, wait=4.0)
+        returned = write(12, (1300).to_bytes(2, "little"))
+        fell, last = until(mean, lambda m: abs(m - low) < 60, wait=4.0)
+    finally:
+        feed.stop.set()
+        receiver.stop.set()
+        stop(proc)
+        sock.close()
+    check("satellite minimum of 50 keeps a craft with a rescue switch from arming", waiting, repr(before))
+    check("lower satellite minimum over MSP lets that craft arm", lowered and ready, repr((lowered, after)))
+    check("craft arms with that minimum stored", stored and free and armed, repr((stored, reasons, status)))
+    check("higher hover throttle over MSP raises the motors in altitude hold", raised and rose,
+          repr((low, raised, high)))
+    check("first hover throttle over MSP lowers them again", rose and returned and fell, repr((low, high, returned, last)))
+
+
 def saved_settings_checks(image, work):
     """Settings that a craft takes into use without a restart, over the simulator link and a configuration store of its
     own. A roll deadband of 32 microseconds, written and saved over MSP before arming, ignores a stick 20 microseconds
@@ -10039,6 +10120,8 @@ class Checks:
         settings_in_flight_checks(image, work)
         single_frame_checks(image, work)
         saved_settings_checks(image, work)
+        if contains("GPS"):
+            rescue_settings_checks(image, work)
         if contains("Compass"):
             heading_hold_checks(image, work)
         ez_landing_checks(image, work)

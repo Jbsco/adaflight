@@ -67,6 +67,12 @@ package body Adaflight.STM32.GPS is
       end if;
    end Init;
 
+   procedure Take_Home_Settings (Min_Sats : Interfaces.Unsigned_8; Set_Home_Once : Boolean) is
+   begin
+      Settings.Min_Sats := Interfaces.Unsigned_8'Max (5, Interfaces.Unsigned_8'Min (50, Min_Sats));
+      Settings.Set_Home_Once := Set_Home_Once;
+   end Take_Home_Settings;
+
    --  The feature with a port, or with a provider that needs none.
    function Enabled return Boolean is
      (Feature_On and then (Open or else Settings.Source in Adaflight.GPS_Link.MSP | Adaflight.GPS_Link.Virtual));
