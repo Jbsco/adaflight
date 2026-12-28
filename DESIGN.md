@@ -19894,8 +19894,8 @@ receive through both UART bodies, on UART1 only.
 A packed STM32F7 image places its rings in core coupled memory by object name (D627). `tools/featuregen.py` lists their
 new names, and now stops when no board source for that MCU declares a listed object with storage of its own. That check
 found five more stale names. One was for a 300-byte copy of the adjustment ranges, which moves there too. The other four
-were for objects that have shared one union in main RAM since D813. They are no longer listed, because that union stays
-in main RAM. HOBBYWING_XROTORF7CONV's image leaves 9,480 bytes of main RAM free (9,232 before D1056).
+were for objects that have shared one union in main RAM since D813. They are no longer listed. D1112 moves that union to
+the DTCM. HOBBYWING_XROTORF7CONV's image leaves 9,480 bytes of main RAM free (9,232 before D1056).
 
 A gyro sample on D1056's benchmark image costs 4,210 instructions, 296 of them in interrupts. It cost 4,763 before,
 with 849 in interrupts. The budget falls from 4,900 to 4,340.
@@ -22100,3 +22100,46 @@ elaboration code, and it gains 62 bytes, from 29,356 left to 29,418. MATEKF411RX
 Under Renode, JHEF722HD takes 33.66 million instructions from reset to `adainit`, from 34.08 million. Its decoder
 probably saves more on a smaller stream than `Restore` costs. We did not measure those two separately. GEPRCF411 takes
 6,075 instructions more, of 6.98 million. No board has run this.
+
+## D1112. Command line dispatch code in RAM on packed STM32F7 images (2026-12-28)
+
+JHEF722HD had 2,020 bytes of flash left, and five STM32F722 boards had under 3 KB.
+
+A packed STM32F7 image now runs two more parts of its command line from main RAM: `Process_Line`, which finds a line's
+command, and `Print_Config`, which lists a configuration for `dump` and `diff`. `tools/featuregen.py` places their
+sections beside the printing procedures (D800), so `tools/datapack.py` stores them compressed and start-up unpacks
+them. Calls from that code into flash go through veneers in its own section, which are packed too. Only the command
+line's terminal calls `Process_Line`. `Print_Config` runs for `dump` and `diff` only.
+
+Four zeroed objects move to the DTCM to make room in main RAM: the flight unit's adjustment, position estimator and
+flight plan navigation state, then receiver storage (D813, 4,968 bytes on JHEF722HD). We read each declaration, and
+none is a DMA target. Receiver storage is used by serial and SPI receivers. Neither UART body uses DMA, and an SPI
+receiver's bus copies each transfer through its own stack buffers. The three flight records contain state that core
+units use.
+
+Hosted builds of all 181 STM32F722 default images gave these figures. Every image builds. Flash left grows by 3,650 to
+4,088 bytes, 3,897 at the median. HOBBYWING_XROTORF7CONV has the least, 5,956 bytes from 2,049, and JHEF722HD has
+5,990 from 2,020. JHEF722HD's RAM code is 33,152 bytes, from 21,864, so each byte moved frees about 0.35 bytes of
+flash (3,970 / 11,288). The least main RAM free is 3,928 bytes on HOBBYWING_XROTORF7CONV, from 8,712. The least DTCM
+free is 3,856 bytes, from 10,424.
+
+A selection that `FEATURES` changes gets this placement too. With `+dashboard`, NERO has 36,693 bytes of flash left,
+from 32,725, and MATEKF722 has 31,963, from 27,968. The link has `--enable-non-contiguous-regions`, so an object that
+does not fit the DTCM stays in main RAM. JHEF722HD with `-gps,+dashboard` has 1,720 bytes of DTCM for the four
+objects. The three flight records fit there, and receiver storage stays in main RAM beside the added code. Its main
+RAM has 2,520 bytes free, from 12,304.
+
+When main RAM overflows, `target.do` builds again with `DISPATCH_IN_FLASH` set. `tools/featuregen.py` then leaves both
+parts in flash and the four objects in main RAM, which is the layout before this change. An image for JHEF722HD with
+`-gps,+dashboard,+mavlink_telemetry` overflows main RAM by 6,904 bytes. Its second build has 20,309 bytes of flash
+left, as before. Continuous integration builds that selection, fails unless `target.do` built it twice, and checks
+what its image unpacks.
+
+A fit bar adds feature costs to a selection's size (D675). `tools/featuresize.py` sets `DISPATCH_IN_FLASH` in every
+build that it subtracts, and takes that size from one more build without it. JHEF722HD's costs for the dashboard,
+MAVLink telemetry and servos are 8,634, 12,268 and 6,404 bytes, as before this change. A selection that needs the
+second build has about 4 KB less flash than the bar shows.
+
+Under Renode, JHEF722HD runs 36.89 million instructions from reset to `adainit`, from 33.66 million. That is about 15
+ms more at 216 MHz (3.23 million / 216 million per second), at one instruction per cycle. Memory at `adainit` equals
+each section of its image and of HOBBYWING_XROTORF7CONV's (`tools/bench/unpacked.py`). No board has run this.
