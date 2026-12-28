@@ -33,8 +33,8 @@ Silver with no assume, and pass the gates on `main`.
   host, with UARTs and USB on TCP ports. Drivers cover SPI, gyro reads by DMA, I2C, DMA,
   timers, USB, flash, SD card, ADC on DMA, and DShot on timers or GPIO ports. 512 KB boards pack
   initialized data and start-up code.
-  Left: UARTs with one pin, UART7, UART8, I2C by interrupt, STM32H750 boards, H730 settings storage,
-  board runs and other families.
+  Left: one-pin UARTs, UART7, UART8, I2C by interrupt beyond STM32F4, STM32H750 boards, H730 settings
+  storage, board runs and other families.
 - Phase 8, in progress. Tooling. adaflight-configurator, the upstream configurator with adaflight's
   changes, builds and flashes from an adaflight checkout and shows a fit view for boards short of flash.
   `tools/dfu` flashes over DFU on Linux. `tools/msp` sends MSP requests and backs up a configuration.
