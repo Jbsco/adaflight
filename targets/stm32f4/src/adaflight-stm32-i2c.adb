@@ -1,9 +1,10 @@
---  I2C master for STM32F4, polled. Before a bus starts, clocks
+--  I2C master for STM32F4. A bus's event and error interrupts run each
+--  transfer. Before a bus starts, clocks
 --  free it from a device that keeps it low. To read a register, the driver
 --  writes its number, sends a repeated start and takes the bytes. A missing
 --  acknowledge, a lost arbitration or a timeout fails a transfer and counts
 --  as an error. The last two also restart the bus.
-with System;
+with Ada.Interrupts.Names;
 with System.Machine_Code;
 with Interfaces;
 with Adaflight.STM32.GPIO;
@@ -62,9 +63,16 @@ package body Adaflight.STM32.I2C is
    Address_Sent      : constant Unsigned_32 := 2 ** 1;
    Byte_Finished     : constant Unsigned_32 := 2 ** 2;
    Receive_Not_Empty : constant Unsigned_32 := 2 ** 6;
+   Transmit_Empty    : constant Unsigned_32 := 2 ** 7;
    Bus_Error         : constant Unsigned_32 := 2 ** 8;
    Arbitration_Lost  : constant Unsigned_32 := 2 ** 9;
    Not_Acknowledged  : constant Unsigned_32 := 2 ** 10;
+   Overrun           : constant Unsigned_32 := 2 ** 11;
+
+   --  The second control register's interrupt enables, above the bus clock.
+   Error_Interrupt  : constant Unsigned_32 := 2 ** 8;
+   Event_Interrupt  : constant Unsigned_32 := 2 ** 9;
+   Buffer_Interrupt : constant Unsigned_32 := 2 ** 10;
 
    --  A bit that software keeps set.
    Own_Address_Kept : constant Unsigned_32 := 2 ** 14;
@@ -207,65 +215,39 @@ package body Adaflight.STM32.I2C is
 
    function Errors return Interfaces.Unsigned_16 is (Failed);
 
-   --  Wait for a status flag. A missing acknowledge ends the transfer with a
-   --  stop. The bus error flag can be set with no error on the bus, so it is
-   --  cleared and the transfer goes on.
-   procedure Wait (B : Real_Bus; Flag : Unsigned_32; OK : out Boolean) is
-      Regs   : Registers with Import, Address => Base (B);
-      Since  : constant Unsigned_32 := Adaflight.STM32.Time.Micros;
-      Status : Unsigned_32;
-   begin
-      loop
-         Status := Regs.SR1;
-         if (Status and Bus_Error) /= 0 then
-            Regs.SR1 := not Bus_Error;
-         end if;
-         if (Status and Not_Acknowledged) /= 0 then
-            Regs.SR1 := not Not_Acknowledged;
-            Regs.CR1 := Enable or Acknowledge or Stop;
-            Failed := Failed + 1;
-            OK := False;
-            return;
-         elsif (Status and Arbitration_Lost) /= 0 then
-            Start_Bus (B);
-            Failed := Failed + 1;
-            OK := False;
-            return;
-         elsif (Status and Flag) /= 0 then
-            OK := True;
-            return;
-         elsif Adaflight.STM32.Time.Micros - Since > Timeout_Us then
-            Start_Bus (B);
-            Failed := Failed + 1;
-            OK := False;
-            return;
-         end if;
-      end loop;
-   end Wait;
+   --  A bus's transfer. Index counts its bytes, is -1 before its register
+   --  goes out, and is one past Count at its end.
+   type Transfer is record
+      By            : User;
+      Address       : Byte;
+      Register      : Byte;
+      Value         : Byte;
+      Reading       : Boolean;
+      Register_Sent : Boolean;
+      Target        : System.Address;
+      Count         : Natural;
+      Index         : Integer;
+      Since         : Unsigned_32;
+      Limit_Us      : Unsigned_32;
+   end record;
+   Jobs : array (Real_Bus) of Transfer with Linker_Section => ".bss.ccm", Suppress_Initialization;
+   --  What the handlers leave for a task.
+   Busy_Now      : array (Real_Bus) of Boolean := (others => False) with Atomic_Components;
+   Last_Failed   : array (Real_Bus, User) of Boolean := (others => (others => False)) with Atomic_Components;
+   Needs_Restart : array (Real_Bus) of Boolean := (others => False) with Atomic_Components;
 
-   --  Sends a start and an address after an earlier stop was sent. The
-   --  address flag stays set, which keeps the clock low.
-   procedure Address_Device
-     (B : Real_Bus; Address : Byte; Reading : Boolean; Control : Unsigned_32; OK : out Boolean)
-   is
-      Regs  : Registers with Import, Address => Base (B);
-      Since : constant Unsigned_32 := Adaflight.STM32.Time.Micros;
+   --  A transfer's end, with its bus's interrupts off until the next one.
+   procedure Finish (B : Real_Bus; Bad : Boolean) is
+      Regs : Registers with Import, Address => Base (B);
    begin
-      while (Regs.CR1 and Stop) /= 0 loop
-         if Adaflight.STM32.Time.Micros - Since > Timeout_Us then
-            Start_Bus (B);
-            Failed := Failed + 1;
-            OK := False;
-            return;
-         end if;
-      end loop;
-      Regs.CR1 := Control or Start;
-      Wait (B, Start_Sent, OK);
-      if OK then
-         Regs.DR := Interfaces.Shift_Left (Unsigned_32 (Address), 1) or Boolean'Pos (Reading);
-         Wait (B, Address_Sent, OK);
+      Regs.CR2 := Bus_Clock_M;
+      Jobs (B).Register_Sent := False;
+      Last_Failed (B, Jobs (B).By) := Bad;
+      if Bad then
+         Failed := Failed + 1;
       end if;
-   end Address_Device;
+      Busy_Now (B) := False;
+   end Finish;
 
    --  Reading the second status register clears the address flag.
    procedure Clear_Address (B : Real_Bus) is
@@ -275,114 +257,359 @@ package body Adaflight.STM32.I2C is
       Ignore := Regs.SR2;
    end Clear_Address;
 
-   --  Clears it and writes a control word within one byte's time, so no
-   --  interrupt comes between.
-   procedure Clear_Address (B : Real_Bus; Then_Control : Unsigned_32) is
+   --  Next byte of a transfer's first part: its register, then a write's
+   --  value. The buffer interrupt goes off with the last of them.
+   procedure Send_Next (B : Real_Bus) is
       Regs : Registers with Import, Address => Base (B);
-      Mask : constant Unsigned_32 := Mask_Interrupts;
+      J    : Transfer renames Jobs (B);
    begin
-      Clear_Address (B);
-      Regs.CR1 := Then_Control;
-      Restore_Interrupts (Mask);
-   end Clear_Address;
-
-   procedure Send (B : Real_Bus; Value : Byte; OK : out Boolean) is
-      Regs : Registers with Import, Address => Base (B);
-   begin
-      Regs.DR := Unsigned_32 (Value);
-      Wait (B, Byte_Finished, OK);
-   end Send;
-
-   --  Takes bytes after a device acknowledged its address. The last one gets
-   --  no acknowledge, and a stop follows it.
-   procedure Receive (B : Real_Bus; Data : in out Byte_Array; OK : out Boolean) is
-      Regs : Registers with Import, Address => Base (B);
-      Last : constant Natural := Data'Last;
-   begin
-      if Data'Length = 1 then
-         Regs.CR1 := Enable;
-         Clear_Address (B, Then_Control => Enable or Stop);
-         Wait (B, Receive_Not_Empty, OK);
-         if OK then
-            Data (Last) := Byte (Regs.DR and 16#FF#);
+      if J.Index = -1 then
+         J.Index := 0;
+         Regs.DR := Unsigned_32 (J.Register);
+         if J.Reading then
+            Regs.CR2 := Regs.CR2 and not Buffer_Interrupt;
          end if;
-         return;
-      elsif Data'Length = 2 then
-         Clear_Address (B, Then_Control => Enable or Next_Byte_Ack);
       else
-         Clear_Address (B);
-         for I in Data'First .. Last - 3 loop
-            Wait (B, Receive_Not_Empty, OK);
-            if not OK then
-               return;
+         Regs.DR := Unsigned_32 (J.Value);
+         J.Index := J.Index + 1;
+         Regs.CR2 := Regs.CR2 and not Buffer_Interrupt;
+      end if;
+   end Send_Next;
+
+   procedure Store (J : in out Transfer; Value : Unsigned_32) is
+      Bytes : Byte_Array (0 .. 254) with Import, Address => J.Target;
+   begin
+      if J.Index in 0 .. J.Count - 1 then
+         Bytes (J.Index) := Byte (Value and 16#FF#);
+      end if;
+      J.Index := J.Index + 1;
+   end Store;
+
+   --  One event of a transfer: its start, its address, or bytes. A read's
+   --  last three bytes come with the buffer interrupt off: two bytes received
+   --  stop the clock, the acknowledge goes off and one byte is taken, and with
+   --  the last two received the stop goes out. A handler that runs late finds
+   --  the clock stopped and takes one byte.
+   procedure Serve_Event (B : Real_Bus) is
+      Regs   : Registers with Import, Address => Base (B);
+      J      : Transfer renames Jobs (B);
+      Status : Unsigned_32;
+      --  Whether a read takes its bytes now, how many are to come, and
+      --  whether its register or a write's value is still to go out.
+      Taking  : Boolean;
+      Left    : Integer;
+      To_Send : Boolean;
+   begin
+      if not Busy_Now (B) then
+         return;
+      end if;
+      Status := Regs.SR1;
+      Taking := J.Reading and then J.Register_Sent;
+      Left := J.Count - J.Index;
+      To_Send := not Taking and then (J.Index = -1 or else (not J.Reading and then J.Index < J.Count));
+      if (Status and Start_Sent) /= 0 then
+         Regs.CR1 := (Regs.CR1 and not Next_Byte_Ack) or Acknowledge;
+         J.Index := 0;
+         if J.Reading and then (J.Register_Sent or else J.Register = No_Register) then
+            J.Register_Sent := True;
+            if J.Count = 2 then
+               Regs.CR1 := Regs.CR1 or Next_Byte_Ack;
             end if;
-            Data (I) := Byte (Regs.DR and 16#FF#);
-         end loop;
-         Wait (B, Byte_Finished, OK);
-         if not OK then
+            Regs.DR := Interfaces.Shift_Left (Unsigned_32 (J.Address), 1) or 1;
+         else
+            Regs.DR := Interfaces.Shift_Left (Unsigned_32 (J.Address), 1);
+            if J.Register /= No_Register then
+               J.Index := -1;
+            end if;
+         end if;
+      elsif (Status and Address_Sent) /= 0 then
+         if Taking and then J.Count = 1 then
+            --  The stop has to be set within one byte's time.
+            declare
+               Mask : constant Unsigned_32 := Mask_Interrupts;
+            begin
+               Regs.CR1 := Regs.CR1 and not Acknowledge;
+               Clear_Address (B);
+               Regs.CR1 := Regs.CR1 or Stop;
+               Restore_Interrupts (Mask);
+            end;
+            Regs.CR2 := Regs.CR2 or Buffer_Interrupt;
+         elsif Taking and then J.Count = 2 then
+            --  The acknowledge has to be off within one byte's time.
+            declare
+               Mask : constant Unsigned_32 := Mask_Interrupts;
+            begin
+               Clear_Address (B);
+               Regs.CR1 := Regs.CR1 and not Acknowledge;
+               Restore_Interrupts (Mask);
+            end;
+            Regs.CR2 := Regs.CR2 and not Buffer_Interrupt;
+         else
+            Clear_Address (B);
+            if Taking and then J.Count = 3 then
+               Regs.CR2 := Regs.CR2 and not Buffer_Interrupt;
+            else
+               Regs.CR2 := Regs.CR2 or Buffer_Interrupt;
+            end if;
+         end if;
+      elsif (Status and Byte_Finished) /= 0 then
+         if Taking and then Left > 3 then
+            Store (J, Regs.DR);
+            if Left = 4 then
+               Regs.CR2 := Regs.CR2 and not Buffer_Interrupt;
+            end if;
+         elsif Taking and then Left = 3 then
+            Regs.CR1 := Regs.CR1 and not Acknowledge;
+            Store (J, Regs.DR);
+         elsif Taking and then Left = 2 then
+            Regs.CR1 := Regs.CR1 or Stop;
+            Store (J, Regs.DR);
+            Store (J, Regs.DR);
+            J.Index := J.Index + 1;
+         elsif Taking then
+            Store (J, Regs.DR);
+            J.Index := J.Count + 1;
+         elsif To_Send then
+            Send_Next (B);
+         elsif J.Reading then
+            Regs.CR1 := Regs.CR1 or Start;
+            J.Register_Sent := True;
+            --  This flag stays set until that start is out.
+            declare
+               Since : constant Unsigned_32 := Adaflight.STM32.Time.Micros;
+            begin
+               while (Regs.CR1 and Start) /= 0 loop
+                  if Adaflight.STM32.Time.Micros - Since > Byte_Timeout_Us then
+                     Needs_Restart (B) := True;
+                     Finish (B, Bad => True);
+                     return;
+                  end if;
+               end loop;
+            end;
+         else
+            Regs.CR1 := Regs.CR1 or Stop;
+            J.Index := J.Index + 1;
+         end if;
+      elsif (Status and Receive_Not_Empty) /= 0 and then Taking then
+         if Left > 3 then
+            Store (J, Regs.DR);
+            if Left = 4 then
+               Regs.CR2 := Regs.CR2 and not Buffer_Interrupt;
+            end if;
+         elsif Left = 1 then
+            Store (J, Regs.DR);
+            J.Index := J.Index + 1;
+         else
+            Regs.CR2 := Regs.CR2 and not Buffer_Interrupt;
+         end if;
+      elsif (Status and Transmit_Empty) /= 0 and then To_Send then
+         Send_Next (B);
+      end if;
+      if J.Index = J.Count + 1 then
+         Finish (B, Bad => False);
+      end if;
+   end Serve_Event;
+
+   --  A missing acknowledge ends a transfer with a stop. A lost
+   --  arbitration, or a start that is still to go out, leaves the bus for a
+   --  restart. The bus error flag can be set with no error on the bus, so it
+   --  is cleared and the transfer goes on.
+   procedure Serve_Error (B : Real_Bus) is
+      Regs   : Registers with Import, Address => Base (B);
+      Status : constant Unsigned_32 := Regs.SR1;
+      Ended  : constant Boolean := (Status and (Arbitration_Lost or Not_Acknowledged or Overrun)) /= 0;
+   begin
+      Regs.SR1 := not (Status and (Bus_Error or Arbitration_Lost or Not_Acknowledged or Overrun));
+      if not Ended or else not Busy_Now (B) then
+         return;
+      end if;
+      Clear_Address (B);
+      if (Status and Arbitration_Lost) /= 0 or else (Regs.CR1 and Start) /= 0 then
+         Needs_Restart (B) := True;
+      elsif (Regs.CR1 and Stop) = 0 then
+         Regs.CR1 := Regs.CR1 or Stop;
+      end if;
+      Finish (B, Bad => True);
+   end Serve_Error;
+
+   protected Vectors with Interrupt_Priority => System.Interrupt_Priority'First is
+   private
+      procedure Event_1 with Attach_Handler => Ada.Interrupts.Names.I2C1_EV_Interrupt;
+      procedure Error_1 with Attach_Handler => Ada.Interrupts.Names.I2C1_ER_Interrupt;
+      procedure Event_2 with Attach_Handler => Ada.Interrupts.Names.I2C2_EV_Interrupt;
+      procedure Error_2 with Attach_Handler => Ada.Interrupts.Names.I2C2_ER_Interrupt;
+      procedure Event_3 with Attach_Handler => Ada.Interrupts.Names.I2C3_EV_Interrupt;
+      procedure Error_3 with Attach_Handler => Ada.Interrupts.Names.I2C3_ER_Interrupt;
+   end Vectors;
+
+   protected body Vectors is
+      procedure Event_1 is
+      begin
+         Serve_Event (I2C1);
+      end Event_1;
+
+      procedure Error_1 is
+      begin
+         Serve_Error (I2C1);
+      end Error_1;
+
+      procedure Event_2 is
+      begin
+         Serve_Event (I2C2);
+      end Event_2;
+
+      procedure Error_2 is
+      begin
+         Serve_Error (I2C2);
+      end Error_2;
+
+      procedure Event_3 is
+      begin
+         Serve_Event (I2C3);
+      end Event_3;
+
+      procedure Error_3 is
+      begin
+         Serve_Error (I2C3);
+      end Error_3;
+   end Vectors;
+
+   --  A transfer that got no further: its interrupts go off first, so no
+   --  handler works on the bus while it restarts.
+   procedure Give_Up (B : Real_Bus) is
+      Mask  : constant Unsigned_32 := Mask_Interrupts;
+      Ended : constant Boolean := not Busy_Now (B);
+   begin
+      if not Ended then
+         Finish (B, Bad => True);
+      end if;
+      Restore_Interrupts (Mask);
+      if not Ended then
+         Start_Bus (B);
+         Needs_Restart (B) := False;
+      end if;
+   end Give_Up;
+
+   --  Sends a transfer's start after an earlier stop went out,
+   --  and leaves the rest to the interrupts.
+   procedure Begin_Transfer (B : Real_Bus) is
+      Regs  : Registers with Import, Address => Base (B);
+      Since : constant Unsigned_32 := Adaflight.STM32.Time.Micros;
+   begin
+      Busy_Now (B) := True;
+      if Needs_Restart (B) then
+         Start_Bus (B);
+         Needs_Restart (B) := False;
+      end if;
+      while (Regs.CR1 and Stop) /= 0 loop
+         if Adaflight.STM32.Time.Micros - Since > Timeout_Us then
+            Give_Up (B);
             return;
          end if;
-         Regs.CR1 := Enable;
-         Data (Last - 2) := Byte (Regs.DR and 16#FF#);
-      end if;
-      Wait (B, Byte_Finished, OK);
-      if OK then
-         Regs.CR1 := Enable or Stop;
-         Data (Last - 1) := Byte (Regs.DR and 16#FF#);
-         Data (Last) := Byte (Regs.DR and 16#FF#);
-      end if;
-   end Receive;
+      end loop;
+      Jobs (B).Since := Adaflight.STM32.Time.Micros;
+      --  A handler reads this transfer from the first event on.
+      System.Machine_Code.Asm ("", Clobber => "memory", Volatile => True);
+      Regs.CR1 := Regs.CR1 or Start;
+      Regs.CR2 := Bus_Clock_M or Event_Interrupt or Error_Interrupt;
+   end Begin_Transfer;
 
+   procedure Start_Read
+     (B : Bus; By : User; Address : Byte; Register : Byte; Into : System.Address; Length : Positive;
+      Started : out Boolean) is
+   begin
+      if B in Real_Bus and then Busy_Now (B) then
+         Started := False;
+         return;
+      end if;
+      Started := True;
+      if not Usable (B) then
+         if B in Real_Bus then
+            Last_Failed (B, By) := True;
+         end if;
+         return;
+      end if;
+      Jobs (B) :=
+        (By => By, Address => Address, Register => Register, Value => 0, Reading => True, Register_Sent => False,
+         Target => Into, Count => Length, Index => 0, Since => 0,
+         Limit_Us => Timeout_Us + Byte_Timeout_Us * Unsigned_32 (Length));
+      Begin_Transfer (B);
+   end Start_Read;
+
+   procedure Start_Write (B : Bus; By : User; Address : Byte; Register : Byte; Value : Byte; Started : out Boolean) is
+   begin
+      if B in Real_Bus and then Busy_Now (B) then
+         Started := False;
+         return;
+      end if;
+      Started := True;
+      if not Usable (B) then
+         if B in Real_Bus then
+            Last_Failed (B, By) := True;
+         end if;
+         return;
+      end if;
+      Jobs (B) :=
+        (By => By, Address => Address, Register => Register, Value => Value, Reading => False,
+         Register_Sent => False, Target => System.Null_Address, Count => 1, Index => 0, Since => 0,
+         Limit_Us => Timeout_Us + Byte_Timeout_Us);
+      Begin_Transfer (B);
+   end Start_Write;
+
+   procedure Check (B : Bus; By : User; Busy : out Boolean; Failed : out Boolean) is
+   begin
+      if B not in Real_Bus then
+         Busy := False;
+         Failed := True;
+         return;
+      end if;
+      if Busy_Now (B) and then Adaflight.STM32.Time.Micros - Jobs (B).Since > Jobs (B).Limit_Us then
+         Give_Up (B);
+      end if;
+      Busy := Busy_Now (B);
+      Failed := Last_Failed (B, By);
+      --  Handlers store received bytes that the compiler does not see.
+      System.Machine_Code.Asm ("", Clobber => "memory", Volatile => True);
+   end Check;
+
+   --  Waits for a bus's transfer to end.
+   procedure Wait (B : Real_Bus; By : User; OK : out Boolean) is
+      Busy : Boolean;
+      Bad  : Boolean;
+   begin
+      loop
+         Check (B, By, Busy, Bad);
+         exit when not Busy;
+      end loop;
+      OK := not Bad;
+   end Wait;
+
+   --  Read and Write let a started transfer end first.
    procedure Read (B : Bus; Address : Byte; Register : Byte; Data : out Byte_Array; OK : out Boolean) is
+      Ignore : Boolean;
    begin
       Data := (others => 0);
       OK := False;
       if not Usable (B) then
          return;
       end if;
-      if Register /= No_Register then
-         Address_Device (B, Address, Reading => False, Control => Enable or Acknowledge, OK => OK);
-         if not OK then
-            return;
-         end if;
-         Clear_Address (B);
-         Send (B, Register, OK);
-         if not OK then
-            return;
-         end if;
-      end if;
-      Address_Device
-        (B, Address, Reading => True,
-         Control => Enable or Acknowledge or (if Data'Length = 2 then Next_Byte_Ack else 0), OK => OK);
-      if OK then
-         Receive (B, Data, OK);
+      Wait (B, Other, Ignore);
+      Start_Read (B, Other, Address, Register, Data'Address, Data'Length, Ignore);
+      Wait (B, Other, OK);
+      if not OK then
+         Data := (others => 0);
       end if;
    end Read;
 
    procedure Write (B : Bus; Address : Byte; Register : Byte; Value : Byte; OK : out Boolean) is
+      Ignore : Boolean;
    begin
       OK := False;
       if not Usable (B) then
          return;
       end if;
-      Address_Device (B, Address, Reading => False, Control => Enable or Acknowledge, OK => OK);
-      if not OK then
-         return;
-      end if;
-      Clear_Address (B);
-      if Register /= No_Register then
-         Send (B, Register, OK);
-         if not OK then
-            return;
-         end if;
-      end if;
-      Send (B, Value, OK);
-      if OK then
-         declare
-            Regs : Registers with Import, Address => Base (B);
-         begin
-            Regs.CR1 := Enable or Acknowledge or Stop;
-         end;
-      end if;
+      Wait (B, Other, Ignore);
+      Start_Write (B, Other, Address, Register, Value, Ignore);
+      Wait (B, Other, OK);
    end Write;
 end Adaflight.STM32.I2C;
