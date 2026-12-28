@@ -1,4 +1,4 @@
---  The I2C buses as masters at 400 kHz, for the register devices on them:
+--  The I2C buses as masters at up to 400 kHz, for the register devices on them:
 --  a bus started on its pins, a register read of a device as one write of
 --  the register and one read of the bytes, and a register write as one
 --  write of two bytes, each failed by a missing acknowledge or a bus that
@@ -8,10 +8,10 @@ with Adaflight.Bytes; use Adaflight.Bytes;
 with Adaflight.Pins;
 package Adaflight.STM32.I2C is
    type Bus is (I2C1, I2C2, I2C3, I2C4);
-   Speed_KHz : constant := 400;
+   subtype Speed_KHz is Positive range 100 .. 400;
    --  The register that a transfer leaves out, for a device without registers.
    No_Register : constant Byte := 16#FF#;
-   procedure Init (B : Bus; SCL, SDA : Adaflight.Pins.Pin);
+   procedure Init (B : Bus; SCL, SDA : Adaflight.Pins.Pin; Speed : Speed_KHz := Speed_KHz'Last);
    function Started (B : Bus) return Boolean;
    --  Data'Length bytes from the device's register, OK when every byte was
    --  acknowledged and the transfer finished.

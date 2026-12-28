@@ -54,7 +54,7 @@ package body Adaflight.Host_Pin_Log is
       return Text (Text'First + 1 .. Text'Last);
    end Stamp;
 
-   procedure Level (P : Pin; High : Boolean) is
+   procedure Pin_Line (P : Pin; Kind, Value : String) is
       Digit : constant String := "0123456789";
       N     : constant Natural := Natural (P.Number);
    begin
@@ -64,11 +64,27 @@ package body Adaflight.Host_Pin_Log is
       if Open and then Chosen (P.Port, P.Number) then
          Ada.Text_IO.Put_Line
            (File,
-            Stamp & " pin " & Character'Val (Character'Pos ('A') + Port_Name'Pos (P.Port))
-            & Digit (N / 10 + 1) & Digit (N mod 10 + 1) & (if High then " 1" else " 0"));
+            Stamp & " " & Kind & " " & Character'Val (Character'Pos ('A') + Port_Name'Pos (P.Port))
+            & Digit (N / 10 + 1) & Digit (N mod 10 + 1) & " " & Value);
          Ada.Text_IO.Flush (File);
       end if;
+   end Pin_Line;
+
+   procedure Level (P : Pin; High : Boolean) is
+   begin
+      Pin_Line (P, "pin", (if High then "1" else "0"));
    end Level;
+
+   procedure I2C_Start (Bus : Positive; Speed_KHz : Positive) is
+   begin
+      if not Read then
+         Setup;
+      end if;
+      if Open then
+         Ada.Text_IO.Put_Line (File, Stamp & " i2c" & Integer'Image (Bus) & Integer'Image (Speed_KHz));
+         Ada.Text_IO.Flush (File);
+      end if;
+   end I2C_Start;
 
    procedure Transfer (Bus : Positive; Tx : Byte_Array) is
       Hex  : constant String := "0123456789ABCDEF";

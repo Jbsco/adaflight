@@ -1,4 +1,4 @@
---  I2C master in fast mode for STM32F4, polled. Before a bus starts, clocks
+--  I2C master for STM32F4, polled. Before a bus starts, clocks
 --  free it from a device that keeps it low. To read a register, the driver
 --  writes its number, sends a repeated start and takes the bytes. A missing
 --  acknowledge, a lost arbitration or a timeout fails a transfer and counts
@@ -71,11 +71,12 @@ package body Adaflight.STM32.I2C is
 
    Fast_Mode   : constant Unsigned_32 := 2 ** 15;
    Bus_Clock_M : constant := Adaflight.STM32.Platform.APB1_Hz / 1_000_000;
-   Clock_Ratio : constant := Adaflight.STM32.Platform.APB1_Hz / (3 * Speed_KHz * 1_000);
-   Rise_Time   : constant := Bus_Clock_M * 300 / 1_000 + 1;
+   Bus_Clock_K : constant := Adaflight.STM32.Platform.APB1_Hz / 1_000;
+   Standard_KHz : constant := 100;
 
    type Bus_Pins is record
       SCL, SDA : Adaflight.Pins.Pin := (Adaflight.Pins.Port_A, 0);
+      Speed    : Speed_KHz := Speed_KHz'Last;
    end record;
    Pins    : array (Real_Bus) of Bus_Pins;
    Running : array (Bus) of Boolean := (others => False);
@@ -177,12 +178,19 @@ package body Adaflight.STM32.I2C is
       RCC_APB1RSTR := RCC_APB1RSTR and not Clock_Bit (B);
       Regs.CR2 := Bus_Clock_M;
       Regs.OAR1 := Own_Address_Kept;
-      Regs.TRISE := Rise_Time;
-      Regs.CCR := Fast_Mode or Clock_Ratio;
+      --  Standard mode at 100 kHz has equal clock halves and a rise time of up to 1 us. In fast mode, a clock is low
+      --  for two thirds of its period and rises within 300 ns.
+      if P.Speed = Standard_KHz then
+         Regs.TRISE := Bus_Clock_M + 1;
+         Regs.CCR := Bus_Clock_K / (2 * Standard_KHz);
+      else
+         Regs.TRISE := Bus_Clock_M * 300 / 1_000 + 1;
+         Regs.CCR := Fast_Mode or Bus_Clock_K / (3 * Unsigned_32 (P.Speed));
+      end if;
       Regs.CR1 := Enable or Acknowledge;
    end Start_Bus;
 
-   procedure Init (B : Bus; SCL, SDA : Adaflight.Pins.Pin) is
+   procedure Init (B : Bus; SCL, SDA : Adaflight.Pins.Pin; Speed : Speed_KHz := Speed_KHz'Last) is
    begin
       if B not in Real_Bus then
          return;
@@ -190,7 +198,7 @@ package body Adaflight.STM32.I2C is
       RCC_APB1ENR := RCC_APB1ENR or Clock_Bit (B);
       GPIO.Enable_Port (SCL.Port);
       GPIO.Enable_Port (SDA.Port);
-      Pins (B) := (SCL, SDA);
+      Pins (B) := (SCL, SDA, Speed);
       Start_Bus (B);
       Running (B) := True;
    end Init;
