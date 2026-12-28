@@ -1,10 +1,13 @@
---  The PINIO outputs of the board: each configured pin a push-pull output at
---  its idle level, high when its configuration inverts it, and the PINIO box
---  task, which sets each output from the box its setting names and runs
---  while one of those boxes has a mode condition.
+--  Pins that are inputs with a pull resistor by configuration, and the PINIO
+--  outputs of the board. Each configured output is push-pull at its idle
+--  level, high when its configuration inverts it. The PINIO box task sets
+--  each output from the box its setting names, and runs while one of those
+--  boxes has a mode condition.
 with Adaflight.Config_Groups;
 package Adaflight.STM32.PINIO is
-   --  The pins from the configuration.
+   --  The configuration's pull-up and pull-down pins as inputs with that resistor.
+   procedure Init_Pulls (C : Adaflight.Config_Groups.Configuration);
+   --  The outputs from the configuration.
    procedure Init (C : Adaflight.Config_Groups.Configuration);
    --  The boxes from the configuration's permanent ids, after the modes.
    procedure Init_Boxes (C : Adaflight.Config_Groups.Configuration);

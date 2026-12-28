@@ -7201,6 +7201,8 @@ package body Adaflight.STM32.Flight is
       Adaflight.STM32.MCU.Check_Bootloader_Exit;
       Adaflight.STM32.Time.Init;
       Init_Configuration;
+      --  Ahead of every function but UART inverters, so one that uses such a pin sets its own mode.
+      Adaflight.STM32.PINIO.Init_Pulls (Config);
       Adaflight.STM32.Status_LED.Init (Config.Status_Led_Config);
       Adaflight.STM32.Status_LED.Set (2, True);
       Adaflight.STM32.Timers.Load

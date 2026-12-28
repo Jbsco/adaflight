@@ -75,6 +75,11 @@ package body Adaflight.Host_Pin_Log is
       Pin_Line (P, "pin", (if High then "1" else "0"));
    end Level;
 
+   procedure Pulled (P : Pin; Up : Boolean) is
+   begin
+      Pin_Line (P, "pull", (if Up then "up" else "down"));
+   end Pulled;
+
    procedure I2C_Start (Bus : Positive; Speed_KHz : Positive) is
    begin
       if not Read then
