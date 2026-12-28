@@ -11703,11 +11703,11 @@ The board detects its barometer on the bus the configuration names and reads it 
 task (D124). The I2C buses the board has start with the SPI ones, as masters at 400 kHz; the F7's I2C body drives the
 newer peripheral through its timing register, a register read as a write of the register with the transfer kept open
 and a read of the bytes ended automatically, a register write as one two-byte transfer, and a missing acknowledge or a
-wait past 25 ms failing the transfer and restarting the peripheral. The F4 crate drives no I2C bus yet, so a device on
-one is not found there. `Adaflight.I2C_Timing` contains the timing register's computation from the bus clock, the
-speed and the filter length, the reference's single precision arithmetic with a prescaler search, SPARK for its
-bounded loops; a new oracle family draws clocks, speeds and filters, leaving out the cases whose data hold delay the
-reference computes below zero, and all 6824 lines match.
+wait past 1 ms failing the transfer and restarting the peripheral. D1106 describes the F4's body.
+`Adaflight.I2C_Timing` contains the timing register's computation from the bus clock, the speed and the filter length,
+the reference's single precision arithmetic with a prescaler search, SPARK for its bounded loops; a new oracle family
+draws clocks, speeds and filters, leaving out the cases whose data hold delay the reference computes below zero, and
+all 6824 lines match.
 
 The barometer's bus comes from the board's configuration through the hardware defaults: SPI when the board names one,
 else I2C when it names one, with the bus's device, the chip select or the address, and the conversion end and reset
@@ -19294,7 +19294,7 @@ rangefinder and an ICM-456xx register map are written once at start.
 - **Motor values.** `motor` converts its value as an MSP motor write does. With feature `3D`, 1500 stops a motor and a
   value below it asks for reverse.
 - **I2C errors.** Each transfer that ends without an acknowledge or past its time limit counts, on all buses together.
-  `status` and MSP status print that count. STM32F4 boards have no I2C driver, and their count stays zero.
+  `status` and MSP status print that count.
 - **Gyro bus.** Each gyro reports its own SPI bus, the devices on that bus and its own read mode. A virtual gyro is on
   no bus. Before, every gyro was listed on SPI1 with that bus to itself, and only gyro 1 got its read mode.
 - **Serial ports.** `peripherals` stars the function that a port is open for. Each unit that opens a port names its
@@ -21892,3 +21892,61 @@ Some values act later, since a core state copies them at a certain moment. Betaf
 A host check lowers the satellite minimum over MSP, which lets a craft with a rescue switch arm. It then writes a
 higher hover throttle in altitude hold, which raises the motors. On an image without this change, both fail. No check
 writes a setting from the command line or a menu page in flight, and no board has run this change.
+
+## D1106. I2C buses on STM32F4 (2026-12-27)
+
+STM32F4 images had a stub in place of an I2C driver, so a barometer, compass, pitot sensor or OLED dashboard on an I2C
+bus was not found. 134 of 179 STM32F405 board files and 42 of 77 STM32F411 ones name pins of a bus. Of these, 96 and
+19 also name a barometer or a compass.
+
+`Adaflight.STM32.I2C` drives I2C1 to I2C3 as a master at 400 kHz, behind the interface that the STM32F7 body has
+(D519). Each transfer is polled to its end. Pins take alternate function 4. An STM32F411's second data pins, PB3 and
+PB9 of I2C2 and PB4 and PB8 of I2C3, take 9. Before a bus starts, nine clocks and a stop free a device that still
+sends a byte. Reads of one and two bytes clear the address flag and write the next control word with interrupts
+masked, since the last byte's acknowledge has to be off within one byte's time.
+
+`No_Register` leaves out the register byte, for a device without registers. The MS4525 pitot sensor is read that way.
+STM32F7, STM32H7 and AT32 images share one body, which sent 16#FF# first.
+
+A wait for one step of a transfer ends after 1 ms in both bodies, in place of 25 ms. One byte takes 23 microseconds.
+
+Under Renode, on a bus where no start goes out, an image with a BMP280 failed 20 transfers in one second with the
+limit of 25 ms, and 32 with 1 ms. That is 500 ms and 32 ms of waiting, by calculation, and each restart of a bus takes
+about 0.1 ms more with a free clock, or 0.5 ms with a clock kept low. Both images read the sensor again once the bus
+answered.
+
+A restart after a failed transfer sets both pins again. It masks interrupts for that, since the motor interrupt
+changes other pins of the same port.
+
+Before each transfer the driver checks that both pins are on the bus, and a bus without them gets no transfer. Under
+Renode, a clock pin that was set to another function during a run kept it.
+
+Seven STM32F405 boards have their LED strip on the clock pin of I2C1. Three of them build a barometer driver:
+MATEKF405CTR, MATEKF405STD and MATEKF405STD_CLONE. A barometer on such a bus is found at the start, and each later
+read fails while the LED strip is on. These failures are not counted as I2C errors. A BMP280 then gets no sample, its
+calibration never ends and arming stays off. MATEKF405STD's DPS310 driver computes a pressure from bytes of zero, so
+its calibration ends on a false altitude.
+
+The bus error flag is cleared and a transfer goes on, since ST's errata sheet for STM32F405 lists false bus errors in
+master mode.
+
+Boards that find a barometer with this driver arm only after its calibration. An image with the DPS310 driver waits
+500 ms at start if no DPS310 answers.
+
+A failed transfer gives bytes of zero. The BMP280 driver then skips its sample, and altitude keeps its last value.
+Other barometer drivers convert those bytes. By calculation, an MS5611 with the calibration words from its data sheet
+gives an altitude of -4,900 m.
+
+A read of six bytes takes about 84 bus clocks, computed as 210 microseconds, and the flight loop waits for it. A loop
+at 8 kHz has 125 microseconds. With such a loop under Renode, a BMP280 gave 20 samples in one second, and 37 on a bus
+model that sends a byte in 0.2 microseconds. Betaflight runs these reads from interrupts, which is left to do for
+every family.
+
+Under Renode, an STM32F405 image with a gyro on SPI reads a BMP280 and an MS5611 on I2C1, and both give the example
+values from their data sheets. Those reads have 1, 2, 3, 6 and 24 bytes. Renode's bus model needed three corrections:
+a stop bit that clears on an idle bus, bytes that arrive only after the address flag is cleared, and a byte time of
+22.5 microseconds. It models no acknowledge bit and no signal timing. No check in this repository runs this driver,
+and no board has run it.
+
+AOCODAF405V2MPU6000 has a sensor bus on I2C1. Its image grows by 2,980 bytes, from 767,576 to 770,556. Images of
+boards with no I2C pins grow by 1,012 bytes (LUXF4OSD), 31 (GEPRCF411) and 77 (MATEKF411RX).
