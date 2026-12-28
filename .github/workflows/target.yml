@@ -115,6 +115,18 @@ jobs:
           cd targets/stm32f7 && alr -n exec -- python3 ../../tools/bench/unpacked.py --renode ~/renode/renode \
             stm32f722 bin/adaflight_stm32f7
 
+      - name: Build a packed STM32F722 selection that overflows main RAM
+        run: |
+          CRATE=stm32f7 BOARD=JHEF722HD FEATURES=-gps,+dashboard,+mavlink_telemetry bash target.do \
+            > "$RUNNER_TEMP/build.log" 2>&1 || { cat "$RUNNER_TEMP/build.log"; exit 1; }
+          cat "$RUNNER_TEMP/build.log"
+          grep -q "building again with command line dispatch code in flash" "$RUNNER_TEMP/build.log"
+
+      - name: Check what that selection's image unpacks under Renode
+        run: |
+          cd targets/stm32f7 && alr -n exec -- python3 ../../tools/bench/unpacked.py --renode ~/renode/renode \
+            stm32f722 bin/adaflight_stm32f7
+
       - name: Build a packed STM32F722 image without a flight log
         run: CRATE=stm32f7 BOARD=MATEKF722SE bash target.do
 
