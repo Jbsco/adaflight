@@ -507,8 +507,8 @@ above the deactivation level with the sticks active, or above twice that level, 
 
 The controller's sums, the gyro's whole-degree rates, and the sticks' deflections join the inputs,
 since other units own them. An arming attempt zeroes the runaway timers. The trigger deadline uses
-the wrapping difference, which D6 records. The GPS rescue's hold on the runaway check and the
-temporary disable that other features request come with their ports.
+the wrapping difference, which D6 records. An active GPS rescue also stops the trigger. A
+configurator can pause the whole check (D1100).
 
 ## D37. In-flight adjustments (2026-10-09)
 
@@ -21768,3 +21768,22 @@ and crash a craft with `crash_recovery` at BEEP. They change a PID profile by st
 line, and play an arming tone by `play_sound`. Each reads when the simulated beeper goes on and off.
 `tools/boardreads.py` also reads the command line's effects. It fails on one that no board source names, unless its
 open list gives a reason. No board has run this change.
+
+## D1100. Pause of the runaway takeoff check over MSP (2026-12-27)
+
+A configurator's arming message has a second byte that pauses the runaway takeoff check while arming stays enabled, for
+motor tests on a bench. The MSP decoder read that byte into an effect, and no board acted on it. A craft on a bench
+could still be disarmed as a runaway.
+
+`Arming.State` contains the pause. While it is on, a loop neither starts nor keeps a trigger, and the check's
+deactivation does not run. A stable spell that is open when the pause starts keeps its start time, so paused time
+counts once the check resumes. A message that disables arming ends the pause.
+
+`tools/boardreads.py` missed this gap. A board passed the whole control effects record to `Send_DShot_Commands`, and
+the tool took every field in it as read. For a record that is the one argument of a procedure in the same source, it
+counts only fields in that procedure's body. That also showed four effects that the MSP processor uses itself and one
+that boards apply with each save. They are listed in the tool with those reasons.
+
+`armpause.csv` has recorded arming sequences in which the check is paused and resumed, also within a stable spell and
+while a trigger runs. A host check rolls an armed craft fast twice: with the check paused it stays armed, and with the
+check resumed it is disarmed as a runaway. No board has run this change.

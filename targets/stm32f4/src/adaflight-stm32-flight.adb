@@ -1911,6 +1911,9 @@ package body Adaflight.STM32.Flight is
          when Adaflight.MSP_Control_In.Enable => Adaflight.STM32.Pilot.Set_Reason (Adaflight.Arming.MSP_Open, False);
          when Adaflight.MSP_Control_In.Unchanged => null;
       end case;
+      if Effects.Control.Runaway_Set then
+         Adaflight.STM32.Pilot.Pause_Runaway_Check (Effects.Control.Runaway_Value /= 0);
+      end if;
       if Effects.Peripheral.Table_Init then
          VTX_Table_Stale := True;
       end if;

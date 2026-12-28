@@ -12,7 +12,10 @@ decision that reads a default, or a write that does nothing.
 A field counts as named when its path under Out_Views, Effects, Ctx, Inputs, Env or Changes appears in a target source
 outside a comment, directly or through a renaming of a record on that path in that source. It also counts when
 such a record is assigned or passed whole, or when the aggregate that Env starts with gives it a value other than
-a box or its declared default. An array of records counts as its elements' fields.
+a box or its declared default.
+
+A record that is the one argument of a procedure in the same source counts as the fields that this procedure names.
+An array of records counts as its elements' fields.
 
 A source that only reads a field names it too, so the check does not show a field that a board reads and no
 longer fills.
@@ -62,6 +65,11 @@ OPEN = {
     "Effects.OSD.OSD_Elements": FOLDED,
     "Effects.OSD.Profile_Change": "the boards take the stored profile with every OSD setting on OSD_Settings",
     "Effects.OSD.Profile": "the boards take the stored profile with every OSD setting on OSD_Settings",
+    "Effects.Control.Ignore_Task_Time": "the boards ignore a run's time with each save that a message asks for",
+    "Effects.Control.Save": FOLDED,
+    "Effects.Control.Reboot": FOLDED,
+    "Effects.Control.Reply": "the processor writes the reply bytes itself",
+    "Effects.Control.Reply_Length": "the processor writes the reply bytes itself",
     "Effects.OSD.Save": FOLDED,
     "Effects.OSD.Reboot": FOLDED,
     "Effects.Profile.Rate_Profile": FOLDED,
@@ -179,6 +187,15 @@ def uses(targets, names):
         yield use.start(), (use.group(1), *re.sub(INDEX, "", components.group()).split(".")[1:]), components.end()
 
 
+def parameter_paths(targets, start):
+    """The fields that a procedure reads from its only parameter, for the call that ends at an index. None if this
+    source does not have that procedure's body."""
+    call = re.search(r"\b(\w+) \($", targets[:start][-80:])
+    body = call and re.search(rf"\bprocedure {call.group(1)} \((\w+) : [\w.]+\) is\b(.*?)\bend {call.group(1)};",
+                              targets, re.S)
+    return body and [path[1:] for _, path, _ in uses(body.group(2), [body.group(1)])]
+
+
 def read(targets, roots):
     """The paths that one board source names, directly or through a renaming of a record on them, and the paths
     of the records that it assigns or passes whole."""
@@ -186,7 +203,11 @@ def read(targets, roots):
     for start, path, end in uses(targets, roots):
         named.update(path[:k] for k in range(2, len(path) + 1))
         if WHOLE.match(targets, end) and not targets.endswith(("renames ", "renames Ctx."), 0, start):
-            whole.add(path)
+            parameter = parameter_paths(targets, start) if targets[end] == ")" else None
+            if parameter:
+                named.update(path + names[:k] for names in parameter for k in range(1, len(names) + 1))
+            else:
+                whole.add(path)
     renaming = r"\b(\w+)\s*:\s*[\w.]+\s+renames\s+(?:Ctx\.)?(?=(?:" + "|".join(roots) + r")\.)"
     for found in re.finditer(renaming, targets):
         path = next(uses(targets[found.end():found.end() + 200], roots))[1]
@@ -212,7 +233,7 @@ def main():
     first = aggregate(targets, start.end()) if start else {}
     records = {"Out_Views": ("Views", processor), "Effects": ("Effects", processor), "Ctx": ("Context", processor),
                "Inputs": ("Inputs", task_init), "Env": ("Environment", command_line),
-                "Changes": ("Effects", command_line)}
+               "Changes": ("Effects", command_line)}
     named, whole = set(), set()
     for source in sources:
         found = read(source, records)

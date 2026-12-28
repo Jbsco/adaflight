@@ -8240,7 +8240,17 @@ class Checks:
                 time.sleep(1.0)
                 armed, value = until(armed_and_reasons, lambda v: v[0] == 1, wait=8.0)
                 check("craft arms before the runaway", armed, repr(value))
-                # Ten radians a second of roll with the sticks centred, as a craft that runs away at takeoff.
+                # Ten radians a second of roll with the sticks centred, as a craft that runs away at takeoff. A
+                # configurator that keeps arming enabled may pause the check first.
+                msp(sock, 99, bytes([0, 1]))
+                roll_rate[0] = 10.0
+                time.sleep(0.6)
+                roll_rate[0] = 0.0
+                time.sleep(0.4)
+                armed, reasons = armed_and_reasons()
+                check("craft with a paused runaway takeoff check stays armed", armed == 1 and reasons & 0x20 == 0,
+                      repr((armed, hex(reasons))))
+                msp(sock, 99, bytes([0, 0]))
                 roll_rate[0] = 10.0
                 time.sleep(0.6)
                 roll_rate[0] = 0.0
