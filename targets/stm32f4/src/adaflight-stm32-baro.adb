@@ -161,7 +161,8 @@ package body Adaflight.STM32.Baro is
    procedure Raw_Write (D : in out Device; Command : Byte; Value : Byte; OK : out Boolean) is
    begin
       if D.Use_I2C then
-         I2C.Write (D.I2C_Bus, D.Address, Command, Value, OK);
+         --  An MS5611 command on I2C is one byte.
+         I2C.Write (D.I2C_Bus, D.Address, I2C.No_Register, Command, OK);
       elsif D.Has_CS then
          declare
             Rx : Byte_Array (0 .. 1) := (others => 0);
