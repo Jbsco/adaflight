@@ -20,6 +20,6 @@ package Adaflight.STM32.I2C is
    procedure Write (B : Bus; Address : Byte; Register : Byte; Value : Byte; OK : out Boolean);
    --  The transfers failed since the start, on every bus together.
    function Errors return Interfaces.Unsigned_16;
-   --  The time a transfer may take before it counts as failed.
-   Timeout_Us : constant Interfaces.Unsigned_32 := 25_000;
+   --  Longest wait for one step of a transfer. One byte takes 23 microseconds.
+   Timeout_Us : constant Interfaces.Unsigned_32 := 1_000;
 end Adaflight.STM32.I2C;
