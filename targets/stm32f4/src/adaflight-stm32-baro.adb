@@ -51,6 +51,8 @@ package body Adaflight.STM32.Baro is
       Has_CS  : Boolean := False;
       Buffer  : Byte_Array (0 .. Buffer_Size - 1) := (others => 0);
       Failed  : Boolean := False;
+      --  A transfer failed since the last sample.
+      Missed  : Boolean := False;
    end record;
 
    function Is_I2C (D : Device) return Boolean is (D.Use_I2C);
@@ -88,6 +90,7 @@ package body Adaflight.STM32.Baro is
       else
          OK := False;
       end if;
+      D.Missed := D.Missed or else not OK;
    end Read_Registers;
    procedure Write_Register (D : in out Device; Register : Byte; Value : Byte; OK : out Boolean) is
    begin
@@ -105,6 +108,7 @@ package body Adaflight.STM32.Baro is
       else
          OK := False;
       end if;
+      D.Missed := D.Missed or else not OK;
    end Write_Register;
    procedure Start_Read (D : in out Device; Register : Byte; Length : Positive; Started : out Boolean) is
       OK : Boolean;
@@ -157,11 +161,13 @@ package body Adaflight.STM32.Baro is
       else
          OK := False;
       end if;
+      D.Missed := D.Missed or else not OK;
    end Raw_Read;
    procedure Raw_Write (D : in out Device; Command : Byte; Value : Byte; OK : out Boolean) is
    begin
       if D.Use_I2C then
-         I2C.Write (D.I2C_Bus, D.Address, Command, Value, OK);
+         --  An MS5611 command on I2C is one byte.
+         I2C.Write (D.I2C_Bus, D.Address, I2C.No_Register, Command, OK);
       elsif D.Has_CS then
          declare
             Rx : Byte_Array (0 .. 1) := (others => 0);
@@ -174,6 +180,7 @@ package body Adaflight.STM32.Baro is
       else
          OK := False;
       end if;
+      D.Missed := D.Missed or else not OK;
    end Raw_Write;
    procedure Raw_Start_Read (D : in out Device; Command : Byte; Length : Positive; Started : out Boolean) is
       OK : Boolean;
@@ -446,6 +453,7 @@ package body Adaflight.STM32.Baro is
       if not Found then
          Hardware_Id := Adaflight.Baro_Detect.Hardware_None;
       end if;
+      Dev.Missed := False;
    end Init;
 
    function Live return Boolean is (Adaflight.Build_Features.Barometer and then Found);
@@ -509,7 +517,10 @@ package body Adaflight.STM32.Baro is
                end if;
          end case;
          if Adaflight.Barometer_Task.Takes_Sample (Task_State, Done) then
-            if Kind = DPS310_Chip and then Adaflight.Board.Baro_DPS310 then
+            if Dev.Missed then
+               Pressure := 0;
+               Dev.Missed := False;
+            elsif Kind = DPS310_Chip and then Adaflight.Board.Baro_DPS310 then
                DPS310.Calculate (DPS, Pressure, Temperature);
             elsif Kind = MS5611_Chip and then Adaflight.Board.Baro_MS5611 then
                MS5611.Calculate (MS, Pressure, Temperature);

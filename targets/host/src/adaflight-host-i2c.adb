@@ -286,11 +286,11 @@ package body Adaflight.STM32.I2C is
             B085_Result := (if Value = 16#2E# then B085_Temperature else B085_Pressure);
          end if;
       elsif OK and then Address = MS_Address then
-         if Register = 16#1E# then
+         if Register /= No_Register or else Value = 16#1E# then
             MS_Result := (others => 0);
-         elsif (Register and 16#F0#) = 16#40# then
+         elsif (Value and 16#F0#) = 16#40# then
             MS_Result := MS_Pressure;
-         elsif (Register and 16#F0#) = 16#50# then
+         elsif (Value and 16#F0#) = 16#50# then
             MS_Result := MS_Temperature;
          end if;
       elsif OK and then Address = QMP_Address then
