@@ -22064,3 +22064,39 @@ Vectors named `clipins` run all three commands with the masks of each microcontr
 `tools/pin-list-check.py` compares some boards' lists with known masks, and checks that each board accepts every pin
 in its own configuration. CI's test job checks out no submodules, so there the check reports the lists as not checked.
 The target workflow runs it with the board configurations.
+
+## D1111. Branch filter for packed code (2026-12-28)
+
+A 512 KB STM32F7 image for JHEF722HD had 689 bytes of flash left.
+
+A `bl` instruction contains its target as an offset from its own address, so calls of one subprogram from two places
+differ in those bits. `tools/datapack.py` now adds each call's own address to that field ahead of compression
+(`tools/thumb_filter.py`), in RAM code, elaboration code and ITCM code. Calls of one subprogram then contain equal
+bytes, which LZMA packs as repeats. Start-up decodes a stream as before (D624, D746), and
+`Adaflight.Thumb_Filter.Restore` then takes each address off again. Decoder and stream format are unchanged.
+
+Data that looks like a `bl` is changed too, and `Restore` undoes it. The filter does not change the bits that identify
+a pair.
+
+`Restore` writes into code at start-up, so it is in SPARK: proof shows that each read and write stays inside that
+code. Its vectors compare it with the Python filter on drawn code, odd base addresses, cut pairs and arrays that start
+past index 0. Wrong versions of it, such as a 21-bit field or a missed pair at a code's end, each fail those vectors.
+It builds outside link time optimization and stays in flash, like the decoder.
+
+`tools/bench/unpacked.py` runs a packed image under Renode up to `adainit` and compares what start-up unpacked with
+that image's sections. Continuous integration runs it on a 512 KB STM32F405 build, an STM32F411 image and an STM32F722
+image. Continuous integration did not run an image's unpacking before. Given a filtered JHEF722HD image whose start-up
+does not restore, it reports differing bytes in RAM code, elaboration code and ITCM code.
+
+The packer now refuses an image whose code range overlaps packed data. An STM32F4 layout sets that range's start at
+its elaboration code. Its earlier symbol was an address in core coupled memory in an STM32F405 build, and no start-up
+code read it there.
+
+JHEF722HD's two streams take 61,544 bytes together, from 63,091. That is 1,547 bytes less, 23 of them in its ITCM
+code's stream. Code outside those streams grows by 216 bytes, 176 of them `Restore`, so this image has 2,020 bytes
+left (689 + 1,547 - 216). HOBBYWING_XROTORF7CONV has 2,049 bytes left, from 722. GEPRCF411's only packed code is
+elaboration code, and it gains 62 bytes, from 29,356 left to 29,418. MATEKF411RX gains 63, from 13,988 to 14,051.
+
+Under Renode, JHEF722HD takes 33.66 million instructions from reset to `adainit`, from 34.08 million. Its decoder
+probably saves more on a smaller stream than `Restore` costs. We did not measure those two separately. GEPRCF411 takes
+6,075 instructions more, of 6.98 million. No board has run this.
