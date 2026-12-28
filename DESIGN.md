@@ -11129,14 +11129,13 @@ result, servo value, write index and write value replays bit for bit.
 
 ## D479. Resource and DMA commands (2026-10-28)
 
-The command line contains the resource command and the DMA command. The resource table lists each pin owner the
-build names, how many pins it has and the configuration field that keeps each one, in the order the reference's
-table lists them. Without arguments the command prints the pins set. With an owner's name, matched without case,
-and an ordinal it prints, sets or frees that pin, and a single pin takes its ordinal or none. A pin is a port
-letter from A to I and a number from 0 to 15, read as the C library reads it, and pins exist on the F405's ports A
-to F. Setting a pin notes each other owner holding it and clears it where the same owner holds it at another
-ordinal. The dump prints the resources after the craft name, each pin against its default, with a changed pin's
-default first after a number sign.
+The command line contains the resource command and the DMA command. The resource table lists each pin owner the build
+names, how many pins it has and the configuration field that keeps each one, in the order the reference's table lists
+them. Without arguments the command prints the pins set. With an owner's name, matched without case, and an ordinal it
+prints, sets or frees that pin, and a single pin takes its ordinal or none. A pin is a port letter from A to I and a
+number from 0 to 15, read as the C library reads it. D1110 describes which pins exist. Setting a pin notes each other
+owner holding it and clears it where the same owner holds it at another ordinal. The dump prints the resources after
+the craft name, each pin against its default, with a changed pin's default first after a number sign.
 
 The DMA command lists the sixteen DMA streams of the STM32F4 with the motor each drives, or free. The board fills
 each DShot motor's stream. Its other peripherals run without DMA and hold no stream.
@@ -22047,3 +22046,21 @@ kHz, a bus with a setting of 800, and a pull-up and a pull-down pin. No board ha
 
 An image grows by 72 bytes for MATEKF405CTR, from 756,868 to 756,940, by 152 for AOCODAF405V2MPU6000, 424 for
 LUXF4OSD, 118 for GEPRCF411 and 139 for MATEKF411RX.
+
+## D1110. Pins of each microcontroller (2026-12-28)
+
+`resource`, `timer` and `dma pin` accepted pins of ports A to F on every board. An STM32F411 has no port F. An
+STM32H730 runs its image from external flash, so that flash's pins are not available. AT32F435 boards use PH2 and PH3.
+An STM32H743 has ports G to I. All three commands refused those pins.
+
+`tools/memorygen.py` lists the pins of each microcontroller, a mask for each port, as Betaflight's targets define
+them. An STM32F746 uses the STM32F745's list. Some boards define their own masks, which replace that list:
+SPRACINGH7EF and SPRACINGH7EVO have their flash on partly different pins. `Adaflight.Command_Line` reads those masks
+from its environment and refuses every other pin.
+
+Stored pins are not checked when a board starts.
+
+Vectors named `clipins` run all three commands with the masks of each microcontroller and with random masks.
+`tools/pin-list-check.py` compares some boards' lists with known masks, and checks that each board accepts every pin
+in its own configuration. CI's test job checks out no submodules, so there the check reports the lists as not checked.
+The target workflow runs it with the board configurations.
