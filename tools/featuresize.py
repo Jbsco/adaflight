@@ -4,8 +4,11 @@
 usage: featuresize.py <board> [features]
 
 A build of the board's selection comes first, then a build with each feature switched, every one through target.do.
-A feature on in the selection costs what leaving it out saves, and a feature off costs what adding it takes. A
-build past its flash region counts its code size from the overflow target.do or the packing names. A build that
+A feature on in the selection costs what leaving it out saves, and a feature off costs what adding it takes. On a
+packed STM32F7 board those builds have DISPATCH_IN_FLASH set, so no cost contains what command line dispatch code in
+RAM saves, and one more build without it gives the selection's size.
+
+A build past its flash region counts its code size from the overflow target.do or the packing names. A build that
 fails for another reason leaves its feature without a cost, and with that reason. The result goes to
 targets/<crate>/bin/sizes-<board>.json and to the output as JSON, and a line per build to the error output.
 """
@@ -37,11 +40,12 @@ def region_bytes(crate: str) -> int:
     return int(m.group(1)) * 1024
 
 
-def build(board: str, crate: str, features: str):
-    """The build's code size and its flash region, or the reason it failed when that is not its flash size."""
-    env = dict(os.environ, BOARD=board, CRATE=crate, FEATURES=features)
+def build(board: str, crate: str, features: str, layout: dict = None):
+    """The build's code size and its flash region, or the reason it failed when that is not its flash size. If
+    target.do built twice, the second build's output counts."""
+    env = dict(os.environ, BOARD=board, CRATE=crate, FEATURES=features, **(layout or {}))
     run = subprocess.run(["bash", "target.do"], cwd=ROOT, env=env, capture_output=True, text=True)
-    text = run.stdout + run.stderr
+    text = run.stdout + run.stderr.rpartition("target: main RAM is full, building again")[2]
     fits = re.search(r"target: code (\d+) of (\d+) bytes", text)
     if run.returncode == 0 and fits:
         return int(fits.group(1)), int(fits.group(2))
@@ -62,7 +66,10 @@ def main() -> None:
     crate = info["crate"]
     if crate is None:
         raise SystemExit(f"featuresize: no board crate builds the {info['mcu']}")
-    base = build(board, crate, changes)
+    packed = crate == "stm32f7" and any(feature["name"] == "Packed_Data" and feature["on"]
+                                        for feature in info["features"])
+    layout = {"DISPATCH_IN_FLASH": "1"} if packed else {}
+    base = build(board, crate, changes, layout)
     if isinstance(base, str):
         raise SystemExit(f"featuresize: {board} with '{changes}' does not build: {base}")
     used, room = base
@@ -74,7 +81,7 @@ def main() -> None:
         state = "off" if feature["on"] else "on"
         print(f"featuresize: building {board} with {name} {state} ({count} of {len(measured)})", file=sys.stderr,
               flush=True)
-        switched = build(board, crate, f"{changes} {'-' if feature['on'] else '+'}{name}".strip())
+        switched = build(board, crate, f"{changes} {'-' if feature['on'] else '+'}{name}".strip(), layout)
         if isinstance(switched, str):
             costs[name] = None
             failures[name] = switched
@@ -83,7 +90,9 @@ def main() -> None:
             costs[name] = used - switched[0] if feature["on"] else switched[0] - used
             print(f"featuresize: {name} {'off' if feature['on'] else 'on'}: {costs[name]} bytes",
                   file=sys.stderr, flush=True)
-    build(board, crate, changes)
+    selection = build(board, crate, changes)
+    if not isinstance(selection, str):
+        used = selection[0]
     result = {"board": board, "crate": crate, "features": changes, "used": used, "room": room, "costs": costs,
               "failures": failures}
     text = json.dumps(result, indent=1) + "\n"
