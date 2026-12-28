@@ -254,7 +254,7 @@ F4_CCM_OBJECTS = ["adaflight__stm32__flight__config", "adaflight__stm32__flight_
 # Read-only data that stays in flash: the run-time libraries' and the unpacking's own, which the start-up reads
 # before the unpacking; the unpacking's units build outside link time optimization to keep their file names.
 RUNTIME_LIBRARIES = ("*libgnat.a:* *libgnarl.a:* *libgcc.a:* *libc.a:* *libm.a:* *:adaflight-lzma.o "
-                     "*adaflight-stm32-data_pack*.o *adaflight-stm32-build_stamp.o")
+                     "*:adaflight-thumb_filter.o *adaflight-stm32-data_pack*.o *adaflight-stm32-build_stamp.o")
 
 # A packed STM32F7 build's command line printing code, unpacked into RAM and run there.
 RAM_TEXT = """  .ram_text :
@@ -355,7 +355,7 @@ def ram_early(chosen: dict, mcu: str = "") -> str:
   __ccmdata_load = LOADADDR (.ccmdata);
   __ccmdata_words = (__ccmdata_end - __ccmdata_start) >> 2;
 
-""" + (PACKED_TABLES + RAM_TEXT if tables else "  __ram_text_start = .;\n") + """
+""" + (PACKED_TABLES + RAM_TEXT if tables else "") + """
   /* The elaboration's code, run once from the bottom of the main stack before the stack takes its RAM back. */
   .boot_code :
   {
@@ -368,6 +368,7 @@ def ram_early(chosen: dict, mcu: str = "") -> str:
   } > sram_da AT > staging
 
   __stack_start = __boot_start;
+""" + ("" if tables else "  __ram_text_start = __boot_start;\n") + """
   .main_stack (NOLOAD) :
   {
     . += MAX (DEFINED (__stack_size) ? __stack_size : _DEFAULT_STACK_SIZE,

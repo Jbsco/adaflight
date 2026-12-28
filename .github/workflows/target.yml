@@ -46,9 +46,6 @@ jobs:
             targets/stm32f4/obj/adaflight_stm32f4.map
           retention-days: 14
 
-      - name: Build the 512 KB feature set
-        run: FLASH_KB=512 bash target.do
-
       - name: Build the LUXF4OSD image
         run: BOARD=LUXF4OSD bash target.do
 
@@ -71,8 +68,21 @@ jobs:
           cd targets/stm32f4 && alr -n exec -- python3 ../../tools/bench/bench.py --renode ~/renode/renode \
             --budget 6480 --receiver-budget 1715 bin/adaflight_stm32f4
 
+      - name: Build the 512 KB feature set
+        run: FLASH_KB=512 bash target.do
+
+      - name: Check what the 512 KB image unpacks under Renode
+        run: |
+          cd targets/stm32f4 && alr -n exec -- python3 ../../tools/bench/unpacked.py --renode ~/renode/renode \
+            stm32f405 bin/adaflight_stm32f4
+
       - name: Build the STM32F411 image
         run: BOARD=GEPRCF411 bash target.do
+
+      - name: Check what the STM32F411 image unpacks under Renode
+        run: |
+          cd targets/stm32f4 && alr -n exec -- python3 ../../tools/bench/unpacked.py --renode ~/renode/renode \
+            stm32f411 bin/adaflight_stm32f4
 
       - name: Build the STM32F411 image with a CC2500 receiver
         run: BOARD=MATEKF411RX bash target.do
@@ -99,6 +109,11 @@ jobs:
 
       - name: Build the packed STM32F722 image with the least room
         run: CRATE=stm32f7 BOARD=HOBBYWING_XROTORF7CONV bash target.do
+
+      - name: Check what the packed STM32F722 image unpacks under Renode
+        run: |
+          cd targets/stm32f7 && alr -n exec -- python3 ../../tools/bench/unpacked.py --renode ~/renode/renode \
+            stm32f722 bin/adaflight_stm32f7
 
       - name: Build a packed STM32F722 image without a flight log
         run: CRATE=stm32f7 BOARD=MATEKF722SE bash target.do

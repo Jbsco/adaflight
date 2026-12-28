@@ -14,7 +14,8 @@ checks that it fits between __rom_end and the end of the flash region, and write
 image: sector0.bin with the vector table and the code of sector 0, and code.bin with the code from sector 2
 followed by the stream at __rom_end. An STM32F7 image's ITCM code, which the linker also loads from the staging
 region, is a stream of its own ahead of that one: at __rom_end come its length in four bytes from the low one,
-that stream, then the packed range's.
+that stream, then the packed range's. Code in both streams gets absolute branch and link targets ahead of
+compression (tools/thumb_filter.py).
 """
 import re
 import subprocess
@@ -24,6 +25,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lzma_ref  # noqa: E402
+import thumb_filter  # noqa: E402
 
 
 def run(*args) -> str:
@@ -50,7 +52,7 @@ def symbols(elf: Path) -> dict:
 
 # The code that runs before the packed range exists: the unpacking, its decoder and the cache start-up.
 EARLY_CODE = ("adaflight_data_pack_unpack", "adaflight__stm32__data_pack__", "adaflight__lzma__",
-              "adaflight__stm32__cache__")
+              "adaflight__thumb_filter__", "adaflight__stm32__cache__")
 
 
 def early_references(elf: Path, start: int, end: int, code: int) -> list:
@@ -159,9 +161,22 @@ def main() -> None:
         size, vma, _ = secs[name]
         if size:
             raw[vma - start:vma - start + size] = section_bytes(elf, name, scratch)
+    # Start-up restores code from __ram_text_start to __boot_end: .ram_text and .boot_code.
+    code_start, code_end = syms.get("__ram_text_start", syms["__boot_start"]), syms["__boot_end"]
+    if code_start % 2:
+        raise SystemExit("datapack: __ram_text_start is odd")
+    for name in (".packed_tables", ".data", ".ram_text", ".boot_code"):
+        size, vma, _ = secs[name]
+        if size and not (code_start <= vma and vma + size <= code_end if name in (".ram_text", ".boot_code")
+                         else vma + size <= code_start or code_end <= vma):
+            raise SystemExit(f"datapack: {name} does not fit the code from __ram_text_start to __boot_end")
+    plain = bytes(raw)
+    raw[code_start - start:code_end - start] = thumb_filter.apply(plain[code_start - start:code_end - start],
+                                                                  code_start)
     stream = lzma_ref.compress(bytes(raw))
     back, status = lzma_ref.decompress(stream, len(raw))
-    if status != "done" or back != bytes(raw):
+    if status != "done" or back != bytes(raw) or plain[code_start - start:code_end - start] != thumb_filter.restore(
+            back[code_start - start:code_end - start], code_start):
         raise SystemExit("datapack: the stream does not decode back to the packed range")
     rom_end, flash_end = syms["__rom_end"], syms["__flash_end"]
     room = flash_end - rom_end
@@ -174,9 +189,9 @@ def main() -> None:
         if itcm_size and itcm_lma < STAGING:
             raise SystemExit("datapack: a packed image's ITCM code must load from the staging region")
         code = section_bytes(elf, ".itcm_text", scratch) if itcm_size else b""
-        first = lzma_ref.compress(code) if itcm_size else b""
+        first = lzma_ref.compress(thumb_filter.apply(code, syms["__itcm_start"])) if itcm_size else b""
         back, status = lzma_ref.decompress(first, len(code)) if itcm_size else (b"", "done")
-        if status != "done" or back != code:
+        if status != "done" or thumb_filter.restore(back, syms["__itcm_start"]) != code:
             raise SystemExit("datapack: the ITCM code's stream does not decode back")
         print(f"datapack: ITCM code {itcm_size} -> stream {len(first)} bytes")
         stream = len(first).to_bytes(4, "little") + first + stream
