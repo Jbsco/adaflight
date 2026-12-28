@@ -4,6 +4,7 @@
 --  and the mixer hold after theirs, its bytes queued on the port, and the
 --  disarm event with the log's end when the arming logic disarms.
 with Interfaces;
+with Adaflight.Adjustments;
 with Adaflight.Arming;
 with Adaflight.Blackbox;
 with Adaflight.Blackbox_Header;
@@ -75,6 +76,8 @@ package Adaflight.STM32.Blackbox is
    procedure Take_Erase_Beep (Beep : out Boolean);
    --  A disarm: its event, then the log's end.
    procedure Disarmed (Reason : Adaflight.Arming.Disarm_Reason; Now_Us, Now_Ms : Interfaces.Unsigned_32);
+   --  The changes of an adjustment pass, each as an event.
+   procedure Adjusted (Changes : Adaflight.Adjustments.Outputs);
    --  The recorder, which the MSP replies read.
    function Recorder return Adaflight.Blackbox.Recorder;
    --  The log device's state the OSD's log element shows: whether it works,

@@ -4007,6 +4007,7 @@ package body Adaflight.STM32.Flight is
       end loop;
       Was_R := Rates;
       Adaflight.Adjustments.Process (Adj_State, Set, Ranges, Rates, P, Inp, Result);
+      Adaflight.STM32.Blackbox.Adjusted (Result);
       for I in Rates'Range loop
          Store_Rates (Config.Control_Rate_Profiles (I), Was_R (I), Rates (I));
       end loop;

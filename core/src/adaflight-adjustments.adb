@@ -38,11 +38,31 @@ package body Adaflight.Adjustments with SPARK_Mode is
                   and then Result.PID_Reinit = Result.PID_Reinit'Old
                   and then Result.RC_Reinit = Result.RC_Reinit'Old
                   and then Result.Battery_Reinit = Result.Battery_Reinit'Old
+                  and then Result.Logged = Result.Logged'Old
    is
    begin
       Result.Beeps := Count;
       Result.Beep_Requests := Result.Beep_Requests + 1;
    end Beep;
+
+   --  A changed value for the flight log.
+   procedure Note (Result : in out Outputs; K : Function_Kind; Value : Logged_Value)
+     with Pre  => Result.Logged < Max_Logged,
+          Post => Result.Logged = Result.Logged'Old + 1
+                  and then Result.Beep_Requests = Result.Beep_Requests'Old
+   is
+   begin
+      Result.Logged := Result.Logged + 1;
+      Result.Log (Result.Logged) := (Kind => K, Value => Value);
+   end Note;
+
+   --  Each axis with its own function, for a rate or a gain.
+   type Axis_Kinds is array (Axis) of Function_Kind;
+   Rate_Kinds : constant Axis_Kinds := (Roll => Roll_Rate, Pitch => Pitch_Rate, Yaw => Yaw_Rate);
+   P_Kinds    : constant Axis_Kinds := (Roll => Roll_P, Pitch => Pitch_P, Yaw => Yaw_P);
+   I_Kinds    : constant Axis_Kinds := (Roll => Roll_I, Pitch => Pitch_I, Yaw => Yaw_I);
+   D_Kinds    : constant Axis_Kinds := (Roll => Roll_D, Pitch => Pitch_D, Yaw => Yaw_D);
+   F_Kinds    : constant Axis_Kinds := (Roll => Roll_F, Pitch => Pitch_F, Yaw => Yaw_F);
 
    --  A stepping function moved by one step, pitch before roll where both
    --  move, as the reference orders them; the value is the last one set.
@@ -54,32 +74,38 @@ package body Adaflight.Adjustments with SPARK_Mode is
       Value  : out Shown_Value;
       Result : in out Outputs
    )
-     with Pre  => Result.Beep_Requests < Max_Ranges,
+     with Pre  => Result.Beep_Requests < Max_Ranges and then Result.Logged <= Max_Logged - 2,
           Post => Result.Beep_Requests = Result.Beep_Requests'Old + 1
+                  and then Result.Logged in Result.Logged'Old .. Result.Logged'Old + 2
    is
       procedure Set_Rate (A : Axis) is
       begin
          R.Super_Rates (A) := Clamp (R.Super_Rates (A) + D, 0, Rate_Max);
+         Note (Result, Rate_Kinds (A), Logged_Value (R.Super_Rates (A)));
       end Set_Rate;
 
       procedure Set_P (A : Axis) is
       begin
          P.Gains (A).P := Clamp (P.Gains (A).P + D, 0, PID_Max);
+         Note (Result, P_Kinds (A), Logged_Value (P.Gains (A).P));
       end Set_P;
 
       procedure Set_I (A : Axis) is
       begin
          P.Gains (A).I := Clamp (P.Gains (A).I + D, 0, PID_Max);
+         Note (Result, I_Kinds (A), Logged_Value (P.Gains (A).I));
       end Set_I;
 
       procedure Set_D (A : Axis) is
       begin
          P.Gains (A).D := Clamp (P.Gains (A).D + D, 0, PID_Max);
+         Note (Result, D_Kinds (A), Logged_Value (P.Gains (A).D));
       end Set_D;
 
       procedure Set_F (A : Axis) is
       begin
          P.Gains (A).F := Clamp (P.Gains (A).F + D, 0, F_Gain_Max);
+         Note (Result, F_Kinds (A), Logged_Value (P.Gains (A).F));
       end Set_F;
    begin
       Beep (Result, (if D > 0 then 2 else 1));
@@ -88,13 +114,16 @@ package body Adaflight.Adjustments with SPARK_Mode is
             R.RC_Rates (Roll) := Clamp (R.RC_Rates (Roll) + D, 1, RC_Rate_Max);
             R.RC_Rates (Pitch) := Clamp (R.RC_Rates (Pitch) + D, 1, RC_Rate_Max);
             Value := R.RC_Rates (Pitch);
+            Note (Result, K, Logged_Value (Value));
          when RC_Expo =>
             R.RC_Expo (Roll) := Clamp (R.RC_Expo (Roll) + D, 0, Expo_Max);
             R.RC_Expo (Pitch) := Clamp (R.RC_Expo (Pitch) + D, 0, Expo_Max);
             Value := R.RC_Expo (Pitch);
+            Note (Result, K, Logged_Value (Value));
          when Throttle_Expo =>
             R.Throttle_Expo := Clamp (R.Throttle_Expo + D, 0, Expo_Max);
             Value := R.Throttle_Expo;
+            Note (Result, K, Logged_Value (Value));
             Result.RC_Reinit := True;
          when Pitch_Roll_Rate =>
             Set_Rate (Pitch);
@@ -151,6 +180,7 @@ package body Adaflight.Adjustments with SPARK_Mode is
          when RC_Rate_Yaw =>
             R.RC_Rates (Yaw) := Clamp (R.RC_Rates (Yaw) + D, 1, RC_Rate_Max);
             Value := R.RC_Rates (Yaw);
+            Note (Result, K, Logged_Value (Value));
          when Pitch_Roll_F =>
             Set_F (Pitch);
             Set_F (Roll);
@@ -167,6 +197,7 @@ package body Adaflight.Adjustments with SPARK_Mode is
          when Feedforward_Transition =>
             P.Feedforward_Transition := Clamp (P.Feedforward_Transition + D, 1, Expo_Max);
             Value := P.Feedforward_Transition;
+            Note (Result, K, Logged_Value (Value));
          when None | Rate_Profile | Horizon_Strength | PID_Audio | OSD_Profile | LED_Profile
             | LED_Dimmer | Master_Multiplier | Battery_Profile =>
             Value := -1;
@@ -182,31 +213,38 @@ package body Adaflight.Adjustments with SPARK_Mode is
       Value  : out Shown_Value;
       Result : in out Outputs
    )
-     with Post => Result.Beep_Requests = Result.Beep_Requests'Old
+     with Pre  => Result.Logged <= Max_Logged - 2,
+          Post => Result.Beep_Requests = Result.Beep_Requests'Old
+                  and then Result.Logged in Result.Logged'Old .. Result.Logged'Old + 2
    is
       procedure Set_Rate (A : Axis) is
       begin
          R.Super_Rates (A) := Clamp (V, 0, Rate_Max);
+         Note (Result, Rate_Kinds (A), Logged_Value (R.Super_Rates (A)));
       end Set_Rate;
 
       procedure Set_P (A : Axis) is
       begin
          P.Gains (A).P := Clamp (V, 0, PID_Max);
+         Note (Result, P_Kinds (A), Logged_Value (P.Gains (A).P));
       end Set_P;
 
       procedure Set_I (A : Axis) is
       begin
          P.Gains (A).I := Clamp (V, 0, PID_Max);
+         Note (Result, I_Kinds (A), Logged_Value (P.Gains (A).I));
       end Set_I;
 
       procedure Set_D (A : Axis) is
       begin
          P.Gains (A).D := Clamp (V, 0, PID_Max);
+         Note (Result, D_Kinds (A), Logged_Value (P.Gains (A).D));
       end Set_D;
 
       procedure Set_F (A : Axis) is
       begin
          P.Gains (A).F := Clamp (V, 0, F_Gain_Max);
+         Note (Result, F_Kinds (A), Logged_Value (P.Gains (A).F));
       end Set_F;
    begin
       case K is
@@ -214,13 +252,16 @@ package body Adaflight.Adjustments with SPARK_Mode is
             R.RC_Rates (Roll) := Clamp (V, 1, RC_Rate_Max);
             R.RC_Rates (Pitch) := R.RC_Rates (Roll);
             Value := R.RC_Rates (Pitch);
+            Note (Result, K, Logged_Value (Value));
          when RC_Expo =>
             R.RC_Expo (Roll) := Clamp (V, 0, Expo_Max);
             R.RC_Expo (Pitch) := R.RC_Expo (Roll);
             Value := R.RC_Expo (Pitch);
+            Note (Result, K, Logged_Value (Value));
          when Throttle_Expo =>
             R.Throttle_Expo := Clamp (V, 0, Expo_Max);
             Value := R.Throttle_Expo;
+            Note (Result, K, Logged_Value (Value));
             Result.RC_Reinit := True;
          when Pitch_Roll_Rate =>
             Set_Rate (Pitch);
@@ -277,6 +318,7 @@ package body Adaflight.Adjustments with SPARK_Mode is
          when RC_Rate_Yaw =>
             R.RC_Rates (Yaw) := Clamp (V, 1, RC_Rate_Max);
             Value := R.RC_Rates (Yaw);
+            Note (Result, K, Logged_Value (Value));
          when Pitch_Roll_F =>
             Set_F (Pitch);
             Set_F (Roll);
@@ -293,6 +335,7 @@ package body Adaflight.Adjustments with SPARK_Mode is
          when Feedforward_Transition =>
             P.Feedforward_Transition := Clamp (V, 1, Expo_Max);
             Value := P.Feedforward_Transition;
+            Note (Result, K, Logged_Value (Value));
          when None | Rate_Profile | Horizon_Strength | PID_Audio | OSD_Profile | LED_Profile
             | LED_Dimmer | Master_Multiplier | Battery_Profile =>
             Value := -1;
@@ -313,8 +356,10 @@ package body Adaflight.Adjustments with SPARK_Mode is
       Value  : out Shown_Value;
       Result : in out Outputs
    )
-     with Pre  => Pos < Position_Limit (K, Six) and then Result.Beep_Requests < Max_Ranges,
+     with Pre  => Pos < Position_Limit (K, Six) and then Result.Beep_Requests < Max_Ranges
+                  and then Result.Logged < Max_Logged,
           Post => Result.Beep_Requests <= Result.Beep_Requests'Old + 1
+                  and then Result.Logged in Result.Logged'Old .. Result.Logged'Old + 1
                   and then S.Step_Count = S.Step_Count'Old and then S.Dial_Count = S.Dial_Count'Old
    is
       Beeps : Beep_Count := 0;
@@ -327,12 +372,14 @@ package body Adaflight.Adjustments with SPARK_Mode is
                   S.Selected.Rate_Profile := Pos;
                end if;
                Result.RC_Reinit := True;
+               Note (Result, K, Logged_Value (Pos));
                Beeps := Pos + 1;
             end if;
          when Battery_Profile =>
             if S.Selected.Battery_Profile /= Pos then
                S.Selected.Battery_Profile := Pos;
                Result.Battery_Reinit := True;
+               Note (Result, K, Logged_Value (Pos));
                Beeps := Pos + 1;
             end if;
          when Horizon_Strength =>
@@ -342,6 +389,7 @@ package body Adaflight.Adjustments with SPARK_Mode is
                if P.Level.D /= New_Value then
                   Beeps := ((New_Value - P.Level.D) / 8 + 1) mod 256;
                   P.Level.D := New_Value;
+                  Note (Result, K, Logged_Value (Pos));
                end if;
             end;
          when Master_Multiplier =>
@@ -360,6 +408,7 @@ package body Adaflight.Adjustments with SPARK_Mode is
                   P.Simplified_Master_Multiplier := New_Value;
                   Simplified_Tuning.Apply_PIDs (P);
                   Result.PID_Reinit := True;
+                  Note (Result, K, Logged_Value (New_Value));
                end if;
                Value := P.Simplified_Master_Multiplier;
                return;
@@ -461,12 +510,13 @@ package body Adaflight.Adjustments with SPARK_Mode is
       --  switch past the deflection applies one step and waits for the timer,
       --  and the switch back at the center arms the next step at once.
       procedure Process_Steps
-        with Pre  => Result.Beep_Requests = 0,
-             Post => Result.Beep_Requests <= S.Step_Count
+        with Pre  => Result.Beep_Requests = 0 and then Result.Logged = 0,
+             Post => Result.Beep_Requests <= S.Step_Count and then Result.Logged <= 2 * S.Step_Count
       is
       begin
          for I in 0 .. S.Step_Count - 1 loop
             pragma Loop_Invariant (Result.Beep_Requests <= I);
+            pragma Loop_Invariant (Result.Logged <= 2 * I);
             pragma Loop_Invariant (S.Step_Count = S.Step_Count'Loop_Entry
                                    and then S.Dial_Count = S.Dial_Count'Loop_Entry);
             declare
@@ -511,11 +561,12 @@ package body Adaflight.Adjustments with SPARK_Mode is
       --  its position or sets the function from the dial; an inactive range
       --  forgets the channel, and the master multiplier its position at entry.
       procedure Process_Dials
-        with Pre => Result.Beep_Requests <= S.Step_Count
+        with Pre => Result.Beep_Requests <= S.Step_Count and then Result.Logged <= 2 * S.Step_Count
       is
       begin
          for I in 0 .. S.Dial_Count - 1 loop
             pragma Loop_Invariant (Result.Beep_Requests <= S.Step_Count + I);
+            pragma Loop_Invariant (Result.Logged <= 2 * (S.Step_Count + I));
             pragma Loop_Invariant (S.Step_Count = S.Step_Count'Loop_Entry
                                    and then S.Dial_Count = S.Dial_Count'Loop_Entry);
             declare

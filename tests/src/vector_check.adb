@@ -3399,6 +3399,12 @@ procedure Vector_Check is
             Expect_Int ("battery_reinit", Boolean'Pos (Res.Battery_Reinit));
             Expect_Int ("osd_profile", Integer_64 (Adj_State.Selected.OSD_Profile));
             Expect_Int ("osd_profile_change", Boolean'Pos (Res.OSD_Profile_Change));
+            Expect_Int ("logged", Integer_64 (Res.Logged));
+            for I in 1 .. Res.Logged loop
+               exit when K >= NF;
+               Expect_Int ("logged_kind", Function_Kind'Pos (Res.Log (I).Kind));
+               Expect_Int ("logged_value", Integer_64 (Res.Log (I).Value));
+            end loop;
             Check_Fields ("adjstep");
          end;
       else
