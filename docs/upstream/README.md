@@ -194,3 +194,4 @@ Each document describes a Betaflight bug that adaflight fixes: the Betaflight ve
 - [Satellite bar on the LED strip flashes like a GPS LED](led-function-layers.md)
 - [LED strip turned off during an update leaves LEDs lit](led-strip-partial-conversion.md)
 - [LED strip turned off in the menu lights up again](led-strip-menu-off.md)
+- [LED strip takes a barometer's clock pin with no LED set up](led-strip-i2c-pin.md)
