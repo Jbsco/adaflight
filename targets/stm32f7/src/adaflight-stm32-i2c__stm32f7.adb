@@ -16,6 +16,7 @@ with Adaflight.STM32.I2C.Family;
 package body Adaflight.STM32.I2C is
    package GPIO renames Adaflight.STM32.GPIO;
    subtype Unsigned_32 is Interfaces.Unsigned_32;
+   use type Interfaces.Unsigned_8;
    use type Interfaces.Unsigned_16;
    use type Interfaces.Unsigned_32;
    function Shift_Left (Value : Unsigned_32; Amount : Natural) return Unsigned_32 renames Interfaces.Shift_Left;
@@ -153,15 +154,17 @@ package body Adaflight.STM32.I2C is
       if not Running (B) then
          return;
       end if;
-      Regs.CR2 := Control (Address, 1, Reading => False, Auto => False);
-      Wait (B, Transmit_Interrupt_Status, OK);
-      if not OK then
-         return;
-      end if;
-      Regs.TXDR := Unsigned_32 (Register);
-      Wait (B, Transfer_Complete, OK);
-      if not OK then
-         return;
+      if Register /= No_Register then
+         Regs.CR2 := Control (Address, 1, Reading => False, Auto => False);
+         Wait (B, Transmit_Interrupt_Status, OK);
+         if not OK then
+            return;
+         end if;
+         Regs.TXDR := Unsigned_32 (Register);
+         Wait (B, Transfer_Complete, OK);
+         if not OK then
+            return;
+         end if;
       end if;
       Regs.CR2 := Control (Address, Data'Length, Reading => True, Auto => True);
       for I in Data'Range loop
@@ -182,12 +185,14 @@ package body Adaflight.STM32.I2C is
       if not Running (B) then
          return;
       end if;
-      Regs.CR2 := Control (Address, 2, Reading => False, Auto => True);
-      Wait (B, Transmit_Interrupt_Status, OK);
-      if not OK then
-         return;
+      Regs.CR2 := Control (Address, (if Register = No_Register then 1 else 2), Reading => False, Auto => True);
+      if Register /= No_Register then
+         Wait (B, Transmit_Interrupt_Status, OK);
+         if not OK then
+            return;
+         end if;
+         Regs.TXDR := Unsigned_32 (Register);
       end if;
-      Regs.TXDR := Unsigned_32 (Register);
       Wait (B, Transmit_Interrupt_Status, OK);
       if not OK then
          return;

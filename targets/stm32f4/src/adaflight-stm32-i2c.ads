@@ -9,6 +9,8 @@ with Adaflight.Pins;
 package Adaflight.STM32.I2C is
    type Bus is (I2C1, I2C2, I2C3, I2C4);
    Speed_KHz : constant := 400;
+   --  The register that a transfer leaves out, for a device without registers.
+   No_Register : constant Byte := 16#FF#;
    procedure Init (B : Bus; SCL, SDA : Adaflight.Pins.Pin);
    function Started (B : Bus) return Boolean;
    --  Data'Length bytes from the device's register, OK when every byte was
@@ -18,6 +20,6 @@ package Adaflight.STM32.I2C is
    procedure Write (B : Bus; Address : Byte; Register : Byte; Value : Byte; OK : out Boolean);
    --  The transfers failed since the start, on every bus together.
    function Errors return Interfaces.Unsigned_16;
-   --  The time a transfer may take before it counts as failed.
-   Timeout_Us : constant Interfaces.Unsigned_32 := 25_000;
+   --  Longest wait for one step of a transfer. One byte takes 23 microseconds.
+   Timeout_Us : constant Interfaces.Unsigned_32 := 1_000;
 end Adaflight.STM32.I2C;
