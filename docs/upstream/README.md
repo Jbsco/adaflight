@@ -172,6 +172,7 @@ Each document describes a Betaflight bug that adaflight fixes: the Betaflight ve
 - [Wrong battery profile's cell count stays under the next profile](battery-profile-cell-count.md)
 - [Low voltage cutoff stays on for the next battery and after a battery profile change](low-voltage-cutoff-stays-on.md)
 - [Battery profile change leaves sag compensation on the previous warning voltage](battery-profile-sag-compensation.md)
+- [Paused time counts as stable flight in the runaway takeoff check](runaway-pause-spell.md)
 - [Consumption alarm goes on under a battery profile without a capacity](consumption-alarm-without-capacity.md)
 - [MAG mode has no effect since heading hold moved into the autopilot](mag-mode-flag.md)
 - [Timer channel goes to a second pin's owner](timer-channel-shared-by-pins.md)

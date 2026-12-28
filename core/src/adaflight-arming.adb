@@ -529,6 +529,18 @@ package body Adaflight.Arming with SPARK_Mode is
    -- Process_Rx --
    ----------------
 
+   --  Adds an open stable spell's time to the accumulated time and closes it.
+   procedure End_Stable_Spell (S : in out State; Now_Us : Time_Us)
+     with Global => null,
+          Post => S.Armed = S.Armed'Old and then S.Launch = S.Launch'Old and then S.Disabled = S.Disabled'Old
+   is
+   begin
+      if S.Runaway_Deactivate_Us /= 0 then
+         S.Runaway_Accumulated_Us := S.Runaway_Accumulated_Us + (Now_Us - S.Runaway_Deactivate_Us);
+      end if;
+      S.Runaway_Deactivate_Us := 0;
+   end End_Stable_Spell;
+
    --  Stable flight ends the runaway check: the throttle above the
    --  deactivation level with the sticks active, or above twice it, with every
    --  sum under its limit for the delay, halved at high throttle, summed over
@@ -574,10 +586,7 @@ package body Adaflight.Arming with SPARK_Mode is
             end if;
          end;
       else
-         if S.Runaway_Deactivate_Us /= 0 then
-            S.Runaway_Accumulated_Us := S.Runaway_Accumulated_Us + (Now_Us - S.Runaway_Deactivate_Us);
-         end if;
-         S.Runaway_Deactivate_Us := 0;
+         End_Stable_Spell (S, Now_Us);
       end if;
    end Deactivate_Runaway_Check;
 
@@ -620,6 +629,9 @@ package body Adaflight.Arming with SPARK_Mode is
       else
          Out_Step.Iterm_Reset := True;
          Out_Step.Stabilisation_On := C.PID_At_Min_Throttle;
+      end if;
+      if S.Runaway_Paused then
+         End_Stable_Spell (S, Now_Us);
       end if;
       if S.Armed and then C.Runaway_Prevention and then not S.Runaway_Check_Disabled and then not S.Runaway_Paused
         and then not S.Crash_Flip_Active and then not C.Fixed_Wing
