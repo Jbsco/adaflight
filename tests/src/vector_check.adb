@@ -35345,6 +35345,7 @@ procedure Vector_Check is
       Serial_Ports    => <>,
       CLI_Port        => 20,
       Gyro_Positions  => 1,
+      Pins            => CLI.F405_Pins,
       Gyros_Enabled   => 0,
       Gyros           => <>,
       Acc             => <>,
@@ -35737,6 +35738,10 @@ procedure Vector_Check is
                   CLI_Env.Soft_Serial := (CLI_Config.Feature_Config.Enabled_Features and 2 ** 6) /= 0;
                   CLI_Env.GPS_Enabled := (CLI_Config.Feature_Config.Enabled_Features and 2 ** 7) /= 0;
                end if;
+            elsif Word (Command, 0) = "!pins" then
+               for P in CLI_Env.Pins'Range loop
+                  CLI_Env.Pins (P) := Interfaces.Unsigned_16'Value (Word (Command, P + 1));
+               end loop;
             elsif Word (Command, 0) = "!gyro" then
                MSP_Gyro_Rate := Adaflight.Config_Fix.Gyro_Rate'Value (Word (Command, 1));
             elsif Word (Command, 0) = "!gyroalign" then
@@ -47288,6 +47293,7 @@ begin
    Run (Dir & "/clidump.csv", "cliset");
    Run (Dir & "/clires.csv", "cliset");
    Run (Dir & "/clitimer.csv", "cliset");
+   Run (Dir & "/clipins.csv", "cliset");
    Run (Dir & "/clidiff.csv", "cliset");
    Run (Dir & "/cliall.csv", "cliset");
    Run (Dir & "/clibrd.csv", "cliset");

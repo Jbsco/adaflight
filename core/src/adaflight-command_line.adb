@@ -7125,8 +7125,10 @@ package body Adaflight.Command_Line with SPARK_Mode is
       end;
    end Parse_Pin;
 
-   --  Whether a pin is on the board: ports A to F.
-   function On_Board (Tag : Unsigned_8) return Boolean is (Tag /= 0 and then Natural (Tag / 16) in 1 .. 6);
+   --  Whether a pin command accepts a pin.
+   function On_Board (Tag : Unsigned_8; Pins : Port_Pin_List) return Boolean is
+     (Natural (Tag / 16) in 1 .. 9
+      and then (Pins (Natural (Tag / 16) - 1) and Shift_Left (Unsigned_16'(1), Natural (Tag mod 16))) /= 0);
 
    --  Whether a word starts a keyword without regard to case, as the
    --  command line compares a word with a keyword over the word's length.
@@ -7602,7 +7604,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
          Put_Error (Into, "timer: PARSING FAILED###" & CRLF);
          return;
       end if;
-      if not On_Board (Tag) then
+      if not On_Board (Tag, Env.Pins) then
          Put_Error (Into, "timer: PIN NOT USED ON BOARD.###" & CRLF);
          return;
       end if;
@@ -7813,7 +7815,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
          end;
       else
          Parse_Pin (Arguments (First .. Last), Tag, Valid);
-         if Last < First or else not Valid or else not On_Board (Tag) then
+         if Last < First or else not Valid or else not On_Board (Tag, Env.Pins) then
             Put_Error (Into, "dma: INVALID PIN: '");
             Put (Into, Arguments (First .. Last));
             Put (Into, "'###" & CRLF);
@@ -8054,7 +8056,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
             Put_Error (Into, "resource: Failed to parse '");
             Put (Into, Arguments (First .. Last));
             Put (Into, "' as pin###" & CRLF);
-         elsif Port > 5 then
+         elsif not On_Board (Unsigned_8 ((Port + 1) * 16) + Unsigned_8 (Pin), Env.Pins) then
             Put_Error (Into, "resource: PARSING FAILED###" & CRLF);
          else
             declare

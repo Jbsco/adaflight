@@ -928,6 +928,10 @@ package body Adaflight.STM32.Flight is
       Timer_Owners    => <>,
       CLI_Port        => 20,
       Gyro_Positions  => Gyro_Count,
+      Pins            =>
+        (Adaflight.STM32.Memory.Port_A_Pins, Adaflight.STM32.Memory.Port_B_Pins, Adaflight.STM32.Memory.Port_C_Pins,
+         Adaflight.STM32.Memory.Port_D_Pins, Adaflight.STM32.Memory.Port_E_Pins, Adaflight.STM32.Memory.Port_F_Pins,
+         Adaflight.STM32.Memory.Port_G_Pins, Adaflight.STM32.Memory.Port_H_Pins, Adaflight.STM32.Memory.Port_I_Pins),
       Gyros_Enabled   => 0,
       Gyros           => <>,
       Acc             => <>,
