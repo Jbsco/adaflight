@@ -48,6 +48,11 @@ package body Adaflight.STM32.Compass is
       Failed        : Boolean := False;
       --  The last field read failed, or a later status read did.
       Missed        : Boolean := False;
+      --  A started I2C transfer's result is still to be taken.
+      Pending       : Boolean := False;
+      --  That transfer is a read, of Length bytes.
+      Reading       : Boolean := False;
+      Length        : Natural := 0;
    end record;
 
    function Is_I2C (D : Device) return Boolean is (D.Bus = Adaflight.Compass_Detect.Bus_I2C);
@@ -105,20 +110,51 @@ package body Adaflight.STM32.Compass is
    begin
       if Length > Buffer_Size then
          Started := False;
-         return;
+      elsif Is_I2C (D) then
+         I2C.Start_Read (D.I2C_Bus, I2C.Compass, D.Address, Register, D.Buffer'Address, Length, Started);
+         if Started then
+            D.Pending := True;
+            D.Reading := True;
+            D.Length := Length;
+         end if;
+      else
+         Read_Registers (D, Register, D.Buffer (0 .. Length - 1), OK);
+         --  A status has one byte.
+         D.Missed := not OK or else (Length = 1 and then D.Missed);
+         Started := True;
       end if;
-      Read_Registers (D, Register, D.Buffer (0 .. Length - 1), OK);
-      --  A status has one byte.
-      D.Missed := not OK or else (Length = 1 and then D.Missed);
-      Started := True;
    end Start_Read;
    procedure Start_Write (D : in out Device; Register : Byte; Value : Byte; Started : out Boolean) is
-      OK : Boolean;
-      pragma Unreferenced (OK);
+      Ignore : Boolean;
    begin
-      Write_Register (D, Register, Value, OK);
-      Started := True;
+      if Is_I2C (D) then
+         I2C.Start_Write (D.I2C_Bus, I2C.Compass, D.Address, Register, Value, Started);
+         if Started then
+            D.Pending := True;
+            D.Reading := False;
+         end if;
+      else
+         Write_Register (D, Register, Value, Ignore);
+         Started := True;
+      end if;
    end Start_Write;
+   --  A started I2C transfer goes on without a wait. Its result is taken
+   --  once the bus is free, and a failed read leaves zeros.
+   procedure Take_Result (D : in out Device; Busy : out Boolean) is
+      Bad : Boolean;
+   begin
+      I2C.Check (D.I2C_Bus, I2C.Compass, Busy, Bad);
+      if D.Pending and then not Busy then
+         D.Pending := False;
+         D.Failed := D.Failed or else Bad;
+         if D.Reading then
+            D.Missed := Bad or else (D.Length = 1 and then D.Missed);
+            if Bad then
+               D.Buffer := (others => 0);
+            end if;
+         end if;
+      end if;
+   end Take_Result;
    procedure Fetch (D : in out Device; Data : out Byte_Array) is
    begin
       Data := (others => 0);
@@ -363,12 +399,25 @@ package body Adaflight.STM32.Compass is
       Sample : Adaflight.Compass.Raw_Vector := (others => 0);
       Next   : Natural;
       A      : array (0 .. 2) of Interfaces.Integer_16 := (others => 0);
+      Busy   : Boolean := False;
    begin
       Next_Period_Us := 0;
       if not Live then
          return;
       end if;
       Dev.Failed := False;
+      if Kind /= CD.Virtual and then Is_I2C (Dev) then
+         Take_Result (Dev, Busy);
+      end if;
+      if Busy then
+         Adaflight.Compass.Read_Cycle
+           (State, Settings, Bus_Busy => True, Data_Ready => False, Sample => Sample, Gyro => Gyro_Rates,
+            Now_Us => Now_Us, Next_Period_Us => Next);
+         Next_Period_Us := Adaflight.Scheduler.Time_Delta (Next);
+         Adaflight.Compass_Debug.Record_Cycle
+           (Adaflight.STM32.Debug_Values.State, State, Adaflight.STM32.Time.Micros - Now_Us);
+         return;
+      end if;
       case Kind is
          when CD.Virtual =>
             declare
