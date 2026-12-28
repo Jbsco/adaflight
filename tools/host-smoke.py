@@ -6815,6 +6815,41 @@ def bus_pin_checks(image, work):
         check("I2C bus " + name, found == expected, repr(status))
 
 
+def pin_setting_checks(image, work):
+    """Pull resistors and I2C speeds from the settings, over a configuration store of its own. The image logs each
+    pull resistor of the named pins and each I2C bus start with its speed."""
+    store = os.path.join(work, "pin-setting-eeprom.bin")
+    log = os.path.join(work, "pin-setting-log.txt")
+
+    def logged(*lines):
+        """The pull and I2C lines of a start's log, without their times, after these lines and a save."""
+        for change in (lines, None):
+            proc, sock = start(image, store, {"ADAFLIGHT_PIN_LOG": log, "ADAFLIGHT_PIN_LOG_PINS": "E07,E08,E09"})
+            try:
+                time.sleep(3.0)
+                if change is None:
+                    with open(log, encoding="ascii") as text:
+                        return [line.split()[1:] for line in text if line.split()[1] in ("pull", "i2c")]
+                sock.sendall(b"#")
+                read_all(sock, 0.8)
+                replies = [cli(sock, line) for line in change]
+                bad = [reply for reply in replies if "ERROR" in reply or "Invalid" in reply]
+                check("pin setting checks have their settings", not bad, repr(bad))
+                cli(sock, "save", wait=2.0)
+                proc.wait(timeout=10)
+            finally:
+                stop(proc)
+                sock.close()
+
+    found = logged("set i2c1_clockspeed_khz = 800")
+    check("I2C bus runs at 400 kHz with a faster setting", found == [["i2c", "1", "400"]], repr(found))
+    found = logged("set i2c1_clockspeed_khz = 100", "resource PULLUP 1 E07", "resource PULLDOWN 4 E08")
+    check("I2C bus runs at a slower setting", ["i2c", "1", "100"] in found, repr(found))
+    check("pull resistors of pins follow their settings",
+          sorted(line for line in found if line[0] == "pull") == [["pull", "E07", "up"], ["pull", "E08", "down"]],
+          repr(found))
+
+
 def rtc6705_checks(image, work):
     """An RTC6705 video transmitter on four pins of the host board, then on an SPI bus, over a configuration store
     of its own. The image logs those pins' levels and that bus's transfers, and the checks read the register writes
@@ -13496,7 +13531,7 @@ PARTS = {"1": (Checks.first_store, Checks.first_store_storage),
          "5": (nand_flash_checks, failure_mode_checks, hott_checks, hott_menu_checks, menu_live_config_checks,
                menu_storage_checks, menu_transmitter_checks, menu_device_page_checks, gyro_chip_checks,
                board_gyro_checks, acc_zero_restart_checks, ppm_checks, pwm_checks, gyro_clock_checks,
-               baro_chip_checks, bus_pin_checks)}
+               baro_chip_checks, bus_pin_checks, pin_setting_checks)}
 
 
 def main():

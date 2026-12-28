@@ -31,6 +31,7 @@ with Interfaces;
 with Ada.Environment_Variables;
 with Adaflight.Board;
 with Adaflight.Host_OLED;
+with Adaflight.Host_Pin_Log;
 package body Adaflight.STM32.I2C is
    use type Interfaces.Unsigned_8;
    use type Interfaces.Unsigned_16;
@@ -123,8 +124,9 @@ package body Adaflight.STM32.I2C is
    B085_Pressure    : constant Byte_Array (0 .. 2) := (16#5D#, 16#23#, 16#00#);
    B085_Result      : Byte_Array (0 .. 2) := (others => 0);
 
-   procedure Init (B : Bus; SCL, SDA : Adaflight.Pins.Pin) is
+   procedure Init (B : Bus; SCL, SDA : Adaflight.Pins.Pin; Speed : Speed_KHz := Speed_KHz'Last) is
    begin
+      Adaflight.Host_Pin_Log.I2C_Start (Bus'Pos (B) + 1, Speed);
       Running (B) := True;
    end Init;
 

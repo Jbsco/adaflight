@@ -38,6 +38,21 @@ package body Adaflight.STM32.PINIO is
       end if;
    end Write;
 
+   procedure Init_Pulls (C : Adaflight.Config_Groups.Configuration) is
+      procedure Set (Tag : Byte; Resistor : GPIO.Pull) is
+      begin
+         if Tagged_Pin (Tag) then
+            GPIO.Enable_Port (Pin_Of (Tag).Port);
+            GPIO.Set_Input (Pin_Of (Tag), Resistor);
+         end if;
+      end Set;
+   begin
+      for I in C.Pin_Pullup_Config'Range loop
+         Set (C.Pin_Pullup_Config (I).Io_Tag, GPIO.Up);
+         Set (C.Pin_Pulldown_Config (I).Io_Tag, GPIO.Down);
+      end loop;
+   end Init_Pulls;
+
    --  A push-pull output is preset high when inverted, so it does not drop
    --  for a moment, then each output starts at its idle level.
    procedure Init (C : Adaflight.Config_Groups.Configuration) is

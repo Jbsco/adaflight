@@ -11700,11 +11700,11 @@ the flight starts every bus the board has. The Kakute F7's gyro is on SPI4.
 ## D519. Board barometer (2026-10-29)
 
 The board detects its barometer on the bus the configuration names and reads it in the 40 Hz cycle of the barometer
-task (D124). The I2C buses the board has start with the SPI ones, as masters at 400 kHz; the F7's I2C body drives the
-newer peripheral through its timing register, a register read as a write of the register with the transfer kept open
-and a read of the bytes ended automatically, a register write as one two-byte transfer, and a missing acknowledge or a
-wait past 1 ms failing the transfer and restarting the peripheral. D1106 describes the F4's body. A bus with a pin in
-use does not start (D1108).
+task (D124). The I2C buses the board has start with the SPI ones, as masters at up to 400 kHz (D1109); the F7's I2C
+body drives the newer peripheral through its timing register, a register read as a write of the register with the
+transfer kept open and a read of the bytes ended automatically, a register write as one two-byte transfer, and a
+missing acknowledge or a wait past 1 ms failing the transfer and restarting the peripheral. D1106 describes the F4's
+body. A bus with a pin in use does not start (D1108).
 `Adaflight.I2C_Timing` contains the timing register's computation from the bus clock, the speed and the filter length,
 the reference's single precision arithmetic with a prescaler search, SPARK for its bounded loops; a new oracle family
 draws clocks, speeds and filters, leaving out the cases whose data hold delay the reference computes below zero, and
@@ -21900,16 +21900,19 @@ STM32F4 images had a stub in place of an I2C driver, so a barometer, compass, pi
 bus was not found. 134 of 179 STM32F405 board files and 42 of 77 STM32F411 ones name pins of a bus. Of these, 96 and
 19 also name a barometer or a compass.
 
-`Adaflight.STM32.I2C` drives I2C1 to I2C3 as a master at 400 kHz, behind the interface that the STM32F7 body has
-(D519). Each transfer is polled to its end. Pins take alternate function 4. An STM32F411's second data pins, PB3 and
-PB9 of I2C2 and PB4 and PB8 of I2C3, take 9. Before a bus starts, nine clocks and a stop free a device that still
-sends a byte. Reads of one and two bytes clear the address flag and write the next control word with interrupts
-masked, since the last byte's acknowledge has to be off within one byte's time.
+`Adaflight.STM32.I2C` drives I2C1 to I2C3 as a master at up to 400 kHz (D1109), behind the interface that the STM32F7
+body has (D519). Each transfer is polled to its end. Pins take alternate function 4. An STM32F411's second data pins,
+PB3 and PB9 of I2C2 and PB4 and PB8 of I2C3, take 9.
+
+Before a bus starts, nine clocks and a stop free a device that still sends a byte. Reads of one and two bytes clear
+the address flag and write the next control word with interrupts masked, since the last byte's acknowledge has to be
+off within one byte's time.
 
 `No_Register` leaves out the register byte, for a device without registers. The MS4525 pitot sensor is read that way.
 STM32F7, STM32H7 and AT32 images share one body, which sent 16#FF# first.
 
-A wait for one step of a transfer ends after 1 ms in both bodies, in place of 25 ms. One byte takes 23 microseconds.
+A wait for one step of a transfer ends after 1 ms in both bodies, in place of 25 ms. One byte takes 23 microseconds at
+400 kHz, and 90 at 100 kHz.
 
 Under Renode, on a bus where no start goes out, an image with a BMP280 failed 20 transfers in one second with the
 limit of 25 ms, and 32 with 1 ms. That is 500 ms and 32 ms of waiting, by calculation, and each restart of a bus takes
@@ -21933,10 +21936,10 @@ Boards that find a barometer with this driver arm only after its calibration. An
 
 A failed transfer gives bytes of zero. D1107 describes what a barometer and a compass do then.
 
-A read of six bytes takes about 84 bus clocks, computed as 210 microseconds, and the flight loop waits for it. A loop
-at 8 kHz has 125 microseconds. With such a loop under Renode, a BMP280 gave 20 samples in one second, and 37 on a bus
-model that sends a byte in 0.2 microseconds. Betaflight runs these reads from interrupts, which is left to do for
-every family.
+A read of six bytes takes about 84 bus clocks, computed as 210 microseconds at 400 kHz, and the flight loop waits for
+it. A loop at 8 kHz has 125 microseconds. With such a loop under Renode, a BMP280 gave 20 samples in one second, and
+37 on a bus model that sends a byte in 0.2 microseconds. Betaflight runs these reads from interrupts, which is left to
+do for every family.
 
 Under Renode, an STM32F405 image with a gyro on SPI reads a BMP280 and an MS5611 on I2C1, and both give the example
 values from their data sheets. Those reads have 1, 2, 3, 6 and 24 bytes. Renode's bus model needed three corrections:
@@ -22017,3 +22020,30 @@ Betaflight's MATEKF405CTR image under Renode with default settings also finds it
 
 The MATEKF405CTR image grows by 1,032 bytes, from 755,828 to 756,860, and the AOCODAF405V2MPU6000 image by 504 bytes,
 from 770,812 to 771,316. The LUXF4OSD image shrinks by 8 bytes, from 765,436 to 765,428.
+
+## D1109. I2C speed and pin pull settings (2026-12-28)
+
+`i2c1_clockspeed_khz` to `i2c3_clockspeed_khz` were stored and had no effect, and neither had `PULLUP` and `PULLDOWN`
+pins of the `resource` command.
+
+An I2C bus runs at its speed setting, from 100 to 400 kHz. A pilot can lower it for a compass on a long cable. A
+setting above 400 runs at 400, and so does the default of 800, since ST specifies I2C of an STM32F4 for up to 400 kHz.
+Images of other families have this limit too. I2C4 has no setting and runs at 400 kHz.
+
+At 100 kHz a read of six bytes takes about 840 microseconds, by calculation, and the flight loop waits for it (D1106).
+
+Pins with a pull-up or a pull-down setting become inputs with that resistor ahead of every function but UART
+inverters. A function that uses such a pin then sets that pin's mode, so a motor on it still runs. An open port sets
+its inverter pin again, and an inverter pin of an unused UART keeps the pull.
+
+`i2c1_pullup` to `i2c3_pullup` have no effect, since both pins of a bus always have their pull-up.
+
+Under Renode, MATEKF405CTR images write 210 clocks for half a period of I2C1 at 100 kHz, and 35 clocks for a third of
+a period at the default setting. That is 100 and 400 kHz on a bus clock of 42 MHz. Both images read a BMP280. An image
+with a pull-up on PE7 and a pull-down on PE8 sets those two resistors. Renode's I2C model has no signal timing.
+
+`Adaflight.Host_Pin_Log` lists pull resistors and I2C bus starts of a host image. Host smoke checks read a bus at 100
+kHz, a bus with a setting of 800, and a pull-up and a pull-down pin. No board has run this.
+
+An image grows by 72 bytes for MATEKF405CTR, from 756,868 to 756,940, by 152 for AOCODAF405V2MPU6000, 424 for
+LUXF4OSD, 118 for GEPRCF411 and 139 for MATEKF411RX.

@@ -85,7 +85,7 @@ package body Adaflight.STM32.I2C is
       Regs.CR1 := Filter or Enable;
    end Switch_On;
 
-   procedure Init (B : Bus; SCL, SDA : Adaflight.Pins.Pin) is
+   procedure Init (B : Bus; SCL, SDA : Adaflight.Pins.Pin; Speed : Speed_KHz := Speed_KHz'Last) is
       Regs : Registers with Import, Address => Base (B);
    begin
       if B = I2C4 then
@@ -104,7 +104,7 @@ package body Adaflight.STM32.I2C is
       GPIO.Set_Alternate (SDA, Family.Alternate_Function (B, SDA), GPIO.Up);
       GPIO.Set_Open_Drain (SDA);
       Regs.CR1 := 0;
-      Regs.TIMINGR := Adaflight.I2C_Timing.Timing (Adaflight.STM32.Platform.APB1_Hz, Speed_KHz, 0);
+      Regs.TIMINGR := Adaflight.I2C_Timing.Timing (Adaflight.STM32.Platform.APB1_Hz, Speed, 0);
       Switch_On (B);
       Running (B) := True;
    end Init;

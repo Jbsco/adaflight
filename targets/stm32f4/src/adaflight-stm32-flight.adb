@@ -1279,11 +1279,19 @@ package body Adaflight.STM32.Flight is
       return True;
    end Bus_Pins_Free;
 
-   --  An I2C bus started on its pins, unless another function uses one.
+   --  An I2C bus started on its pins, unless another function uses one. The first three have a speed setting, limited
+   --  to the driver's range.
    procedure Start_I2C (B : Adaflight.STM32.I2C.Bus; SCL, SDA : Adaflight.Pins.Pin) is
+      use Adaflight.STM32.I2C;
+      Index : constant Natural := Bus'Pos (B);
+      Speed : constant Speed_KHz :=
+        (if Index in Config.I2c_Config'Range
+         then Integer'Max
+                (Speed_KHz'First, Integer'Min (Speed_KHz'Last, Integer (Config.I2c_Config (Index).Clock_Speed)))
+         else Speed_KHz'Last);
    begin
       if Bus_Pins_Free (SCL, SDA) then
-         Adaflight.STM32.I2C.Init (B, SCL, SDA);
+         Init (B, SCL, SDA, Speed);
       end if;
    end Start_I2C;
 
@@ -7193,6 +7201,8 @@ package body Adaflight.STM32.Flight is
       Adaflight.STM32.MCU.Check_Bootloader_Exit;
       Adaflight.STM32.Time.Init;
       Init_Configuration;
+      --  Ahead of every function but UART inverters, so one that uses such a pin sets its own mode.
+      Adaflight.STM32.PINIO.Init_Pulls (Config);
       Adaflight.STM32.Status_LED.Init (Config.Status_Led_Config);
       Adaflight.STM32.Status_LED.Set (2, True);
       Adaflight.STM32.Timers.Load

@@ -2,7 +2,7 @@
 --  model reads the select pin of its device, and the SD card detect pin
 --  high while the environment names a card image in ADAFLIGHT_SD_IMAGE. The
 --  USB detect pin reads low while ADAFLIGHT_USB_UNPLUGGED is set. Level
---  changes of chosen pins go to the host's pin log.
+--  changes and pull resistors of chosen pins go to the host's pin log.
 with Ada.Environment_Variables;
 with Adaflight.Board;
 with Adaflight.Host_Pin_Log;
@@ -13,7 +13,12 @@ package body Adaflight.STM32.GPIO is
    procedure Enable_Port (Port : Port_Name) is null;
    procedure Set_Output (P : Pin) is null;
    procedure Set_Open_Drain (P : Pin) is null;
-   procedure Set_Input (P : Pin; Resistor : Pull := No_Pull) is null;
+   procedure Set_Input (P : Pin; Resistor : Pull := No_Pull) is
+   begin
+      if Resistor /= No_Pull then
+         Adaflight.Host_Pin_Log.Pulled (P, Up => Resistor = Up);
+      end if;
+   end Set_Input;
    procedure Set_Analog (P : Pin) is null;
    procedure Set_Alternate
      (P : Pin; Func : Alternate_Function; Resistor : Pull := No_Pull; Rate : Speed := High) is null;
