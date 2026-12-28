@@ -4,6 +4,7 @@ with System.Storage_Elements; use System.Storage_Elements;
 with Adaflight.Build_Features;
 with Adaflight.Bytes; use Adaflight.Bytes;
 with Adaflight.LZMA;
+with Adaflight.Thumb_Filter;
 with Adaflight.STM32.Cache;
 
 package body Adaflight.STM32.Data_Pack is
@@ -15,6 +16,13 @@ package body Adaflight.STM32.Data_Pack is
    Rom_End      : Character with Import, Convention => C, External_Name => "__rom_end";
    Flash_End    : Character with Import, Convention => C, External_Name => "__flash_end";
    Scratch      : Character with Import, Convention => C, External_Name => "__unpack_scratch";
+
+   --  Packed code has absolute branch and link targets.
+   procedure Restore_Code (From : System.Address; Length : Natural) is
+      Code : Byte_Array (1 .. Length) with Import, Address => From;
+   begin
+      Adaflight.Thumb_Filter.Restore (Code, Interfaces.Unsigned_32 (To_Integer (From)));
+   end Restore_Code;
 
    --  A stream decoded into its range, with the model's probabilities in the
    --  main stack, below the start-up's frames. A stream that does not decode
@@ -84,10 +92,13 @@ package body Adaflight.STM32.Data_Pack is
          First := Natural (Head);
          if ITCM_Bytes > 0 then
             Decode_Into (Source (4 .. 3 + First), ITCM_Start'Address, Natural (ITCM_Bytes));
+            Restore_Code (ITCM_Start'Address, Natural (ITCM_Bytes));
             System.Machine_Code.Asm ("dsb" & ASCII.LF & ASCII.HT & "isb", Volatile => True);
          end if;
          if Length > 0 then
             Decode_Into (Source (4 + First .. Source'Last), Packed_Start'Address, Natural (Length));
+            Restore_Code
+              (Code_Start'Address, Natural (To_Integer (Boot_End'Address) - To_Integer (Code_Start'Address)));
             Adaflight.STM32.Cache.Sync_Code
               (Code_Start'Address, Natural (To_Integer (Boot_End'Address) - To_Integer (Code_Start'Address)));
          end if;
