@@ -316,6 +316,9 @@ package body Adaflight.STM32.Motors is
       end loop;
    end Start_Transfers;
 
+   function Uses_Pins (C : Adaflight.Config_Groups.Configuration) return Boolean is
+     (C.Motor_Config.Dev.Motor_Protocol <= 7);
+
    --  The host drives the motors through the timer driver's model only.
    function Bitbang_Active (C : Adaflight.Config_Groups.Configuration) return Boolean is (False);
    function Bitbang_On return Boolean is (False);

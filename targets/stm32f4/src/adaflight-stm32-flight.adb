@@ -1209,6 +1209,101 @@ package body Adaflight.STM32.Flight is
       Note_Config_Size;
    end Init_Configuration;
 
+   --  Whether no enabled function uses either pin of an I2C bus: an LED
+   --  strip with LEDs, a PPM or PWM receiver, motors, servos and serial
+   --  ports take their pins later.
+   function Bus_Pins_Free (SCL, SDA : Adaflight.Pins.Pin) return Boolean is
+      package Map renames Adaflight.Serial_Feature_Map;
+      use type Adaflight.Pins.Pin;
+      Assigned : constant Map.Assignments := Adaflight.Config_Fix.Serial_Assignments (Config);
+      function On_Bus (Tag : Unsigned_8) return Boolean is
+        (Natural (Tag) = Adaflight.Pins.Tag_Of (SCL) or else Natural (Tag) = Adaflight.Pins.Tag_Of (SDA));
+      function On_Bus (P : Adaflight.Pins.Pin) return Boolean is (P = SCL or else P = SDA);
+      function Feature (Mask : Unsigned_32) return Boolean is ((Runtime_Features and Mask) /= 0);
+      function Any_On_Bus (Tags : Adaflight.Config_Groups.Bytes_8) return Boolean is
+        (for some Tag of Tags => On_Bus (Tag));
+      --  The serial functions that open no port with their feature off.
+      Closed : constant Unsigned_32 :=
+        (if Feature (Adaflight.Config_Fix.Feature_GPS) then 0 else Map.Function_GPS)
+        or (if Feature (Adaflight.Config_Fix.Feature_RX_Serial) then 0 else Map.Function_RX_Serial)
+        or (if Feature (Adaflight.Config_Fix.Feature_ESC_Sensor) then 0 else Map.Function_ESC_Sensor)
+        or (if Feature (Adaflight.Config_Fix.Feature_Telemetry) then 0
+            else Map.Function_FrSky_Hub or Map.Function_HoTT or Map.Function_LTM or Map.Function_SmartPort
+              or Map.Function_MAVLink or Map.Function_IBus);
+      function Used (Port : Map.Port_Id) return Boolean is
+        ((Map.Function_Mask (Adaflight.Config_Fix.Serial_Options, Assigned, Port) and not Closed) /= 0);
+      Dev : Adaflight.Config_Groups.Motor_Dev_Config_Record renames Config.Motor_Config.Dev;
+   begin
+      if Adaflight.STM32.Motors.Uses_Pins (Config) then
+         for M in 0 .. Adaflight.Config_Runtime.Motors_Of
+                         (Config.Mixer_Config, Config.Custom_Motor_Mixer, (others => <>)) - 1
+         loop
+            if On_Bus (Dev.Io_Tags (Natural (Dev.Motor_Output_Reordering (M)) mod 8)) then
+               return False;
+            end if;
+         end loop;
+      end if;
+      if Adaflight.Build_Features.Servos and then Any_On_Bus (Config.Servo_Config.Dev.Io_Tags) then
+         return False;
+      end if;
+      if Feature (Adaflight.Config_Fix.Feature_RX_Parallel_PWM) and then Any_On_Bus (Config.Pwm_Config.Io_Tags) then
+         return False;
+      end if;
+      if Feature (Adaflight.Config_Fix.Feature_LED_Strip)
+        and then Config.Led_Strip_Status_Mode_Config.Led_Configs (0) /= 0
+        and then On_Bus (Config.Led_Strip_Config.Io_Tag)
+      then
+         return False;
+      end if;
+      if Feature (Adaflight.Config_Fix.Feature_RX_PPM) and then On_Bus (Config.Ppm_Config.Io_Tag) then
+         return False;
+      end if;
+      for N of Adaflight.STM32.USART.UART_Set loop
+         if Used (Adaflight.STM32.USART.Identifier (N))
+           and then (On_Bus (Adaflight.STM32.USART.TX_Pin (N)) or else On_Bus (Adaflight.STM32.USART.RX_Pin (N)))
+         then
+            return False;
+         end if;
+      end loop;
+      if Adaflight.Build_Features.Soft_Serial then
+         for N in Adaflight.STM32.Soft_Serial.Port_Number loop
+            if Adaflight.STM32.Soft_Serial.Present (N)
+              and then Used (Map.Soft_Serial_1 + N - 1)
+              and then (On_Bus (Adaflight.STM32.Soft_Serial.TX_Tag (N))
+                        or else On_Bus (Adaflight.STM32.Soft_Serial.RX_Tag (N)))
+            then
+               return False;
+            end if;
+         end loop;
+      end if;
+      return True;
+   end Bus_Pins_Free;
+
+   --  An I2C bus started on its pins, unless another function uses one.
+   procedure Start_I2C (B : Adaflight.STM32.I2C.Bus; SCL, SDA : Adaflight.Pins.Pin) is
+   begin
+      if Bus_Pins_Free (SCL, SDA) then
+         Adaflight.STM32.I2C.Init (B, SCL, SDA);
+      end if;
+   end Start_I2C;
+
+   --  Whether a started I2C bus uses a pin.
+   function On_Started_Bus (Tag : Unsigned_8) return Boolean is
+      use Adaflight.STM32.I2C;
+      function On (B : Bus; SCL, SDA : Adaflight.Pins.Pin) return Boolean is
+        (Started (B)
+         and then (Natural (Tag) = Adaflight.Pins.Tag_Of (SCL) or else Natural (Tag) = Adaflight.Pins.Tag_Of (SDA)));
+   begin
+      return
+        (Adaflight.Board.Has_I2C1 and then On (I2C1, Adaflight.Board.I2C1_SCL_Pin, Adaflight.Board.I2C1_SDA_Pin))
+        or else
+          (Adaflight.Board.Has_I2C2 and then On (I2C2, Adaflight.Board.I2C2_SCL_Pin, Adaflight.Board.I2C2_SDA_Pin))
+        or else
+          (Adaflight.Board.Has_I2C3 and then On (I2C3, Adaflight.Board.I2C3_SCL_Pin, Adaflight.Board.I2C3_SDA_Pin))
+        or else
+          (Adaflight.Board.Has_I2C4 and then On (I2C4, Adaflight.Board.I2C4_SCL_Pin, Adaflight.Board.I2C4_SDA_Pin));
+   end On_Started_Bus;
+
    --  The gyro's start: the bus, the detection and initialization, the
    --  selection over the one position, the configuration's gyro checks, and
    --  what the MSP replies and the status report say about the sensors. A
@@ -1223,16 +1318,16 @@ package body Adaflight.STM32.Flight is
       Adaflight.STM32.Flash_Chip.Preinit (Config);
       Adaflight.STM32.RX_SPI.Preinit (Config);
       if Adaflight.Board.Has_I2C1 then
-         Adaflight.STM32.I2C.Init (Adaflight.STM32.I2C.I2C1, Adaflight.Board.I2C1_SCL_Pin, Adaflight.Board.I2C1_SDA_Pin);
+         Start_I2C (Adaflight.STM32.I2C.I2C1, Adaflight.Board.I2C1_SCL_Pin, Adaflight.Board.I2C1_SDA_Pin);
       end if;
       if Adaflight.Board.Has_I2C2 then
-         Adaflight.STM32.I2C.Init (Adaflight.STM32.I2C.I2C2, Adaflight.Board.I2C2_SCL_Pin, Adaflight.Board.I2C2_SDA_Pin);
+         Start_I2C (Adaflight.STM32.I2C.I2C2, Adaflight.Board.I2C2_SCL_Pin, Adaflight.Board.I2C2_SDA_Pin);
       end if;
       if Adaflight.Board.Has_I2C3 then
-         Adaflight.STM32.I2C.Init (Adaflight.STM32.I2C.I2C3, Adaflight.Board.I2C3_SCL_Pin, Adaflight.Board.I2C3_SDA_Pin);
+         Start_I2C (Adaflight.STM32.I2C.I2C3, Adaflight.Board.I2C3_SCL_Pin, Adaflight.Board.I2C3_SDA_Pin);
       end if;
       if Adaflight.Board.Has_I2C4 then
-         Adaflight.STM32.I2C.Init (Adaflight.STM32.I2C.I2C4, Adaflight.Board.I2C4_SCL_Pin, Adaflight.Board.I2C4_SDA_Pin);
+         Start_I2C (Adaflight.STM32.I2C.I2C4, Adaflight.Board.I2C4_SCL_Pin, Adaflight.Board.I2C4_SDA_Pin);
       end if;
       if Adaflight.Board.Has_SPI1 then
          Adaflight.STM32.SPI.Init (Adaflight.STM32.SPI.SPI1, Adaflight.Board.SPI1_SCK_Pin, Adaflight.Board.SPI1_SDI_Pin,
@@ -7267,7 +7362,9 @@ package body Adaflight.STM32.Flight is
       Show_Servos;
       if Adaflight.Build_Features.LED_Strip then
          Adaflight.LED_Strip.Evaluate (Strip, Strip_Layout, Config.Led_Strip_Status_Mode_Config);
-         if (Runtime_Features and Adaflight.Config_Fix.Feature_LED_Strip) /= 0 then
+         if (Runtime_Features and Adaflight.Config_Fix.Feature_LED_Strip) /= 0
+           and then not On_Started_Bus (Config.Led_Strip_Config.Io_Tag)
+         then
             Adaflight.STM32.LED_Strip.Init (Config);
             Adaflight.LED_Strip.Init (Strip);
          end if;

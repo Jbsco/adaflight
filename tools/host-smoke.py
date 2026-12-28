@@ -3587,7 +3587,7 @@ def timer_setting_checks(image, work):
           frequency == "2500" and owners.get("TIM4 CH1") == "MOTOR 1" and quad(owners), repr((frequency, owners)))
     _, _, owners = session("timer B06 NONE")
     check("beeper has that channel with bit-banged motors", owners.get("TIM4 CH1") == "BEEPER", repr(owners))
-    frequency, _, _ = session("resource LED_STRIP 1 B06", "timer B06 AF2", "set dshot_bitbang = OFF")
+    frequency, _, _ = session("resource LED_STRIP 1 B06", "led 0 0,0::C:2", "timer B06 AF2", "set dshot_bitbang = OFF")
     check("beeper frequency becomes zero without a timer", frequency == "0", repr(frequency))
     _, _, owners = session("resource LED_STRIP 1 NONE", "resource SOFTSERIAL_TX 1 B06", "feature SOFTSERIAL",
                            "set vtx_uart = SOFT1", "set vtx_type = SMARTAUDIO")
@@ -6751,6 +6751,49 @@ def baro_chip_checks(image, work):
         check(f"the board's barometer code finds the model's {chip}", f"BARO: {chip}" in status, repr(status[:400]))
         check(f"the {chip} model's pressure and temperature reach the barometer",
               values[1:3] == [hectopascal, centidegrees], repr(values))
+
+
+def bus_pin_checks(image, work):
+    """An I2C bus that shares its clock pin B06 with other functions. The status names a barometer on that bus when the
+    bus gets the pin, and none when another function gets it. Over a configuration store of its own."""
+    store = os.path.join(work, "bus-pin-eeprom.bin")
+
+    def barometer(*lines):
+        """Whether the status names a barometer at the start after these lines and a save."""
+        for change in (lines, None):
+            proc, sock = start(image, store)
+            try:
+                time.sleep(3.0)
+                sock.sendall(b"#")
+                read_all(sock, 0.8)
+                if change is None:
+                    status = cli(sock, "status")
+                    return "BARO: BMP280" in status, status[:400]
+                replies = [cli(sock, line) for line in change]
+                bad = [reply for reply in replies if "ERROR" in reply or "Invalid" in reply]
+                check("I2C pin checks have their settings", not bad, repr(bad))
+                cli(sock, "save", wait=2.0)
+                proc.wait(timeout=10)
+            finally:
+                stop(proc)
+                sock.close()
+
+    for name, expected, lines in (
+            ("starts with an LED strip on its pin and no LED set up", True,
+             ("resource LED_STRIP 1 B06", "feature LED_STRIP")),
+            ("stays off with an LED strip on its pin and an LED set up", False, ("led 0 0,0::C:2",)),
+            ("starts with a GPS port on its pin and the GPS feature off", True,
+             ("resource LED_STRIP 1 NONE", "resource SOFTSERIAL_RX 1 B06", "feature SOFTSERIAL", "feature -GPS",
+              "set gps_uart = SOFT1")),
+            ("stays off with a GPS port on its pin and the GPS feature on", False, ("feature GPS",)),
+            ("stays off with a motor on its pin", False,
+             ("feature -GPS", "resource SOFTSERIAL_RX 1 NONE", "resource MOTOR 1 B06")),
+            ("starts with an unused motor on its pin", True, ("resource MOTOR 1 B00", "resource MOTOR 5 B06")),
+            ("stays off with a servo on its pin", False, ("resource MOTOR 5 NONE", "resource SERVO 1 B06")),
+            ("stays off with a PWM receiver on its pin", False,
+             ("resource SERVO 1 NONE", "feature -RX_SERIAL", "feature RX_PARALLEL_PWM", "resource PWM 2 B06"))):
+        found, status = barometer(*lines)
+        check("I2C bus " + name, found == expected, repr(status))
 
 
 def rtc6705_checks(image, work):
@@ -13434,7 +13477,7 @@ PARTS = {"1": (Checks.first_store, Checks.first_store_storage),
          "5": (nand_flash_checks, failure_mode_checks, hott_checks, hott_menu_checks, menu_live_config_checks,
                menu_storage_checks, menu_transmitter_checks, menu_device_page_checks, gyro_chip_checks,
                board_gyro_checks, acc_zero_restart_checks, ppm_checks, pwm_checks, gyro_clock_checks,
-               baro_chip_checks)}
+               baro_chip_checks, bus_pin_checks)}
 
 
 def main():

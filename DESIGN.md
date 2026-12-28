@@ -11703,7 +11703,8 @@ The board detects its barometer on the bus the configuration names and reads it 
 task (D124). The I2C buses the board has start with the SPI ones, as masters at 400 kHz; the F7's I2C body drives the
 newer peripheral through its timing register, a register read as a write of the register with the transfer kept open
 and a read of the bytes ended automatically, a register write as one two-byte transfer, and a missing acknowledge or a
-wait past 1 ms failing the transfer and restarting the peripheral. D1106 describes the F4's body.
+wait past 1 ms failing the transfer and restarting the peripheral. D1106 describes the F4's body. A bus with a pin in
+use does not start (D1108).
 `Adaflight.I2C_Timing` contains the timing register's computation from the bus clock, the speed and the filter length,
 the reference's single precision arithmetic with a prescaler search, SPARK for its bounded loops; a new oracle family
 draws clocks, speeds and filters, leaving out the cases whose data hold delay the reference computes below zero, and
@@ -21921,10 +21922,8 @@ changes other pins of the same port.
 Before each transfer the driver checks that both pins are on the bus, and a bus without them gets no transfer. Under
 Renode, a clock pin that was set to another function during a run kept it.
 
-Seven STM32F405 boards have their LED strip on the clock pin of I2C1. Three of them build a barometer driver:
-MATEKF405CTR, MATEKF405STD and MATEKF405STD_CLONE. A barometer on such a bus is found at the start, and each later
-read fails while the LED strip is on. These failures are not counted as I2C errors. The barometer then gives no sample
-(D1107), its calibration never ends and arming stays off.
+Seven STM32F405 boards have their LED strip on the clock pin of I2C1. D1108 describes whether the LED strip or the bus
+gets that pin.
 
 The bus error flag is cleared and a transfer goes on, since ST's errata sheet for STM32F405 lists false bus errors in
 master mode.
@@ -21982,3 +21981,39 @@ before (finding F418).
 
 The AOCODAF405V2MPU6000 image grows by 256 bytes, from 770,556 to 770,812, and the LUXF4OSD image by 56 bytes, from
 765,380 to 765,436.
+
+## D1108. I2C buses on pins in use (2026-12-27)
+
+Every I2C bus of a board started, even when an enabled function took one of its pins later in the start. A barometer
+on such a bus was found and then gave no sample, so its calibration never ended and arming stayed off. MATEKF405CTR,
+MATEKF405STD and MATEKF405STD_CLONE have their LED strip and their barometer bus on one pin. An unconfigured board
+turns its LED strip feature on, so these boards had that fault with no LED set up.
+
+Other boards share I2C2 with a serial port. NUCLEOF722 has two motors on the pins of I2C1, and a pilot can move motors
+to such pins on other boards.
+
+A bus does not start when one of its pins belongs to:
+
+- motor in use, with a protocol that drives its pin
+- servo with a pin set, with any mixer
+- PPM or PWM receiver, with its feature on
+- LED strip with its feature on and an LED set up
+- serial port or software serial port with a function
+
+A serial port set to GPS, serial receiver, telemetry or ESC sensor counts only with that feature on, since it stays
+closed otherwise. Pins of camera control, an RTC6705 video transmitter and a transponder are not checked. No board
+configuration has one of them on an I2C bus.
+
+With no LED set up, the bus gets a shared pin and the LED strip does not start. An LED set up during a run lights only
+after the next start. A strip on any other pin starts as before.
+
+Under Renode, a MATEKF405CTR image with default settings reads its BMP280, where the image without this change got no
+sample. With one LED set up, I2C1 stays off and the strip has the pin. With motor 1 moved to that pin, I2C1 stays off
+too. PYRODRONEF4PDB has I2C2 on the pins of serial port 3. Its image starts I2C2 when that port has no function, and
+keeps it off with MSP on that port.
+
+Betaflight's MATEKF405CTR image under Renode with default settings also finds its BMP280 and then gets no sample
+(finding F417). No board has run this change.
+
+The MATEKF405CTR image grows by 1,032 bytes, from 755,828 to 756,860, and the AOCODAF405V2MPU6000 image by 504 bytes,
+from 770,812 to 771,316. The LUXF4OSD image shrinks by 8 bytes, from 765,436 to 765,428.
