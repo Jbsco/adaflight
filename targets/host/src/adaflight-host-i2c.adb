@@ -322,4 +322,34 @@ package body Adaflight.STM32.I2C is
          end if;
       end if;
    end Write;
+
+   --  Every caller in this body waits for its transfer's end, so a started
+   --  transfer has ended when its start returns.
+   Last_Failed : array (Bus, User) of Boolean := (others => (others => False));
+
+   procedure Start_Read
+     (B : Bus; By : User; Address : Byte; Register : Byte; Into : System.Address; Length : Positive;
+      Started : out Boolean)
+   is
+      Data : Byte_Array (0 .. Length - 1) with Import, Address => Into;
+      OK   : Boolean;
+   begin
+      Read (B, Address, Register, Data, OK);
+      Last_Failed (B, By) := not OK;
+      Started := True;
+   end Start_Read;
+
+   procedure Start_Write (B : Bus; By : User; Address : Byte; Register : Byte; Value : Byte; Started : out Boolean) is
+      OK : Boolean;
+   begin
+      Write (B, Address, Register, Value, OK);
+      Last_Failed (B, By) := not OK;
+      Started := True;
+   end Start_Write;
+
+   procedure Check (B : Bus; By : User; Busy : out Boolean; Failed : out Boolean) is
+   begin
+      Busy := False;
+      Failed := Last_Failed (B, By);
+   end Check;
 end Adaflight.STM32.I2C;

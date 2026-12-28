@@ -1,7 +1,9 @@
---  The bus device of the drivers over the board's I2C and SPI buses, read
---  and written within a call: a started read or write runs at once and its
---  bytes wait for the fetch, so the bus never reports busy. The detection
---  scans the drivers the board names, the BMP085, the MS5611, the DPS310,
+--  The bus device of the drivers over the board's I2C and SPI buses. A
+--  started read or write on SPI runs at once and its bytes wait for the
+--  fetch. One on I2C can go on after the call, and the bus reports busy until
+--  it ends.
+--
+--  The detection scans the drivers the board names, the BMP085, the MS5611, the DPS310,
 --  the BMP388, the BMP280, the QMP6988 and the LPS22DF so far, and the chip
 --  it finds takes the task's calls and gives the samples. The MS5611 takes
 --  commands, which go out as they are. The BMP388 and the BMP085 run
@@ -53,6 +55,9 @@ package body Adaflight.STM32.Baro is
       Failed  : Boolean := False;
       --  A transfer failed since the last sample.
       Missed  : Boolean := False;
+      --  A started I2C transfer's result is still to be taken, and it is a read.
+      Pending : Boolean := False;
+      Reading : Boolean := False;
    end record;
 
    function Is_I2C (D : Device) return Boolean is (D.Use_I2C);
@@ -110,27 +115,60 @@ package body Adaflight.STM32.Baro is
       end if;
       D.Missed := D.Missed or else not OK;
    end Write_Register;
+   --  A transfer on an I2C bus is started and goes on without a wait. Its
+   --  result is taken once the bus is free, and a failed read leaves zeros.
+   procedure Start_On_Bus
+     (D : in out Device; Reading : Boolean; Register : Byte; Value : Byte; Length : Positive; Started : out Boolean) is
+   begin
+      if Reading then
+         I2C.Start_Read (D.I2C_Bus, I2C.Barometer, D.Address, Register, D.Buffer'Address, Length, Started);
+      else
+         I2C.Start_Write (D.I2C_Bus, I2C.Barometer, D.Address, Register, Value, Started);
+      end if;
+      if Started then
+         D.Pending := True;
+         D.Reading := Reading;
+      end if;
+   end Start_On_Bus;
    procedure Start_Read (D : in out Device; Register : Byte; Length : Positive; Started : out Boolean) is
       OK : Boolean;
    begin
       if Length > Buffer_Size then
          Started := False;
-         return;
+      elsif D.Use_I2C then
+         Start_On_Bus (D, True, Register, 0, Length, Started);
+      else
+         Read_Registers (D, Register, D.Buffer (0 .. Length - 1), OK);
+         D.Failed := not OK;
+         Started := True;
       end if;
-      Read_Registers (D, Register, D.Buffer (0 .. Length - 1), OK);
-      D.Failed := not OK;
-      Started := True;
    end Start_Read;
    procedure Start_Write (D : in out Device; Register : Byte; Value : Byte; Started : out Boolean) is
       OK : Boolean;
    begin
-      Write_Register (D, Register, Value, OK);
-      D.Failed := not OK;
-      Started := True;
+      if D.Use_I2C then
+         Start_On_Bus (D, False, Register, Value, 1, Started);
+      else
+         Write_Register (D, Register, Value, OK);
+         D.Failed := not OK;
+         Started := True;
+      end if;
    end Start_Write;
    procedure Check_Busy (D : in out Device; Busy : out Boolean; Error : out Boolean) is
+      Bad : Boolean;
    begin
       Busy := False;
+      if D.Use_I2C then
+         I2C.Check (D.I2C_Bus, I2C.Barometer, Busy, Bad);
+         if D.Pending and then not Busy then
+            D.Pending := False;
+            D.Failed := Bad;
+            D.Missed := D.Missed or else Bad;
+            if Bad and then D.Reading then
+               D.Buffer := (others => 0);
+            end if;
+         end if;
+      end if;
       Error := D.Failed;
    end Check_Busy;
    procedure Fetch (D : in out Device; Data : out Byte_Array) is
@@ -187,18 +225,24 @@ package body Adaflight.STM32.Baro is
    begin
       if Length > Buffer_Size then
          Started := False;
-         return;
+      elsif D.Use_I2C then
+         Start_On_Bus (D, True, Command, 0, Length, Started);
+      else
+         Raw_Read (D, Command, D.Buffer (0 .. Length - 1), OK);
+         D.Failed := not OK;
+         Started := True;
       end if;
-      Raw_Read (D, Command, D.Buffer (0 .. Length - 1), OK);
-      D.Failed := not OK;
-      Started := True;
    end Raw_Start_Read;
    procedure Raw_Start_Write (D : in out Device; Command : Byte; Value : Byte; Started : out Boolean) is
       OK : Boolean;
    begin
-      Raw_Write (D, Command, Value, OK);
-      D.Failed := not OK;
-      Started := True;
+      if D.Use_I2C then
+         Start_On_Bus (D, False, I2C.No_Register, Command, 1, Started);
+      else
+         Raw_Write (D, Command, Value, OK);
+         D.Failed := not OK;
+         Started := True;
+      end if;
    end Raw_Start_Write;
    procedure Register_Device (D : in out Device) is null;
    procedure Delay_Ms (D : in out Device; Ms : Natural) is
@@ -473,13 +517,20 @@ package body Adaflight.STM32.Baro is
       Done        : Boolean := False;
       Pressure    : Integer_32 := 0;
       Temperature : Adaflight.Barometer.Temperature_Centi := Baro_State.Temperature;
+      Bus_Busy    : Boolean := False;
+      Ignore      : Boolean;
    begin
       Report := (Sleep_Us => 0, others => <>);
       Next_State_Us := -1;
       if not Live then
          return;
       end if;
-      if Virtual then
+      if not Virtual then
+         Check_Busy (Dev, Bus_Busy, Ignore);
+      end if;
+      if Bus_Busy then
+         null;
+      elsif Virtual then
          Done := True;
          if Adaflight.Barometer_Task.Takes_Sample (Task_State, Done) then
             Adaflight.STM32.MCU.Simulator_Pressure (Pressure);
@@ -541,10 +592,12 @@ package body Adaflight.STM32.Baro is
          end if;
       end if;
       Adaflight.Barometer_Task.Step
-        (Task_State, Baro_State, Settings, Task_Device, Now_Us, Bus_Busy => False, Done => Done,
+        (Task_State, Baro_State, Settings, Task_Device, Now_Us, Bus_Busy => Bus_Busy, Done => Done,
          Pressure => Pressure, Temperature => Temperature, R => Report);
       Adaflight.Sensor_Debug.Record_Baro (Adaflight.STM32.Debug_Values.State, Task_State, Baro_State);
-      Adaflight.Barometer_Task.Finish (Task_State, Report.Ran, Adaflight.STM32.Time.Micros - Now_Us, Next_State_Us);
+      if not Bus_Busy then
+         Adaflight.Barometer_Task.Finish (Task_State, Report.Ran, Adaflight.STM32.Time.Micros - Now_Us, Next_State_Us);
+      end if;
    end Update;
 
    procedure Start_Calibration is
