@@ -1918,7 +1918,7 @@ package body Adaflight.STM32.Flight is
       for K in Ctx.Out_Views.Common.Board.Identifier'Range loop
          Ctx.Out_Views.Common.Board.Identifier (K) := Character'Val (Config.System_Config.Board_Identifier (K - 1));
       end loop;
-      Ctx.Out_Views.Common.Board.Motor_Protocol_Disabled := Config.Motor_Config.Dev.Motor_Protocol = 0;
+      Ctx.Out_Views.Common.Board.Motor_Protocol_Disabled := not Adaflight.STM32.Motors.Uses_Pins (Config);
       Ctx.Out_Views.Common.Board.RX_Bind :=
         Adaflight.RX_Bind.Bind_For
           (Adaflight.STM32.Radio.Source, Adaflight.STM32.Radio.Serial_Protocol,
