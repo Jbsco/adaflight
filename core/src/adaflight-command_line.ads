@@ -371,6 +371,10 @@ package Adaflight.Command_Line with SPARK_Mode is
    end record;
    type Gyro_Devices is array (0 .. Max_Gyro_Positions - 1) of Gyro_Device;
 
+   --  The pins that a pin command accepts: a bit for each pin of ports A to I. An STM32F405 has ports A to F.
+   type Port_Pin_List is array (0 .. 8) of Interfaces.Unsigned_16;
+   F405_Pins : constant Port_Pin_List := (0 .. 5 => 16#FFFF#, others => 0);
+
    --  A sensor's detection, the hardware detected by the code of its
    --  hardware setting, and its bus.
    type Sensor_Device is record
@@ -521,6 +525,7 @@ package Adaflight.Command_Line with SPARK_Mode is
       DMA_Owners      : DMA_Owner_List := (others => <>);
       Pacers          : Pacer_Owner_List := (others => <>);
       Timer_Owners    : Timer_Owner_List := (others => <>);
+      Pins            : Port_Pin_List := F405_Pins;
    end record;
 
    --  The board's information as the commands see it: its name and

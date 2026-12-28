@@ -103,6 +103,28 @@ MAP_CHANGES = {"STM32H730": {"OTG_FS_Base": 0x4004_0000, "USB_Enable_Bit": 25, "
                "AT32F435M": {"DMA1_Enable_Bit": 22, "DMA1_Base": 0x4002_6400, "DMA2_Base": 0x4002_6600,
                              "Flash_Page_Size": 4096}}
 
+# Pins that a pin command accepts, a bit for each pin of ports A to I. STM32H730: without its external flash pins.
+# A board's TARGET_IO_PORT defines replace its microcontroller's masks.
+ALL = 0xFFFF
+PORT_PINS = {"STM32F405": (ALL,) * 6, "STM32F411": (ALL,) * 5, "STM32F446": (0x9FFF, 0xFFFB, 0x1FFF, 0x0004),
+             "STM32F722": (ALL,) * 6, "STM32F745": (ALL,) * 6, "STM32F746": (ALL,) * 6, "STM32H743": (ALL,) * 9,
+             "STM32H730": (ALL, 0xFFBB, ALL, 0xC7FF, 0xF87B, ALL, ALL, ALL),
+             "AT32F435G": (ALL, ALL, ALL, ALL, 0, 0, 0, ALL), "AT32F435M": (ALL, ALL, ALL, ALL, 0, 0, 0, ALL)}
+
+
+def port_pins(mcu: str, defines: dict) -> tuple:
+    """A board's pin masks for ports A to I."""
+    row = PORT_PINS[mcu] + (0,) * (9 - len(PORT_PINS[mcu]))
+    return tuple(mask(defines.get(f"TARGET_IO_PORT{port}", str(value))) for port, value in zip("ABCDEFGHI", row))
+
+
+def mask(text: str) -> int:
+    """A mask's number from a define, such as 0xffff or (0xffff & ~(BIT(2)|BIT(10)))."""
+    text = re.sub(r"\bBIT\s*\(\s*(\d+)\s*\)", r"(1<<\1)", text)
+    if not re.fullmatch(r"[\s()~&|<\da-fA-FxX]+", text):
+        raise SystemExit(f"memorygen: no pin mask in {text}")
+    return eval(text) & ALL
+
 
 def ada_number(value: int) -> str:
     if value < 0x1_0000:
@@ -156,6 +178,8 @@ __flash_size = {code_len};
     base = MAP_H7 if mcu.startswith("STM32H7") else MAP_F4_F7
     entries = [(name, changes.get(name, value)) for name, value in base]
     entries += [(name, value) for name, value in changes.items() if name not in dict(base)]
+    entries += [(f"Port_{port}_Pins", value)
+                for port, value in zip("ABCDEFGHI", port_pins(mcu, config_defines(text)))]
     width = max(len(name) for name, _ in entries)
     peripherals = "\n".join(f"   {name.ljust(width)} : constant := {ada_number(value)};" for name, value in entries)
     ada = output.parent / "adaflight-stm32-memory.ads"

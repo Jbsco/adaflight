@@ -31,6 +31,9 @@ jobs:
         with:
           version: 2.1.1
 
+      - name: Check the pin lists of every board
+        run: python3 tools/pin-list-check.py
+
       - name: Build the STM32F4 image
         run: bash target.do
 
