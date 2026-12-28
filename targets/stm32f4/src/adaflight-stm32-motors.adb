@@ -552,6 +552,10 @@ package body Adaflight.STM32.Motors is
          when 7 => 12_000_000,
          when others => 0);
 
+   function Uses_Pins (C : Adaflight.Config_Groups.Configuration) return Boolean is
+     (C.Motor_Config.Dev.Motor_Protocol in Adaflight.PWM_Output.Protocol
+      or else Protocol_Hz (C.Motor_Config.Dev.Motor_Protocol) /= 0);
+
    function Bitbang_Active (C : Adaflight.Config_Groups.Configuration) return Boolean is
      (BB.Active (C.Motor_Config.Dev.Use_Dshot_Bitbang, C.Motor_Config.Dev.Use_Dshot_Telemetry /= 0,
                  C.Motor_Config.Dev.Motor_Protocol, Adaflight.STM32.Platform.Bitbang_Needs_Telemetry));

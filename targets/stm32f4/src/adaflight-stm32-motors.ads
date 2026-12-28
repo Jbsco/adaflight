@@ -64,6 +64,8 @@ package Adaflight.STM32.Motors is
    --  The motor count and the output device the MSP replies report.
    function Count return Natural;
    function Device return Adaflight.MSP_Motor_In.Device_Kind;
+   --  Whether the configured protocol drives the motors' pins.
+   function Uses_Pins (C : Adaflight.Config_Groups.Configuration) return Boolean;
    --  The frames of Count motors from First, each motor's value with its
    --  telemetry request, loaded for the next transfers. A motor that is not
    --  enabled gets none.
