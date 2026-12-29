@@ -131,6 +131,7 @@ package body Adaflight.STM32.I2C is
    function Started (B : Bus) return Boolean is (Running (B));
 
    function Errors return Interfaces.Unsigned_16 is (Failed);
+   function Restarts return Interfaces.Unsigned_16 is (0);
 
    --  The transfer's control word for a device: its address, the byte count
    --  and the direction, with the end automatic when asked.

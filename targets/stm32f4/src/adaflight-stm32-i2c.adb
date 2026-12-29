@@ -92,6 +92,8 @@ package body Adaflight.STM32.I2C is
    Pins    : array (Real_Bus) of Bus_Pins;
    Running : array (Bus) of Boolean := (others => False);
    Failed  : Interfaces.Unsigned_16 := 0;
+   --  Restarts after a fault, counted by tasks alone.
+   Restarted : Interfaces.Unsigned_16 := 0;
 
    function Pin_Function (B : Bus; L : I2C_Pins.Line; Tag : Interfaces.Unsigned_8) return I2C_Pins.Pin_Function is
      (I2C_Pins.Function_Of (Adaflight.STM32.Memory.Pin_Chip, Bus'Pos (B) + 1, L, Tag))
@@ -160,6 +162,7 @@ package body Adaflight.STM32.I2C is
    function Started (B : Bus) return Boolean is (Running (B));
 
    function Errors return Interfaces.Unsigned_16 is (Failed);
+   function Restarts return Interfaces.Unsigned_16 is (Restarted);
 
    --  A bus's transfer. Index counts its bytes, is -1 before its register
    --  goes out, and is one past Count at its end.
@@ -420,6 +423,13 @@ package body Adaflight.STM32.I2C is
       end Error_3;
    end Vectors;
 
+   procedure Restart_Bus (B : Real_Bus) is
+   begin
+      Start_Bus (B);
+      Needs_Restart (B) := False;
+      Restarted := Restarted + 1;
+   end Restart_Bus;
+
    --  A transfer that got no further: its interrupts go off first, so no
    --  handler works on the bus while it restarts.
    procedure Give_Up (B : Real_Bus) is
@@ -431,8 +441,7 @@ package body Adaflight.STM32.I2C is
       end if;
       Lines.Restore_Interrupts (Mask);
       if not Ended then
-         Start_Bus (B);
-         Needs_Restart (B) := False;
+         Restart_Bus (B);
       end if;
    end Give_Up;
 
@@ -444,8 +453,7 @@ package body Adaflight.STM32.I2C is
    begin
       Busy_Now (B) := True;
       if Needs_Restart (B) then
-         Start_Bus (B);
-         Needs_Restart (B) := False;
+         Restart_Bus (B);
       end if;
       while (Regs.CR1 and Stop) /= 0 loop
          if Adaflight.STM32.Time.Micros - Since > Timeout_Us then

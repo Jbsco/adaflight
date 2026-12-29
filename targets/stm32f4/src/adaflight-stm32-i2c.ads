@@ -38,6 +38,10 @@ package Adaflight.STM32.I2C is
    procedure Check (B : Bus; By : User; Busy : out Boolean; Failed : out Boolean);
    --  The transfers failed since the start, on every bus together.
    function Errors return Interfaces.Unsigned_16;
+   --  Bus restarts with clocks after a fault, on every bus together. Each
+   --  takes its caller 0.1 ms, or 0.5 ms with a clock line kept low.
+   --  STM32F4 alone has them.
+   function Restarts return Interfaces.Unsigned_16;
    --  Limit of a transfer before its bytes' time. One byte takes 23 microseconds.
    Timeout_Us : constant Interfaces.Unsigned_32 := 1_000;
    --  Added to it for each byte of a transfer.
