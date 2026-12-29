@@ -11645,8 +11645,8 @@ with the autoreset, saves, and reads the count back as zero after the restart. T
 ## D515. Boards of the configuration repository (2026-10-29)
 
 The board crate builds for any F405 board of the pinned configuration repository, not the CLRacing F4S family
-alone. The board generator writes every UART's and SPI bus's pins, a placeholder where the board lacks the port, with
-a presence constant for each, and the UART driver covers the six ports of the F405 with their bases, bus clocks,
+alone. The board generator writes every UART's pin tags (D1118) and every SPI bus's pins, a placeholder where the
+board lacks the bus, with a presence constant for each, and the UART driver covers the six ports of the F405 with their bases, bus clocks,
 alternate functions, clock bits and interrupts. A port the board lacks does not start, and the modules that look
 for a port by its identifier loop over the ports the board has, so a configuration that names an absent port finds
 none. The command line's port list, the MSP port list and the serial lines follow the board's set, the inverters start
@@ -22061,7 +22061,7 @@ them. An STM32F746 uses the STM32F745's list. Some boards define their own masks
 SPRACINGH7EF and SPRACINGH7EVO have their flash on partly different pins. `Adaflight.Command_Line` reads those masks
 from its environment and refuses every other pin.
 
-Stored pins are not checked when a board starts, apart from I2C pins (D1116).
+Stored pins are not checked when a board starts, apart from I2C pins (D1116) and UART pins (D1118).
 
 Vectors named `clipins` run all three commands with the masks of each microcontroller and with random masks.
 `tools/pin-list-check.py` compares some boards' lists with known masks, and checks that each board accepts every pin
@@ -22449,3 +22449,50 @@ microcontrollers than this table has.
 Oracle `gen_uartpins` compiles the reference's tables and pin setup for each microcontroller, and looks up every pin
 tag. Family `uartpins` compares all 256 tags of each UART and line, with the function and the swap, and expects PG14
 for UART6 of an AT32F435. No board has run this.
+
+## D1118. UART pins from the configuration (2026-12-29)
+
+`resource SERIAL_TX` and `resource SERIAL_RX` stored pins that had no effect. Each UART opened on its board's pins,
+and a dump listed `NONE` for them.
+
+UARTs now open on their pins in the configuration. A reset configuration contains the board's pins and inverter pins,
+so a dump lists those. `NONE` leaves a line unused, and so does a pin that `Adaflight.UART_Pins` does not list for
+that UART. A UART with neither line does not open and is not in MSP's port list. `peripherals` lists it with `(no
+pins)` while a function is set on it. A half duplex port that has a receive pin alone opens without a line.
+
+An image has receive and transmit buffers for each UART whose two pins are in the board file. `resource` cannot add
+another UART, since that needs buffers too.
+
+Two other users of UART pins read the configured ones: a Spektrum receiver's bind pulses, and an I2C bus that checks
+its pins for a serial port. UART inverters keep their board's pins, since they are off before the configuration loads
+(D677).
+
+`UART_Pins.Lines_Of` gives a port its two functions and the swap bit. That bit exchanges both lines, so it follows the
+transmit pin. A receive pin that needs the other setting stays unused, and half duplex ignores its receive pin. A port
+without a usable transmit pin takes the setting from its receive pin. The proof covers these rules.
+
+An older image stored no UART pins, which reads the same as `NONE`. The serial pin group's version is therefore 1 in
+place of 0, and `Config_Codec.Superseded` lists version 0 (D1116). Pins of software serial ports are in that group, so
+they have to be set once more after an update.
+
+A `dump all` backup of an older image lists `NONE` for each UART and I2C pin. These lines had no effect there, and now
+they take those pins away. `resource SERIAL_TX`, `SERIAL_RX`, `I2C_SCL` and `I2C_SDA` lines with `NONE` have to be
+removed from such a backup before a restore. A `diff all` backup does not contain them.
+
+A vector check compares `Lines_Of` with its rule for every pair of pin tags on each UART. Host smoke checks open a
+receiver port on its board's pins, on two other pins, and with a pin that no UART can use. They also check that a port
+without a usable pin does not open and is not listed. No board has run this.
+
+Image code sizes in bytes, as `target.do` prints them:
+
+| Board | Before | After |
+|---|---|---|
+| OMNIBUSF4 | 773,136 | 773,968 |
+| GEPRCF411 | 465,155 | 465,746 |
+| KAKUTEF7 | 716,680 | 717,152 |
+| HOBBYWING_XROTORF7CONV | 487,554 | 488,195 |
+| NBD_CRICKETF7 | 447,423 | 447,908 |
+| MATEKH743 | 635,452 | 635,964 |
+| DAKEFPVH743PRO | 644,248 | 644,740 |
+| BETAFPVF435 | 764,708 | 765,252 |
+| JHEF435 | 766,228 | 766,692 |
