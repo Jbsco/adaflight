@@ -2774,14 +2774,18 @@ package body Adaflight.STM32.Flight is
    --  time ignored, then confirmed with one beep.
    procedure Save_And_Notify;
 
-   --  After a compass task run: the field into the IMU reply, the beep the
-   --  read asked for, and the zero saved when a calibration ended.
+   --  After a compass task run: no count toward the task's rate without a
+   --  completed read, the field into the IMU reply, the beep the read asked
+   --  for, and the zero saved when a calibration ended.
    procedure Compass_Aftermath is
       Field : constant Adaflight.Vectors.Vector3 := Adaflight.STM32.Compass.Field;
       B     : Adaflight.Compass.Beep;
       Save  : Boolean;
       Zero  : Adaflight.Compass.Zero_Offsets;
    begin
+      if not Adaflight.STM32.Compass.Read_Completed then
+         Scheduler.Ignore_Task_Exec_Rate (Sched);
+      end if;
       Ctx.Out_Views.State.IMU.Mag := (Field.X, Field.Y, Field.Z);
       Adaflight.STM32.Compass.Take_Beep (B);
       case B is
@@ -7083,8 +7087,10 @@ package body Adaflight.STM32.Flight is
          when Scheduler.OSD_Custom_Text =>
             Adaflight.STM32.OSD_Custom_Text.Update (Config.Osd_Custom_Text_Config.Terminator);
          when Scheduler.Compass =>
-            Tasks.Compass (Sched, Sched_Settings, Inputs, Before);
-            Compass_Aftermath;
+            if Adaflight.Build_Features.Compass then
+               Tasks.Compass (Sched, Sched_Settings, Inputs, Before);
+               Compass_Aftermath;
+            end if;
          when Scheduler.Baro =>
             Tasks.Baro (Sched, Sched_Settings, Inputs, Before);
             if Inputs.Baro_Detected then

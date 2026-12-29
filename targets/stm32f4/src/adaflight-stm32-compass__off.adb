@@ -19,6 +19,8 @@ package body Adaflight.STM32.Compass is
       Next_Period_Us := 0;
    end Update;
 
+   function Read_Completed return Boolean is (False);
+
    procedure Set_Gyro (Rates : Adaflight.Vectors.Vector3) is null;
 
    procedure Start_Calibration is null;
