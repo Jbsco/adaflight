@@ -7393,7 +7393,7 @@ package body Adaflight.STM32.Flight is
       if Config.Motor_Config.Dev.Use_Dshot_Telemetry /= 0
         or else (Runtime_Features and Adaflight.Config_Fix.Feature_ESC_Sensor) /= 0
       then
-         Adaflight.STM32.DShot_Output.Init_Telemetry (Config, Positive (Sample_Us));
+         Adaflight.STM32.DShot_Output.Init_Telemetry (Config, Loop_Time_Us);
       end if;
       Adaflight.STM32.Control.Init_Servos
         (Config, Runtime_Features, Adaflight.STM32.Radio.Channel_Count, Loop_Time_Us);
