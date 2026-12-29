@@ -13052,11 +13052,11 @@ image, sampled words across the unpacked range match the image's sections and st
 
 ## D624. LZMA unpacking of packed data (2026-11-02)
 
-A packed STM32F7 build now stores its packed range as raw LZMA1 with the smallest model: no literal context bits,
-no literal position bits and no position bits. We measured codecs on the CLRacing F7's 62 KB range before building
-one: our LZSS took it to 34062 bytes, deflate to 27592, and LZMA to 22389, with larger LZMA models no better. Its
-model needs 3.5 KB of probabilities, which the unpacking keeps in free RAM past the packed range, so it costs no
-RAM after start-up.
+A packed STM32F7 build now stores its packed range as raw LZMA1 with the smallest model: no literal context bits, no
+literal position bits and no position bits (D1123 adds one literal position bit and one position bit). We measured
+codecs on the CLRacing F7's 62 KB range before building one: `Adaflight.LZSS` took it to 34062 bytes, deflate to
+27592, and LZMA to 22389, with larger LZMA models no better. Its model needed 3.5 KB of probabilities (D1123: 5,198
+bytes), which the unpacking keeps in free RAM past the packed range, so it costs no RAM after start-up.
 
 `Adaflight.LZMA` decodes in SPARK and proves with no assumption: every read stays in the stream, every write in the
 output, every copy within what is already written, and a malformed stream returns Truncated, Bad_Length or Bad_Data.
@@ -22615,3 +22615,36 @@ them, are no longer out of line. We did not find what else grows. OMNIBUSF4 has 
 bytes.
 
 Betaflight leaves every compass run out of that rate. Its `tasks` gives COMPASS a rate of 0 and a load of 0.0% (F424).
+
+## D1123. Byte position in packed streams (2026-12-29)
+
+A 512 KB STM32F7 image for JHEF722HD had 3,280 bytes of flash left.
+
+Thumb code is made of two-byte halfwords, so bytes at even addresses tend to have different values from bytes at odd
+addresses. `Adaflight.LZMA` now keeps separate probabilities for even and odd output positions. In LZMA's terms that is
+one literal position bit and one position bit, where D624 had none. Literals, match decisions and short match lengths
+each have two sets. More position bits, or literal context bits, gave larger streams on this image.
+
+`tools/lzma_ref.py` compresses each stream with several match finders and match lengths, and keeps its smallest
+result. That choice does not change a stream's format.
+
+JHEF722HD's two streams take 67,375 bytes together, from 68,684, and code and constants ahead of them end 88 bytes
+earlier. This image now has 4,677 bytes left. Image code sizes in bytes, as `target.do` prints them:
+
+| Image | Before | After |
+|---|---|---|
+| JHEF722HD | 488,240 | 486,843 |
+| HOBBYWING_XROTORF7CONV | 488,189 | 486,838 |
+| NBD_CRICKETF7 | 447,951 | 446,676 |
+| GEPRCF411 | 465,524 | 465,016 |
+
+The decoder's model takes 5,198 bytes of RAM, from 3,550. It is in main stack at start-up alone, as before. Its
+reserve there grows from 4,096 to 5,376 bytes, main stack keeps its size, and a link fails when that reserve does not
+fit.
+
+Vectors compare this decoder with its Python counterpart on drawn data and malformed streams, and Python's lzma module
+decodes each valid stream too. A decoder that ignores position in any one of its probability sets fails these vectors.
+Proof covers this decoder as D624 describes, with no assumption.
+
+Under Renode, JHEF722HD takes 37.27 million instructions from reset to `adainit`, from 37.04 million, and its unpacked
+memory equals its sections. No board has run this.
