@@ -253,7 +253,7 @@ DISPATCH_RAM_TEXT = ("    *(.text.adaflight__stm32__console__cli__process_line*)
 
 
 # The RAM the unpacking's model takes in the main stack, below the start-up's frames.
-UNPACK_SCRATCH = 4096
+UNPACK_SCRATCH = 5376
 
 # The flight loop's configuration and context in an STM32F4's core coupled memory, for the main RAM the stack takes.
 F4_CCM_OBJECTS = ["adaflight__stm32__flight__config", "adaflight__stm32__flight__ctx"]

@@ -16,6 +16,7 @@ package body Adaflight.LZMA with SPARK_Mode is
    Special_Bits     : constant Slot_Table := (1, 1, 2, 2, 3, 3, 4, 4, 5, 5);
 
    subtype State_Index is Natural range 0 .. 11;
+   subtype Parity is Natural range 0 .. 1;
 
    procedure Decode (Source : Byte_Array; Target : out Byte_Array; M : out Model; Result : out Status) is
       Range_Value : Unsigned_32 := 16#FFFF_FFFF#;
@@ -120,41 +121,23 @@ package body Adaflight.LZMA with SPARK_Mode is
          end loop;
       end Direct_Bits;
 
-      --  A match length less two, from the match or the repeat coder.
-      procedure Decode_Length (Repeat : Boolean; Len : out Natural)
+      --  A match length less two, at an output position of parity Side.
+      procedure Decode_Length (L : in out Length_Model; Side : Parity; Len : out Natural)
         with Post => Len <= 271
       is
-         Bit, V : Natural;
+         Bit : Natural;
       begin
-         if Repeat then
-            Decode_Bit (M.Rep_Choice (0), Bit);
-            if Bit = 0 then
-               Tree (M.Rep_Low, 0, 3, V);
-               Len := V;
-            else
-               Decode_Bit (M.Rep_Choice (1), Bit);
-               if Bit = 0 then
-                  Tree (M.Rep_Mid, 0, 3, V);
-                  Len := 8 + V;
-               else
-                  Tree (M.Rep_High, 0, 8, V);
-                  Len := 16 + V;
-               end if;
-            end if;
+         Decode_Bit (L.Choice (0), Bit);
+         if Bit = 0 then
+            Tree (L.Low, Side * 8, 3, Len);
          else
-            Decode_Bit (M.Len_Choice (0), Bit);
+            Decode_Bit (L.Choice (1), Bit);
             if Bit = 0 then
-               Tree (M.Len_Low, 0, 3, V);
-               Len := V;
+               Tree (L.Mid, Side * 8, 3, Len);
+               Len := Len + 8;
             else
-               Decode_Bit (M.Len_Choice (1), Bit);
-               if Bit = 0 then
-                  Tree (M.Len_Mid, 0, 3, V);
-                  Len := 8 + V;
-               else
-                  Tree (M.Len_High, 0, 8, V);
-                  Len := 16 + V;
-               end if;
+               Tree (L.High, 0, 8, Len);
+               Len := Len + 16;
             end if;
          end if;
       end Decode_Length;
@@ -179,6 +162,8 @@ package body Adaflight.LZMA with SPARK_Mode is
       end Decode_Distance;
 
       Pos   : Natural := 0;
+      Side  : Parity;
+      Base  : Natural;
       State : State_Index := 0;
       Rep0, Rep1, Rep2, Rep3 : Unsigned_32 := 0;
       Swap : Unsigned_32;
@@ -186,7 +171,7 @@ package body Adaflight.LZMA with SPARK_Mode is
       B : Unsigned_32;
    begin
       Target := (others => 0);
-      M := (others => (others => 1024));
+      M := (Match_Length | Rep_Length => (others => (others => 1024)), others => (others => 1024));
       if Source'Length < 9 then
          Result := Truncated;
          return;
@@ -219,11 +204,13 @@ package body Adaflight.LZMA with SPARK_Mode is
 
       while Pos < Target'Length loop
          pragma Loop_Invariant (Pos < Target'Length);
-         Decode_Bit (M.Is_Match (State), Bit);
+         Side := Pos mod 2;
+         Decode_Bit (M.Is_Match (State * 2 + Side), Bit);
          if Bit = 0 then
             --  A literal, after a match decoded against the byte the last
             --  distance points at.
             Symbol := 1;
+            Base := Side * 16#300#;
             if State >= 7 then
                if Rep0 >= Unsigned_32 (Pos) then
                   Result := Bad_Data;
@@ -234,14 +221,14 @@ package body Adaflight.LZMA with SPARK_Mode is
                   pragma Loop_Invariant (Symbol in 1 .. 255 and then Match_Byte <= 255);
                   Match_Bit := Match_Byte / 128;
                   Match_Byte := (Match_Byte * 2) mod 256;
-                  Decode_Bit (M.Literal ((1 + Match_Bit) * 256 + Symbol), Bit);
+                  Decode_Bit (M.Literal (Base + (1 + Match_Bit) * 256 + Symbol), Bit);
                   Symbol := Symbol * 2 + Bit;
                   exit when Match_Bit /= Bit or else Symbol >= 256;
                end loop;
             end if;
             while Symbol < 256 loop
                pragma Loop_Invariant (Symbol in 1 .. 255);
-               Decode_Bit (M.Literal (Symbol), Bit);
+               Decode_Bit (M.Literal (Base + Symbol), Bit);
                Symbol := Symbol * 2 + Bit;
             end loop;
             Target (Target'First + Pos) := Byte (Symbol - 256);
@@ -256,7 +243,7 @@ package body Adaflight.LZMA with SPARK_Mode is
                end if;
                Decode_Bit (M.Is_Rep_G0 (State), Bit);
                if Bit = 0 then
-                  Decode_Bit (M.Is_Rep0_Long (State), Bit);
+                  Decode_Bit (M.Is_Rep0_Long (State * 2 + Side), Bit);
                   if Bit = 0 then
                      --  One byte from the last distance.
                      if Rep0 >= Unsigned_32 (Pos) then
@@ -289,7 +276,7 @@ package body Adaflight.LZMA with SPARK_Mode is
                   Len := 1;
                end if;
                if Len = 1 then
-                  Decode_Length (True, Len);
+                  Decode_Length (M.Rep_Length, Side, Len);
                   Len := Len + 2;
                   State := (if State < 7 then 8 else 11);
                end if;
@@ -297,7 +284,7 @@ package body Adaflight.LZMA with SPARK_Mode is
                Rep3 := Rep2;
                Rep2 := Rep1;
                Rep1 := Rep0;
-               Decode_Length (False, Len);
+               Decode_Length (M.Match_Length, Side, Len);
                Decode_Distance (Len, Rep0);
                Len := Len + 2;
                State := (if State < 7 then 7 else 10);
