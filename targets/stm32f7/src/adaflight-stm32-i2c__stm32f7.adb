@@ -1,11 +1,11 @@
---  The STM32F7's I2C as a master: the bus clock from the platform through
---  the timing register, the family's digital filter, the pins on the
---  family's alternate function in open drain with pull-ups, a register read as a write of the register with the
---  transfer kept open and a read of the bytes ended automatically, and a
---  register write as one two-byte transfer ended automatically. A missing
---  acknowledge or a wait past the timeout fails the transfer, which counts as
---  an error, and the timeout restarts the peripheral.
-with System;
+--  I2C master for STM32F7, STM32H7 and AT32. A bus's event and error
+--  interrupts run each transfer. The timing register sets the bus clock from
+--  the platform's. To read a register, the driver writes its number, sends a
+--  repeated start and takes the bytes, and the peripheral sends the stop. A
+--  missing acknowledge, a lost arbitration or a timeout fails a transfer and
+--  counts as an error. The last two also restart the peripheral.
+with Ada.Interrupts.Names;
+with System.Machine_Code;
 with Interfaces;
 with Adaflight.I2C_Timing;
 with Adaflight.STM32.GPIO;
@@ -13,6 +13,7 @@ with Adaflight.STM32.Platform;
 with Adaflight.STM32.Time;
 with Adaflight.STM32.Memory;
 with Adaflight.STM32.I2C.Family;
+with Adaflight.STM32.I2C.Lines;
 package body Adaflight.STM32.I2C is
    package GPIO renames Adaflight.STM32.GPIO;
    subtype Unsigned_32 is Interfaces.Unsigned_32;
@@ -61,28 +62,35 @@ package body Adaflight.STM32.I2C is
    RCC_I2C4_RSTR : Unsigned_32
      with Volatile, Import, Address => System'To_Address (Adaflight.STM32.Memory.RCC_I2C4_Reset);
    Enable       : constant Unsigned_32 := 2 ** 0;
+   --  Transmit, receive, no acknowledge, stop, transfer complete and errors.
+   Interrupts   : constant Unsigned_32 := 2#1111_0110#;
    Read_Request : constant Unsigned_32 := 2 ** 10;
    Start        : constant Unsigned_32 := 2 ** 13;
-   Stop         : constant Unsigned_32 := 2 ** 14;
    Auto_End     : constant Unsigned_32 := 2 ** 25;
+   Transmit_Empty            : constant Unsigned_32 := 2 ** 0;
    Transmit_Interrupt_Status : constant Unsigned_32 := 2 ** 1;
    Receive_Not_Empty         : constant Unsigned_32 := 2 ** 2;
    Not_Acknowledged          : constant Unsigned_32 := 2 ** 4;
    Stop_Detected             : constant Unsigned_32 := 2 ** 5;
    Transfer_Complete         : constant Unsigned_32 := 2 ** 6;
-   Busy                      : constant Unsigned_32 := 2 ** 15;
+   Bus_Error                 : constant Unsigned_32 := 2 ** 8;
+   Arbitration_Lost          : constant Unsigned_32 := 2 ** 9;
+   Overrun                   : constant Unsigned_32 := 2 ** 10;
 
    Running : array (Bus) of Boolean := (others => False);
    Failed  : Interfaces.Unsigned_16 := 0;
 
-   --  The digital filter, written while the peripheral is off, then the
-   --  peripheral on.
+   Idle : constant Unsigned_32 := Shift_Left (Unsigned_32 (Family.Digital_Filter), 8) or Enable;
+
+   --  Peripheral off, which clears its state, then on with its digital filter
+   --  and no interrupts. A read lets that first write take effect.
    procedure Switch_On (B : Bus) is
       Regs   : Registers with Import, Address => Base (B);
-      Filter : constant Unsigned_32 := Shift_Left (Unsigned_32 (Family.Digital_Filter), 8);
+      Ignore : Unsigned_32;
    begin
-      Regs.CR1 := Filter;
-      Regs.CR1 := Filter or Enable;
+      Regs.CR1 := Idle and not Enable;
+      Ignore := Regs.CR1;
+      Regs.CR1 := Idle;
    end Switch_On;
 
    procedure Init (B : Bus; SCL, SDA : Adaflight.Pins.Pin; Speed : Speed_KHz := Speed_KHz'Last) is
@@ -99,6 +107,7 @@ package body Adaflight.STM32.I2C is
       end if;
       GPIO.Enable_Port (SCL.Port);
       GPIO.Enable_Port (SDA.Port);
+      Lines.Free_Bus (SCL, SDA);
       GPIO.Set_Alternate (SCL, Family.Alternate_Function (B, SCL), GPIO.Up);
       GPIO.Set_Open_Drain (SCL);
       GPIO.Set_Alternate (SDA, Family.Alternate_Function (B, SDA), GPIO.Up);
@@ -119,116 +128,259 @@ package body Adaflight.STM32.I2C is
      (Shift_Left (Unsigned_32 (Address), 1) or Shift_Left (Unsigned_32 (Count), 16)
       or (if Reading then Read_Request else 0) or (if Auto then Auto_End else 0) or Start);
 
-   --  Wait for any of the flags, failing at a missing acknowledge or the
-   --  timeout; the timeout restarts the peripheral, which clears its state.
-   procedure Wait (B : Bus; Flags : Unsigned_32; OK : out Boolean) is
-      Regs  : Registers with Import, Address => Base (B);
-      Since : constant Unsigned_32 := Adaflight.STM32.Time.Micros;
-   begin
-      loop
-         if (Regs.ISR and Not_Acknowledged) /= 0 then
-            Regs.ICR := Not_Acknowledged or Stop_Detected;
-            Failed := Failed + 1;
-            OK := False;
-            return;
-         end if;
-         if (Regs.ISR and Flags) /= 0 then
-            OK := True;
-            return;
-         end if;
-         if Adaflight.STM32.Time.Micros - Since > Timeout_Us then
-            Regs.CR1 := 0;
-            Switch_On (B);
-            Failed := Failed + 1;
-            OK := False;
-            return;
-         end if;
-      end loop;
-   end Wait;
+   --  A bus's transfer. Index counts its bytes, is -1 before its register
+   --  goes out, and is Count at its end.
+   type Transfer is record
+      By        : User;
+      Address   : Byte;
+      Register  : Byte;
+      Value     : Byte;
+      Reading   : Boolean;
+      Restarted : Boolean;
+      Refused   : Boolean;
+      Target    : System.Address;
+      Count     : Natural;
+      Index     : Integer;
+      Since     : Unsigned_32;
+      Limit_Us  : Unsigned_32;
+   end record;
+   Jobs : array (Bus) of Transfer with Linker_Section => ".bss.ccm", Suppress_Initialization;
+   --  What the handlers leave for a task.
+   Busy_Now    : array (Bus) of Boolean := (others => False) with Atomic_Components;
+   Last_Failed : array (Bus, User) of Boolean := (others => (others => False)) with Atomic_Components;
 
-   procedure Read (B : Bus; Address : Byte; Register : Byte; Data : out Byte_Array; OK : out Boolean) is
+   --  A transfer's end, with its bus's interrupts off until the next one.
+   procedure Finish (B : Bus; Bad : Boolean) is
       Regs : Registers with Import, Address => Base (B);
    begin
-      Data := (others => 0);
-      OK := False;
-      if not Running (B) then
-         return;
+      Regs.CR1 := Idle;
+      Last_Failed (B, Jobs (B).By) := Bad;
+      if Bad then
+         Failed := Failed + 1;
       end if;
-      if Register /= No_Register then
-         Regs.CR2 := Control (Address, 1, Reading => False, Auto => False);
-         Wait (B, Transmit_Interrupt_Status, OK);
-         if not OK then
-            return;
-         end if;
-         Regs.TXDR := Unsigned_32 (Register);
-         Wait (B, Transfer_Complete, OK);
-         if not OK then
-            return;
-         end if;
-      end if;
-      Regs.CR2 := Control (Address, Data'Length, Reading => True, Auto => True);
-      for I in Data'Range loop
-         Wait (B, Receive_Not_Empty, OK);
-         if not OK then
-            return;
-         end if;
-         Data (I) := Byte (Regs.RXDR and 16#FF#);
-      end loop;
-      Wait (B, Stop_Detected, OK);
-      Regs.ICR := Stop_Detected;
-   end Read;
+      Busy_Now (B) := False;
+   end Finish;
 
-   procedure Write (B : Bus; Address : Byte; Register : Byte; Value : Byte; OK : out Boolean) is
-      Regs : Registers with Import, Address => Base (B);
+   procedure Store (J : in out Transfer; Value : Unsigned_32) is
+      Bytes : Byte_Array (0 .. 254) with Import, Address => J.Target;
    begin
-      OK := False;
-      if not Running (B) then
-         return;
+      if J.Index in 0 .. J.Count - 1 then
+         Bytes (J.Index) := Byte (Value and 16#FF#);
       end if;
-      Regs.CR2 := Control (Address, (if Register = No_Register then 1 else 2), Reading => False, Auto => True);
-      if Register /= No_Register then
-         Wait (B, Transmit_Interrupt_Status, OK);
-         if not OK then
-            return;
-         end if;
-         Regs.TXDR := Unsigned_32 (Register);
-      end if;
-      Wait (B, Transmit_Interrupt_Status, OK);
-      if not OK then
-         return;
-      end if;
-      Regs.TXDR := Unsigned_32 (Value);
-      Wait (B, Stop_Detected, OK);
-      Regs.ICR := Stop_Detected;
-   end Write;
+      J.Index := J.Index + 1;
+   end Store;
 
-   --  Every caller in this body waits for its transfer's end, so a started
-   --  transfer has ended when its start returns.
-   Last_Failed : array (Bus, User) of Boolean := (others => (others => False));
+   --  One event of a transfer. After a missing acknowledge the peripheral
+   --  sends a stop by itself, and a byte that did not go out is discarded.
+   --  A transfer ends at its stop.
+   procedure Serve_Event (B : Bus) is
+      Regs   : Registers with Import, Address => Base (B);
+      J      : Transfer renames Jobs (B);
+      Status : constant Unsigned_32 := Regs.ISR;
+   begin
+      if not Busy_Now (B) then
+         return;
+      end if;
+      if (Status and Not_Acknowledged) /= 0 then
+         Regs.ICR := Not_Acknowledged;
+         J.Refused := True;
+         if (Status and Transmit_Interrupt_Status) /= 0 then
+            Regs.TXDR := 0;
+         end if;
+         Regs.ISR := Transmit_Empty;
+      elsif (Status and Receive_Not_Empty) /= 0 then
+         Store (J, Regs.RXDR);
+      elsif (Status and Transmit_Interrupt_Status) /= 0 then
+         Regs.TXDR := Unsigned_32 (if J.Index < 0 then J.Register else J.Value);
+         J.Index := J.Index + 1;
+      elsif (Status and Transfer_Complete) /= 0 and then not J.Restarted then
+         J.Restarted := True;
+         Regs.CR2 := Control (J.Address, J.Count, Reading => True, Auto => True);
+      end if;
+      if (Status and Stop_Detected) /= 0 then
+         Regs.ICR := Stop_Detected;
+         Finish (B, Bad => J.Refused or else J.Index /= J.Count);
+      end if;
+   end Serve_Event;
+
+   --  A lost arbitration ends a transfer. The bus error flag can be set with
+   --  no error on the bus, so it is cleared and the transfer goes on.
+   procedure Serve_Error (B : Bus) is
+      Regs   : Registers with Import, Address => Base (B);
+      Status : constant Unsigned_32 := Regs.ISR;
+   begin
+      Regs.ICR := Bus_Error or Arbitration_Lost or Overrun;
+      if (Status and (Arbitration_Lost or Overrun)) /= 0 and then Busy_Now (B) then
+         Finish (B, Bad => True);
+         Switch_On (B);
+      end if;
+   end Serve_Error;
+
+   --  I2C4's interrupts have these numbers on STM32F7 and STM32H7. An AT32F435
+   --  and an STM32F722 have no I2C4 and nothing at these numbers.
+   I2C4_Event : constant Ada.Interrupts.Interrupt_ID := 95;
+   I2C4_Error : constant Ada.Interrupts.Interrupt_ID := 96;
+
+   protected Vectors with Interrupt_Priority => System.Interrupt_Priority'First is
+   private
+      procedure Event_1 with Attach_Handler => Ada.Interrupts.Names.I2C1_EV_Interrupt;
+      procedure Error_1 with Attach_Handler => Ada.Interrupts.Names.I2C1_ER_Interrupt;
+      procedure Event_2 with Attach_Handler => Ada.Interrupts.Names.I2C2_EV_Interrupt;
+      procedure Error_2 with Attach_Handler => Ada.Interrupts.Names.I2C2_ER_Interrupt;
+      procedure Event_3 with Attach_Handler => Ada.Interrupts.Names.I2C3_EV_Interrupt;
+      procedure Error_3 with Attach_Handler => Ada.Interrupts.Names.I2C3_ER_Interrupt;
+      procedure Event_4 with Attach_Handler => I2C4_Event;
+      procedure Error_4 with Attach_Handler => I2C4_Error;
+   end Vectors;
+
+   protected body Vectors is
+      procedure Event_1 is
+      begin
+         Serve_Event (I2C1);
+      end Event_1;
+
+      procedure Error_1 is
+      begin
+         Serve_Error (I2C1);
+      end Error_1;
+
+      procedure Event_2 is
+      begin
+         Serve_Event (I2C2);
+      end Event_2;
+
+      procedure Error_2 is
+      begin
+         Serve_Error (I2C2);
+      end Error_2;
+
+      procedure Event_3 is
+      begin
+         Serve_Event (I2C3);
+      end Event_3;
+
+      procedure Error_3 is
+      begin
+         Serve_Error (I2C3);
+      end Error_3;
+
+      procedure Event_4 is
+      begin
+         Serve_Event (I2C4);
+      end Event_4;
+
+      procedure Error_4 is
+      begin
+         Serve_Error (I2C4);
+      end Error_4;
+   end Vectors;
+
+   --  A transfer that got no further. Its interrupts are masked, so no
+   --  handler runs while its peripheral restarts.
+   procedure Give_Up (B : Bus) is
+      Mask : constant Unsigned_32 := Lines.Mask_Interrupts;
+   begin
+      if Busy_Now (B) then
+         Finish (B, Bad => True);
+         Switch_On (B);
+      end if;
+      Lines.Restore_Interrupts (Mask);
+   end Give_Up;
+
+   --  Starts a transfer and leaves the rest to the interrupts.
+   procedure Begin_Transfer (B : Bus) is
+      Regs : Registers with Import, Address => Base (B);
+      J    : Transfer renames Jobs (B);
+      --  A read from a register writes the register's number first. Its handler
+      --  then starts the read.
+      Reading_First : constant Boolean := J.Reading and then J.Index = 0;
+      Bytes         : constant Natural := (if Reading_First then J.Count elsif J.Reading then 1 else J.Count - J.Index);
+   begin
+      Busy_Now (B) := True;
+      J.Since := Adaflight.STM32.Time.Micros;
+      --  A handler reads this transfer from the first event on.
+      System.Machine_Code.Asm ("", Clobber => "memory", Volatile => True);
+      Regs.CR1 := Idle or Interrupts;
+      Regs.CR2 := Control (J.Address, Bytes, Reading => Reading_First, Auto => Reading_First or else not J.Reading);
+   end Begin_Transfer;
 
    procedure Start_Read
      (B : Bus; By : User; Address : Byte; Register : Byte; Into : System.Address; Length : Positive;
-      Started : out Boolean)
-   is
-      Data : Byte_Array (0 .. Length - 1) with Import, Address => Into;
-      OK   : Boolean;
+      Started : out Boolean) is
    begin
-      Read (B, Address, Register, Data, OK);
-      Last_Failed (B, By) := not OK;
-      Started := True;
+      Started := not Busy_Now (B);
+      if not Started then
+         return;
+      end if;
+      if not Running (B) then
+         Last_Failed (B, By) := True;
+         return;
+      end if;
+      Jobs (B) :=
+        (By => By, Address => Address, Register => Register, Value => 0, Reading => True, Restarted => False,
+         Refused => False, Target => Into, Count => Length, Index => (if Register = No_Register then 0 else -1),
+         Since => 0, Limit_Us => Timeout_Us + Byte_Timeout_Us * Unsigned_32 (Length));
+      Begin_Transfer (B);
    end Start_Read;
 
    procedure Start_Write (B : Bus; By : User; Address : Byte; Register : Byte; Value : Byte; Started : out Boolean) is
-      OK : Boolean;
    begin
-      Write (B, Address, Register, Value, OK);
-      Last_Failed (B, By) := not OK;
-      Started := True;
+      Started := not Busy_Now (B);
+      if not Started then
+         return;
+      end if;
+      if not Running (B) then
+         Last_Failed (B, By) := True;
+         return;
+      end if;
+      Jobs (B) :=
+        (By => By, Address => Address, Register => Register, Value => Value, Reading => False, Restarted => False,
+         Refused => False, Target => System.Null_Address, Count => 1,
+         Index => (if Register = No_Register then 0 else -1), Since => 0, Limit_Us => Timeout_Us + Byte_Timeout_Us);
+      Begin_Transfer (B);
    end Start_Write;
 
    procedure Check (B : Bus; By : User; Busy : out Boolean; Failed : out Boolean) is
    begin
-      Busy := False;
+      if Busy_Now (B) and then Adaflight.STM32.Time.Micros - Jobs (B).Since > Jobs (B).Limit_Us then
+         Give_Up (B);
+      end if;
+      Busy := Busy_Now (B);
       Failed := Last_Failed (B, By);
+      --  Handlers store received bytes that the compiler does not see.
+      System.Machine_Code.Asm ("", Clobber => "memory", Volatile => True);
    end Check;
+
+   --  Waits for a bus's transfer to end.
+   procedure Wait (B : Bus; By : User; OK : out Boolean) is
+      Busy : Boolean;
+      Bad  : Boolean;
+   begin
+      loop
+         Check (B, By, Busy, Bad);
+         exit when not Busy;
+      end loop;
+      OK := not Bad;
+   end Wait;
+
+   --  Read and Write let a started transfer end first.
+   procedure Read (B : Bus; Address : Byte; Register : Byte; Data : out Byte_Array; OK : out Boolean) is
+      Ignore : Boolean;
+   begin
+      Data := (others => 0);
+      Wait (B, Other, Ignore);
+      Start_Read (B, Other, Address, Register, Data'Address, Data'Length, Ignore);
+      Wait (B, Other, OK);
+      if not OK then
+         Data := (others => 0);
+      end if;
+   end Read;
+
+   procedure Write (B : Bus; Address : Byte; Register : Byte; Value : Byte; OK : out Boolean) is
+      Ignore : Boolean;
+   begin
+      Wait (B, Other, Ignore);
+      Start_Write (B, Other, Address, Register, Value, Ignore);
+      Wait (B, Other, OK);
+   end Write;
 end Adaflight.STM32.I2C;
