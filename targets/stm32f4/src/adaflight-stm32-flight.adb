@@ -892,7 +892,7 @@ package body Adaflight.STM32.Flight is
       F.Motor_Output_Low := Integer_32 (Float'Rounding (Adaflight.STM32.Control.Output_Low));
       F.Motor_Output_High := Integer_32 (Float'Rounding (Adaflight.STM32.Control.Output_High));
       F.Acc_1G := Integer_32 (Gyro_Report.One_G);
-      F.Loop_Time := Integer_32 (Loop_Time_Us);
+      F.Loop_Time := Integer_32 (Sample_Us);
       F.PID_Process_Denom := Integer_32 (Loop_Ratio);
       F.DShot_Telemetry := Adaflight.STM32.Motors.Telemetry_On;
       F.RC_Setpoint_Cutoff := Integer_32 (Config.Rx_Config.Rc_Smoothing_Setpoint_Cutoff);

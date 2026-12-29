@@ -5451,9 +5451,12 @@ def menu_storage_checks(image, work):
         stop(proc)
         sock.close()
     with open(chip, "rb") as f:
-        head = f.read(10)
-    check("a log that starts after the menu's erase begins with its header", erased and head == b"H Product:",
-          repr((erased, head)))
+        head = f.read(16384)
+    check("a log that starts after the menu's erase begins with its header",
+          erased and head.startswith(b"H Product:"), repr((erased, head[:10])))
+    times = [line for line in head.split(b"\n") if line.startswith((b"H looptime:", b"H pid_process_denom:"))]
+    check("the log header names the gyro's sample time beside a PID divider of 4",
+          times[:2] == [b"H looptime:1000", b"H pid_process_denom:4"], repr(times[:4]))
     if not contains("Barometer"):
         return
     proc, sock = start(image, store)
