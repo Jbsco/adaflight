@@ -42,7 +42,7 @@ def region_bytes(crate: str) -> int:
 
 def build(board: str, crate: str, features: str, layout: dict = None):
     """The build's code size and its flash region, or the reason it failed when that is not its flash size. If
-    target.do built twice, the second build's output counts."""
+    target.do built more than once, its last build's output counts."""
     env = dict(os.environ, BOARD=board, CRATE=crate, FEATURES=features, **(layout or {}))
     run = subprocess.run(["bash", "target.do"], cwd=ROOT, env=env, capture_output=True, text=True)
     text = run.stdout + run.stderr.rpartition("target: main RAM is full, building again")[2]

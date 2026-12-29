@@ -7921,6 +7921,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
          Put (Into, CRLF);
       end;
    end DMA_Command;
+   pragma No_Inline (DMA_Command);
 
    --  resource: the pins set without arguments; the active assignments for
    --  show, no pin known, with the DMA streams after all; an owner's pin by
