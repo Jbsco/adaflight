@@ -88,6 +88,7 @@ with Adaflight.Config_Reset;
 with Adaflight.Bytes;
 with Adaflight.Build_Options;
 with Adaflight.Spektrum_Bind;
+with Adaflight.I2C_Pins;
 with Adaflight.I2C_Timing;
 with Adaflight.Encoding;
 with Adaflight.Float_Bits;
@@ -33919,6 +33920,30 @@ procedure Vector_Check is
       end if;
    end Check_Ack_Receiver_Line;
 
+   --  A line of an I2C bus of one microcontroller, with each pin tag on it and that pin's alternate function. Every
+   --  other tag must have none. The STM32F405 has no function 9 for I2C (D1116).
+   procedure Check_I2C_Pins_Line is
+      package Table renames Adaflight.I2C_Pins;
+      use type Table.Chip;
+      Chips : constant array (Integer_64 range 0 .. 8) of Table.Chip :=
+        (Table.STM32F405, Table.STM32F411, Table.STM32F446, Table.STM32F722, Table.STM32F745, Table.STM32H7,
+         Table.STM32H7, Table.AT32F435, Table.AT32F435);
+      C        : constant Table.Chip := Chips (Int (2));
+      Expected : array (Interfaces.Unsigned_8) of Integer_64 := (others => 0);
+      I        : Positive := 5;
+   begin
+      while I < NF loop
+         Expected (Interfaces.Unsigned_8 (Int (I))) :=
+           (if C = Table.STM32F405 and then Int (I + 1) = 9 then 0 else Int (I + 1));
+         I := I + 2;
+      end loop;
+      for Tag in Interfaces.Unsigned_8 loop
+         Record_Int
+           ("i2cpins.function", Expected (Tag),
+            Integer_64 (Table.Function_Of (C, Table.Bus_Number (Int (3)), Table.Line'Val (Int (4)), Tag)));
+      end loop;
+   end Check_I2C_Pins_Line;
+
    --  A board's gyro values in a reset configuration for the board's gyro
    --  count: the enabled mask and both gyro device entries as the reference's
    --  resets write them from the board's defines.
@@ -46698,6 +46723,8 @@ procedure Vector_Check is
                   Check_Ack_Receiver_Line;
                elsif Kind = "tasknum" then
                   Check_Task_Number_Line;
+               elsif Kind = "i2cpins" then
+                  Check_I2C_Pins_Line;
                elsif Kind = "gyrodev" then
                   Check_Gyro_Device_Line;
                elsif Kind = "adcdev" then
@@ -47204,6 +47231,7 @@ begin
    Run (Dir & "/cx10.csv", "cx10");
    Run (Dir & "/ackrx.csv", "ackrx");
    Run (Dir & "/gyrodev.csv", "gyrodev");
+   Run (Dir & "/i2cpins.csv", "i2cpins");
    Run (Dir & "/adcdev.csv", "adcdev");
    Run (Dir & "/portdev.csv", "portdev");
    Run (Dir & "/axisdev.csv", "axisdev");
