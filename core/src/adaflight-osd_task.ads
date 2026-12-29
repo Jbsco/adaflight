@@ -171,7 +171,9 @@ package Adaflight.OSD_Task with SPARK_Mode is
 
    --  One state of the update, with the clock's reading for what it shows. A
    --  draw sets its own clocks in C. Draw_List is work space for a draw.
-   --  Timed is True when Record_Times is due for this step.
+   --  Timed is True when Record_Times is due for this step. While a
+   --  menu has the display, a step that draws elements, the statistics page
+   --  or the pre-arm screen makes no operation.
    procedure Update
      (O : in out OSD; C : in out Context; Now_Us, Clock_Us : Unsigned_32; Answers : Display_Answers;
       Sched : in out Adaflight.Scheduler.State; Draw_List : in out Adaflight.OSD_Draw.Ops; Result : in out Ops;

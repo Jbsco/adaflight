@@ -257,6 +257,9 @@ package body Adaflight.OSD_Task with SPARK_Mode is
          end if;
       end Run_Display_Element;
 
+      Covered : constant Boolean :=
+        Answers.Grabbed and then O.State in Refresh_Stats | Draw_Element | Display_Element | Refresh_Prearm;
+
    begin
       Timed := True;
       Result.Count := 0;
@@ -321,6 +324,8 @@ package body Adaflight.OSD_Task with SPARK_Mode is
          when Update_Canvas =>
             if O.Page.Resume_Refresh_At /= 0 then
                O.State := Transfer;
+            elsif Answers.Grabbed then
+               O.State := Commit;
             elsif C.Page_Inputs.OSD_Switch then
                Add (Result, (Kind => Clear, Attr => 0, others => <>));
                O.State := Commit;
@@ -369,6 +374,9 @@ package body Adaflight.OSD_Task with SPARK_Mode is
          when Idle =>
             null;
       end case;
+      if Covered then
+         Result.Count := 0;
+      end if;
    end Update;
 
    procedure Record_Times
