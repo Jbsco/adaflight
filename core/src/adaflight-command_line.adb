@@ -8214,16 +8214,14 @@ package body Adaflight.Command_Line with SPARK_Mode is
         with Pre  => X in -2 ** 40 .. 2 ** 40,
              Post => Wrapped'Result in -2 ** 31 .. 2 ** 31 - 1;
 
-      --  A load in tenths of a percent as the reference's float arithmetic
-      --  and its conversion of the result to a count give it: the truncated
-      --  value's low 32 bits.
-      function Load_Tenths (Total_Since : Integer_64; Time_Since : Integer_64) return Unsigned_32
-        with Pre => Total_Since in -2 ** 31 .. 2 ** 31 - 1 and then Time_Since in -2 ** 31 .. 2 ** 31 - 1
-                    and then Time_Since /= 0
+      --  A load in tenths of a percent: a truncated float quotient's low
+      --  32 bits.
+      function Load_Tenths (Total_Since, Time_Since : Unsigned_32) return Unsigned_32
+        with Pre => Time_Since /= 0
       is
          Ratio : constant Float := Float (Total_Since) * 1000.0 / Float (Time_Since);
       begin
-         pragma Assert (abs Ratio <= 2.2e12);
+         pragma Assert (Ratio in 0.0 .. 4.4e12);
          return Unsigned_32 (Integer_64 (Float'Truncation (Ratio)) mod 2 ** 32);
       end Load_Tenths;
 
@@ -8233,7 +8231,8 @@ package body Adaflight.Command_Line with SPARK_Mode is
              Post => Two_Digits'Result'First = 1 and then Two_Digits'Result'Length = 2;
 
       Statistics : constant Boolean := Sys.Task_Statistics /= 0;
-      Time_Since : constant Integer_64 := As_Signed (Env.Now_Us - Into.Last_Tasks_Us);
+      --  Correct until the clock wraps, after 71 minutes.
+      Time_Since : constant Unsigned_32 := Env.Now_Us - Into.Last_Tasks_Us;
       Load_Sum   : Integer_64 := 0;
    begin
       if Statistics then
@@ -8297,7 +8296,7 @@ package body Adaflight.Command_Line with SPARK_Mode is
       if Statistics then
          declare
             Checks      : constant Scheduler.Check_Info := Scheduler.Check_Functions (Sched);
-            Total_Since : constant Integer_64 := As_Signed (Checks.Total_Exec_Us - Into.Last_Check_Total_Us);
+            Total_Since : constant Unsigned_32 := Checks.Total_Exec_Us - Into.Last_Check_Total_Us;
             Load        : constant Unsigned_32 := (if Time_Since = 0 then 0 else Load_Tenths (Total_Since, Time_Since));
             Total       : constant Integer_64 := Wrapped (Load_Sum);
          begin
