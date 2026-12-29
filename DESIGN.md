@@ -11701,9 +11701,9 @@ the flight starts every bus the board has. The Kakute F7's gyro is on SPI4.
 The board detects its barometer on the bus the configuration names and reads it in the 40 Hz cycle of the barometer
 task (D124). The I2C buses the board has start with the SPI ones, as masters at up to 400 kHz (D1109); the F7's I2C
 body drives the newer peripheral through its timing register, a register read as a write of the register with the
-transfer kept open and a read of the bytes ended automatically, a register write as one two-byte transfer, and a
-missing acknowledge or a wait past 1 ms failing the transfer and restarting the peripheral. D1106 describes the F4's
-body. A bus with a pin in use does not start (D1108).
+transfer kept open and a read of the bytes ended automatically, and a register write as one two-byte transfer. A
+missing acknowledge fails a transfer, and so does its time limit, which also restarts the peripheral (D1114). D1106
+describes the F4's body. A bus with a pin in use does not start (D1108).
 `Adaflight.I2C_Timing` contains the timing register's computation from the bus clock, the speed and the filter length,
 the reference's single precision arithmetic with a prescaler search, SPARK for its bounded loops; a new oracle family
 draws clocks, speeds and filters, leaving out the cases whose data hold delay the reference computes below zero, and
@@ -11721,7 +11721,7 @@ answering the datasheet's worked example, which the smoke reads through the stat
 reply. The Kakute F7 image grows from 634216 to 637284 bytes of code for the I2C driver and the barometer, the
 CLRacing F4S image from 638992 to 639512 for the hardware defaults, its barometer code dropped by its constants.
 
-An I2C bus on STM32F4 reports busy while a started transfer runs (D1113).
+A board's I2C bus reports busy while a started transfer runs (D1113, D1114).
 
 ## D520. Configuration group set of a board build (2026-10-29)
 
@@ -17717,7 +17717,7 @@ On the AT32F435 the filter is 15 clock cycles, and pins take AF4 except AF8 for 
 I2C2 on PB9 and I2C3 on PB13.
 
 Its timing register is written by the routine F7 uses, from a 144 MHz bus clock. Its filter is written while the
-peripheral is off, then the enable bit, so the F7 start and restart write one extra control word of 0. No unit of
+peripheral is off, then the enable bit, so an F7 start writes one extra control word of 0. No unit of
 the bring-up image uses I2C yet, so its build gate compiles both bodies on their own.
 
 ## D958. AT32F435 USB (2026-12-01)
@@ -21913,7 +21913,7 @@ off within one byte's time.
 STM32F7, STM32H7 and AT32 images share one body, which sent 16#FF# first.
 
 A wait for one step of a transfer ends after 1 ms in both bodies, in place of 25 ms. One byte takes 23 microseconds at
-400 kHz, and 90 at 100 kHz. D1113 gives an STM32F4 transfer one limit for all its steps.
+400 kHz, and 90 at 100 kHz. D1113 and D1114 give a transfer one limit for all its steps.
 
 Under Renode, on a bus where no start goes out, an image with a BMP280 failed 20 transfers in one second with the
 limit of 25 ms, and 32 with 1 ms. That is 500 ms and 32 ms of waiting, by calculation, and each restart of a bus takes
@@ -21939,8 +21939,7 @@ A failed transfer gives bytes of zero. D1107 describes what a barometer and a co
 
 A read of six bytes takes about 84 bus clocks, computed as 210 microseconds at 400 kHz, and the flight loop waits for
 it. A loop at 8 kHz has 125 microseconds. With such a loop under Renode, a BMP280 gave 20 samples in one second, and
-37 on a bus model that sends a byte in 0.2 microseconds. D1113 runs an STM32F4 bus's transfers from interrupts. Other
-families' buses are left to do.
+37 on a bus model that sends a byte in 0.2 microseconds. D1113 and D1114 run a bus's transfers from interrupts.
 
 Under Renode, an STM32F405 image with a gyro on SPI reads a BMP280 and an MS5611 on I2C1, and both give the example
 values from their data sheets. Those reads have 1, 2, 3, 6 and 24 bytes. Renode's bus model needed three corrections:
@@ -21970,7 +21969,7 @@ as it is, and heading then follows that field as a craft turns. A failed status 
 nothing, and neither does a failed start of the next measurement. After a step with a failed transfer the compass task
 waits for its read interval and not for the recheck interval of 1 ms, since each try on a jammed bus waits up to 1 ms.
 
-A started transfer on STM32F4 no longer keeps its task for that time (D1113). The compass task's wait is unchanged.
+A started transfer no longer keeps its task for that time (D1113, D1114). The compass task's wait is unchanged.
 
 Under Renode, I2C1 of an AOCODAF405V2MPU6000 image was kept jammed for one second. Without this change, an MS5611's
 pressure of 1000 hPa became 1755 hPa, and an HMC5883's field became zero. With it, altitude and field kept their
@@ -22034,7 +22033,7 @@ setting above 400 runs at 400, and so does the default of 800, since ST specifie
 Images of other families have this limit too. I2C4 has no setting and runs at 400 kHz.
 
 At 100 kHz a read of six bytes takes about 840 microseconds, by calculation, and the flight loop waits for it (D1106).
-A started transfer on STM32F4 no longer keeps that loop waiting (D1113).
+A started transfer no longer keeps that loop waiting (D1113, D1114).
 
 Pins with a pull-up or a pull-down setting become inputs with that resistor ahead of every function but UART
 inverters. A function that uses such a pin then sets that pin's mode, so a motor on it still runs. An open port sets
@@ -22187,8 +22186,8 @@ The handlers are in a protected object at the lowest interrupt priority, as the 
 are. Timer interrupts at the highest priority interrupt them. A handler stores received bytes in its caller's buffer,
 and `Check` tells the compiler that memory changed, so that a caller reads its buffer again.
 
-STM32F7, STM32H7, AT32 and host images have the same three subprograms. In those a start runs its whole transfer
-before it returns, so their tasks wait as before.
+STM32F7, STM32H7, AT32 and host images have the same three subprograms. D1114 runs STM32F7, STM32H7 and AT32 transfers
+by interrupt. In a host image a start runs its whole transfer before it returns.
 
 Under Renode, an AOCODAF405V2MPU6000 image ran with a sensor on I2C1, on D1106's bus model with its interrupt lines
 connected. Each count is from an image without this change and from one with it:
@@ -22241,3 +22240,81 @@ Each image grows. Its size in bytes is that of both its flash parts together:
 
 The interrupt stack has 2,048 bytes. Its computed depth is as before on each of these boards: 1,348 on the three
 STM32F405 boards, 1,316 on GEPRCF411, MATEKF411RX and JHEF722HD, and 1,340 on KAKUTEF7.
+
+## D1114. I2C transfers by interrupt on STM32F7, STM32H7 and AT32 (2026-12-29)
+
+STM32F7, STM32H7 and AT32 images share one I2C body (D957). It polled each transfer to its end, inside the task that
+asked for it. Under Renode, a BMP280's six-byte read kept a KAKUTEF7 image's barometer task for 97,455 to 97,575
+instructions. That model runs 462 million instructions per second, so the read took 211 microseconds. A loop at 8 kHz
+has 125.
+
+A bus's event and error interrupts run each transfer, behind the subprograms that D1113 describes for STM32F4. The
+barometer and compass units are the same on all families. They start a transfer and take its result on a later run,
+except in the drivers that D1113 lists. Those still wait, as the pitot sensor and the OLED dashboard do.
+
+This peripheral takes an address, a direction and a byte count in one control word, and it sends acknowledge bits and
+a stop by itself. So a read of any length takes one path, and no step of a transfer masks interrupts. For a read, the
+handler sends a register byte, starts again once that byte is out, and takes each received byte. For a write, it
+sends one or two bytes. A transfer ends at its stop.
+
+After a missing acknowledge the peripheral still sends a stop. The handler discards a byte that did not go out, and
+that transfer fails at its stop. The polled body did not wait for this stop. Renode's bus model counted 8 starts
+inside an unfinished transfer with a BMP280 and 10 with no device, and none with this change. A polled BMP280 write
+returned after 25 microseconds, the time of its start and address alone.
+
+A lost arbitration ends a transfer and restarts the peripheral at once. A bus error flag alone is cleared, and the
+transfer goes on. Limits are as on STM32F4: 1 ms for a transfer and 0.1 ms more for each byte. `Check` ends one that
+takes longer and restarts its peripheral with interrupts masked.
+
+I2C4 has the same interrupt numbers on STM32F7 and STM32H7. AT32F435 and STM32F722 have no I2C4. ST's manuals say
+that switching this peripheral off clears its state. Artery's manual does not say so.
+
+A reset can cut a started read. This is most likely with the reset character on an MSP port, since that reset does not
+wait for a transfer to end. A device that still sends a 0 then keeps its data line low. So a bus starts with nine
+clocks and a stop, as on STM32F4 (D1106), and both bodies share that code. A restart after a timeout does not send
+these clocks. This body does not check its pins before a transfer.
+
+Under Renode, a KAKUTEF7 image ran with a sensor on I2C1. The bus model takes 25 microseconds for a start with its
+address, 23 for a byte and 3 for a stop. Each count is from an image without this change and from one with it:
+
+- BMP280: 1007 hPa and 25.08 degrees in both. Sample reads in a run's fifth second rose from 20 to 40.
+- HMC5883: the model's field of 210, 95 and -430 in both. Field reads in that second rose from 78 to 86.
+- Bus jammed for one second: both images read each sensor again afterwards, at 40 BMP280 samples per second with this
+  change and 20 without it. Gyro frame reads in the jammed second were 9,000 with this change. Without it they fell
+  to 8,660 with a BMP280 and 8,381 with an HMC5883.
+- Failed transfers in the jammed second rose from 40 to 77 with a BMP280, and from 76 to 78 with an HMC5883.
+- Three starts that lost arbitration in one second, and three transfers whose first byte was refused in the next: both
+  images counted three failed transfers for each. BMP280 samples were 38 in each of those seconds with this change and
+  40 in the third. Without it they were 18, 18 and 20.
+- No device: 19 failed transfers at start in both images.
+
+Instruction counts are from traces of 0.25 s. With this change, a start took 95 instructions for a read and 91 for a
+write, and `Check` took 19. One BMP280 sample took 12 handler entries with 3,330 instructions in total. An entry took
+276 at its median and 293 at most. The compass task's run took 381 instructions with a start and 243 without one.
+Without this change it took about 97,500 with a read and 354 without one.
+
+Bring-up images of an STM32H743 and an AT32F435 ran under Renode on this bus model too, with a BMP280 and a start-up
+test added for the run. The STM32H743 used I2C4, and the AT32F435 used I2C1. Both read the sensor's identity, a
+register they had written and six calibration bytes, all with the model's values. A started read reported busy until
+its end. A read at an address with no device failed, and the read after it was right.
+
+One start of the AT32F435's bus gave 11 rises of its clock pin and two stop conditions. Two starts of the STM32H743's
+bus gave 21 and 3. So a second start adds ten rises, for nine clocks and the stop, and one stop condition. A first
+start also counts its pins' first rise.
+
+No STM32H7 or AT32 flight image ran under Renode, and no run had a device that keeps its data line low. That bus model
+has no signal levels, so it shows nothing about the timing register's value or a pin's function. CI runs STM32H7
+bring-up images that start I2C4 and read once with no device, and it does not check that read. No board has run this
+driver.
+
+Each image grows. Its size in bytes is that of both its flash parts together:
+
+| Board | Before | After | Growth |
+|---|---|---|---|
+| KAKUTEF7 | 747,172 | 748,544 | 1,372 |
+| JHEF722HD | 501,967 | 503,150 | 1,183 |
+| MATEKH743 | 760,652 | 761,992 | 1,340 |
+| BETAFPVF435 | 766,424 | 767,628 | 1,204 |
+
+The interrupt stack's computed depth is as before on each of these boards: 1,316 of 2,048 bytes on JHEF722HD and
+1,340 on the others.
