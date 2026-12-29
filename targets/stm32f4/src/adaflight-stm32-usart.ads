@@ -9,9 +9,10 @@
 with Interfaces;
 with Adaflight.Board;
 with Adaflight.Bytes; use Adaflight.Bytes;
-with Adaflight.Pins;
+with Adaflight.Config_Groups;
 with Adaflight.STM32.GPIO;
 with Adaflight.STM32.Soft_Serial;
+with Adaflight.STM32.UART_Tags;
 package Adaflight.STM32.USART is
    --  The UARTs, then the two software serial ports, which take the same
    --  calls: a function opens either kind.
@@ -34,18 +35,26 @@ package Adaflight.STM32.USART is
    Full_Duplex : constant Half_Duplex := (others => <>);
    --  The board's UART inverters, off.
    procedure Init_Inverters;
-   --  A port's transmit and receive pins on the board.
-   function TX_Pin (N : Number) return Adaflight.Pins.Pin;
-   function RX_Pin (N : Number) return Adaflight.Pins.Pin;
-   --  Whether the board has the port, a UART's identifier as the
-   --  configuration names the ports, the ports the board has in order, and
-   --  the UARTs among them. A port the board lacks does not start.
-   function Present (N : Number) return Boolean is
+   --  The UARTs' pins from the configuration, ahead of a port's first start.
+   procedure Configure (Pins : Adaflight.Config_Groups.Serial_Pin_Config_Record);
+   --  The tags of a port's transmit and receive pins, zero for none.
+   function TX_Tag (N : Number) return Interfaces.Unsigned_8 is
+     (if N in Software then Adaflight.STM32.Soft_Serial.TX_Tag (Soft_Port (N))
+      else Adaflight.STM32.UART_Tags.TX (Number'Pos (N) + 1));
+   function RX_Tag (N : Number) return Interfaces.Unsigned_8 is
+     (if N in Software then Adaflight.STM32.Soft_Serial.RX_Tag (Soft_Port (N))
+      else Adaflight.STM32.UART_Tags.RX (Number'Pos (N) + 1));
+   --  Whether the image has the port, whether it has a pin too, a UART's
+   --  identifier as the configuration names the ports, the ports with a pin
+   --  in order, and the image's UARTs. A port without a pin does not start.
+   function Fitted (N : Number) return Boolean is
      (case N is
          when UART1 => Adaflight.Board.Has_UART1, when UART2 => Adaflight.Board.Has_UART2,
          when UART3 => Adaflight.Board.Has_UART3, when UART4 => Adaflight.Board.Has_UART4,
          when UART5 => Adaflight.Board.Has_UART5, when UART6 => Adaflight.Board.Has_UART6,
          when Software => Adaflight.STM32.Soft_Serial.Present (Soft_Port (N)));
+   function Present (N : Number) return Boolean is
+     (Fitted (N) and then (N in Software or else Adaflight.STM32.UART_Tags.Pinned (Number'Pos (N) + 1)));
    function Identifier (N : Hardware) return Integer is (51 + Number'Pos (N));
    type Number_List is array (Positive range <>) of Number;
    function Present_Set return Number_List;

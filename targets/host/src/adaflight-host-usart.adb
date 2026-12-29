@@ -1,4 +1,7 @@
 with Adaflight.Board;
+with Adaflight.Host_Chip;
+with Adaflight.Host_Pin_Log;
+with Adaflight.UART_Pins;
 with Ada.Streams;
 with GNAT.Sockets;
 with Adaflight.STM32.Time;
@@ -164,6 +167,15 @@ package body Adaflight.STM32.USART is
          Inverted => Inverted);
       if not Started (N) then
          Started (N) := True;
+         declare
+            Pins : constant Adaflight.UART_Pins.Port_Lines :=
+              Adaflight.UART_Pins.Lines_Of
+                (Adaflight.Host_Chip.Board_Chip, Hardware'Pos (N) + 1, TX_Tag (N), RX_Tag (N), Line.On);
+         begin
+            Adaflight.Host_Pin_Log.UART_Start
+              (Hardware'Pos (N) + 1, (if Pins.TX /= 0 then TX_Tag (N) else 0), (if Pins.RX /= 0 then RX_Tag (N) else 0),
+               Pins.Swap);
+         end;
          Listeners (N).Start (N);
       end if;
    end Init;
@@ -247,38 +259,37 @@ package body Adaflight.STM32.USART is
       Lines (N).Take (Into, Times, Count);
    end Take;
 
-   function TX_Pin (N : Number) return Adaflight.Pins.Pin is
-     (case N is
-         when UART1 => Adaflight.Board.UART1_TX_Pin, when UART2 => Adaflight.Board.UART2_TX_Pin,
-         when UART3 => Adaflight.Board.UART3_TX_Pin, when UART4 => Adaflight.Board.UART4_TX_Pin,
-         when UART5 => Adaflight.Board.UART5_TX_Pin, when UART6 => Adaflight.Board.UART6_TX_Pin,
-         when Software =>
-           Adaflight.Pins.Pin_Of (Natural'Max (16, Natural (Adaflight.STM32.Soft_Serial.TX_Tag (Soft_Port (N))))));
-   function RX_Pin (N : Number) return Adaflight.Pins.Pin is
-     (case N is
-         when UART1 => Adaflight.Board.UART1_RX_Pin, when UART2 => Adaflight.Board.UART2_RX_Pin,
-         when UART3 => Adaflight.Board.UART3_RX_Pin, when UART4 => Adaflight.Board.UART4_RX_Pin,
-         when UART5 => Adaflight.Board.UART5_RX_Pin, when UART6 => Adaflight.Board.UART6_RX_Pin,
-         when Software =>
-           Adaflight.Pins.Pin_Of (Natural'Max (16, Natural (Adaflight.STM32.Soft_Serial.RX_Tag (Soft_Port (N))))));
+   procedure Configure (Pins : Adaflight.Config_Groups.Serial_Pin_Config_Record) is
+   begin
+      Adaflight.STM32.UART_Tags.Configure (Pins, Adaflight.Host_Chip.Board_Chip);
+   end Configure;
 
    --  The host keeps every UART's arrival times.
    procedure Keep_Times (N : Hardware) is null;
 
-   function Set_Within (Last : Number) return Number_List is
-      Set   : Number_List (1 .. Number'Pos (Last) + 1);
+   function Present_Set return Number_List is
+      Set   : Number_List (1 .. Number'Pos (Number'Last) + 1);
       Count : Natural := 0;
    begin
-      for N in Number'First .. Last loop
+      for N in Number loop
          if Present (N) then
             Count := Count + 1;
             Set (Count) := N;
          end if;
       end loop;
       return Set (1 .. Count);
-   end Set_Within;
+   end Present_Set;
 
-   function Present_Set return Number_List is (Set_Within (Number'Last));
-
-   function UART_Set return Number_List is (Set_Within (Hardware'Last));
+   function UART_Set return Number_List is
+      Set   : Number_List (1 .. Number'Pos (Hardware'Last) + 1);
+      Count : Natural := 0;
+   begin
+      for N in Hardware loop
+         if Fitted (N) then
+            Count := Count + 1;
+            Set (Count) := N;
+         end if;
+      end loop;
+      return Set (1 .. Count);
+   end UART_Set;
 end Adaflight.STM32.USART;

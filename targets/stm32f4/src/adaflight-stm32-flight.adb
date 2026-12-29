@@ -388,6 +388,17 @@ package body Adaflight.STM32.Flight is
         ((Adaflight.Board.I2C1_SCL_Tag, Adaflight.Board.I2C1_SDA_Tag),
          (Adaflight.Board.I2C2_SCL_Tag, Adaflight.Board.I2C2_SDA_Tag),
          (Adaflight.Board.I2C3_SCL_Tag, Adaflight.Board.I2C3_SDA_Tag)),
+      Serial_Pins           =>
+        (Io_Tag_Tx       =>
+           (Adaflight.Board.UART1_TX_Tag, Adaflight.Board.UART2_TX_Tag, Adaflight.Board.UART3_TX_Tag,
+            Adaflight.Board.UART4_TX_Tag, Adaflight.Board.UART5_TX_Tag, Adaflight.Board.UART6_TX_Tag, others => 0),
+         Io_Tag_Rx       =>
+           (Adaflight.Board.UART1_RX_Tag, Adaflight.Board.UART2_RX_Tag, Adaflight.Board.UART3_RX_Tag,
+            Adaflight.Board.UART4_RX_Tag, Adaflight.Board.UART5_RX_Tag, Adaflight.Board.UART6_RX_Tag, others => 0),
+         Io_Tag_Inverter =>
+           (Adaflight.Board.Inverter_UART1_Tag, Adaflight.Board.Inverter_UART2_Tag,
+            Adaflight.Board.Inverter_UART3_Tag, Adaflight.Board.Inverter_UART4_Tag,
+            Adaflight.Board.Inverter_UART5_Tag, Adaflight.Board.Inverter_UART6_Tag)),
       SPI_Pins              =>
         ((Adaflight.Board.SPI1_SCK_Tag, Adaflight.Board.SPI1_SDI_Tag, Adaflight.Board.SPI1_SDO_Tag,
           Adaflight.Board.SPI1_TX_DMA_Option, Adaflight.Board.SPI1_RX_DMA_Option),
@@ -507,6 +518,14 @@ package body Adaflight.STM32.Flight is
    function UART_Of (S : Adaflight.STM32.Serial.Line) return Adaflight.STM32.USART.Number is
      (if S = Adaflight.STM32.Serial.VCP then Adaflight.STM32.USART.UART1
       else Adaflight.STM32.USART.Number'Val (Adaflight.STM32.Serial.Line'Pos (S) - 1));
+
+   --  Whether one of the board's ports can open: a UART and a software serial port need a pin.
+   function Port_There (Id : Adaflight.Serial_Feature_Map.Port_Id) return Boolean is
+     (if Id in 51 .. 56 then Adaflight.STM32.USART.Present (Adaflight.STM32.USART.Number'Val (Id - 51))
+      elsif Id in Adaflight.Serial_Feature_Map.Soft_Serial_1
+                  .. Adaflight.Serial_Feature_Map.Soft_Serial_1 + Adaflight.STM32.Soft_Serial.Port_Count - 1
+      then Adaflight.STM32.Soft_Serial.Present (Id - Adaflight.Serial_Feature_Map.Soft_Serial_1 + 1)
+      else True);
    Consumed : Natural;
    Event    : Adaflight.MSP_Port.Event;
    --  A reply's room: a flash read's whole reply on builds with long MSP replies, as on the USB port.
@@ -1245,7 +1264,6 @@ package body Adaflight.STM32.Flight is
       package Owners renames Adaflight.CLI_Resources;
       package Map renames Adaflight.Serial_Feature_Map;
       Assigned : constant Map.Assignments := Adaflight.Config_Fix.Serial_Assignments (Config);
-      function On (P : Adaflight.Pins.Pin) return Boolean is (Natural (Tag) = Adaflight.Pins.Tag_Of (P));
       function Feature (Mask : Unsigned_32) return Boolean is ((Runtime_Features and Mask) /= 0);
       --  The serial functions that open no port with their feature off.
       Closed : constant Unsigned_32 :=
@@ -1300,7 +1318,7 @@ package body Adaflight.STM32.Flight is
       end if;
       for N of Adaflight.STM32.USART.UART_Set loop
          if Used (Adaflight.STM32.USART.Identifier (N))
-           and then (On (Adaflight.STM32.USART.TX_Pin (N)) or else On (Adaflight.STM32.USART.RX_Pin (N)))
+           and then (Tag = Adaflight.STM32.USART.TX_Tag (N) or else Tag = Adaflight.STM32.USART.RX_Tag (N))
          then
             return False;
          end if;
@@ -7181,7 +7199,7 @@ package body Adaflight.STM32.Flight is
       Count   : Adaflight.MSP_Allocation.Port_Count;
    begin
       for S in Adaflight.STM32.Serial.Line loop
-         Present (Line_Id (S)) := True;
+         Present (Line_Id (S)) := Port_There (Line_Id (S));
          Busy (Line_Id (S)) := S /= Adaflight.STM32.Serial.VCP and then Held_Before_MSP (UART_Of (S));
       end loop;
       Adaflight.MSP_Allocation.Allocate
@@ -7219,6 +7237,7 @@ package body Adaflight.STM32.Flight is
       Adaflight.STM32.MCU.Check_Bootloader_Exit;
       Adaflight.STM32.Time.Init;
       Init_Configuration;
+      Adaflight.STM32.USART.Configure (Config.Serial_Pin_Config);
       --  Ahead of every function but UART inverters, so one that uses such a pin sets its own mode.
       Adaflight.STM32.PINIO.Init_Pulls (Config);
       Adaflight.STM32.Status_LED.Init (Config.Status_Led_Config);
@@ -7273,15 +7292,8 @@ package body Adaflight.STM32.Flight is
       Ctx.Out_Views.Receiver.RX_SPI := Adaflight.Build_Features.SPI_Receiver;
       Ctx.Out_Views.Receiver.ExpressLRS := Adaflight.Build_Features.SX1280_Receiver;
       for I in Ports'Range loop
-         declare
-            Soft_1    : constant := Adaflight.Serial_Feature_Map.Soft_Serial_1;
-            Available : constant Boolean :=
-              Ports (I) not in Soft_1 .. Soft_1 + Adaflight.STM32.Soft_Serial.Port_Count - 1
-              or else Adaflight.STM32.Soft_Serial.Present (Ports (I) - Soft_1 + 1);
-         begin
-            Ctx.Out_Views.Serial_Ports (I) := (Port => Ports (I), Available => Available);
-            Env.Serial_Ports (I).Available := Available;
-         end;
+         Ctx.Out_Views.Serial_Ports (I) := (Port => Ports (I), Available => Port_There (Ports (I)));
+         Env.Serial_Ports (I).Available := Port_There (Ports (I));
       end loop;
       Ctx.Out_Views.Serial_Count := Ports'Length;
       Adaflight.STM32.Sound.Init (Config);

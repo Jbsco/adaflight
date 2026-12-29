@@ -95,6 +95,22 @@ package body Adaflight.Host_Pin_Log is
       end if;
    end I2C_Start;
 
+   procedure UART_Start (Number : Positive; TX, RX : Interfaces.Unsigned_8; Swap : Boolean) is
+      use type Interfaces.Unsigned_8;
+      function Line_Name (Tag : Interfaces.Unsigned_8) return String is
+        (if Tag = 0 then "NONE" else Name (Pin_Of (Natural (Tag))));
+   begin
+      if not Read then
+         Setup;
+      end if;
+      if Open then
+         Ada.Text_IO.Put_Line
+           (File, Stamp & " uart" & Integer'Image (Number) & " " & Line_Name (TX) & " " & Line_Name (RX)
+            & (if Swap then " swap" else ""));
+         Ada.Text_IO.Flush (File);
+      end if;
+   end UART_Start;
+
    procedure Transfer (Bus : Positive; Tx : Byte_Array) is
       Hex  : constant String := "0123456789ABCDEF";
       Text : String (1 .. 2 * Tx'Length);

@@ -499,14 +499,13 @@ def generate(config: Path, overrides: dict) -> str:
     text = config.read_text()
     defines = config_defines(text)
     defines.update(overrides)
-    fixed = [f"UART{n}_{d}_PIN" for n in range(1, 7) for d in ("TX", "RX")] \
-        + [f"SPI{n}_{d}_PIN" for n in range(1, 7) for d in ("SCK", "SDI", "SDO")] \
+    fixed = [f"SPI{n}_{d}_PIN" for n in range(1, 7) for d in ("SCK", "SDI", "SDO")] \
         + [f"I2C{n}_{d}_PIN" for n in range(1, 5) for d in ("SCL", "SDA")] \
         + ["LED0_PIN", "GYRO_1_CS_PIN", "GYRO_1_EXTI_PIN", "GYRO_2_CS_PIN", "GYRO_2_EXTI_PIN", "FLASH_CS_PIN",
            "SDCARD_SPI_CS_PIN", "SDCARD_DETECT_PIN"]
     pins = sorted((ada_name(k), pin_literal(v)) for k, v in defines.items()
                   if k.endswith("_PIN") and k not in fixed and re.fullmatch(r"P[A-K]\d{1,2}", v))
-    # Every UART's and SPI bus's pins and the pins the crate reads by name, a placeholder where the board
+    # Every SPI and I2C bus's pins and the pins the crate reads by name, a placeholder where the board
     # lacks the pin, with the ports' presence.
     for k in fixed:
         v = defines.get(k, "")
@@ -572,6 +571,7 @@ def generate(config: Path, overrides: dict) -> str:
             ("Gyro_2_CS_Tag", "GYRO_2_CS_PIN"), ("Gyro_2_EXTI_Tag", "GYRO_2_EXTI_PIN")] \
         + [(f"SPI{n}_{d}_Tag", f"SPI{n}_{d}_PIN") for n in range(1, 4) for d in ("SCK", "SDI", "SDO")] \
         + [(f"I2C{n}_{d}_Tag", f"I2C{n}_{d}_PIN") for n in range(1, 4) for d in ("SCL", "SDA")] \
+        + [(f"UART{n}_{d}_Tag", f"UART{n}_{d}_PIN") for n in range(1, 7) for d in ("TX", "RX")] \
         + [(f"Inverter_UART{i}_Tag", f"INVERTER_PIN_UART{i}") for i in range(1, 7)] \
         + [(f"PINIO{i}_Tag", f"PINIO{i}_PIN") for i in range(1, 5)] \
         + [(f"MOTOR{i}_Tag", f"MOTOR{i}_PIN") for i in range(1, 9)] \

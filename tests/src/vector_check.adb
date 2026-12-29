@@ -34633,6 +34633,7 @@ procedure Vector_Check is
       D : Codec.Data;
    begin
       if Str (1) = "codecstart" then
+         Check_Superseded_Group (509, 0, Listed => True);
          Check_Superseded_Group (518, 1, Listed => True);
          Check_Superseded_Group (518, 3, Listed => False);
          Check_Superseded_Group (5, 1, Listed => False);
@@ -44734,6 +44735,10 @@ procedure Vector_Check is
       H.Voltage_Multiplier := 2;
       H.Current_Offset := -20;
       H.I2C_Pins := ((16#28#, 16#29#), (16#2A#, 16#2B#), (16#18#, 16#39#));
+      H.Serial_Pins :=
+        (Io_Tag_Tx       => (16#19#, 16#12#, 16#2A#, 16#10#, 16#3C#, 16#36#, others => 0),
+         Io_Tag_Rx       => (16#1A#, 16#13#, 16#2B#, 16#11#, 16#42#, 16#37#, others => 0),
+         Io_Tag_Inverter => (16#30#, others => 0));
       H.SPI_Pins := ((16#15#, 16#16#, 16#17#, 1, 0), (16#2D#, 16#2E#, 16#2F#, -1, -1), (16#3A#, 16#3B#, 16#3C#, 0, 1));
       H.ESC_Serial_Tag := 16#1A#;
       H.LED0_Tag := 16#25#;

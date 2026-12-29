@@ -22,8 +22,9 @@ package Adaflight.Config_Codec with SPARK_Mode is
    subtype Image_Bytes is Adaflight.Bytes.Byte_Array (0 .. Image_Size - 1);
    subtype Image_Data is Natural range Image_Size - Data_Size .. Image_Size - 1;
 
-   --  The I2C group before it had each board's pins.
-   Superseded : constant Adaflight.Config_Store.Superseded_List := (1 => (Number => 518, Version => 1));
+   --  The UART and I2C pin groups before they had each board's pins.
+   Superseded : constant Adaflight.Config_Store.Superseded_List :=
+     ((Number => 509, Version => 0), (Number => 518, Version => 1));
 
    --  Each group's number, version, offset and size in the data.
    Registry : constant Adaflight.Config_Store.Registry (1 .. Group_Count) :=
@@ -33,7 +34,7 @@ package Adaflight.Config_Codec with SPARK_Mode is
       (Number => 19, Version => 1, Offset => 29, Size => 4),
       (Number => 522, Version => 0, Offset => 33, Size => 19),
       (Number => 505, Version => 0, Offset => 52, Size => 4),
-      (Number => 509, Version => 0, Offset => 56, Size => 22),
+      (Number => 509, Version => 1, Offset => 56, Size => 22),
       (Number => 521, Version => 0, Offset => 78, Size => 1),
       (Number => 12, Version => 7, Offset => 79, Size => 124),
       (Number => 39, Version => 0, Offset => 203, Size => 3),

@@ -137,6 +137,9 @@ package Adaflight.Board_Info with SPARK_Mode is
       Current_Offset     : Interfaces.Integer_16 := 0;
       --  The first three I2C buses' pins, clock line first.
       I2C_Pins           : I2C_Pin_List := (others => (others => 0));
+      --  The UARTs' pins and inverter pins. Software serial ports have none.
+      Serial_Pins        : Adaflight.Config_Groups.Serial_Pin_Config_Record :=
+        Adaflight.Config_Groups.Defaults.Serial_Pin_Config;
       --  The first three SPI buses' pins and DMA options.
       SPI_Pins           : Adaflight.Config_Groups.Spi_Pin_Config_Record_List_3 :=
         Adaflight.Config_Groups.Defaults.Spi_Pin_Config;
