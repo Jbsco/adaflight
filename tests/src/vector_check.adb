@@ -17302,6 +17302,56 @@ procedure Vector_Check is
       end if;
    end OT_Step;
 
+   --  The states whose steps draw flight elements or pages on the display.
+   subtype OT_Drawing_State is Adaflight.OSD_Task.Task_State
+     with Static_Predicate => OT_Drawing_State in Adaflight.OSD_Task.Refresh_Stats | Adaflight.OSD_Task.Refresh_Prearm
+                                | Adaflight.OSD_Task.Update_Canvas | Adaflight.OSD_Task.Draw_Element
+                                | Adaflight.OSD_Task.Display_Element;
+
+   --  A step in the middle of a frame while a menu has the display. It draws
+   --  nothing and leaves the task as the same step without a menu does. A
+   --  frame that has not begun to draw ends with its analysis still due.
+   procedure OT_Check_Menu_In_Frame
+     (Name : String; C : Adaflight.OSD_Task.Context; Answers : Adaflight.OSD_Task.Display_Answers)
+   is
+      use Adaflight.OSD_Task;
+      use type Adaflight.OSD_Warnings.Reports;
+      use type Adaflight.Scheduler.State;
+
+      type Outcome is record
+         O     : OSD := OT_OSD;
+         Sched : Adaflight.Scheduler.State := OT_Sched;
+         Ops   : Adaflight.OSD_Task.Ops;
+      end record;
+
+      procedure Step (Grabbed : Boolean; R : out Outcome) is
+         Step_C       : Context := C;
+         Step_Answers : Display_Answers := Answers;
+         Draw_List    : Adaflight.OSD_Draw.Ops;
+         Timed        : Boolean;
+      begin
+         R := (others => <>);
+         Step_Answers.Grabbed := Grabbed;
+         Update (R.O, Step_C, Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)), Step_Answers,
+                 R.Sched, Draw_List, R.Ops, Timed);
+      end Step;
+
+      Free, Held : Outcome;
+      Expected   : OSD := OT_OSD;
+   begin
+      Step (False, Free);
+      Step (True, Held);
+      Record_Int (Name & ".menuops", 0, Integer_64 (Held.Ops.Count));
+      if OT_OSD.State = Update_Canvas then
+         Expected.State := (if OT_OSD.Page.Resume_Refresh_At = 0 then Commit else Transfer);
+         Record_Int (Name & ".menucanvas", 1, Boolean'Pos (Held.O = Expected));
+      else
+         Record_Int (Name & ".menustep", 1,
+                     Boolean'Pos (Held.O = Free.O and then Held.Sched = Free.Sched
+                                  and then Held.Ops.Reported = Free.Ops.Reported));
+      end if;
+   end OT_Check_Menu_In_Frame;
+
    --  The records of each state's list that some step has needed.
    Record_Needed : array (Adaflight.OSD_Task.Task_State, Adaflight.OSD_Task.Record_List'Range) of Boolean :=
      (others => (others => False));
@@ -17408,7 +17458,8 @@ procedure Vector_Check is
          declare
             Answers : constant Display_Answers :=
               (Ready => Int (6) = 1, Transfer_In_Progress => Int (7) = 1, Heartbeat_Taken => Int (8) = 1,
-               More_To_Draw => Int (9) = 1, Grabbed => Int (10) = 1);
+               More_To_Draw => Int (9) = 1,
+               Grabbed      => Int (10) = 1 and then OT_OSD.State not in OT_Drawing_State);
             O       : Ops := Used_Task_Ops;
             D       : Adaflight.OSD_Draw.Ops := Used_Draw_Ops;
             Fresh   : Ops;
@@ -17499,6 +17550,9 @@ procedure Vector_Check is
                   end;
                end loop;
             end;
+            if OT_OSD.State in OT_Drawing_State then
+               OT_Check_Menu_In_Frame (Name, C, Answers);
+            end if;
             OT_Step (OT_OSD, C, Interfaces.Unsigned_32 (Int (3)), Interfaces.Unsigned_32 (Int (4)),
                      Interfaces.Unsigned_32 (Int (5)), Answers, OT_Sched, D, O);
             Record_Int (Name & ".beepershown", Boolean'Pos (Fresh.Reported.Beeper_Shown),
