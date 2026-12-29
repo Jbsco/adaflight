@@ -22202,7 +22202,7 @@ After that jam, an image with this change took 19 BMP280 sample reads per second
 where it took 38 before. The barometer task keeps each phase's longest run and gives it to the scheduler, which defers
 a task while that time does not fit before the next gyro sample (D38). The longest pressure read run rose from 21 to
 133 microseconds in the jam and to 144 in the next second, likely in runs where `Check` restarted the bus. Nothing
-lowers a longest run, so the lower rate likely lasts until a reset.
+lowers a longest run, so the lower rate likely lasts until a reset (D1120).
 
 An image without this change went from 19 reads per second to 16, with a longest run of 1,133 microseconds. A run that
 finds its bus busy does not count toward a phase's longest run. HMC5883 field reads were 84 and 85 per second after a
@@ -22533,3 +22533,51 @@ Image code sizes in bytes, as `target.do` prints them:
 | DAKEFPVH743PRO | 644,740 | 644,520 |
 | BETAFPVF435 | 765,252 | 764,896 |
 | JHEF435 | 766,692 | 766,404 |
+
+## D1120. Barometer rate after a bus restart on STM32F4 (2026-12-29)
+
+The barometer task keeps each phase's longest run and gives it to the scheduler, which defers a task while that time
+does not fit before the next gyro sample (D38). On STM32F4, a bus restart sends nine clocks and a stop, which takes at
+least 110 microseconds. A barometer run that restarted its bus kept that time as its phase's longest run. The sample
+rate fell to half in the three seconds measured after a fault, and nothing lowers a longest run before a reset.
+
+`I2C.Restarts` counts these restarts. A barometer run in which that count changes does not raise its phase's longest
+run. STM32F7, STM32H7 and AT32 share a driver that restarts a bus with register writes alone, and a KAKUTEF7 image had
+no lasting drop (D1114). Their count stays at zero.
+
+AOCODAF405V2MPU6000's image ran under Renode with a BMP280 on I2C1. One run jammed that bus for a second. In another,
+the bus lost arbitration in three transfers. Sample reads per second:
+
+| Second | Jam, before | Jam, after | Lost arbitration, before | Lost arbitration, after |
+|---|---|---|---|---|
+| Before the fault | 37 | 37 | 37 | 37 |
+| Fault | 0 | 0 | 17 | 36 |
+| First after it | 19 | 38 | 19 | 38 |
+| Second after it | 19 | 37 | 18 | 37 |
+| Third after it | 19 | 38 | 19 | 38 |
+
+The longest pressure read run went from 20 to 145 microseconds in the jam run before this change, and to 21 with it.
+Gyro reads went on at 8,000 per second in every run. That count does not show whether a PID loop was late.
+
+A stuck bus costs more with this change. In the jammed second the task had 75 failed transfers, where it had 39, and
+each one restarts the bus. At 133 microseconds each, that is about 10 ms per second in place of 5. A clock line that
+stays low makes a restart take 500 microseconds by its delays: about 38 ms per second in place of 20. That case did not
+run. The scheduler does not plan for these runs, so they count as late.
+
+Betaflight keeps each phase's longest run without decay, from every run that found its bus free (F133). No board has run
+this.
+
+Image code sizes in bytes, as `target.do` prints them:
+
+| Board | Before | After |
+|---|---|---|
+| OMNIBUSF4 | 773,792 | 773,848 |
+| GEPRCF411 | 465,707 | 465,683 |
+| KAKUTEF7 | 716,984 | 717,072 |
+| HOBBYWING_XROTORF7CONV | 488,091 | 488,026 |
+| JHEF722HD | 488,103 | 488,033 |
+| NBD_CRICKETF7 | 447,826 | 447,806 |
+| MATEKH743 | 635,772 | 635,780 |
+| DAKEFPVH743PRO | 644,520 | 644,520 |
+| BETAFPVF435 | 764,896 | 764,848 |
+| JHEF435 | 766,404 | 766,404 |
