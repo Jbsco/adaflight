@@ -8,6 +8,7 @@ with Ada.Interrupts.Names;
 with System.Machine_Code;
 with Interfaces;
 with Adaflight.STM32.GPIO;
+with Adaflight.STM32.I2C.Lines;
 with Adaflight.STM32.Memory;
 with Adaflight.STM32.Platform;
 with Adaflight.STM32.Time;
@@ -96,21 +97,6 @@ package body Adaflight.STM32.I2C is
         and then ((B = I2C2 and then P.Number in 3 | 9) or else (B = I2C3 and then P.Number in 4 | 8))
       then 9 else 4);
 
-   --  Interrupts off for a change of pin modes, since the motor interrupt
-   --  changes other pins of the same port.
-   function Mask_Interrupts return Unsigned_32 is
-      Mask : Unsigned_32;
-   begin
-      System.Machine_Code.Asm
-        ("mrs %0, primask" & ASCII.LF & ASCII.HT & "cpsid i",
-         Outputs => Unsigned_32'Asm_Output ("=r", Mask), Volatile => True);
-      return Mask;
-   end Mask_Interrupts;
-   procedure Restore_Interrupts (Mask : Unsigned_32) is
-   begin
-      System.Machine_Code.Asm ("msr primask, %0", Inputs => Unsigned_32'Asm_Input ("r", Mask), Volatile => True);
-   end Restore_Interrupts;
-
    --  Whether a pin is on a function. Another peripheral that starts later
    --  can take a pin, and a bus without both of its pins gets no transfer.
    function On_Function (P : Adaflight.Pins.Pin; Func : GPIO.Alternate_Function) return Boolean is
@@ -125,63 +111,18 @@ package body Adaflight.STM32.I2C is
      (B in Real_Bus and then Running (B) and then On_Function (Pins (B).SCL, 4)
       and then On_Function (Pins (B).SDA, Data_Function (B, Pins (B).SDA)));
 
-   --  Nine clocks for a device that still sends a byte, each one after the
-   --  device lets the clock rise, then a stop. A clock kept low ends it.
-   procedure Free_Bus (P : Bus_Pins) is
-      Half_Clock_Us : constant := 5;
-      Clock_High : Boolean;
-      Mask       : Unsigned_32;
-      procedure Wait_For_Clock is
-         Poll_Us : constant := 10;
-      begin
-         for Poll in 1 .. 50 loop
-            exit when GPIO.Is_High (P.SCL);
-            Adaflight.STM32.Time.Delay_Us (Poll_Us);
-         end loop;
-         Clock_High := GPIO.Is_High (P.SCL);
-      end Wait_For_Clock;
-   begin
-      GPIO.Set_High (P.SCL);
-      GPIO.Set_High (P.SDA);
-      Mask := Mask_Interrupts;
-      GPIO.Set_Output (P.SCL);
-      GPIO.Set_Open_Drain (P.SCL);
-      GPIO.Set_Output (P.SDA);
-      GPIO.Set_Open_Drain (P.SDA);
-      Restore_Interrupts (Mask);
-      for Clock in 1 .. 9 loop
-         Wait_For_Clock;
-         if not Clock_High then
-            return;
-         end if;
-         GPIO.Set_Low (P.SCL);
-         Adaflight.STM32.Time.Delay_Us (Half_Clock_Us);
-         GPIO.Set_High (P.SCL);
-         Adaflight.STM32.Time.Delay_Us (Half_Clock_Us);
-      end loop;
-      Wait_For_Clock;
-      GPIO.Set_Low (P.SCL);
-      Adaflight.STM32.Time.Delay_Us (Half_Clock_Us);
-      GPIO.Set_Low (P.SDA);
-      Adaflight.STM32.Time.Delay_Us (Half_Clock_Us);
-      GPIO.Set_High (P.SCL);
-      Adaflight.STM32.Time.Delay_Us (Half_Clock_Us);
-      GPIO.Set_High (P.SDA);
-      Adaflight.STM32.Time.Delay_Us (Half_Clock_Us);
-   end Free_Bus;
-
    procedure Start_Bus (B : Real_Bus) is
       Regs : Registers with Import, Address => Base (B);
       P    : Bus_Pins renames Pins (B);
       Mask : Unsigned_32;
    begin
-      Free_Bus (P);
-      Mask := Mask_Interrupts;
+      Lines.Free_Bus (P.SCL, P.SDA);
+      Mask := Lines.Mask_Interrupts;
       GPIO.Set_Alternate (P.SCL, 4, GPIO.Up);
       GPIO.Set_Open_Drain (P.SCL);
       GPIO.Set_Alternate (P.SDA, Data_Function (B, P.SDA), GPIO.Up);
       GPIO.Set_Open_Drain (P.SDA);
-      Restore_Interrupts (Mask);
+      Lines.Restore_Interrupts (Mask);
       RCC_APB1RSTR := RCC_APB1RSTR or Clock_Bit (B);
       RCC_APB1RSTR := RCC_APB1RSTR and not Clock_Bit (B);
       Regs.CR2 := Bus_Clock_M;
@@ -326,22 +267,22 @@ package body Adaflight.STM32.I2C is
          if Taking and then J.Count = 1 then
             --  The stop has to be set within one byte's time.
             declare
-               Mask : constant Unsigned_32 := Mask_Interrupts;
+               Mask : constant Unsigned_32 := Lines.Mask_Interrupts;
             begin
                Regs.CR1 := Regs.CR1 and not Acknowledge;
                Clear_Address (B);
                Regs.CR1 := Regs.CR1 or Stop;
-               Restore_Interrupts (Mask);
+               Lines.Restore_Interrupts (Mask);
             end;
             Regs.CR2 := Regs.CR2 or Buffer_Interrupt;
          elsif Taking and then J.Count = 2 then
             --  The acknowledge has to be off within one byte's time.
             declare
-               Mask : constant Unsigned_32 := Mask_Interrupts;
+               Mask : constant Unsigned_32 := Lines.Mask_Interrupts;
             begin
                Clear_Address (B);
                Regs.CR1 := Regs.CR1 and not Acknowledge;
-               Restore_Interrupts (Mask);
+               Lines.Restore_Interrupts (Mask);
             end;
             Regs.CR2 := Regs.CR2 and not Buffer_Interrupt;
          else
@@ -477,13 +418,13 @@ package body Adaflight.STM32.I2C is
    --  A transfer that got no further: its interrupts go off first, so no
    --  handler works on the bus while it restarts.
    procedure Give_Up (B : Real_Bus) is
-      Mask  : constant Unsigned_32 := Mask_Interrupts;
+      Mask  : constant Unsigned_32 := Lines.Mask_Interrupts;
       Ended : constant Boolean := not Busy_Now (B);
    begin
       if not Ended then
          Finish (B, Bad => True);
       end if;
-      Restore_Interrupts (Mask);
+      Lines.Restore_Interrupts (Mask);
       if not Ended then
          Start_Bus (B);
          Needs_Restart (B) := False;

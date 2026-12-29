@@ -20,7 +20,8 @@ project Adaflight_Host is
       "adaflight-stm32-timer_dispatch.adb", "adaflight-stm32-rx_input.adb",
       "adaflight-stm32-sound.adb", "adaflight-stm32-spi.adb", "adaflight-stm32-spi-streams.adb",
       "adaflight-stm32-time.adb", "adaflight-stm32-usart.adb", "adaflight-stm32-usb.adb",
-      "adaflight-stm32-i2c.adb", "adaflight-stm32-data_pack.ads", "adaflight-stm32-data_pack.adb",
+      "adaflight-stm32-i2c.adb", "adaflight-stm32-i2c-lines.ads", "adaflight-stm32-i2c-lines.adb",
+      "adaflight-stm32-data_pack.ads", "adaflight-stm32-data_pack.adb",
       "adaflight_stm32f4.adb") & Adaflight_Feature_Units.Excluded;
 
    package Naming is
