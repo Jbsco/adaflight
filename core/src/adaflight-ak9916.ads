@@ -5,7 +5,7 @@
 --  identity the AK8975 and AK8963 drivers accept. Initialization resets the
 --  chip, waits 1 ms and sets continuous 100 Hz measurement, checked by reading
 --  the mode back, and gives the 100 Hz output data rate. A read takes the
---  status, the six data bytes and the second status in one blocking read.
+--  status, the six data bytes and the second status in one transfer.
 --  Without data ready it counts, and after 25 such reads sets the mode again.
 --  A sensor overflow drops the data, and otherwise the axes are 1.5 times the
 --  signed words, clamped to 16 bits.

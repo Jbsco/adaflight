@@ -7923,7 +7923,7 @@ bridge to its I2C port. Detection needs an I2C bus, gives an unset address the c
 0x09 from the second identity register, since the first holds the company identity 0x48 that the AK8975 and AK8963
 drivers accept. Initialization registers the device, resets it, waits 1 ms and sets continuous 100 Hz measurement,
 checked by reading the mode back, and gives the 100 Hz output data rate. A read takes the first status, the six data
-bytes and the second status in one blocking read. Without data ready it counts, and the 25th such read sets the mode
+bytes and the second status in one transfer. Without data ready it counts, and the 25th such read sets the mode
 again with a read-back whose answer the reference discards. A sensor overflow drops the data. Otherwise each axis is 1.5
 times its signed word, low byte first, clamped to 16 bits. The reference keeps the count in a variable shared by every
 AK9916 device and resets it at initialization. This unit keeps the count per device, which behaves the same with one
@@ -7946,7 +7946,7 @@ I2C address the chip's 0x30, waits 10 ms for the chip to power up and reads the 
 registers the device, resets it and waits 20 ms, sets it and waits 1 ms, then writes the 2 ms bandwidth, the 100 Hz
 rate, continuous measurement with automatic set and reset, and high power continuous mode with periodic set. It stops
 at the first refused write and gives the 100 Hz output data rate only when every write went through. A read takes the
-nine output bytes in one blocking read with no status check. Each axis is its 18-bit count from the two high bytes and
+nine output bytes in one transfer with no status check. Each axis is its 18-bit count from the two high bytes and
 the top two bits of its low byte, centered on 131072 and shifted right by 2, which rounds a negative value down like
 the reference's arithmetic shift. The unit is SPARK for the axis conversion.
 
@@ -22159,8 +22159,9 @@ start and return. `Check` reports whether that transfer still runs and whether i
 units start their transfers this way and take each result on a later run of their task.
 
 `Read` and `Write` wait for their transfer's end. The pitot sensor and the OLED dashboard still use them. So do the
-AK9916, MMC560X and BMM350 compass drivers for each field read, and the QMP6988 barometer driver for the write that
-starts a measurement. A nine-byte field read takes (9 + 3) x 22.5 = 270 microseconds at 400 kHz, by calculation.
+AK9916, MMC560X and BMM350 compass drivers for each field read (until D1126), and the QMP6988 barometer driver for the
+write that starts a measurement. A nine-byte field read takes (9 + 3) x 22.5 = 270 microseconds at 400 kHz, by
+calculation.
 
 A bus runs one transfer at a time. It refuses a start while one runs, and that caller tries again on its next run. A
 result is kept for the unit that started its transfer, since another unit's transfer can end before that unit asks.
@@ -22249,7 +22250,8 @@ has 125.
 
 A bus's event and error interrupts run each transfer, behind the subprograms that D1113 describes for STM32F4. The
 barometer and compass units are the same on all families. They start a transfer and take its result on a later run,
-except in the drivers that D1113 lists. Those still wait, as the pitot sensor and the OLED dashboard do.
+except in the drivers that D1113 lists. Those still waited, as the pitot sensor and the OLED dashboard do. D1126 starts
+the field reads of its three compass drivers.
 
 This peripheral takes an address, a direction and a byte count in one control word, and it sends acknowledge bits and
 a stop by itself. So a read of any length takes one path, and no step of a transfer masks interrupts. For a read, the
@@ -22709,3 +22711,32 @@ Betaflight checks once before it draws elements too (F425). Its recorded task ha
 vector check leaves a menu out of the recorded steps that check. It takes each of them a second time with a menu open.
 Such a step makes no display operation. A canvas update then ends the frame with its analysis still due, and every
 other step leaves the task as it does without a menu.
+
+## D1126. Field reads of AK9916, MMC560X and BMM350 by interrupt (2026-12-29)
+
+The drivers of these three compasses waited for each field read, inside the compass task. Under Renode, an
+AOCODAF405V2MPU6000 image with an AK9916 model on I2C1 spent 27,005 instructions in a run of that task at its median.
+That model runs 100 million instructions per second, so a run took 0.27 ms. A loop at 8 kHz has 0.125 ms.
+
+These drivers call `Read_Registers` and stop when it reports no data. In the compass task that call now starts a
+transfer (D1113) and reports no data. A later run finds the transfer complete, and the same call returns its bytes. If a
+transfer failed, that run does not start another, so the next read waits for its usual interval. Detection and
+initialization still wait.
+
+After 25 reads without data, the driver sets an AK9916's mode again, and that write is started the same way. Under
+Renode, a second AK9916 model had no data until that write. It was read 25 times, got the write, and then gave its
+field at 117 reads per second.
+
+With this change, a run of that task took 437 to 1,823 instructions. Completed field reads rose from 58 to 117 per
+second with the first model. It always has data ready, so some reads repeat a measurement. An AK9916 measures 100 times
+per second, and its driver drops a read without new data. The scheduler defers a task whose run does not fit before the
+next gyro sample (D38), which likely kept the earlier rate at 58. After one second with a jammed bus, both images read
+the compass again at their earlier rate.
+
+A host image has models of the three chips, selected with `ADAFLIGHT_MAG_CHIP`. The host checks compare each model's
+field and its read rate. The AK9916 model has no data until its mode is set again.
+
+OMNIBUSF4 and KAKUTEF7 images grow by 328 bytes, MATEKH743's by 324 and BETAFPVF435's by 692. Images without a compass
+stay as they are.
+
+Betaflight waits for these reads. No board has run this.
