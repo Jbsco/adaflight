@@ -5,6 +5,7 @@ with Adaflight.Pins; use Adaflight.Pins;
 with Adaflight.STM32.GPIO;
 with Adaflight.STM32.Time;
 with Adaflight.STM32.Platform;
+with Adaflight.STM32.Receiver_Storage;
 --  The STM32F7's UART register set: the control registers first, the
 --  status in ISR with its clear register, and the data split into RDR and
 --  TDR. The overrun flag is cleared through ICR before the bytes are read.
@@ -114,8 +115,10 @@ package body Adaflight.STM32.USART is
 
    --  The ring whose bytes keep their arrival times, zero for none.
    Timed_Slot : Slot_Number := 0 with Atomic;
-   --  The arrival times of the bytes in the timed UART's ring.
-   Stamps : Ring_Times := (others => 0);
+   --  The arrival times of the bytes in the timed UART's ring, in the serial
+   --  side of the receiver storage, since only a serial receiver's port keeps
+   --  them.
+   Stamps : Ring_Times with Import, Address => Adaflight.STM32.Receiver_Storage.Shared.Serial_State.Stamps'Address;
 
    --  A UART's interrupt: a received byte into its ring, then its next byte
    --  to send. An empty transmit ring turns that interrupt off.
@@ -481,6 +484,7 @@ package body Adaflight.STM32.USART is
 
    procedure Keep_Times (N : Hardware) is
    begin
+      Stamps := (others => 0);
       Timed_Slot := Slot_Of (N);
    end Keep_Times;
 

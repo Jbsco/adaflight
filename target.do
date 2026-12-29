@@ -85,19 +85,25 @@ export ADAFLIGHT_IBUS_TELEMETRY
 ADAFLIGHT_MAVLINK_TELEMETRY="$(python3 ../../tools/featuregen.py --feature MAVLink_Telemetry \
     ../../third_party/board-configs/configs "$BOARD_NAME" "${FEATURES:-}")"
 export ADAFLIGHT_MAVLINK_TELEMETRY
-# A packed STM32F7 image runs its command line dispatch code from RAM. If that code overflows main RAM, the image is
-# built again with it in flash.
+# A packed STM32F7 image runs part of its command line code from RAM. If that code overflows main RAM, the image is
+# built again with two commands in flash, then with dispatch code in flash too.
 BUILD_LOG="$(mktemp)"
-alr -n build --release 2>&1 | tee "$BUILD_LOG" >&2
-BUILD_STATUS="${PIPESTATUS[0]}"
-if [ "$BUILD_STATUS" != 0 ] && [ "$CRATE" = stm32f7 ] && [ -z "${DISPATCH_IN_FLASH:-}" ] \
-    && grep -q "region \`sram12' overflowed" "$BUILD_LOG" \
-    && grep -q "Packed_Data *: constant Boolean := True" gen/adaflight-build_features.ads; then
-    echo "target: main RAM is full, building again with command line dispatch code in flash" >&2
-    export DISPATCH_IN_FLASH=1
-    BUILD_STATUS=0
-    alr -n build --release || BUILD_STATUS=$?
-fi
+while :; do
+    alr -n build --release 2>&1 | tee "$BUILD_LOG" >&2
+    BUILD_STATUS="${PIPESTATUS[0]}"
+    if [ "$BUILD_STATUS" = 0 ] || [ "$CRATE" != stm32f7 ] || [ -n "${DISPATCH_IN_FLASH:-}" ] \
+        || ! grep -q "region \`sram12' overflowed" "$BUILD_LOG" \
+        || ! grep -q "Packed_Data *: constant Boolean := True" gen/adaflight-build_features.ads; then
+        break
+    fi
+    if [ -z "${COMMANDS_IN_FLASH:-}" ]; then
+        echo "target: main RAM is full, building again with serial and dma commands in flash" >&2
+        export COMMANDS_IN_FLASH=1
+    else
+        echo "target: main RAM is full, building again with command line dispatch code in flash" >&2
+        export DISPATCH_IN_FLASH=1
+    fi
+done
 rm -f "$BUILD_LOG"
 if [ "$BUILD_STATUS" != 0 ]; then
     exit "$BUILD_STATUS"
