@@ -197,3 +197,4 @@ Each document describes a Betaflight bug that adaflight fixes: the Betaflight ve
 - [LED strip takes a barometer's clock pin with no LED set up](led-strip-i2c-pin.md)
 - [STM32F405 accepts I2C data pins that it does not have](i2c-f405-data-pins.md)
 - [One UART pin of the opposite line exchanges both lines](uart-swap-one-pin.md)
+- [`tasks` shows no check function load after a long gap](tasks-check-load.md)
