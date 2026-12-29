@@ -99,4 +99,15 @@ package body Adaflight.UART_Pins with SPARK_Mode is
       return (AF => Own, Swapped => False);
    end Use_Of;
 
+   function Lines_Of (C : Chip; U : UART_Number; TX_Tag, RX_Tag : Unsigned_8; Half_Duplex : Boolean) return Port_Lines
+   is
+      Send    : constant Pin_Use := Use_Of (C, U, TX, TX_Tag);
+      Receive : constant Pin_Use := Use_Of (C, U, RX, RX_Tag);
+   begin
+      if Half_Duplex or else Receive.AF = 0 or else (Send.AF /= 0 and then Send.Swapped /= Receive.Swapped) then
+         return (TX => Send.AF, RX => 0, Swap => Send.Swapped);
+      end if;
+      return (TX => Send.AF, RX => Receive.AF, Swap => Receive.Swapped);
+   end Lines_Of;
+
 end Adaflight.UART_Pins;

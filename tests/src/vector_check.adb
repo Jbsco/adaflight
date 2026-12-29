@@ -33945,6 +33945,40 @@ procedure Vector_Check is
       end loop;
    end Check_I2C_Pins_Line;
 
+   --  Every pair of pins on every UART: a port has its transmit line if the table lists that pin. It has its receive
+   --  line if both pins need the same swap setting. Half duplex has no receive line.
+   procedure Check_UART_Lines is
+      package Table renames Adaflight.UART_Pins;
+      use type Table.Port_Lines;
+      Wrong : Integer_64 := 0;
+   begin
+      for C in Table.Chip loop
+         for U in Table.UART_Number loop
+            for TX_Tag in Interfaces.Unsigned_8 loop
+               for RX_Tag in Interfaces.Unsigned_8 loop
+                  declare
+                     Send    : constant Table.Pin_Use := Table.Use_Of (C, U, Table.TX, TX_Tag);
+                     Receive : constant Table.Pin_Use := Table.Use_Of (C, U, Table.RX, RX_Tag);
+                     Usable  : constant Boolean :=
+                       Receive.AF /= 0 and then (Send.AF = 0 or else Send.Swapped = Receive.Swapped);
+                     Full    : constant Table.Port_Lines :=
+                       (TX   => Send.AF, RX => (if Usable then Receive.AF else 0),
+                        Swap => Send.Swapped or else (Usable and then Receive.Swapped));
+                     Half    : constant Table.Port_Lines := (TX => Send.AF, RX => 0, Swap => Send.Swapped);
+                  begin
+                     if Table.Lines_Of (C, U, TX_Tag, RX_Tag, Half_Duplex => False) /= Full
+                       or else Table.Lines_Of (C, U, TX_Tag, RX_Tag, Half_Duplex => True) /= Half
+                     then
+                        Wrong := Wrong + 1;
+                     end if;
+                  end;
+               end loop;
+            end loop;
+         end loop;
+      end loop;
+      Record_Int ("uartpins.lines", 0, Wrong);
+   end Check_UART_Lines;
+
    procedure Check_UART_Pins_Line is
       package Table renames Adaflight.UART_Pins;
       Chips : constant array (Integer_64 range 0 .. 7) of Table.Chip :=
@@ -47300,6 +47334,7 @@ begin
    Run (Dir & "/gyrodev.csv", "gyrodev");
    Run (Dir & "/i2cpins.csv", "i2cpins");
    Run (Dir & "/uartpins.csv", "uartpins");
+   Check_UART_Lines;
    Run (Dir & "/adcdev.csv", "adcdev");
    Run (Dir & "/portdev.csv", "portdev");
    Run (Dir & "/axisdev.csv", "axisdev");
