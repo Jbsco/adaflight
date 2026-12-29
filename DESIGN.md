@@ -11699,7 +11699,7 @@ the flight starts every bus the board has. The Kakute F7's gyro is on SPI4.
 ## D519. Board barometer (2026-10-29)
 
 The board detects its barometer on the bus the configuration names and reads it in the 40 Hz cycle of the barometer
-task (D124). The I2C buses the board has start with the SPI ones, as masters at up to 400 kHz (D1109); the F7's I2C
+task (D124). I2C buses with pins (D1116) start with the SPI ones, as masters at up to 400 kHz (D1109); the F7's I2C
 body drives the newer peripheral through its timing register, a register read as a write of the register with the
 transfer kept open and a read of the bytes ended automatically, and a register write as one two-byte transfer. A
 missing acknowledge fails a transfer, and so does its time limit, which also restarts the peripheral (D1114). D1106
@@ -17341,8 +17341,8 @@ An STM32H743's I2C1 to I2C3 sit at F7's addresses with F7's register set, on its
 in the D3 domain at 0x5800_1C00, with its clock enable and reset in bit 7 of RCC's APB4 registers. On port B its
 pins take AF6, where its other I2C pins take AF4. Three H743 board configurations put I2C4 on PB6 and PB7.
 
-The memory map now gives I2C4's base, clock enable and reset registers, enable bit and port B alternate function
-by family, F7's values unchanged, and F7's I2C body takes them. KAKUTEF7's image keeps its size.
+The memory map now gives I2C4's base, clock enable and reset registers and enable bit by family, with F7's values
+unchanged. F7's I2C body takes them. Alternate functions come from a table (D1116). KAKUTEF7's image keeps its size.
 
 H7's image reads a barometer's chip identifier over I2C4 on PB6 and PB7. Under Renode, with a BMP180 model on I2C4,
 the read gave 0x55, PB6 and PB7 were in AF6, and I2C4's clock enable bit was set. Its reset check now runs when
@@ -17711,8 +17711,8 @@ AT32F435 build of the oracle with base 25, with fixed and drawn factors.
 ## D957. AT32F435 I2C (2026-12-01)
 
 The AT32F435's I2C keeps STM32F7 register order and bit layout, so its image runs the F7 I2C body. A private child
-unit, `Adaflight.STM32.I2C.Family`, gives that body two family details: a bus pin's alternate function and the
-length of its digital noise filter. STM32F7 and H7 keep AF4, their own I2C4 port B function and no digital filter.
+unit, `Adaflight.STM32.I2C.Family`, gives that body the length of its digital noise filter. A bus pin's alternate
+function comes from a table (D1116). STM32F7 and H7 keep AF4, their own I2C4 port B function and no digital filter.
 On the AT32F435 the filter is 15 clock cycles, and pins take AF4 except AF8 for I2C1 on PA9 and PA10, and AF7 for
 I2C2 on PB9 and I2C3 on PB13.
 
@@ -22007,8 +22007,7 @@ A bus does not start when one of its pins belongs to:
 - serial port or software serial port with a function
 
 A serial port set to GPS, serial receiver, telemetry or ESC sensor counts only with that feature on, since it stays
-closed otherwise. Pins of camera control, an RTC6705 video transmitter and a transponder are not checked. No board
-configuration has one of them on an I2C bus.
+closed otherwise. D1116 adds further pins and lists those that do not count.
 
 With no LED set up, the bus gets a shared pin and the LED strip does not start. An LED set up during a run lights only
 after the next start. A strip on any other pin starts as before.
@@ -22063,7 +22062,7 @@ them. An STM32F746 uses the STM32F745's list. Some boards define their own masks
 SPRACINGH7EF and SPRACINGH7EVO have their flash on partly different pins. `Adaflight.Command_Line` reads those masks
 from its environment and refuses every other pin.
 
-Stored pins are not checked when a board starts.
+Stored pins are not checked when a board starts, apart from I2C pins (D1116).
 
 Vectors named `clipins` run all three commands with the masks of each microcontroller and with random masks.
 `tools/pin-list-check.py` compares some boards' lists with known masks, and checks that each board accepts every pin
@@ -22349,3 +22348,67 @@ and BETAFPVF435 and GEPRCF411 images do not. No board has run this change.
 Sizes are in bytes, for both flash parts together. JHEF722HD and GEPRCF411 store compressed data, whose size can fall
 when code moves. On MATEKH743, `Flight.Init` with the inlined unlock grows by 60 bytes. Its other growth is in
 procedures that link-time optimization compiled differently.
+
+## D1116. I2C pins from the configuration (2026-12-29)
+
+`resource I2C_SCL` and `resource I2C_SDA` stored pins that had no effect. Each bus started on its board's pins, and a
+dump listed `NONE` for them.
+
+I2C1 to I2C3 now start on their pins in the configuration. A reset configuration contains the board's pins, so a dump
+lists those. A bus stays off when either line is set to `NONE`.
+
+`Adaflight.I2C_Pins` is a table of each microcontroller's I2C pins with their alternate functions. A bus with a pin
+that is not on its own line of that table does not start. This is a SPARK unit without run-time errors for any tag.
+Vectors check its alternate functions.
+
+The board files of SIRMIXALOT, NEUTRONRCF435 and NEUTRONRCF435SE set I2C1 to such pins. That bus started before and
+now stays off. None of these three files defines a sensor on I2C1.
+
+D1108 lists motors, servos, receivers, LED strip and serial ports, which keep a bus off when one of them uses its pin.
+These do so as well:
+
+- I2C bus that started earlier
+- USB data lines
+- SPI buses, their devices and an SD card's data lines, on the board file's pins
+- each other pin of the `resource` table, on its configured pin: select and interrupt lines, UART inverters, status
+  LEDs, beeper, camera control, PINIO, analog inputs, transponder and video transmitter
+
+Card detection, ESC serial line and pull resistors do not keep a bus off. Several board files share an I2C pin with
+the ESC serial line, and the host image shares one with card detection. No board file's I2C pins overlap a pin that
+this entry adds, apart from NEUTRONRCF435 and NEUTRONRCF435SE, which give I2C1 and I2C2 the same pins.
+
+PB3 and PB9 for I2C2, and PB4 and PB8 for I2C3, are data pins of an STM32F411. They need alternate function 9, which
+ST's header does not define for I2C on an STM32F405, so an STM32F405 refuses them.
+
+An older image stored no pins, which reads the same as `NONE`. The I2C group's version is therefore 2 in place of 1. A
+start resets the whole configuration when a stored group has another version. `Config_Codec.Superseded` lists older
+versions without that effect: such a group starts from defaults, and every other group keeps its stored values. The
+list contains version 1 of the I2C group. An I2C speed set with an older image has to be set once more. An older image
+that starts on a newer configuration still resets all of it.
+
+I2C4 has no pins in the configuration and starts on its board's pins.
+
+Oracle `gen_i2cpins` compiles the reference's tables and pin setup for each microcontroller, and looks up every pin
+tag. Family `i2cpins` compares all 256 tags of each bus and line. A vector check loads images with a listed version,
+another version of that group, and version 1 of another group.
+
+Host smoke checks start two buses on other pins. They also check that a bus stays off with a pin outside the table,
+with `NONE`, and with a pin of the beeper, a status LED, the OSD chip's select line or camera control. One check starts
+from an older image's configuration. Refusals of USB pins, SPI pins and pins of a bus that already runs are not tested,
+since the host image's table has no such pin. No board has run this.
+
+Image code sizes in bytes, as `target.do` prints them:
+
+| Board | Before | After |
+|---|---|---|
+| OMNIBUSF4 | 771,048 | 772,856 |
+| LUXF4OSD | 768,656 | 770,528 |
+| GEPRCF411 | 463,098 | 464,603 |
+| KAKUTEF7 | 715,872 | 716,320 |
+| HOBBYWING_XROTORF7CONV | 486,716 | 487,197 |
+| JHEF722HD | 486,834 | 487,342 |
+| MATEKH743 | 634,552 | 635,180 |
+| BETAFPVF435 | 761,312 | 764,256 |
+
+LUXF4OSD's board file has one I2C bus. The compiler reduced its driver to that bus, and now keeps code for all three,
+since a pilot can set pins for any of them.

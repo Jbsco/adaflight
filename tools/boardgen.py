@@ -571,6 +571,7 @@ def generate(config: Path, overrides: dict) -> str:
             ("Gyro_1_EXTI_Tag", "GYRO_1_EXTI_PIN"), ("Gyro_2_Clkin_Tag", "GYRO_2_CLKIN_PIN"),
             ("Gyro_2_CS_Tag", "GYRO_2_CS_PIN"), ("Gyro_2_EXTI_Tag", "GYRO_2_EXTI_PIN")] \
         + [(f"SPI{n}_{d}_Tag", f"SPI{n}_{d}_PIN") for n in range(1, 4) for d in ("SCK", "SDI", "SDO")] \
+        + [(f"I2C{n}_{d}_Tag", f"I2C{n}_{d}_PIN") for n in range(1, 4) for d in ("SCL", "SDA")] \
         + [(f"Inverter_UART{i}_Tag", f"INVERTER_PIN_UART{i}") for i in range(1, 7)] \
         + [(f"PINIO{i}_Tag", f"PINIO{i}_PIN") for i in range(1, 5)] \
         + [(f"MOTOR{i}_Tag", f"MOTOR{i}_PIN") for i in range(1, 9)] \
@@ -703,6 +704,16 @@ def generate(config: Path, overrides: dict) -> str:
     out.append("   --  The UARTs and the SPI buses the board has.")
     for name, has in presence:
         out.append(f"   {name.ljust(width)} : constant Boolean := {'True' if has else 'False'};")
+    out.append("")
+    device = r"SPI\d_(SCK|SDI|SDO)_PIN|\w*_CS_PIN|\w*_EXTI(_PIN)?|GYRO_\d_CLKIN_PIN|BARO_(EOC|XCLR)_PIN" \
+             r"|(RX_)?SPI_\w*_PIN|INVERTER_PIN_UART\d|SDIO_(CK|CMD|D\d)_PIN"
+    usb_tags = {pin_tag("PA11"), pin_tag("PA12")}
+    device_tags = {pin_tag(v) for k, v in defines.items() if re.fullmatch(device, k) and pin_tag(v)}
+    device_tags = sorted(device_tags | usb_tags)
+    out.append("   --  The tags of pins that an I2C bus may not take: USB, SPI buses, their devices, an SD card's data")
+    out.append("   --  pins and UART inverters.")
+    out.append("   Device_Tags : constant Tag_List :=")
+    out.append("     (" + ", ".join(f"{i} => {t}" for i, t in enumerate(device_tags, 1)) + ");")
     out.append("")
     if timer_map:
         out.append("   Timer_Map : constant Timer_Pin_Map :=")

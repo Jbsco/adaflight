@@ -7,6 +7,7 @@
 with Ada.Interrupts.Names;
 with System.Machine_Code;
 with Interfaces;
+with Adaflight.I2C_Pins;
 with Adaflight.I2C_Timing;
 with Adaflight.STM32.GPIO;
 with Adaflight.STM32.Platform;
@@ -93,6 +94,15 @@ package body Adaflight.STM32.I2C is
       Regs.CR1 := Idle;
    end Switch_On;
 
+   function Pin_Function (B : Bus; L : I2C_Pins.Line; Tag : Interfaces.Unsigned_8) return I2C_Pins.Pin_Function is
+     (I2C_Pins.Function_Of (Adaflight.STM32.Memory.I2C_Chip, Bus'Pos (B) + 1, L, Tag))
+   with No_Inline;
+   function Pin_Function (B : Bus; L : I2C_Pins.Line; P : Adaflight.Pins.Pin) return GPIO.Alternate_Function is
+     (GPIO.Alternate_Function (Pin_Function (B, L, Interfaces.Unsigned_8 (Adaflight.Pins.Tag_Of (P)))));
+
+   function On_Bus (B : Bus; SCL, SDA : Interfaces.Unsigned_8) return Boolean is
+     (Pin_Function (B, I2C_Pins.SCL, SCL) /= 0 and then Pin_Function (B, I2C_Pins.SDA, SDA) /= 0);
+
    procedure Init (B : Bus; SCL, SDA : Adaflight.Pins.Pin; Speed : Speed_KHz := Speed_KHz'Last) is
       Regs : Registers with Import, Address => Base (B);
    begin
@@ -108,9 +118,9 @@ package body Adaflight.STM32.I2C is
       GPIO.Enable_Port (SCL.Port);
       GPIO.Enable_Port (SDA.Port);
       Lines.Free_Bus (SCL, SDA);
-      GPIO.Set_Alternate (SCL, Family.Alternate_Function (B, SCL), GPIO.Up);
+      GPIO.Set_Alternate (SCL, Pin_Function (B, I2C_Pins.SCL, SCL), GPIO.Up);
       GPIO.Set_Open_Drain (SCL);
-      GPIO.Set_Alternate (SDA, Family.Alternate_Function (B, SDA), GPIO.Up);
+      GPIO.Set_Alternate (SDA, Pin_Function (B, I2C_Pins.SDA, SDA), GPIO.Up);
       GPIO.Set_Open_Drain (SDA);
       Regs.CR1 := 0;
       Regs.TIMINGR := Adaflight.I2C_Timing.Timing (Adaflight.STM32.Platform.APB1_Hz, Speed, 0);

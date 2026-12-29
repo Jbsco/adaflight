@@ -54,18 +54,20 @@ package body Adaflight.Host_Pin_Log is
       return Text (Text'First + 1 .. Text'Last);
    end Stamp;
 
-   procedure Pin_Line (P : Pin; Kind, Value : String) is
+   function Name (P : Pin) return String is
       Digit : constant String := "0123456789";
       N     : constant Natural := Natural (P.Number);
+   begin
+      return Character'Val (Character'Pos ('A') + Port_Name'Pos (P.Port)) & Digit (N / 10 + 1) & Digit (N mod 10 + 1);
+   end Name;
+
+   procedure Pin_Line (P : Pin; Kind, Value : String) is
    begin
       if not Read then
          Setup;
       end if;
       if Open and then Chosen (P.Port, P.Number) then
-         Ada.Text_IO.Put_Line
-           (File,
-            Stamp & " " & Kind & " " & Character'Val (Character'Pos ('A') + Port_Name'Pos (P.Port))
-            & Digit (N / 10 + 1) & Digit (N mod 10 + 1) & " " & Value);
+         Ada.Text_IO.Put_Line (File, Stamp & " " & Kind & " " & Name (P) & " " & Value);
          Ada.Text_IO.Flush (File);
       end if;
    end Pin_Line;
@@ -80,13 +82,15 @@ package body Adaflight.Host_Pin_Log is
       Pin_Line (P, "pull", (if Up then "up" else "down"));
    end Pulled;
 
-   procedure I2C_Start (Bus : Positive; Speed_KHz : Positive) is
+   procedure I2C_Start (Bus : Positive; Speed_KHz : Positive; SCL, SDA : Pin) is
    begin
       if not Read then
          Setup;
       end if;
       if Open then
-         Ada.Text_IO.Put_Line (File, Stamp & " i2c" & Integer'Image (Bus) & Integer'Image (Speed_KHz));
+         Ada.Text_IO.Put_Line
+           (File, Stamp & " i2c" & Integer'Image (Bus) & Integer'Image (Speed_KHz)
+            & " " & Name (SCL) & " " & Name (SDA));
          Ada.Text_IO.Flush (File);
       end if;
    end I2C_Start;

@@ -1,5 +1,6 @@
 --  Pin names for the board packages that tools/boardgen.py writes: a port
 --  letter and a number within it, and the entries of a board's timer map.
+with Interfaces;
 package Adaflight.Pins is
 
    type Port_Name is (Port_A, Port_B, Port_C, Port_D, Port_E, Port_F, Port_G, Port_H, Port_I, Port_J, Port_K);
@@ -20,6 +21,8 @@ package Adaflight.Pins is
    end record;
 
    type Timer_Pin_Map is array (Positive range <>) of Timer_Pin;
+
+   type Tag_List is array (Positive range <>) of Interfaces.Unsigned_8;
 
    --  A pin's tag in the configuration, the port from one and the number
    --  within it, and the pin of a tag.

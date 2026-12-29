@@ -63,7 +63,8 @@ package body Adaflight.Config_Store with SPARK_Mode is
    ----------
 
    procedure Load
-     (Image : Byte_Array; Reg : Registry; Data : in out Byte_Array; Hashes : out Hash_List; Success : out Boolean)
+     (Image : Byte_Array; Reg : Registry; Data : in out Byte_Array; Hashes : out Hash_List; Success : out Boolean;
+      Superseded : Superseded_List := (1 .. 0 => (0, 0)))
    is
    begin
       Hashes := (others => 0);
@@ -83,7 +84,7 @@ package body Adaflight.Config_Store with SPARK_Mode is
                begin
                   Data (First .. First + Take - 1) := Image (From .. From + Take - 1);
                end;
-            else
+            elsif (for all S of Superseded => S.Number /= G.Number or else S.Version /= Byte_At (Image, R + 4)) then
                Success := False;
             end if;
             Hashes (Hashes'First + (I - Reg'First)) :=
