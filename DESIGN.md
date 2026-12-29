@@ -2451,8 +2451,9 @@ while the display transfers. Each update runs one state, in this order:
 - the alarms, skipped while the menu holds the display
 - the canvas, which waits out the pause, clears for the OSD switch, clears or copies the background
   layer, and syncs the blink. It analyzes the elements again after a profile change or new settings
-  (D1050, D1051) and when the GPS sensor appears or goes
-- the draw cycle's element draws and displays
+  (D1050, D1051) and when the GPS sensor appears or goes. After the pause, a menu on the display ends
+  the frame at this state (D1125)
+- the draw cycle's element draws and displays, which make no display operation under a menu (D1125)
 - the spec prearm screen after the elements while disarmed when the setting asks for it
 - the commit
 - the transfer, repeated while the display reports more to draw
@@ -22685,3 +22686,26 @@ than its bar shows, and one that needs a third about 6 KB less.
 Under Renode, JHEF722HD runs 39.19 million instructions from reset to `adainit`, from 37.27 million. That is about 9 ms
 more at 216 MHz (1.92 million / 216 million per second), at one instruction per cycle. Its unpacked memory equals its
 sections. No board has run this.
+
+## D1125. OSD frame under an opening menu (2026-12-29)
+
+The OSD task draws a frame in many steps. Before it draws elements, it asked once whether a menu has the display. The
+menu task can run between two steps, so a menu could open after that. Later steps of that frame then drew over its
+page.
+
+On the host image with `osd_framerate_hz` at 60, 3 of 45 openings left altitude, voltage, a timer and names on a menu
+page. The screen was read 1.2 seconds after each opening. Elements stay there until that menu changes page or closes.
+At 12 frames per second, the default, 25 openings showed none. The fault's rate on a board is not known.
+
+Each step that draws elements, the statistics page or the pre-arm screen checks for a menu. A frame that has not begun
+to draw elements ends there, before its clear. If an element analysis is due, it waits for the next frame. In a frame
+under way, the remaining steps run and draw nothing, so an element that draws in several steps finishes them, and the
+next frame starts at its first element. The step that shows the ARMED screen does not check, since an open menu blocks
+arming.
+
+With this change, none of 100 openings at 60 frames per second left an element on the page. No board has run this.
+
+Betaflight checks once before it draws elements too (F425). Its recorded task has menus open at random steps, so the
+vector check leaves a menu out of the recorded steps that check. It takes each of them a second time with a menu open.
+Such a step makes no display operation. A canvas update then ends the frame with its analysis still due, and every
+other step leaves the task as it does without a menu.
