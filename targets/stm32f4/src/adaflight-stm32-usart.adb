@@ -7,6 +7,7 @@ with Adaflight.STM32.Time;
 with Adaflight.STM32.Platform;
 with Adaflight.STM32.Receiver_Storage;
 with Adaflight.STM32.Memory;
+with Adaflight.UART_Pins;
 package body Adaflight.STM32.USART is
    use type Interfaces.Unsigned_32;
    type Registers is record
@@ -36,8 +37,6 @@ package body Adaflight.STM32.USART is
       UART6 => System'To_Address (16#4001_1400#));
    Bus_Hz : constant array (Hardware) of Positive :=
      (UART1 | UART6 => Adaflight.STM32.Platform.APB2_Hz, UART2 | UART3 | UART4 | UART5 => Adaflight.STM32.Platform.APB1_Hz);
-   Func : constant array (Hardware) of GPIO.Alternate_Function :=
-     (UART1 | UART2 | UART3 => 7, UART4 | UART5 | UART6 => 8);
    TX : constant array (Hardware) of Pin :=
      (UART1 => Adaflight.Board.UART1_TX_Pin, UART2 => Adaflight.Board.UART2_TX_Pin,
       UART3 => Adaflight.Board.UART3_TX_Pin, UART4 => Adaflight.Board.UART4_TX_Pin,
@@ -68,6 +67,7 @@ package body Adaflight.STM32.USART is
    Transmit_Interrupt : constant Unsigned_32 := 2 ** 7;
    Enable            : constant Unsigned_32 := 2 ** 13;
    Stop_Bits_2       : constant Unsigned_32 := 2 ** 13;
+   Swap_Lines        : constant Unsigned_32 := 2 ** 15;
    Parity_Control    : constant Unsigned_32 := 2 ** 10;
    Word_9_Bits       : constant Unsigned_32 := 2 ** 12;
    Half_Duplex_Select : constant Unsigned_32 := 2 ** 3;
@@ -334,6 +334,11 @@ package body Adaflight.STM32.USART is
 
    function Current (N : Number) return Settings is (Started_With (N));
 
+   --  How UART N uses pin P as line L.
+   function Pin_Use (N : Hardware; L : UART_Pins.Line; P : Pin) return UART_Pins.Pin_Use is
+     (UART_Pins.Use_Of
+        (Adaflight.STM32.Memory.Pin_Chip, Hardware'Pos (N) + 1, L, Interfaces.Unsigned_8 (Tag_Of (P))));
+
    procedure Start
      (N : Hardware; Baud : Positive; Two_Stop_Bits : Boolean; Line : Half_Duplex; Even_Parity : Boolean;
       Inverted : Boolean)
@@ -341,21 +346,27 @@ package body Adaflight.STM32.USART is
       Regs : Registers with Import, Address => Base (N);
       --  Sixteen times the baud rate divider, rounded.
       Divider : constant Natural := (Bus_Hz (N) + Baud / 2) / Baud;
+      TX_Use  : constant UART_Pins.Pin_Use := Pin_Use (N, UART_Pins.TX, TX (N));
+      RX_Use  : constant UART_Pins.Pin_Use := Pin_Use (N, UART_Pins.RX, RX (N));
    begin
       Started_With (N) :=
         (Started => True, Baud => Baud, Two_Stop_Bits => Two_Stop_Bits, Line => Line, Even_Parity => Even_Parity,
          Inverted => Inverted);
       Set_Inverter (N, Inverted);
-      GPIO.Enable_Port (TX (N).Port);
-      if Line.On then
-         GPIO.Set_Alternate (TX (N), Func (N), Line.Resistor, Rate => GPIO.Low);
-         if not Line.Push_Pull then
-            GPIO.Set_Open_Drain (TX (N));
+      if TX_Use.AF /= 0 then
+         GPIO.Enable_Port (TX (N).Port);
+         if Line.On then
+            GPIO.Set_Alternate (TX (N), GPIO.Alternate_Function (TX_Use.AF), Line.Resistor, Rate => GPIO.Low);
+            if not Line.Push_Pull then
+               GPIO.Set_Open_Drain (TX (N));
+            end if;
+         else
+            GPIO.Set_Alternate (TX (N), GPIO.Alternate_Function (TX_Use.AF));
          end if;
-      else
+      end if;
+      if RX_Use.AF /= 0 and then not Line.On then
          GPIO.Enable_Port (RX (N).Port);
-         GPIO.Set_Alternate (TX (N), Func (N));
-         GPIO.Set_Alternate (RX (N), Func (N), GPIO.Up);
+         GPIO.Set_Alternate (RX (N), GPIO.Alternate_Function (RX_Use.AF), GPIO.Up);
       end if;
       case N is
          when UART1 => RCC_APB2ENR := RCC_APB2ENR or 2 ** 4;
@@ -367,7 +378,8 @@ package body Adaflight.STM32.USART is
       end case;
       Regs.CR1 := 0;
       Regs.BRR := Unsigned_32 (Divider / 16) * 16 + Unsigned_32 (Divider mod 16);
-      Regs.CR2 := (if Two_Stop_Bits then Stop_Bits_2 else 0);
+      Regs.CR2 := (if Two_Stop_Bits then Stop_Bits_2 else 0)
+        or (if TX_Use.Swapped or else RX_Use.Swapped then Swap_Lines else 0);
       Regs.CR3 := (if Line.On then Half_Duplex_Select else 0);
       Regs.CR1 := (if Even_Parity then Word_9_Bits or Parity_Control else 0)
         or Enable or Transmitter or Receiver_Enable or Receive_Interrupt;

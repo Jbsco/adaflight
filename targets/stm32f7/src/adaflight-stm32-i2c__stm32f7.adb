@@ -95,7 +95,7 @@ package body Adaflight.STM32.I2C is
    end Switch_On;
 
    function Pin_Function (B : Bus; L : I2C_Pins.Line; Tag : Interfaces.Unsigned_8) return I2C_Pins.Pin_Function is
-     (I2C_Pins.Function_Of (Adaflight.STM32.Memory.I2C_Chip, Bus'Pos (B) + 1, L, Tag))
+     (I2C_Pins.Function_Of (Adaflight.STM32.Memory.Pin_Chip, Bus'Pos (B) + 1, L, Tag))
    with No_Inline;
    function Pin_Function (B : Bus; L : I2C_Pins.Line; P : Adaflight.Pins.Pin) return GPIO.Alternate_Function is
      (GPIO.Alternate_Function (Pin_Function (B, L, Interfaces.Unsigned_8 (Adaflight.Pins.Tag_Of (P)))));
