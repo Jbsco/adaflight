@@ -18062,7 +18062,8 @@ wrap past it, before a 32-bit count can wrap. `Millis` still reads the runtime c
 
 A cycle counter stops while its core sleeps. Each wait that can sleep (millisecond delays, four-way and passthrough
 polls, H7 converter start) sets the anchor again from the runtime clock, and the count never steps back. Host
-images' `Resync` does nothing.
+images' `Resync` does nothing. On a Cortex-M7, `Time.Init` unlocks the counter's unit before it starts the counter
+(D1115).
 
 On a Mini Magnum 2, `Micros` divided by 1,000 equalled `Millis` in all 300 samples of a check image. PID task time
 fell from 79 to 83 µs to 74 to 75 µs, with stages at 0.6, 24.3, 29.4 and 2.1 µs. Under Renode, OMNIBUSF4 flight tasks
@@ -22318,3 +22319,33 @@ Each image grows. Its size in bytes is that of both its flash parts together:
 
 The interrupt stack's computed depth is as before on each of these boards: 1,316 of 2,048 bytes on JHEF722HD and
 1,340 on the others.
+
+## D1115. Cycle counter unlock on Cortex-M7 (2026-12-29)
+
+A Cortex-M7's data watchpoint unit, which contains the cycle counter, has a lock access register. CMSIS headers list
+it for that core and not for a Cortex-M4. While such a lock is closed, a write from software to the unit has no
+effect. A counter that does not start would keep `Delay_Us` waiting for ever. `Micros` and `Millis` would advance only
+at a wait that sets their anchor again (D986, D989).
+
+`Time.Init` now writes the key 0xC5ACCE55 to that register at 0xE0001FB0 before its first write to the counter. A new
+unit, `Cycle_Counter`, does this on STM32F7 and STM32H7. Its body for STM32F4 and AT32F435 is empty.
+
+This is a precaution. The counter of an STM32F722 board ran without the key on 2026-10-31. We have not
+read ARM's Cortex-M7 manual for the lock's state after power-up, nor that state on any board. A read of the lock
+status register at 0xE0001FB4 before the key is written would show it. Renode's counter runs with or without the key.
+
+Under Renode, a KAKUTEF7 image with a BMP280 gave the same readings, transfer counts and gyro frame counts as before.
+So did the STM32H743 bring-up image with D1114's start-up test. KAKUTEF7 and MATEKH743 flight images contain the key,
+and BETAFPVF435 and GEPRCF411 images do not. No board has run this change.
+
+| Board | Before | After |
+|---|---|---|
+| KAKUTEF7 | 748,544 | 748,568 |
+| JHEF722HD | 503,150 | 503,146 |
+| MATEKH743 | 761,992 | 762,120 |
+| BETAFPVF435 | 767,628 | 767,644 |
+| GEPRCF411 | 479,464 | 479,454 |
+
+Sizes are in bytes, for both flash parts together. JHEF722HD and GEPRCF411 store compressed data, whose size can fall
+when code moves. On MATEKH743, `Flight.Init` with the inlined unlock grows by 60 bytes. Its other growth is in
+procedures that link-time optimization compiled differently.
