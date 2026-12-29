@@ -262,8 +262,8 @@ package body Adaflight.STM32.Radio is
       end loop;
       Tag := SB.Pin
         (Override    => C.Rx_Config.Spektrum_Bind_Pin_Override_Io_Tag,
-         Rx_Tag      => (if Port_Known then Interfaces.Unsigned_8 (Tag_Of (USART.RX_Pin (N))) else 0),
-         Tx_Tag      => (if Port_Known then Interfaces.Unsigned_8 (Tag_Of (USART.TX_Pin (N))) else 0),
+         Rx_Tag      => (if Port_Known then USART.RX_Tag (N) else 0),
+         Tx_Tag      => (if Port_Known then USART.TX_Tag (N) else 0),
          Port_Known  => Port_Known,
          Provider    => C.Rx_Config.Serialrx_Provider,
          Telemetry   => False,

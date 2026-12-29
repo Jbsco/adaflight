@@ -105,7 +105,7 @@ The configuration is kept in `adaflight-eeprom.bin` in the working directory, or
 
 `backup` prints a board's configuration as its command line lists it with `diff all`, or with `dump all` when `all` follows the target. `restore` sends a backup file's lines to the command line in order and saves when no line fails. After a failed line it prints that line with its error and saves nothing. It reports a save once the board prints its restart, which follows the write of its configuration. When a board closes its port after `save` with no error, `restore` says so and exits with 0. Every other end is a failure.
 
-`diff` compares two backup files setting by setting and exits with 1 when they differ. `backup` and `restore` each restart the board. A backup that starts with `defaults nosave` replaces a board's whole configuration, and a file of a few lines changes those settings alone.
+`diff` compares two backup files setting by setting and exits with 1 when they differ. `backup` and `restore` each restart the board. A `dump all` backup of an older image can list `NONE` for each UART and I2C pin. Remove those `resource` lines before a restore. A backup that starts with `defaults nosave` replaces a board's whole configuration, and a file of a few lines changes those settings alone.
 
     bin/adaflight_msp backup /dev/ttyACM0 > before.txt
     bin/adaflight_msp restore /dev/ttyACM0 before.txt

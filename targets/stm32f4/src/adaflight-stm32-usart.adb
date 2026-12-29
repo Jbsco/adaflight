@@ -37,22 +37,11 @@ package body Adaflight.STM32.USART is
       UART6 => System'To_Address (16#4001_1400#));
    Bus_Hz : constant array (Hardware) of Positive :=
      (UART1 | UART6 => Adaflight.STM32.Platform.APB2_Hz, UART2 | UART3 | UART4 | UART5 => Adaflight.STM32.Platform.APB1_Hz);
-   TX : constant array (Hardware) of Pin :=
-     (UART1 => Adaflight.Board.UART1_TX_Pin, UART2 => Adaflight.Board.UART2_TX_Pin,
-      UART3 => Adaflight.Board.UART3_TX_Pin, UART4 => Adaflight.Board.UART4_TX_Pin,
-      UART5 => Adaflight.Board.UART5_TX_Pin, UART6 => Adaflight.Board.UART6_TX_Pin);
-   RX : constant array (Hardware) of Pin :=
-     (UART1 => Adaflight.Board.UART1_RX_Pin, UART2 => Adaflight.Board.UART2_RX_Pin,
-      UART3 => Adaflight.Board.UART3_RX_Pin, UART4 => Adaflight.Board.UART4_RX_Pin,
-      UART5 => Adaflight.Board.UART5_RX_Pin, UART6 => Adaflight.Board.UART6_RX_Pin);
+   procedure Configure (Pins : Adaflight.Config_Groups.Serial_Pin_Config_Record) is
+   begin
+      UART_Tags.Configure (Pins, Adaflight.STM32.Memory.Pin_Chip);
+   end Configure;
 
-   --  A software serial port's pin by its tag, port A's first pin for none.
-   function Soft_Pin (Tag : Interfaces.Unsigned_8) return Pin is (Pin_Of (Natural'Max (16, Natural (Tag))));
-
-   function TX_Pin (N : Number) return Pin is
-     (if N in Software then Soft_Pin (Soft_Serial.TX_Tag (Soft_Port (N))) else TX (N));
-   function RX_Pin (N : Number) return Pin is
-     (if N in Software then Soft_Pin (Soft_Serial.RX_Tag (Soft_Port (N))) else RX (N));
    RCC_APB1ENR : Unsigned_32
      with Volatile, Import, Address => System'To_Address (Adaflight.STM32.Memory.RCC_APB1_Enable);
    RCC_APB2ENR : Unsigned_32
@@ -334,11 +323,6 @@ package body Adaflight.STM32.USART is
 
    function Current (N : Number) return Settings is (Started_With (N));
 
-   --  How UART N uses pin P as line L.
-   function Pin_Use (N : Hardware; L : UART_Pins.Line; P : Pin) return UART_Pins.Pin_Use is
-     (UART_Pins.Use_Of
-        (Adaflight.STM32.Memory.Pin_Chip, Hardware'Pos (N) + 1, L, Interfaces.Unsigned_8 (Tag_Of (P))));
-
    procedure Start
      (N : Hardware; Baud : Positive; Two_Stop_Bits : Boolean; Line : Half_Duplex; Even_Parity : Boolean;
       Inverted : Boolean)
@@ -346,27 +330,35 @@ package body Adaflight.STM32.USART is
       Regs : Registers with Import, Address => Base (N);
       --  Sixteen times the baud rate divider, rounded.
       Divider : constant Natural := (Bus_Hz (N) + Baud / 2) / Baud;
-      TX_Use  : constant UART_Pins.Pin_Use := Pin_Use (N, UART_Pins.TX, TX (N));
-      RX_Use  : constant UART_Pins.Pin_Use := Pin_Use (N, UART_Pins.RX, RX (N));
+      Pins    : constant UART_Pins.Port_Lines :=
+        UART_Pins.Lines_Of (Adaflight.STM32.Memory.Pin_Chip, Hardware'Pos (N) + 1, TX_Tag (N), RX_Tag (N), Line.On);
    begin
       Started_With (N) :=
         (Started => True, Baud => Baud, Two_Stop_Bits => Two_Stop_Bits, Line => Line, Even_Parity => Even_Parity,
          Inverted => Inverted);
       Set_Inverter (N, Inverted);
-      if TX_Use.AF /= 0 then
-         GPIO.Enable_Port (TX (N).Port);
-         if Line.On then
-            GPIO.Set_Alternate (TX (N), GPIO.Alternate_Function (TX_Use.AF), Line.Resistor, Rate => GPIO.Low);
-            if not Line.Push_Pull then
-               GPIO.Set_Open_Drain (TX (N));
+      if Pins.TX /= 0 then
+         declare
+            P : constant Pin := Pin_Of (Natural (TX_Tag (N)));
+         begin
+            GPIO.Enable_Port (P.Port);
+            if Line.On then
+               GPIO.Set_Alternate (P, GPIO.Alternate_Function (Pins.TX), Line.Resistor, Rate => GPIO.Low);
+               if not Line.Push_Pull then
+                  GPIO.Set_Open_Drain (P);
+               end if;
+            else
+               GPIO.Set_Alternate (P, GPIO.Alternate_Function (Pins.TX));
             end if;
-         else
-            GPIO.Set_Alternate (TX (N), GPIO.Alternate_Function (TX_Use.AF));
-         end if;
+         end;
       end if;
-      if RX_Use.AF /= 0 and then not Line.On then
-         GPIO.Enable_Port (RX (N).Port);
-         GPIO.Set_Alternate (RX (N), GPIO.Alternate_Function (RX_Use.AF), GPIO.Up);
+      if Pins.RX /= 0 then
+         declare
+            P : constant Pin := Pin_Of (Natural (RX_Tag (N)));
+         begin
+            GPIO.Enable_Port (P.Port);
+            GPIO.Set_Alternate (P, GPIO.Alternate_Function (Pins.RX), GPIO.Up);
+         end;
       end if;
       case N is
          when UART1 => RCC_APB2ENR := RCC_APB2ENR or 2 ** 4;
@@ -379,7 +371,7 @@ package body Adaflight.STM32.USART is
       Regs.CR1 := 0;
       Regs.BRR := Unsigned_32 (Divider / 16) * 16 + Unsigned_32 (Divider mod 16);
       Regs.CR2 := (if Two_Stop_Bits then Stop_Bits_2 else 0)
-        or (if TX_Use.Swapped or else RX_Use.Swapped then Swap_Lines else 0);
+        or (if Pins.Swap then Swap_Lines else 0);
       Regs.CR3 := (if Line.On then Half_Duplex_Select else 0);
       Regs.CR1 := (if Even_Parity then Word_9_Bits or Parity_Control else 0)
         or Enable or Transmitter or Receiver_Enable or Receive_Interrupt;
@@ -490,20 +482,29 @@ package body Adaflight.STM32.USART is
       Timed_Slot := Slot_Of (N);
    end Keep_Times;
 
-   function Set_Within (Last : Number) return Number_List is
-      Set   : Number_List (1 .. Number'Pos (Last) + 1);
+   function Present_Set return Number_List is
+      Set   : Number_List (1 .. Number'Pos (Number'Last) + 1);
       Count : Natural := 0;
    begin
-      for N in Number'First .. Last loop
+      for N in Number loop
          if Present (N) then
             Count := Count + 1;
             Set (Count) := N;
          end if;
       end loop;
       return Set (1 .. Count);
-   end Set_Within;
+   end Present_Set;
 
-   function Present_Set return Number_List is (Set_Within (Number'Last));
-
-   function UART_Set return Number_List is (Set_Within (Hardware'Last));
+   function UART_Set return Number_List is
+      Set   : Number_List (1 .. Number'Pos (Hardware'Last) + 1);
+      Count : Natural := 0;
+   begin
+      for N in Hardware loop
+         if Fitted (N) then
+            Count := Count + 1;
+            Set (Count) := N;
+         end if;
+      end loop;
+      return Set (1 .. Count);
+   end UART_Set;
 end Adaflight.STM32.USART;

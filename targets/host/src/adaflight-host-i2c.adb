@@ -32,6 +32,7 @@ with Ada.Environment_Variables;
 with Adaflight.Board;
 with Adaflight.Host_OLED;
 with Adaflight.Host_Pin_Log;
+with Adaflight.Host_Chip;
 with Adaflight.I2C_Pins;
 package body Adaflight.STM32.I2C is
    use type Interfaces.Unsigned_8;
@@ -125,23 +126,11 @@ package body Adaflight.STM32.I2C is
    B085_Pressure    : constant Byte_Array (0 .. 2) := (16#5D#, 16#23#, 16#00#);
    B085_Result      : Byte_Array (0 .. 2) := (others => 0);
 
-   function Board_Chip return Adaflight.I2C_Pins.Chip is
-      use Adaflight.I2C_Pins;
-      Name : String renames Adaflight.Board.MCU_Name;
-   begin
-      for C in Chip loop
-         if Name'Length >= Chip'Image (C)'Length
-           and then Name (Name'First .. Name'First + Chip'Image (C)'Length - 1) = Chip'Image (C)
-         then
-            return C;
-         end if;
-      end loop;
-      return STM32F405;
-   end Board_Chip;
-
    function On_Bus (B : Bus; SCL, SDA : Interfaces.Unsigned_8) return Boolean is
-     (Adaflight.I2C_Pins.Function_Of (Board_Chip, Bus'Pos (B) + 1, Adaflight.I2C_Pins.SCL, SCL) /= 0
-      and then Adaflight.I2C_Pins.Function_Of (Board_Chip, Bus'Pos (B) + 1, Adaflight.I2C_Pins.SDA, SDA) /= 0);
+     (Adaflight.I2C_Pins.Function_Of
+        (Adaflight.Host_Chip.Board_Chip, Bus'Pos (B) + 1, Adaflight.I2C_Pins.SCL, SCL) /= 0
+      and then Adaflight.I2C_Pins.Function_Of
+        (Adaflight.Host_Chip.Board_Chip, Bus'Pos (B) + 1, Adaflight.I2C_Pins.SDA, SDA) /= 0);
 
    procedure Init (B : Bus; SCL, SDA : Adaflight.Pins.Pin; Speed : Speed_KHz := Speed_KHz'Last) is
    begin

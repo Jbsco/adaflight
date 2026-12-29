@@ -310,6 +310,7 @@ package body Adaflight.Board_Info with SPARK_Mode is
       C.Timer_Io_Config := H.Timer_Map;
       C.Camera_Control_Config.Io_Tag := H.Camera_Control_Tag;
       C.Spi_Pin_Config := H.SPI_Pins;
+      C.Serial_Pin_Config := H.Serial_Pins;
       for B in C.I2c_Config'Range loop
          C.I2c_Config (B).Io_Tag_Scl := H.I2C_Pins (B) (1);
          C.I2c_Config (B).Io_Tag_Sda := H.I2C_Pins (B) (2);

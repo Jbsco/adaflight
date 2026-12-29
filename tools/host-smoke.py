@@ -6838,19 +6838,19 @@ def older_i2c_group(store):
 
 def pin_setting_checks(image, work):
     """Pull resistors and I2C speeds from the settings, over a configuration store of its own. The image logs each
-    pull resistor of the named pins and each I2C bus start with its speed and pins."""
+    pull resistor of the named pins, each I2C bus start with its speed and pins, and each UART start with its pins."""
     store = os.path.join(work, "pin-setting-eeprom.bin")
     log = os.path.join(work, "pin-setting-log.txt")
 
-    def logged(*lines):
-        """The pull and I2C lines of a start's log, without their times, after these lines and a save."""
+    def logged(*lines, kinds=("pull", "i2c")):
+        """Lines of these kinds in a start's log, without their times, after these lines and a save."""
         for change in (lines, None):
             proc, sock = start(image, store, {"ADAFLIGHT_PIN_LOG": log, "ADAFLIGHT_PIN_LOG_PINS": "E07,E08,E09"})
             try:
                 time.sleep(3.0)
                 if change is None:
                     with open(log, encoding="ascii") as text:
-                        return [line.split()[1:] for line in text if line.split()[1] in ("pull", "i2c")]
+                        return [line.split()[1:] for line in text if line.split()[1] in kinds]
                 sock.sendall(b"#")
                 read_all(sock, 0.8)
                 replies = [cli(sock, line) for line in change]
@@ -6884,6 +6884,35 @@ def pin_setting_checks(image, work):
     check("I2C bus does not start on a status LED's pin", found == [], repr(found))
     found = logged("resource LED 1 NONE", "resource OSD_CS 1 B06")
     check("I2C bus does not start on the OSD chip's select pin", found == [], repr(found))
+    os.remove(store)
+
+    def receiver_port(*lines):
+        """UART3's start line in the log after these lines."""
+        return [line for line in logged(*lines, kinds=("uart",)) if line[1] == "3"]
+
+    found = receiver_port("feature RX_SERIAL", "set serialrx_provider = CRSF", "set rx_uart = UART3")
+    check("receiver port starts on its board's pins", found == [["uart", "3", "B10", "B11"]], repr(found))
+    found = receiver_port("resource SERIAL_TX 3 C10", "resource SERIAL_RX 3 C11")
+    check("receiver port starts on stored pins", found == [["uart", "3", "C10", "C11"]], repr(found))
+    found = receiver_port("resource SERIAL_TX 3 E07")
+    check("receiver port leaves a pin of no UART alone", found == [["uart", "3", "NONE", "C11"]], repr(found))
+    found = receiver_port("resource SERIAL_RX 3 NONE")
+    check("receiver port without a usable pin does not start", found == [], repr(found))
+    logged("resource SERIAL_TX 3 NONE", "set rx_uart = NONE", "set msp_3_uart = UART3")
+    proc, sock = start(image, store)
+    try:
+        time.sleep(3.0)
+        listed = msp(sock, 54)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        text = cli(sock, "peripherals", 1.5)
+    finally:
+        stop(proc)
+        sock.close()
+    check("peripheral list names a UART without pins and opens no MSP line on it",
+          "serial UART3 (no pins): msp_3\r\n" in text, text[-400:])
+    check("MSP's port list leaves out a UART without pins",
+          bool(listed) and 51 in listed[::7] and 53 not in listed[::7], repr(listed))
     os.remove(store)
     logged("set i2c1_clockspeed_khz = 100", "set small_angle = 33")
     older_i2c_group(store)

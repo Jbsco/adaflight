@@ -33945,6 +33945,40 @@ procedure Vector_Check is
       end loop;
    end Check_I2C_Pins_Line;
 
+   --  Every pair of pins on every UART: a port has its transmit line if the table lists that pin. It has its receive
+   --  line if both pins need the same swap setting. Half duplex has no receive line.
+   procedure Check_UART_Lines is
+      package Table renames Adaflight.UART_Pins;
+      use type Table.Port_Lines;
+      Wrong : Integer_64 := 0;
+   begin
+      for C in Table.Chip loop
+         for U in Table.UART_Number loop
+            for TX_Tag in Interfaces.Unsigned_8 loop
+               for RX_Tag in Interfaces.Unsigned_8 loop
+                  declare
+                     Send    : constant Table.Pin_Use := Table.Use_Of (C, U, Table.TX, TX_Tag);
+                     Receive : constant Table.Pin_Use := Table.Use_Of (C, U, Table.RX, RX_Tag);
+                     Usable  : constant Boolean :=
+                       Receive.AF /= 0 and then (Send.AF = 0 or else Send.Swapped = Receive.Swapped);
+                     Full    : constant Table.Port_Lines :=
+                       (TX   => Send.AF, RX => (if Usable then Receive.AF else 0),
+                        Swap => Send.Swapped or else (Usable and then Receive.Swapped));
+                     Half    : constant Table.Port_Lines := (TX => Send.AF, RX => 0, Swap => Send.Swapped);
+                  begin
+                     if Table.Lines_Of (C, U, TX_Tag, RX_Tag, Half_Duplex => False) /= Full
+                       or else Table.Lines_Of (C, U, TX_Tag, RX_Tag, Half_Duplex => True) /= Half
+                     then
+                        Wrong := Wrong + 1;
+                     end if;
+                  end;
+               end loop;
+            end loop;
+         end loop;
+      end loop;
+      Record_Int ("uartpins.lines", 0, Wrong);
+   end Check_UART_Lines;
+
    procedure Check_UART_Pins_Line is
       package Table renames Adaflight.UART_Pins;
       Chips : constant array (Integer_64 range 0 .. 7) of Table.Chip :=
@@ -34599,6 +34633,7 @@ procedure Vector_Check is
       D : Codec.Data;
    begin
       if Str (1) = "codecstart" then
+         Check_Superseded_Group (509, 0, Listed => True);
          Check_Superseded_Group (518, 1, Listed => True);
          Check_Superseded_Group (518, 3, Listed => False);
          Check_Superseded_Group (5, 1, Listed => False);
@@ -44700,6 +44735,10 @@ procedure Vector_Check is
       H.Voltage_Multiplier := 2;
       H.Current_Offset := -20;
       H.I2C_Pins := ((16#28#, 16#29#), (16#2A#, 16#2B#), (16#18#, 16#39#));
+      H.Serial_Pins :=
+        (Io_Tag_Tx       => (16#19#, 16#12#, 16#2A#, 16#10#, 16#3C#, 16#36#, others => 0),
+         Io_Tag_Rx       => (16#1A#, 16#13#, 16#2B#, 16#11#, 16#42#, 16#37#, others => 0),
+         Io_Tag_Inverter => (16#30#, others => 0));
       H.SPI_Pins := ((16#15#, 16#16#, 16#17#, 1, 0), (16#2D#, 16#2E#, 16#2F#, -1, -1), (16#3A#, 16#3B#, 16#3C#, 0, 1));
       H.ESC_Serial_Tag := 16#1A#;
       H.LED0_Tag := 16#25#;
@@ -47300,6 +47339,7 @@ begin
    Run (Dir & "/gyrodev.csv", "gyrodev");
    Run (Dir & "/i2cpins.csv", "i2cpins");
    Run (Dir & "/uartpins.csv", "uartpins");
+   Check_UART_Lines;
    Run (Dir & "/adcdev.csv", "adcdev");
    Run (Dir & "/portdev.csv", "portdev");
    Run (Dir & "/axisdev.csv", "axisdev");

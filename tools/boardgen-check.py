@@ -173,11 +173,12 @@ for position in range(len(boards)) if pins or timers else ():
         defines = boardgen.config_defines(config.read())
     got = {k: v for k, v in defines.items() if k.endswith("_PIN")}
     entries = boardgen.timer_entries(defines)
-    # The receiver input and I2C pins' tags the generated board package gives the configuration reset.
+    # The receiver input, I2C and UART pins' tags the generated board package gives the configuration reset.
     text = boardgen.generate(boardgen.Path(os.path.join(configs, board, "config.h")), {})
     values = dict(re.findall(r"^   (\w+) +: constant(?: Boolean)? := (-?\w+);", text, re.M))
     for name, define in [("PPM_Tag", "RX_PPM_PIN")] + [(f"PWM{i}_Tag", f"RX_PWM{i}_PIN") for i in range(1, 5)] \
-            + [(f"I2C{n}_{d}_Tag", f"I2C{n}_{d}_PIN") for n in range(1, 4) for d in ("SCL", "SDA")]:
+            + [(f"I2C{n}_{d}_Tag", f"I2C{n}_{d}_PIN") for n in range(1, 4) for d in ("SCL", "SDA")] \
+            + [(f"UART{n}_{d}_Tag", f"UART{n}_{d}_PIN") for n in range(1, 7) for d in ("TX", "RX")]:
         if int(values[name]) != boardgen.pin_tag(pins.get(position, {}).get(define, "")):
             failures += 1
             if failures <= 10:
