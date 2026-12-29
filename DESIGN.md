@@ -22133,13 +22133,14 @@ RAM has 2,520 bytes free, from 12,304.
 When main RAM overflows, `target.do` builds again with `DISPATCH_IN_FLASH` set. `tools/featuregen.py` then leaves both
 parts in flash and the four objects in main RAM, which is the layout before this change. An image for JHEF722HD with
 `-gps,+dashboard,+mavlink_telemetry` overflows main RAM by 6,904 bytes. Its second build has 20,309 bytes of flash
-left, as before. Continuous integration builds that selection, fails unless `target.do` built it twice, and checks
-what its image unpacks.
+left, as before. Continuous integration builds that selection, fails unless `target.do` built it twice, and checks what
+its image unpacks. D1124 adds two commands to that code. It also adds a build before this one, which leaves only those
+two commands in flash.
 
 A fit bar adds feature costs to a selection's size (D675). `tools/featuresize.py` sets `DISPATCH_IN_FLASH` in every
 build that it subtracts, and takes that size from one more build without it. JHEF722HD's costs for the dashboard,
-MAVLink telemetry and servos are 8,634, 12,268 and 6,404 bytes, as before this change. A selection that needs the
-second build has about 4 KB less flash than the bar shows.
+MAVLink telemetry and servos are 8,634, 12,268 and 6,404 bytes, as before this change. A selection that needs that
+layout has about 6 KB less flash than the bar shows, 2 KB of it from D1124.
 
 Under Renode, JHEF722HD runs 36.89 million instructions from reset to `adainit`, from 33.66 million. That is about 15
 ms more at 216 MHz (3.23 million / 216 million per second), at one instruction per cycle. Memory at `adainit` equals
@@ -22648,3 +22649,39 @@ Proof covers this decoder as D624 describes, with no assumption.
 
 Under Renode, JHEF722HD takes 37.27 million instructions from reset to `adainit`, from 37.04 million, and its unpacked
 memory equals its sections. No board has run this.
+
+## D1124. Serial and DMA commands in RAM on packed STM32F7 images (2026-12-29)
+
+After D1123, JHEF722HD had 4,677 bytes of flash left, and HOBBYWING_XROTORF7CONV 4,682.
+
+An STM32F7's UART driver kept its own array of byte arrival times, 1,024 bytes of DTCM on a packed image. Receiver
+storage (D813) already reserves that array, and an STM32F4's driver uses it. Both UART drivers use it from there.
+The driver clears it when a serial receiver's port asks for arrival times, before its interrupt writes any. An
+STM32H7 has the same driver.
+
+With that room, the MSP reply buffer moves from main RAM to the DTCM on a packed STM32F7 image. It has 4,126 bytes
+where the flight log goes to a flash chip (D974), and 526 on other boards. No DMA reads that buffer: each serial port
+copies a reply into its own queue. Main RAM then has room for two more commands, `serial` and `dma`, which are packed
+as D1112 describes.
+
+Hosted builds of all 181 STM32F722 default images gave these figures. Every image builds on its first try. Flash left
+grows by 1,768 to 2,034 bytes, 1,908 at the median. The least room left, in bytes:
+
+| Region | Before | After |
+|---|---|---|
+| Flash | 4,677 (JHEF722HD) | 6,595 (JHEF722HD) |
+| Main RAM | 3,648 (HOBBYWING_XROTORF7CONV) | 2,136 (HOBBYWING_XROTORF7CONV) |
+| DTCM | 3,744 (AXISFLYINGF7PRO and others) | 640 (AXISFLYINGF7PRO and others) |
+
+A selection that `FEATURES` changes may need that main RAM. `target.do` then builds again with `COMMANDS_IN_FLASH` set,
+which leaves both commands in flash and the reply in main RAM. If main RAM still overflows, a third build sets
+`DISPATCH_IN_FLASH` as D1112 describes. JHEF722HD with `-gps,+dashboard` needs a second build and has 35,200 bytes of
+flash left, from 35,214. With `-gps,+dashboard,+mavlink_telemetry` it needs a third. Continuous integration builds that
+one, and fails unless `target.do` reports both of its repeats.
+
+A fit bar's costs come from the third layout (D675): a selection that needs a second build has about 2 KB less flash
+than its bar shows, and one that needs a third about 6 KB less.
+
+Under Renode, JHEF722HD runs 39.19 million instructions from reset to `adainit`, from 37.27 million. That is about 9 ms
+more at 216 MHz (1.92 million / 216 million per second), at one instruction per cycle. Its unpacked memory equals its
+sections. No board has run this.
