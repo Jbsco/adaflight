@@ -4653,9 +4653,8 @@ the reference keeps in function statics: the clock at the last `tasks` and the c
 total at that time. The reference reads the clock twice, before the list and after it. The port's
 one reading stands for both (D6). Counts print as the C library prints a 32-bit pattern with `%d`: a
 peak time past 2^31 microseconds prints negative, and the total load, an `int` sum in the reference,
-wraps at 32 bits where the reference's addition overflows. The check functions' load is the
-reference's float quotient truncated and taken in its low 32 bits, which is what the reference's
-conversion of a negative or oversized value to `uint32_t` yields on its targets (findings F187).
+wraps at 32 bits where the reference's addition overflows. The check functions' load is a
+float quotient of two unsigned differences (D1121), truncated and taken in its low 32 bits.
 
 The reference prints three more columns, the late count, run count and required time, on the
 platforms that keep late task statistics, the STM32 F4 and F7 among them. The port's scheduler keeps
@@ -22581,3 +22580,15 @@ Image code sizes in bytes, as `target.do` prints them:
 | DAKEFPVH743PRO | 644,520 | 644,520 |
 | BETAFPVF435 | 764,896 | 764,848 |
 | JHEF435 | 766,404 | 766,404 |
+
+## D1121. Check function load after a long gap (2026-12-29)
+
+`tasks` gives the load of check functions as their time since the last listing, divided by that listing's age.
+Both were signed 32-bit differences of a microsecond clock. From 35.8 to 71.6 minutes after a start or a listing, the
+second one was negative, and the line gave a load such as 429496726.7%.
+
+Both differences are unsigned now, so a listing up to 71.6 minutes after the last one gives its load. The clock then
+wraps, and a later listing divides by the time beyond that wrap.
+
+Betaflight has the same signed differences. Its conversion of a negative load gives zero on a Cortex-M4 (F423). The
+recorded command sessions come from its code with both differences unsigned.
