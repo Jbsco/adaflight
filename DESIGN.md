@@ -4251,9 +4251,9 @@ there (D6).
 so the constructor asks nothing of the fix.
 
 `Gyro_Settings_Of` builds `Gyro_Filters.Settings` from the stored gyro, dynamic notch, RPM filter,
-gyro device, board alignment, motor, PID loop, mixer and custom motor mix groups. What the hardware
-gives comes in as parameters: the sample time, whose product with the PID loop ratio is the loop
-time, the gyro's scale, and whether the gyro protects against overflow.
+gyro device, board alignment, motor, mixer and custom motor mix groups. What the hardware gives comes
+in as parameters: the sample time, the PID loop's time (D1119), the gyro's scale, and whether the
+gyro protects against overflow.
 `Config_Fix.Fixed_Gyro_Filters` is the gyro filter checks' postcondition and the constructor's
 precondition in the same way.
 
@@ -4271,11 +4271,10 @@ fixed wing flag comes from the mixer mode through `Mixer_Init.Is_Fixed_Wing`. `C
 the mode conditions, a condition whose mode is outside the box table never active and a link outside
 it no link (D6).
 
-`RC_Config_Of` builds `RC_Command.Config` from the stored receiver, RC controls and PID loop groups
-and the current rate profile, through `Rate_Profile_Of`, with the sample time whose product with the
-loop ratio is the loop time. The command path's minimum check is held to 1999, below its setting's
-2250 (D6). `Adjustment_Settings_Of` builds `Adjustments.Settings` from the stored receiver and
-system groups.
+`RC_Config_Of` builds `RC_Command.Config` from the stored receiver and RC controls groups and the
+current rate profile, through `Rate_Profile_Of`, with the PID loop's time (D1119). The command
+path's minimum check is held to 1999, below its setting's 2250 (D6). `Adjustment_Settings_Of` builds
+`Adjustments.Settings` from the stored receiver and system groups.
 
 `Mixer_Config_Of` builds `Mixer.Config` from the stored mixer, motor, 3D and receiver groups, the
 current rate and PID profiles, the custom motor mix, the features in use and the build's mixers. The
@@ -22496,3 +22495,41 @@ Image code sizes in bytes, as `target.do` prints them:
 | DAKEFPVH743PRO | 644,248 | 644,740 |
 | BETAFPVF435 | 764,708 | 765,252 |
 | JHEF435 | 766,228 | 766,692 |
+
+## D1119. PID loop time (2026-12-29)
+
+With a PID divider over 1, three uses of the gyro's sample time and the PID loop's time were wrong:
+
+- Motor speed filter: `rpm_filter_lpf_hz` smooths the motor frequencies of DShot telemetry once per PID loop. Its
+  gain was computed for the gyro's sample time, which divided the cutoff by about the PID divider. With an 8 kHz gyro
+  and a divider of 2, a setting of 150 Hz worked as 75 Hz. RPM filter notches and dynamic idle followed the motors
+  later than set.
+- Flight log: its `looptime` header line gave the PID loop's time. It has to be the gyro's sample time, since the
+  `pid_process_denom` line gives the divider. A reader that multiplies both took a 4 kHz loop for 2 kHz.
+- Whole microseconds: a sample time already cut to whole microseconds was multiplied by the divider. A
+  3200 Hz gyro with a divider of 4 gave 1248 us in place of 1250 us.
+
+`Core_Loop.Loop_Time_Us` computes the PID loop's time from gyro rate and divider, and cuts it once. The loop units
+set it at start-up, and every use reads that one value. `Gyro_Settings_Of` and `RC_Config_Of` take it as a parameter.
+
+With bidirectional DShot on and a gyro above 4 kHz, STM32F4 and STM32F7 boards run at a divider of 2 or more (D1015).
+Their default setting of 150 Hz now works as 150 Hz, where it worked as 75 Hz at most.
+
+Vectors compare the sample time and the loop's time with Betaflight's for 14 gyro rates and dividers from 1 to 16. A
+host smoke check reads the filtered frequency of a motor that starts with a divider of 16. Another reads both header
+lines of a log with a divider of 4. Both fail with the earlier uses put back. No board has run this.
+
+Image code sizes in bytes, as `target.do` prints them:
+
+| Board | Before | After |
+|---|---|---|
+| OMNIBUSF4 | 773,968 | 773,792 |
+| GEPRCF411 | 465,746 | 465,707 |
+| KAKUTEF7 | 717,152 | 716,984 |
+| HOBBYWING_XROTORF7CONV | 488,195 | 488,091 |
+| JHEF722HD | 488,137 | 488,103 |
+| NBD_CRICKETF7 | 447,908 | 447,826 |
+| MATEKH743 | 635,964 | 635,772 |
+| DAKEFPVH743PRO | 644,740 | 644,520 |
+| BETAFPVF435 | 765,252 | 764,896 |
+| JHEF435 | 766,692 | 766,404 |

@@ -2855,6 +2855,11 @@ procedure Vector_Check is
             Record_Result ("gyroselout.scale", Bits (12), To_Bits (R.Scale));
             Record_Int ("gyroselout.rate", Int (13), Integer_64 (R.Sample_Rate_Hz));
          end;
+      elsif Name = "gyrolooptime" then
+         Record_Int ("gyrolooptime.sample", Int (5),
+                     Integer_64 (Adaflight.Core_Loop.Loop_Time_Us (Integer (Int (3)), 1)));
+         Record_Int ("gyrolooptime.loop", Int (6),
+                     Integer_64 (Adaflight.Core_Loop.Loop_Time_Us (Integer (Int (3)), Integer (Int (4)))));
       elsif Name = "gyromultiinit" then
          for G in Adaflight.Gyro_Filters.Gyro_Index loop
             Gyro_Multi_Enabled (G) := Int (4) / 2 ** G mod 2 = 1;
@@ -35072,18 +35077,21 @@ procedure Vector_Check is
          Record_Int ("conffix.srxl2_unit", Integer_64 (C.Rx_Config.Srxl2_Unit_Id), Integer_64 (S2.Unit_Id));
       end;
       if H.Gyro_Sample_Rate_Hz in 10 .. 10_000 and then H.Motors in 1 .. 8
-        and then Integer (1_000_000 / H.Gyro_Sample_Rate_Hz) * Integer (C.Pid_Config.Pid_Process_Denom)
-                 in 100 .. 100_000
+        and then C.Pid_Config.Pid_Process_Denom >= 1
+        and then Adaflight.Core_Loop.Loop_Time_Us
+                   (Positive (H.Gyro_Sample_Rate_Hz), Integer (C.Pid_Config.Pid_Process_Denom)) in 100 .. 100_000
       then
          declare
+            Loop_Us : constant Positive := Adaflight.Core_Loop.Loop_Time_Us
+              (Positive (H.Gyro_Sample_Rate_Hz), Integer (C.Pid_Config.Pid_Process_Denom));
             G : constant Adaflight.Gyro_Filters.Settings := Adaflight.Config_Runtime.Gyro_Settings_Of
               (C.Gyro_Config, C.Dyn_Notch_Config, C.Rpm_Filter_Config, C.Gyro_Device_Config (0), C.Board_Alignment,
-               C.Motor_Config, C.Pid_Config, Integer (1_000_000 / H.Gyro_Sample_Rate_Hz), 1.0, C.Mixer_Config,
+               C.Motor_Config, Integer (1_000_000 / H.Gyro_Sample_Rate_Hz), Loop_Us, 1.0, C.Mixer_Config,
                Custom, False);
             RC : constant Adaflight.RC_Command.Config := Adaflight.Config_Runtime.RC_Config_Of
               (C.Rx_Config, C.Rc_Controls_Config,
-               C.Control_Rate_Profiles (Natural (C.System_Config.Active_Rate_Profile)), C.Pid_Config,
-               Integer (1_000_000 / H.Gyro_Sample_Rate_Hz), C.Flight3_D_Config, C.Feature_Config.Enabled_Features);
+               C.Control_Rate_Profiles (Natural (C.System_Config.Active_Rate_Profile)), Loop_Us,
+               C.Flight3_D_Config, C.Feature_Config.Enabled_Features);
             AC : constant Adaflight.Accelerometer.Settings := Adaflight.Config_Runtime.Accelerometer_Settings_Of
               (C.Accelerometer_Config, C.Gyro_Device_Config (0), C.Board_Alignment, Integer (H.Gyro_Sample_Rate_Hz),
                256, C.Feature_Config.Enabled_Features);

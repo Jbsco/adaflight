@@ -5451,9 +5451,12 @@ def menu_storage_checks(image, work):
         stop(proc)
         sock.close()
     with open(chip, "rb") as f:
-        head = f.read(10)
-    check("a log that starts after the menu's erase begins with its header", erased and head == b"H Product:",
-          repr((erased, head)))
+        head = f.read(16384)
+    check("a log that starts after the menu's erase begins with its header",
+          erased and head.startswith(b"H Product:"), repr((erased, head[:10])))
+    times = [line for line in head.split(b"\n") if line.startswith((b"H looptime:", b"H pid_process_denom:"))]
+    check("the log header names the gyro's sample time beside a PID divider of 4",
+          times[:2] == [b"H looptime:1000", b"H pid_process_denom:4"], repr(times[:4]))
     if not contains("Barometer"):
         return
     proc, sock = start(image, store)
@@ -12550,6 +12553,9 @@ class Checks:
             check("dshot_telemetry_info reports DShot telemetry off", "Dshot telemetry not enabled" in text, text[-120:])
             text = cli(sock, "set dshot_bidir = ON")
             check("bidirectional DShot set", "dshot_bidir set to ON" in text, text[-120:])
+            text = cli(sock, "set debug_mode = RPM_FILTER") + cli(sock, "set pid_process_denom = 16")
+            check("motor frequencies in the debug values with a PID divider of 16",
+                  "debug_mode set to RPM_FILTER" in text and "pid_process_denom set to 16" in text, text[-200:])
             cli(sock, "save", wait=2.0)
             proc.wait(timeout=10)
         finally:
@@ -12558,8 +12564,16 @@ class Checks:
         proc, sock = start(image, store)
         try:
             time.sleep(3.0)
-            msp(sock, 214, struct.pack("<8H", 1500, 1000, 1000, 1000, 1000, 1000, 1000, 1000))
-            time.sleep(1.0)
+            sock.sendall(msp_frame(254))
+            sock.sendall(msp_frame(214, struct.pack("<8H", 1500, 1000, 1000, 1000, 1000, 1000, 1000, 1000)))
+            for _ in range(100):
+                sock.sendall(msp_frame(254))
+                time.sleep(0.005)
+            hertz = [int.from_bytes(reply[:2], "little", signed=True)
+                     for reply in read_all(sock, 0.5).split(b"$M>\x10\xfe")[1:]]
+            check("motor frequency filter runs at the PID loop's time: its first value from zero is at least 85% of its last",
+                  len(hertz) > 50 and hertz[0] == 0 and 68 <= hertz[-1] <= 76 and not [v for v in hertz if 0 < v < 0.85 * hertz[-1]],
+                  repr(hertz))
             motors = msp(sock, 131)
             check("MSP motor configuration shows DShot telemetry in use", motors is not None and len(motors) >= 9
                   and motors[8] == 1, repr(motors))
