@@ -132,30 +132,25 @@ package Adaflight.Config_Runtime with SPARK_Mode is
      (M : Mixer_Config_Record; Custom : Motor_Mixer_Record_List_8; O : Mixer_Init.Options) return Mixer.Motor_Count;
 
    --  The gyro settings from the stored gyro, dynamic notch, RPM filter,
-   --  gyro device, board alignment, motor, PID loop, mixer and custom motor
-   --  mix groups, with what the hardware gives: the sample time, whose
-   --  product with the loop ratio is the loop time, the gyro's scale, and
-   --  whether the gyro protects against overflow. The RPM filter covers the
-   --  motors that a mixer with default options drives.
+   --  gyro device, board alignment, motor, mixer and custom motor mix
+   --  groups. The hardware gives the sample time, the PID loop's time, the
+   --  gyro's scale, and whether the gyro protects against overflow. The RPM
+   --  filter covers the motors that a mixer with default options drives.
    function Gyro_Settings_Of
      (G : Gyro_Config_Record; N : Dyn_Notch_Config_Record; R : Rpm_Filter_Config_Record;
       Device : Gyro_Device_Config_Record; Board : Board_Alignment_Record; Motor : Motor_Config_Record;
-      Loop_Rate : Pid_Config_Record; Sample_Time_Us : PID_Config.Loop_Time_Us; Scale : Float;
+      Sample_Time_Us, Loop_Time_Us : PID_Config.Loop_Time_Us; Scale : Float;
       Mix : Mixer_Config_Record; Custom : Motor_Mixer_Record_List_8; Overflow_Protected : Boolean)
       return Gyro_Filters.Settings
-     with Pre => Config_Fix.Fixed_Gyro_Filters (G) and then Loop_Rate.Pid_Process_Denom >= 1
-                 and then Sample_Time_Us * Integer (Loop_Rate.Pid_Process_Denom) <= PID_Config.Loop_Time_Us'Last
+     with Pre => Config_Fix.Fixed_Gyro_Filters (G) and then Sample_Time_Us <= Loop_Time_Us
                  and then Scale in 2.0 ** (-10) .. 1.0;
 
-   --  The RC command settings from the stored receiver, RC controls and
-   --  PID loop groups and the current rate profile, with the sample time
-   --  whose product with the loop ratio is the loop time.
+   --  The RC command settings from the stored receiver and RC controls
+   --  groups and the current rate profile, with the PID loop's time.
    function RC_Config_Of
      (R : Rx_Config_Record; Controls : Rc_Controls_Config_Record; Rate : Control_Rate_Config_Record;
-      Loop_Rate : Pid_Config_Record; Sample_Time_Us : PID_Config.Loop_Time_Us;
-      Flight_3D : Flight3_D_Config_Record; Features : Unsigned_32) return RC_Command.Config
-     with Pre => Loop_Rate.Pid_Process_Denom >= 1
-                 and then Sample_Time_Us * Integer (Loop_Rate.Pid_Process_Denom) <= PID_Config.Loop_Time_Us'Last;
+      Loop_Time_Us : PID_Config.Loop_Time_Us; Flight_3D : Flight3_D_Config_Record; Features : Unsigned_32)
+      return RC_Command.Config;
 
    --  The adjustment settings from the stored receiver and system groups.
    function Adjustment_Settings_Of (R : Rx_Config_Record; Sys : System_Config_Record) return Adjustments.Settings;
@@ -702,8 +697,8 @@ private
 
    function RC_Config_Of
      (R : Rx_Config_Record; Controls : Rc_Controls_Config_Record; Rate : Control_Rate_Config_Record;
-      Loop_Rate : Pid_Config_Record; Sample_Time_Us : PID_Config.Loop_Time_Us;
-      Flight_3D : Flight3_D_Config_Record; Features : Unsigned_32) return RC_Command.Config is
+      Loop_Time_Us : PID_Config.Loop_Time_Us; Flight_3D : Flight3_D_Config_Record; Features : Unsigned_32)
+      return RC_Command.Config is
      (Rates     => Rate_Profile_Of (Rate),
       Receiver  => (Mid_RC               => Held (Integer (R.Midrc), 1200, 1700),
                     Min_Check            => Held (Integer (R.Mincheck), 750, 1999),
@@ -716,7 +711,7 @@ private
       Controls  => (Deadband     => Held (Integer (Controls.Deadband), 0, 32),
                     Yaw_Deadband => Held (Integer (Controls.Yaw_Deadband), 0, 100),
                     Yaw_Reversed => Controls.Yaw_Control_Reversed),
-      Loop_Time => Sample_Time_Us * Integer (Loop_Rate.Pid_Process_Denom),
+      Loop_Time => Loop_Time_Us,
       Feature_3D       => (Features and Config_Fix.Feature_3D) /= 0,
       Switched_Mode_3D => Flight_3D.Switched_Mode3d /= 0);
 
@@ -1353,7 +1348,7 @@ private
    function Gyro_Settings_Of
      (G : Gyro_Config_Record; N : Dyn_Notch_Config_Record; R : Rpm_Filter_Config_Record;
       Device : Gyro_Device_Config_Record; Board : Board_Alignment_Record; Motor : Motor_Config_Record;
-      Loop_Rate : Pid_Config_Record; Sample_Time_Us : PID_Config.Loop_Time_Us; Scale : Float;
+      Sample_Time_Us, Loop_Time_Us : PID_Config.Loop_Time_Us; Scale : Float;
       Mix : Mixer_Config_Record; Custom : Motor_Mixer_Record_List_8; Overflow_Protected : Boolean)
       return Gyro_Filters.Settings is
      (LPF1_Type          => Lowpass_Kind'Val (Code (G.Gyro_Lpf1_Type, Lowpass_Kind'Pos (Lowpass_Kind'Last))),
@@ -1368,7 +1363,7 @@ private
       Notch2_Hz          => Held (Integer (G.Gyro_Soft_Notch_Hz_2), 0, 1000),
       Notch2_Cutoff      => Held (Integer (G.Gyro_Soft_Notch_Cutoff_2), 0, 1000),
       Sample_Time_Us     => Sample_Time_Us,
-      Loop_Time_Us       => Sample_Time_Us * Integer (Loop_Rate.Pid_Process_Denom),
+      Loop_Time_Us       => Loop_Time_Us,
       Scale              => Scale,
       Enabled            => (0 => True, others => False),
       Sensors            =>

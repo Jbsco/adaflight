@@ -15,11 +15,10 @@ with Adaflight.Wing_Launch;
 package Adaflight.STM32.Pilot is
    subtype Time_Us is Interfaces.Unsigned_32;
    --  What the settings read beside the configuration: the sensors detected,
-   --  the gyro's sample period with the loop ratio, and a CRSF receiver.
+   --  the PID loop's time, and a CRSF receiver.
    type Facts is record
       Sensors        : Adaflight.Arming.Sensor_Set;
-      Sample_Time_Us : Natural := 125;
-      Loop_Ratio     : Positive := 1;
+      Loop_Time_Us   : Adaflight.PID_Config.Loop_Time_Us := 125;
       CRSF           : Boolean := False;
    end record;
    --  The settings from the configuration and the facts, over the selected

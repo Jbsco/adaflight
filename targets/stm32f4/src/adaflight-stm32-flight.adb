@@ -869,7 +869,7 @@ package body Adaflight.STM32.Flight is
 
    Ctx : MSP.Context;
 
-   --  The PID loop's time, which the log's intervals and the replies read.
+   --  The PID loop's time from Init_Loop_Units on.
    Loop_Time_Us : Adaflight.Blackbox.Loop_Time_Us := 125;
 
    function Log_Text (S : String) return Adaflight.Blackbox_Header.Text is
@@ -1532,20 +1532,27 @@ package body Adaflight.STM32.Flight is
 
    --  The loop units' settings from the configuration once the gyro is
    --  known: the sample period from its rate, the loop ratio from the PID
-   --  loop setting, the gyro filters with its scale, the accelerometer at
-   --  its sample rate and count for one g, and the attitude estimate.
+   --  loop setting, and the PID loop's time from both. Also the gyro filters
+   --  with the gyro's scale, the accelerometer at its sample rate and count
+   --  for one g, and the attitude estimate.
    procedure Init_Loop_Units is
       Acc_Hz : Adaflight.Accelerometer.Sample_Rate := 1_000;
    begin
       if Selection.Sample_Rate_Hz > 0 then
-         Sample_Us := Scheduler.Period_Us'Max (1, Scheduler.Period_Us (1_000_000 / Selection.Sample_Rate_Hz));
+         Sample_Us := Scheduler.Period_Us (Adaflight.Core_Loop.Loop_Time_Us (Selection.Sample_Rate_Hz, 1));
       end if;
       Loop_Ratio := Adaflight.Core_Loop.Loop_Ratio'Max (1,
                       Adaflight.Core_Loop.Loop_Ratio (Natural'Max (1, Natural (Config.Pid_Config.Pid_Process_Denom))));
+      Loop_Time_Us :=
+        Positive'Max (100, Positive'Min
+          (Adaflight.Blackbox.Loop_Time_Us'Last,
+           (if Selection.Sample_Rate_Hz > 0
+            then Adaflight.Core_Loop.Loop_Time_Us (Selection.Sample_Rate_Hz, Loop_Ratio)
+            else Positive (Sample_Us) * Loop_Ratio)));
       Gyro_Settings := Adaflight.Config_Runtime.Gyro_Settings_Of
         (G => Config.Gyro_Config, N => Config.Dyn_Notch_Config, R => Config.Rpm_Filter_Config,
          Device => Config.Gyro_Device_Config (0), Board => Config.Board_Alignment, Motor => Config.Motor_Config,
-         Loop_Rate => Config.Pid_Config, Sample_Time_Us => Adaflight.PID_Config.Loop_Time_Us (Sample_Us),
+         Sample_Time_Us => Adaflight.PID_Config.Loop_Time_Us (Sample_Us), Loop_Time_Us => Loop_Time_Us,
          Scale => Selection.Scale, Mix => Config.Mixer_Config, Custom => Config.Custom_Motor_Mixer,
          Overflow_Protected => Selection.Overflow_Protected);
       --  Each of the board's gyros at its own placement, and the enabled ones
@@ -1589,15 +1596,13 @@ package body Adaflight.STM32.Flight is
    --  again from the configuration at the running sample and loop times, and
    --  the filters set up again; the calibration stays.
    procedure Reload_Gyro_Filters is
-      Rate  : Adaflight.Config_Groups.Pid_Config_Record := Config.Pid_Config;
       Fresh : Adaflight.Gyro_Filters.Settings;
       Next  : Adaflight.Gyro_Filters.Settings := Gyro_Settings;
    begin
-      Rate.Pid_Process_Denom := Unsigned_8 (Loop_Ratio);
       Fresh := Adaflight.Config_Runtime.Gyro_Settings_Of
         (G => Config.Gyro_Config, N => Config.Dyn_Notch_Config, R => Config.Rpm_Filter_Config,
          Device => Config.Gyro_Device_Config (0), Board => Config.Board_Alignment, Motor => Config.Motor_Config,
-         Loop_Rate => Rate, Sample_Time_Us => Adaflight.PID_Config.Loop_Time_Us (Sample_Us),
+         Sample_Time_Us => Adaflight.PID_Config.Loop_Time_Us (Sample_Us), Loop_Time_Us => Loop_Time_Us,
          Scale => Selection.Scale, Mix => Config.Mixer_Config, Custom => Config.Custom_Motor_Mixer,
          Overflow_Protected => Selection.Overflow_Protected);
       Next.LPF1_Type := Fresh.LPF1_Type;
@@ -1726,10 +1731,7 @@ package body Adaflight.STM32.Flight is
       Inputs.Sag_Compensation := Bat_Settings.Sag_Compensation;
       Inputs.Gyro_Detected := Selection.Found;
       Inputs.Gyro_Sample_Looptime_Us := Sample_Us;
-      Inputs.Gyro_Target_Looptime_Us := Sample_Us * Scheduler.Time_Delta (Loop_Ratio);
-      Loop_Time_Us :=
-        Adaflight.Blackbox.Loop_Time_Us'Max (1, Adaflight.Blackbox.Loop_Time_Us'Min
-          (Adaflight.Blackbox.Loop_Time_Us'Last, Natural (Sample_Us) * Positive (Loop_Ratio)));
+      Inputs.Gyro_Target_Looptime_Us := Scheduler.Time_Delta (Loop_Time_Us);
       Inputs.Acc_Detected := Gyro_Report.Acc_Found;
       Inputs.Acc_Sample_Rate_Hz := Gyro_Report.Acc_Sample_Rate_Hz;
       Inputs.Feature_OSD := (Runtime_Features and Adaflight.Config_Fix.Feature_OSD) /= 0;
@@ -5105,10 +5107,7 @@ package body Adaflight.STM32.Flight is
       F.Gyro_Present := Selection.Found;
       F.Gyro_Calibration_Complete := Adaflight.Gyro_Filters.Calibration_Complete (Gyro_State);
       F.Used_MAh := Has_Used_MAh;
-      F.PID_Frequency :=
-        Float'Min (65_535.0, 1.0e6 / Float (Natural'Max (1, (if Selection.Sample_Rate_Hz > 0
-                                                            then 1_000_000 * Loop_Ratio / Selection.Sample_Rate_Hz
-                                                            else Natural (Sample_Us) * Loop_Ratio))));
+      F.PID_Frequency := 1.0e6 / Float (Loop_Time_Us);
       F.Runtime_Features := Runtime_Features;
       F.Gate_Set_Readings := Lap.Set_Readings;
       F.Gate_Distance_Cm := Lap.Distance_To_Gate_Cm;
@@ -7378,8 +7377,7 @@ package body Adaflight.STM32.Flight is
       Pilot_Facts := (Sensors        => (Gyro => Selection.Found, Acc => Gyro_Report.Acc_Found,
                                          Baro => Adaflight.STM32.Baro.Detected,
                                          Mag  => Adaflight.STM32.Compass.Detected),
-                      Sample_Time_Us => Natural (Sample_Us),
-                      Loop_Ratio     => Positive (Loop_Ratio),
+                      Loop_Time_Us   => Loop_Time_Us,
                       CRSF           => Adaflight.STM32.Radio.Is_CRSF);
       Reload_Loop_Settings (Adaflight.STM32.Control.Every_Part);
       Adaflight.STM32.Pilot.Init;
@@ -7398,7 +7396,7 @@ package body Adaflight.STM32.Flight is
          Adaflight.STM32.DShot_Output.Init_Telemetry (Config, Positive (Sample_Us));
       end if;
       Adaflight.STM32.Control.Init_Servos
-        (Config, Runtime_Features, Adaflight.STM32.Radio.Channel_Count, Natural (Sample_Us) * Positive (Loop_Ratio));
+        (Config, Runtime_Features, Adaflight.STM32.Radio.Channel_Count, Loop_Time_Us);
       Show_Servos;
       if Adaflight.Build_Features.LED_Strip then
          Adaflight.LED_Strip.Evaluate (Strip, Strip_Layout, Config.Led_Strip_Status_Mode_Config);

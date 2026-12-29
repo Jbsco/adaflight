@@ -51,10 +51,6 @@ package body Adaflight.STM32.Pilot is
                         F : Facts) is
       P : constant Natural := Profile_Index (Config.System_Config.Pid_Profile_Index);
       R : constant Natural := Profile_Index (Config.System_Config.Active_Rate_Profile);
-      Sample : constant Adaflight.PID_Config.Loop_Time_Us :=
-        Adaflight.PID_Config.Loop_Time_Us'Max (100, Adaflight.PID_Config.Loop_Time_Us'Min (100_000, F.Sample_Time_Us));
-      Loop_Time : constant Adaflight.PID_Config.Loop_Time_Us :=
-        Adaflight.PID_Config.Loop_Time_Us'Min (100_000, Sample * F.Loop_Ratio);
    begin
       Conds := Built_Conditions (Config);
       Arm_Settings := Adaflight.Config_Runtime.Arming_Settings_Of
@@ -86,7 +82,7 @@ package body Adaflight.STM32.Pilot is
             Abort_Deadband_Percent => L.Abort_Deadband_Percent, Abort_Angle_Deg => L.Abort_Angle_Deg);
       end;
       RC_Config := Adaflight.Config_Runtime.RC_Config_Of
-        (Config.Rx_Config, Config.Rc_Controls_Config, Config.Control_Rate_Profiles (R), Config.Pid_Config, Sample,
+        (Config.Rx_Config, Config.Rc_Controls_Config, Config.Control_Rate_Profiles (R), F.Loop_Time_Us,
          Config.Flight3_D_Config, Runtime_Features);
       Adaflight.RC_Command.Set_Stick_Scales (RC, RC_Config);
       PID := Adaflight.Config_Runtime.PID_Profile_Of (Config.Pid_Profiles (P));
@@ -97,12 +93,12 @@ package body Adaflight.STM32.Pilot is
          Mode := Adaflight.Mixer_Init.Mixer_Mode'Val (Config.Mixer_Config.Mixer_Mode - 1);
       end if;
       Adaflight.PID_Config.Configure
-        (Runtime, PID, Loop_Time, Has_Acc => F.Sensors.Acc, Serial_Rx_Is_CRSF => F.CRSF,
+        (Runtime, PID, F.Loop_Time_Us, Has_Acc => F.Sensors.Acc, Serial_Rx_Is_CRSF => F.CRSF,
          Wing => (if Adaflight.Build_Features.Wing
                   then (Build => True, Fixed_Wing => Adaflight.Mixer_Init.Is_Fixed_Wing (Mode),
                         Motor_KV => Natural (Config.Motor_Config.Kv))
                   else Adaflight.PID_Config.No_Wing));
-      Adaflight.STM32.DShot_Output.Set_Loop_Time (Adaflight.DShot_Command.Loop_Time_Us (Loop_Time));
+      Adaflight.STM32.DShot_Output.Set_Loop_Time (Adaflight.DShot_Command.Loop_Time_Us (F.Loop_Time_Us));
    end Configure;
 
    procedure Init is
