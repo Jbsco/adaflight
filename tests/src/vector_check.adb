@@ -168,6 +168,7 @@ with Adaflight.Acc_Inflight;
 with Adaflight.Nav_Trail;
 with Adaflight.GPS_Frames;
 with Adaflight.GPS_Link;
+with Adaflight.UART_Pins;
 with Adaflight.UBX_Config;
 with Adaflight.Position_Control;
 with Adaflight.Position_Hold;
@@ -33944,6 +33945,35 @@ procedure Vector_Check is
       end loop;
    end Check_I2C_Pins_Line;
 
+   procedure Check_UART_Pins_Line is
+      package Table renames Adaflight.UART_Pins;
+      Chips : constant array (Integer_64 range 0 .. 7) of Table.Chip :=
+        (Adaflight.I2C_Pins.STM32F405, Adaflight.I2C_Pins.STM32F411, Adaflight.I2C_Pins.STM32F446,
+         Adaflight.I2C_Pins.STM32F722, Adaflight.I2C_Pins.STM32F745, Adaflight.I2C_Pins.STM32H7,
+         Adaflight.I2C_Pins.STM32H7, Adaflight.I2C_Pins.AT32F435);
+      Expected : array (Interfaces.Unsigned_8) of Integer_64 := (others => 0);
+      I        : Positive := 5;
+   begin
+      while I < NF loop
+         Expected (Interfaces.Unsigned_8 (Int (I))) := Int (I + 1) + 100 * Int (I + 2);
+         I := I + 3;
+      end loop;
+      --  Artery's datasheet gives this function to PG14, and the reference to PG4.
+      if Int (2) = 7 and then Int (3) = 6 then
+         Expected (16#7E#) := Expected (16#74#);
+         Expected (16#74#) := 0;
+      end if;
+      for Tag in Interfaces.Unsigned_8 loop
+         declare
+            Pin : constant Table.Pin_Use :=
+              Table.Use_Of (Chips (Int (2)), Table.UART_Number (Int (3)), Table.Line'Val (Int (4)), Tag);
+         begin
+            Record_Int
+              ("uartpins.use", Expected (Tag), Integer_64 (Pin.AF) + (if Pin.Swapped then 100 else 0));
+         end;
+      end loop;
+   end Check_UART_Pins_Line;
+
    --  A board's gyro values in a reset configuration for the board's gyro
    --  count: the enabled mask and both gyro device entries as the reference's
    --  resets write them from the board's defines.
@@ -46760,6 +46790,8 @@ procedure Vector_Check is
                   Check_Task_Number_Line;
                elsif Kind = "i2cpins" then
                   Check_I2C_Pins_Line;
+               elsif Kind = "uartpins" then
+                  Check_UART_Pins_Line;
                elsif Kind = "gyrodev" then
                   Check_Gyro_Device_Line;
                elsif Kind = "adcdev" then
@@ -47267,6 +47299,7 @@ begin
    Run (Dir & "/ackrx.csv", "ackrx");
    Run (Dir & "/gyrodev.csv", "gyrodev");
    Run (Dir & "/i2cpins.csv", "i2cpins");
+   Run (Dir & "/uartpins.csv", "uartpins");
    Run (Dir & "/adcdev.csv", "adcdev");
    Run (Dir & "/portdev.csv", "portdev");
    Run (Dir & "/axisdev.csv", "axisdev");
