@@ -28,7 +28,10 @@ with Interfaces;
 --  pressure reading that a control write asked for last, the example's at
 --  the driver's oversampling, which compensate to 1500 hundredths of a
 --  degree and 69963 pascal. With ADAFLIGHT_MAG_CHIP set to HMC5883 the
---  address 16#1E# has an HMC5883 compass: its identity and one field.
+--  address 16#1E# has an HMC5883 compass: its identity and one field. With
+--  AK9916 the address 16#0C# has an AK9916, whose data become ready at the
+--  second write of its mode. With MMC560X the address 16#30# has an MMC560X,
+--  and with BMM350 the address 16#14# has a BMM350 with trim words of zero.
 --  Every other address and bus answers nothing.
 with Ada.Environment_Variables;
 with Adaflight.Board;
@@ -130,10 +133,33 @@ package body Adaflight.STM32.I2C is
 
    --  The HMC5883 model: a field of 210, 95 and -430 on X, Y and Z, in the
    --  chip's register order X, Z, Y with the high byte first.
-   HMC_Model        : constant Boolean := Ada.Environment_Variables.Value ("ADAFLIGHT_MAG_CHIP", "") = "HMC5883";
+   Mag_Chip         : constant String := Ada.Environment_Variables.Value ("ADAFLIGHT_MAG_CHIP", "");
+   HMC_Model        : constant Boolean := Mag_Chip = "HMC5883";
    HMC_Address      : constant Byte := 16#1E#;
    HMC_Id           : constant Byte_Array (0 .. 2) := (16#48#, 16#34#, 16#33#);
    HMC_Field        : constant Byte_Array (0 .. 5) := (16#00#, 16#D2#, 16#FE#, 16#52#, 16#00#, 16#5F#);
+   --  The AK9916 model: its status, the words 140, 64 and -286 with the low
+   --  byte first, whose field is 210, 96 and -429, and its second status.
+   AK_Model         : constant Boolean := Mag_Chip = "AK9916";
+   AK_Address       : constant Byte := 16#0C#;
+   AK_Id            : constant Byte := 16#09#;
+   AK_Field         : constant Byte_Array (0 .. 7) := (16#8C#, 0, 16#40#, 0, 16#E2#, 16#FE#, 0, 0);
+   AK_Mode_Writes   : Natural range 0 .. 2 := 0;
+   --  The MMC560X model: a field of 210, 95 and -430, the two high bytes of
+   --  each axis and then the low ones.
+   MMC_Model        : constant Boolean := Mag_Chip = "MMC560X";
+   MMC_Address      : constant Byte := 16#30#;
+   MMC_Id           : constant Byte := 16#10#;
+   MMC_Field        : constant Byte_Array (0 .. 8) :=
+     (16#80#, 16#D2#, 16#80#, 16#5F#, 16#7E#, 16#52#, 0, 0, 0);
+   --  The BMM350 model: raw readings 2970, 1330 and -5993, a temperature of
+   --  49415, each 24 bits with the low byte first after two dummy bytes.
+   BMM_Model        : constant Boolean := Mag_Chip = "BMM350";
+   BMM_Address      : constant Byte := 16#14#;
+   BMM_Id           : constant Byte := 16#33#;
+   BMM_Field        : constant Byte_Array (0 .. 11) :=
+     (16#9A#, 16#0B#, 0, 16#32#, 16#05#, 0, 16#97#, 16#E8#, 16#FF#, 16#07#, 16#C1#, 0);
+   Mag_Registers    : Byte_Array (0 .. 16#FF#) := (others => 0);
 
    function On_Bus (B : Bus; SCL, SDA : Interfaces.Unsigned_8) return Boolean is
      (Adaflight.I2C_Pins.Function_Of
@@ -163,6 +189,9 @@ package body Adaflight.STM32.I2C is
                 or else (Address = LPS_Address and then LPS_Model and then Adaflight.Board.Baro_LPS22DF)
                 or else (Address = QMP_Address and then QMP_Model and then Adaflight.Board.Baro_QMP6988)
                 or else (Address = HMC_Address and then HMC_Model)
+                or else (Address = AK_Address and then AK_Model)
+                or else (Address = MMC_Address and then MMC_Model)
+                or else (Address = BMM_Address and then BMM_Model)
                 or else Address = Pitot_Address
                 or else (Address = Adaflight.Host_OLED.Address and then Adaflight.Host_OLED.On)));
 
@@ -174,6 +203,35 @@ package body Adaflight.STM32.I2C is
          Failed := Failed + 1;
       end if;
    end Call;
+
+   --  The byte at one register of the selected compass model, the Index-th
+   --  of its transfer.
+   function Mag_Byte (Register : Natural; Index : Natural) return Byte is
+      R : constant Natural := (if BMM_Model then Natural'Max (Register - 2, 0) else Register);
+   begin
+      if AK_Model then
+         return (if R = 1 then AK_Id
+                 elsif R = 16#10# then (if AK_Mode_Writes = 2 then 1 else 0)
+                 elsif R in 16#11# .. 16#18# then AK_Field (R - 16#11#)
+                 elsif R <= Mag_Registers'Last then Mag_Registers (R)
+                 else 0);
+      elsif MMC_Model then
+         return (if R in MMC_Field'Range then MMC_Field (R)
+                 elsif R = 16#39# then MMC_Id
+                 elsif R <= Mag_Registers'Last then Mag_Registers (R)
+                 else 0);
+      elsif Index < 2 then
+         return 0;
+      end if;
+      return (if R = 0 then BMM_Id
+              --  The last power command and, after the one for normal mode,
+              --  that mode's flag.
+              elsif R = 7 then (Mag_Registers (6) and 7) * 32 + (if Mag_Registers (6) = 1 then 8 else 0)
+              elsif R in 16#31# .. 16#3C# then BMM_Field (R - 16#31#)
+              elsif R = 16#55# then 1
+              elsif R <= Mag_Registers'Last and then R not in 16#52# .. 16#53# then Mag_Registers (R)
+              else 0);
+   end Mag_Byte;
 
    procedure Read (B : Bus; Address : Byte; Register : Byte; Data : out Byte_Array; OK : out Boolean) is
    begin
@@ -203,6 +261,14 @@ package body Adaflight.STM32.I2C is
                   elsif R in 16#0A# .. 16#0C# then HMC_Id (R - 16#0A#)
                   else 0);
             end;
+         end loop;
+         return;
+      end if;
+      if (Address = AK_Address and then AK_Model) or else (Address = MMC_Address and then MMC_Model)
+        or else (Address = BMM_Address and then BMM_Model)
+      then
+         for I in Data'Range loop
+            Data (I) := Mag_Byte (Natural (Register) + (I - Data'First), I - Data'First);
          end loop;
          return;
       end if;
@@ -317,6 +383,11 @@ package body Adaflight.STM32.I2C is
          Adaflight.Host_OLED.Write (Register, Value);
       elsif OK and then Address = HMC_Address then
          null;
+      elsif OK and then Address in AK_Address | MMC_Address | BMM_Address then
+         Mag_Registers (Natural (Register)) := Value;
+         if AK_Model and then Register = 16#31# then
+            AK_Mode_Writes := Natural'Min (AK_Mode_Writes + 1, 2);
+         end if;
       elsif OK and then Address = MS_Address and then B085_Model then
          if Register = 16#F4# then
             B085_Result := (if Value = 16#2E# then B085_Temperature else B085_Pressure);

@@ -5,7 +5,7 @@
 --  measurement with automatic set and reset, and high power continuous mode
 --  with periodic set, stopping at the first refused write, and gives the 100 Hz
 --  output data rate when every write went through. A read takes the nine
---  output bytes in one blocking read and hands over each axis's 18-bit count,
+--  output bytes in one transfer and hands over each axis's 18-bit count,
 --  centered on zero and shifted right by 2.
 with Interfaces;
 with Adaflight.Bytes; use Adaflight.Bytes;

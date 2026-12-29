@@ -6777,8 +6777,10 @@ def baro_chip_checks(image, work):
 
 
 def compass_rate_checks(image, work):
-    """The compass task over the host's model of an HMC5883 on the first I2C bus. The driver starts a read in one run
-    and takes it in the next, and the task list counts a cycle once. Each cycle takes 11.7 ms, so 86 per second."""
+    """The compass task over the host's compass models on the first I2C bus. A run starts a read and a later one takes
+    it, and the task list counts a cycle once. An HMC5883's cycle takes 11.7 ms, which makes 86 per second. The other
+    three chips measure 100 times per second. Their cycle takes 8.5 ms, which makes 117. The AK9916 model has no data
+    until its driver has set the chip's mode again."""
     if not built("Compass"):
         return
     store = os.path.join(work, "compass-rate-eeprom.bin")
@@ -6794,23 +6796,26 @@ def compass_rate_checks(image, work):
         stop(proc)
         sock.close()
     check("compass checks have a compass bus", "mag_i2c_device set to 1" in reply, repr(reply[-80:]))
-    proc, sock = start(image, store, {"ADAFLIGHT_MAG_CHIP": "HMC5883"})
-    try:
-        time.sleep(4.0)
-        imu = msp(sock, 102)
-        sock.sendall(b"#")
-        read_all(sock, 0.8)
-        status = cli(sock, "status")
-        tasks = cli(sock, "tasks", wait=1.5)
-    finally:
-        stop(proc)
-        sock.close()
-    field = struct.unpack("<9h", imu[:18])[6:] if imu and len(imu) >= 18 else ()
-    check("the compass code finds the model's HMC5883", "HMC5883" in status, repr(status[:400]))
-    check("the HMC5883 model's field reaches the IMU reply", sorted(map(abs, field)) == [95, 210, 430], repr(field))
-    rate = re.search(r"COMPASS\)\s+(\d+)", tasks)
-    check("the task list counts one run for each compass read",
-          rate is not None and 60 <= int(rate.group(1)) <= 95, repr(rate and rate.group(0)))
+    for chip, expected, slowest, fastest in (
+            ("HMC5883", [95, 210, 430], 60, 95), ("AK9916", [96, 210, 429], 80, 120),
+            ("MMC560X", [95, 210, 430], 80, 120), ("BMM350", [95, 210, 430], 80, 120)):
+        proc, sock = start(image, store, {"ADAFLIGHT_MAG_CHIP": chip})
+        try:
+            time.sleep(4.0)
+            imu = msp(sock, 102)
+            sock.sendall(b"#")
+            read_all(sock, 0.8)
+            status = cli(sock, "status")
+            tasks = cli(sock, "tasks", wait=1.5)
+        finally:
+            stop(proc)
+            sock.close()
+        field = struct.unpack("<9h", imu[:18])[6:] if imu and len(imu) >= 18 else ()
+        check(f"the compass code finds the model's {chip}", chip in status, repr(status[:400]))
+        check(f"the {chip} model's field reaches the IMU reply", sorted(map(abs, field)) == expected, repr(field))
+        rate = re.search(r"COMPASS\)\s+(\d+)", tasks)
+        check(f"the task list counts one run for each {chip} read",
+              rate is not None and slowest <= int(rate.group(1)) <= fastest, repr(rate and rate.group(0)))
 
 
 def bus_pin_checks(image, work):

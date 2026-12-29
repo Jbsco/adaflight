@@ -53,6 +53,11 @@ package body Adaflight.STM32.Compass is
       --  That transfer is a read, of Length bytes.
       Reading       : Boolean := False;
       Length        : Natural := 0;
+      --  Read_Registers and Write_Register start their transfer and return.
+      Deferred      : Boolean := False;
+      --  Buffer has a deferred read's bytes, from Register on.
+      Ready         : Boolean := False;
+      Register      : Byte := 0;
    end record;
 
    function Is_I2C (D : Device) return Boolean is (D.Bus = Adaflight.Compass_Detect.Bus_I2C);
@@ -66,9 +71,31 @@ package body Adaflight.STM32.Compass is
    begin
       SPI.Set_Divisor (D.SPI_Bus, SPI.Divider (Max_Clock_Hz));
    end Prepare_SPI;
+   --  A deferred read: OK with its bytes once its transfer has ended. Before
+   --  that it starts, unless a transfer failed in this step.
+   procedure Take_Or_Start (D : in out Device; Register : Byte; Data : in out Byte_Array; OK : out Boolean) is
+      Started : Boolean;
+   begin
+      OK := D.Ready and then D.Register = Register and then D.Length = Data'Length;
+      D.Ready := False;
+      if OK then
+         Data := D.Buffer (0 .. Data'Length - 1);
+      elsif Data'Length <= Buffer_Size and then not D.Failed then
+         I2C.Start_Read (D.I2C_Bus, I2C.Compass, D.Address, Register, D.Buffer'Address, Data'Length, Started);
+         if Started then
+            D.Pending := True;
+            D.Reading := True;
+            D.Length := Data'Length;
+            D.Register := Register;
+         end if;
+      end if;
+   end Take_Or_Start;
    procedure Read_Registers (D : in out Device; Register : Byte; Data : in out Byte_Array; OK : out Boolean) is
    begin
-      if Is_I2C (D) then
+      if Is_I2C (D) and then D.Deferred then
+         Take_Or_Start (D, Register, Data, OK);
+         return;
+      elsif Is_I2C (D) then
          I2C.Read (D.I2C_Bus, D.Address, Register, Data, OK);
       elsif Is_SPI (D) then
          declare
@@ -89,7 +116,14 @@ package body Adaflight.STM32.Compass is
    end Read_Registers;
    procedure Write_Register (D : in out Device; Register : Byte; Value : Byte; OK : out Boolean) is
    begin
-      if Is_I2C (D) then
+      if Is_I2C (D) and then D.Deferred then
+         I2C.Start_Write (D.I2C_Bus, I2C.Compass, D.Address, Register, Value, OK);
+         if OK then
+            D.Pending := True;
+            D.Reading := False;
+         end if;
+         return;
+      elsif Is_I2C (D) then
          I2C.Write (D.I2C_Bus, D.Address, Register, Value, OK);
       elsif Is_SPI (D) then
          declare
@@ -147,6 +181,7 @@ package body Adaflight.STM32.Compass is
       if D.Pending and then not Busy then
          D.Pending := False;
          D.Failed := D.Failed or else Bad;
+         D.Ready := D.Reading and then not Bad;
          if D.Reading then
             D.Missed := Bad or else (D.Length = 1 and then D.Missed);
             if Bad then
@@ -372,6 +407,8 @@ package body Adaflight.STM32.Compass is
          Virtual_Dev := False;
          return;
       end if;
+      --  These drivers read their field with Read_Registers.
+      Dev.Deferred := Kind in CD.AK9916 | CD.MMC560X | CD.BMM350;
       Hardware_Id := Detected;
       if Chosen.Mag_Alignment = 0 then
          Chosen.Mag_Alignment := Alignment;
