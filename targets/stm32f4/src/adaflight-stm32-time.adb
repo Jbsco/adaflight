@@ -3,6 +3,7 @@ with Ada.Unchecked_Conversion;
 with Interfaces; use Interfaces;
 with System;
 with System.Machine_Code;
+with Adaflight.STM32.Cycle_Counter;
 package body Adaflight.STM32.Time is
    --  The debug exception and monitor control register enables the trace
    --  unit whose cycle counter the data watchpoint block keeps.
@@ -72,6 +73,7 @@ package body Adaflight.STM32.Time is
       Was : constant Unsigned_32 := Mask_Interrupts;
    begin
       DEMCR := DEMCR or Trace_Enable;
+      Cycle_Counter.Unlock;
       DWT_CYCCNT := 0;
       DWT_CTRL := DWT_CTRL or Cycle_Counter_Enable;
       declare
