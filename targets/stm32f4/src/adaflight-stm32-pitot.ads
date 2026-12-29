@@ -1,6 +1,7 @@
 --  The pitot airspeed sensor: an MS4525 on the I2C bus the configuration
---  names, found at the start by one frame read, and the pitot task, which
---  reads a frame each pass into the core's sensor at twenty hertz.
+--  names, found at the start by one frame read, and the pitot task. One of
+--  its runs starts a frame's read and a later one gives the frame to the
+--  core's sensor, for twenty samples per second.
 with Adaflight.Config_Groups;
 with Adaflight.Scheduler;
 package Adaflight.STM32.Pitot is
@@ -10,6 +11,8 @@ package Adaflight.STM32.Pitot is
    --  A source delivering samples, which sets the sensor flag.
    function Detected return Boolean;
    procedure Update (Now_Us : Adaflight.Scheduler.Time_Us; Next_Period_Us : out Adaflight.Scheduler.Time_Delta);
+   --  True when no read is under way.
+   function Read_Ended return Boolean;
    procedure Start_Calibration;
    function Calibrated return Boolean;
    --  The indicated airspeed in centimetres per second, the zeroed

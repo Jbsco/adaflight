@@ -2752,10 +2752,14 @@ package body Adaflight.STM32.Flight is
       Follow_Beeper_LED;
    end Request_Beep;
 
-   --  After a pitot init or task run: the sensor flag and the status entry
-   --  follow the source delivering samples.
+   --  After a pitot init or task run: no count toward the task's rate while
+   --  a read is under way. The sensor flag and the status entry follow the
+   --  source delivering samples.
    procedure Pitot_Aftermath is
    begin
+      if not Adaflight.STM32.Pitot.Read_Ended then
+         Scheduler.Ignore_Task_Exec_Rate (Sched);
+      end if;
       Ctx.Out_Views.State.Status.Sensors (Adaflight.MSP_Out.Pitot) := Adaflight.STM32.Pitot.Detected;
       Ctx.Out_Views.Hardware.Detected (Adaflight.MSP_Hardware_Out.Pitot) :=
         (if Adaflight.STM32.Pitot.Detected then Pitot_MS4525 else Pitot_None);

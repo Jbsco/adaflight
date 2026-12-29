@@ -12499,6 +12499,9 @@ class Checks:
                 text = cli(sock, "status")
                 check("status lists the pitot as detected", "PITOT" in text.upper() or "MS4525" in text.upper(),
                       text[-300:])
+                rate = re.search(r"PITOT\)\s+(\d+)", cli(sock, "tasks", wait=1.5))
+                check("the task list counts one run for each pitot sample, not the start of its read",
+                      rate is not None and 15 <= int(rate.group(1)) <= 23, repr(rate and rate.group(0)))
             finally:
                 stop(proc)
                 sock.close()
