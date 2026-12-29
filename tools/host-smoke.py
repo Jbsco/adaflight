@@ -13,6 +13,7 @@ The checks run in five parts, each on stores of its own, so five hosts can run a
 Usage: host-smoke.py <host image> [part]
        part  1 to 5, every part in turn when left out
 """
+import binascii
 import calendar
 import concurrent.futures
 import math
@@ -6815,9 +6816,29 @@ def bus_pin_checks(image, work):
         check("I2C bus " + name, found == expected, repr(status))
 
 
+def older_i2c_group(store):
+    """Rewrites the store's I2C group to an older image's form: version 1 and no pins."""
+    with open(store, "rb") as f:
+        data = bytearray(f.read())
+    at, found = 2, False
+    while size := int.from_bytes(data[at:at + 2], "little"):
+        if int.from_bytes(data[at + 2:at + 4], "little") == 518:
+            check("stored I2C group has the board's pins", (data[at + 4], data[at + 6], data[at + 7]) == (2, 38, 39),
+                  repr(bytes(data[at:at + size])))
+            data[at + 4] = 1
+            for bus in range(3):
+                data[at + 6 + 5 * bus] = data[at + 7 + 5 * bus] = 0
+            found = True
+        at += size
+    check("store has an I2C group", found, "none")
+    data[at + 2:at + 4] = (binascii.crc_hqx(bytes(data[:at + 2]), 0xFFFF) ^ 0xFFFF).to_bytes(2, "big")
+    with open(store, "wb") as f:
+        f.write(data)
+
+
 def pin_setting_checks(image, work):
     """Pull resistors and I2C speeds from the settings, over a configuration store of its own. The image logs each
-    pull resistor of the named pins and each I2C bus start with its speed."""
+    pull resistor of the named pins and each I2C bus start with its speed and pins."""
     store = os.path.join(work, "pin-setting-eeprom.bin")
     log = os.path.join(work, "pin-setting-log.txt")
 
@@ -6842,12 +6863,44 @@ def pin_setting_checks(image, work):
                 sock.close()
 
     found = logged("set i2c1_clockspeed_khz = 800")
-    check("I2C bus runs at 400 kHz with a faster setting", found == [["i2c", "1", "400"]], repr(found))
+    check("I2C bus runs at 400 kHz with a faster setting", found == [["i2c", "1", "400", "B06", "B07"]], repr(found))
     found = logged("set i2c1_clockspeed_khz = 100", "resource PULLUP 1 E07", "resource PULLDOWN 4 E08")
-    check("I2C bus runs at a slower setting", ["i2c", "1", "100"] in found, repr(found))
+    check("I2C bus runs at a slower setting", ["i2c", "1", "100", "B06", "B07"] in found, repr(found))
     check("pull resistors of pins follow their settings",
           sorted(line for line in found if line[0] == "pull") == [["pull", "E07", "up"], ["pull", "E08", "down"]],
           repr(found))
+    os.remove(store)
+    found = logged("resource I2C_SCL 1 B08", "resource I2C_SDA 1 B09", "resource I2C_SCL 2 B10",
+                   "resource I2C_SDA 2 B11")
+    check("I2C bus does not start on the camera control pin", found == [["i2c", "2", "400", "B10", "B11"]], repr(found))
+    found = logged("resource CAMERA_CONTROL 1 NONE")
+    check("I2C buses start on stored pins",
+          found == [["i2c", "1", "400", "B08", "B09"], ["i2c", "2", "400", "B10", "B11"]], repr(found))
+    found = logged("resource I2C_SCL 1 E07", "resource I2C_SDA 2 NONE")
+    check("I2C bus does not start on another pin or on none", found == [], repr(found))
+    found = logged("resource I2C_SCL 1 B06", "resource I2C_SDA 1 B07", "resource BEEPER 1 B07")
+    check("I2C bus does not start on the beeper's pin", found == [], repr(found))
+    found = logged("resource BEEPER 1 NONE", "resource LED 1 B07")
+    check("I2C bus does not start on a status LED's pin", found == [], repr(found))
+    found = logged("resource LED 1 NONE", "resource OSD_CS 1 B06")
+    check("I2C bus does not start on the OSD chip's select pin", found == [], repr(found))
+    os.remove(store)
+    logged("set i2c1_clockspeed_khz = 100", "set small_angle = 33")
+    older_i2c_group(store)
+    proc, sock = start(image, store, {"ADAFLIGHT_PIN_LOG": log, "ADAFLIGHT_PIN_LOG_PINS": "E07"})
+    try:
+        time.sleep(3.0)
+        with open(log, encoding="ascii") as text:
+            found = [line.split()[1:] for line in text if line.split()[1] == "i2c"]
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        angle = cli(sock, "get small_angle")
+    finally:
+        stop(proc)
+        sock.close()
+    check("I2C bus of an older configuration starts on its board's pins",
+          found == [["i2c", "1", "400", "B06", "B07"]], repr(found))
+    check("other settings of an older configuration stay", "small_angle = 33" in angle, repr(angle))
 
 
 def rtc6705_checks(image, work):

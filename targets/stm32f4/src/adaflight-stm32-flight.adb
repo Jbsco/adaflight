@@ -29,6 +29,7 @@ with Adaflight.Build_Options;
 with Adaflight.Board_Info;
 with Adaflight.Bytes;
 with Adaflight.Clock;
+with Adaflight.CLI_Resources;
 with Adaflight.Config_Codec;
 with Adaflight.Config_Fix;
 with Adaflight.MSP_Allocation;
@@ -383,6 +384,10 @@ package body Adaflight.STM32.Flight is
       Voltage_Divider       => Adaflight.Board.Default_Voltage_Meter_Divider,
       Voltage_Multiplier    => Adaflight.Board.Default_Voltage_Meter_Multiplier,
       Current_Offset        => Adaflight.Board.Default_Current_Meter_Offset,
+      I2C_Pins              =>
+        ((Adaflight.Board.I2C1_SCL_Tag, Adaflight.Board.I2C1_SDA_Tag),
+         (Adaflight.Board.I2C2_SCL_Tag, Adaflight.Board.I2C2_SDA_Tag),
+         (Adaflight.Board.I2C3_SCL_Tag, Adaflight.Board.I2C3_SDA_Tag)),
       SPI_Pins              =>
         ((Adaflight.Board.SPI1_SCK_Tag, Adaflight.Board.SPI1_SDI_Tag, Adaflight.Board.SPI1_SDO_Tag,
           Adaflight.Board.SPI1_TX_DMA_Option, Adaflight.Board.SPI1_RX_DMA_Option),
@@ -1147,8 +1152,8 @@ package body Adaflight.STM32.Flight is
    --  every group from its defaults and its stored bytes, the running
    --  features, the checks, the board's information taken in, the failsafe
    --  reset, the settings of accelerometer, attitude and control loop once
-   --  the loop units run, and the mode boxes offered; Success says the image
-   --  held every group.
+   --  the loop units run, and the mode boxes offered. Success says that every
+   --  group was in the image, at its version or a superseded one.
    procedure Load_Configuration (Success : out Boolean) is
       Data : Adaflight.Config_Codec.Data;
    begin
@@ -1156,7 +1161,8 @@ package body Adaflight.STM32.Flight is
       Adaflight.Config_Reset.Reset (Board, Adaflight.Build_Features.Wing, Gyro_Count, Config);
       Adaflight.Config_Codec.Encode (Config, Data);
       Adaflight.Config_Store.Load
-        (Adaflight.STM32.Flash.Config, Adaflight.Config_Codec.Registry, Data, Hashes, Success);
+        (Adaflight.STM32.Flash.Config, Adaflight.Config_Codec.Registry, Data, Hashes, Success,
+         Adaflight.Config_Codec.Superseded);
       Adaflight.Config_Codec.Decode (Data, Config);
       Runtime_Features := Config.Feature_Config.Enabled_Features;
       Fix_Configuration;
@@ -1193,7 +1199,7 @@ package body Adaflight.STM32.Flight is
    end Reset_Configuration;
 
    --  The configuration at boot: a region without a valid structure, a
-   --  load that missed a group, a stored version other than the core's, or
+   --  load without success, a stored version other than the core's, or
    --  another board's identifier reset the store.
    procedure Init_Configuration is
       Valid   : Boolean;
@@ -1213,19 +1219,34 @@ package body Adaflight.STM32.Flight is
       Note_Config_Size;
    end Init_Configuration;
 
-   --  Whether no enabled function uses either pin of an I2C bus: an LED
+   --  The pin tags of an I2C bus, clock line first: the configuration's for the first three, the board's for I2C4.
+   type I2C_Tags is record
+      SCL, SDA : Unsigned_8;
+   end record;
+   function Tags_Of (B : Adaflight.STM32.I2C.Bus) return I2C_Tags is
+     (if Adaflight.STM32.I2C.Bus'Pos (B) in Config.I2c_Config'Range
+      then (Config.I2c_Config (Adaflight.STM32.I2C.Bus'Pos (B)).Io_Tag_Scl,
+            Config.I2c_Config (Adaflight.STM32.I2C.Bus'Pos (B)).Io_Tag_Sda)
+      elsif Adaflight.Board.Has_I2C4
+      then (Unsigned_8 (Adaflight.Pins.Tag_Of (Adaflight.Board.I2C4_SCL_Pin)),
+            Unsigned_8 (Adaflight.Pins.Tag_Of (Adaflight.Board.I2C4_SDA_Pin)))
+      else (0, 0));
+
+   --  Whether a started I2C bus uses a pin.
+   function On_Started_Bus (Tag : Unsigned_8) return Boolean is
+     (for some B in Adaflight.STM32.I2C.Bus =>
+        Adaflight.STM32.I2C.Started (B) and then (Tag = Tags_Of (B).SCL or else Tag = Tags_Of (B).SDA));
+
+   --  Whether no started I2C bus and no enabled function uses a pin. An LED
    --  strip with LEDs, a PPM or PWM receiver, motors, servos and serial
-   --  ports take their pins later.
-   function Bus_Pins_Free (SCL, SDA : Adaflight.Pins.Pin) return Boolean is
+   --  ports take their pins later. Each other pin setting keeps its pin, but
+   --  for card detection, the ESC serial line and pull resistors.
+   function Pin_Free (Tag : Unsigned_8) return Boolean is
+      package Owners renames Adaflight.CLI_Resources;
       package Map renames Adaflight.Serial_Feature_Map;
-      use type Adaflight.Pins.Pin;
       Assigned : constant Map.Assignments := Adaflight.Config_Fix.Serial_Assignments (Config);
-      function On_Bus (Tag : Unsigned_8) return Boolean is
-        (Natural (Tag) = Adaflight.Pins.Tag_Of (SCL) or else Natural (Tag) = Adaflight.Pins.Tag_Of (SDA));
-      function On_Bus (P : Adaflight.Pins.Pin) return Boolean is (P = SCL or else P = SDA);
+      function On (P : Adaflight.Pins.Pin) return Boolean is (Natural (Tag) = Adaflight.Pins.Tag_Of (P));
       function Feature (Mask : Unsigned_32) return Boolean is ((Runtime_Features and Mask) /= 0);
-      function Any_On_Bus (Tags : Adaflight.Config_Groups.Bytes_8) return Boolean is
-        (for some Tag of Tags => On_Bus (Tag));
       --  The serial functions that open no port with their feature off.
       Closed : constant Unsigned_32 :=
         (if Feature (Adaflight.Config_Fix.Feature_GPS) then 0 else Map.Function_GPS)
@@ -1237,34 +1258,49 @@ package body Adaflight.STM32.Flight is
       function Used (Port : Map.Port_Id) return Boolean is
         ((Map.Function_Mask (Adaflight.Config_Fix.Serial_Options, Assigned, Port) and not Closed) /= 0);
       Dev : Adaflight.Config_Groups.Motor_Dev_Config_Record renames Config.Motor_Config.Dev;
+
+      function Set_For (O : Owners.Owner) return Boolean is
+        (case O is
+            when Owners.Motor | Owners.Servo | Owners.PPM | Owners.PWM | Owners.LED_Strip | Owners.Serial_TX
+               | Owners.Serial_RX | Owners.Softserial_TX | Owners.Softserial_RX | Owners.I2C_SCL | Owners.I2C_SDA
+               | Owners.SD_Card_Detect | Owners.ESC_Serial | Owners.Pullup | Owners.Pulldown => False,
+            when others => (for some I in 0 .. Owners.Count (O) - 1 => Owners.Tag (Config, O, I) = Tag));
    begin
+      if On_Started_Bus (Tag)
+        or else (for some T of Adaflight.Board.Device_Tags => T = Tag)
+        or else (for some O in Owners.Owner => Set_For (O))
+      then
+         return False;
+      end if;
       if Adaflight.STM32.Motors.Uses_Pins (Config) then
          for M in 0 .. Adaflight.Config_Runtime.Motors_Of
                          (Config.Mixer_Config, Config.Custom_Motor_Mixer, (others => <>)) - 1
          loop
-            if On_Bus (Dev.Io_Tags (Natural (Dev.Motor_Output_Reordering (M)) mod 8)) then
+            if Dev.Io_Tags (Natural (Dev.Motor_Output_Reordering (M)) mod 8) = Tag then
                return False;
             end if;
          end loop;
       end if;
-      if Adaflight.Build_Features.Servos and then Any_On_Bus (Config.Servo_Config.Dev.Io_Tags) then
+      if Adaflight.Build_Features.Servos and then (for some T of Config.Servo_Config.Dev.Io_Tags => T = Tag) then
          return False;
       end if;
-      if Feature (Adaflight.Config_Fix.Feature_RX_Parallel_PWM) and then Any_On_Bus (Config.Pwm_Config.Io_Tags) then
+      if Feature (Adaflight.Config_Fix.Feature_RX_Parallel_PWM)
+        and then (for some T of Config.Pwm_Config.Io_Tags => T = Tag)
+      then
          return False;
       end if;
       if Feature (Adaflight.Config_Fix.Feature_LED_Strip)
         and then Config.Led_Strip_Status_Mode_Config.Led_Configs (0) /= 0
-        and then On_Bus (Config.Led_Strip_Config.Io_Tag)
+        and then Config.Led_Strip_Config.Io_Tag = Tag
       then
          return False;
       end if;
-      if Feature (Adaflight.Config_Fix.Feature_RX_PPM) and then On_Bus (Config.Ppm_Config.Io_Tag) then
+      if Feature (Adaflight.Config_Fix.Feature_RX_PPM) and then Config.Ppm_Config.Io_Tag = Tag then
          return False;
       end if;
       for N of Adaflight.STM32.USART.UART_Set loop
          if Used (Adaflight.STM32.USART.Identifier (N))
-           and then (On_Bus (Adaflight.STM32.USART.TX_Pin (N)) or else On_Bus (Adaflight.STM32.USART.RX_Pin (N)))
+           and then (On (Adaflight.STM32.USART.TX_Pin (N)) or else On (Adaflight.STM32.USART.RX_Pin (N)))
          then
             return False;
          end if;
@@ -1273,48 +1309,35 @@ package body Adaflight.STM32.Flight is
          for N in Adaflight.STM32.Soft_Serial.Port_Number loop
             if Adaflight.STM32.Soft_Serial.Present (N)
               and then Used (Map.Soft_Serial_1 + N - 1)
-              and then (On_Bus (Adaflight.STM32.Soft_Serial.TX_Tag (N))
-                        or else On_Bus (Adaflight.STM32.Soft_Serial.RX_Tag (N)))
+              and then (Tag = Adaflight.STM32.Soft_Serial.TX_Tag (N)
+                        or else Tag = Adaflight.STM32.Soft_Serial.RX_Tag (N))
             then
                return False;
             end if;
          end loop;
       end if;
       return True;
-   end Bus_Pins_Free;
+   end Pin_Free;
 
    --  An I2C bus started on its pins, unless another function uses one. The first three have a speed setting, limited
    --  to the driver's range.
-   procedure Start_I2C (B : Adaflight.STM32.I2C.Bus; SCL, SDA : Adaflight.Pins.Pin) is
+   procedure Start_I2C (B : Adaflight.STM32.I2C.Bus) is
       use Adaflight.STM32.I2C;
       Index : constant Natural := Bus'Pos (B);
+      Tags  : constant I2C_Tags := Tags_Of (B);
       Speed : constant Speed_KHz :=
         (if Index in Config.I2c_Config'Range
          then Integer'Max
                 (Speed_KHz'First, Integer'Min (Speed_KHz'Last, Integer (Config.I2c_Config (Index).Clock_Speed)))
          else Speed_KHz'Last);
    begin
-      if Bus_Pins_Free (SCL, SDA) then
-         Init (B, SCL, SDA, Speed);
+      if On_Bus (B, Tags.SCL, Tags.SDA)
+        and then Pin_Free (Tags.SCL)
+        and then Pin_Free (Tags.SDA)
+      then
+         Init (B, Adaflight.Pins.Pin_Of (Natural (Tags.SCL)), Adaflight.Pins.Pin_Of (Natural (Tags.SDA)), Speed);
       end if;
    end Start_I2C;
-
-   --  Whether a started I2C bus uses a pin.
-   function On_Started_Bus (Tag : Unsigned_8) return Boolean is
-      use Adaflight.STM32.I2C;
-      function On (B : Bus; SCL, SDA : Adaflight.Pins.Pin) return Boolean is
-        (Started (B)
-         and then (Natural (Tag) = Adaflight.Pins.Tag_Of (SCL) or else Natural (Tag) = Adaflight.Pins.Tag_Of (SDA)));
-   begin
-      return
-        (Adaflight.Board.Has_I2C1 and then On (I2C1, Adaflight.Board.I2C1_SCL_Pin, Adaflight.Board.I2C1_SDA_Pin))
-        or else
-          (Adaflight.Board.Has_I2C2 and then On (I2C2, Adaflight.Board.I2C2_SCL_Pin, Adaflight.Board.I2C2_SDA_Pin))
-        or else
-          (Adaflight.Board.Has_I2C3 and then On (I2C3, Adaflight.Board.I2C3_SCL_Pin, Adaflight.Board.I2C3_SDA_Pin))
-        or else
-          (Adaflight.Board.Has_I2C4 and then On (I2C4, Adaflight.Board.I2C4_SCL_Pin, Adaflight.Board.I2C4_SDA_Pin));
-   end On_Started_Bus;
 
    --  The gyro's start: the bus, the detection and initialization, the
    --  selection over the one position, the configuration's gyro checks, and
@@ -1329,18 +1352,9 @@ package body Adaflight.STM32.Flight is
       Adaflight.STM32.SD.Preinit (Config);
       Adaflight.STM32.Flash_Chip.Preinit (Config);
       Adaflight.STM32.RX_SPI.Preinit (Config);
-      if Adaflight.Board.Has_I2C1 then
-         Start_I2C (Adaflight.STM32.I2C.I2C1, Adaflight.Board.I2C1_SCL_Pin, Adaflight.Board.I2C1_SDA_Pin);
-      end if;
-      if Adaflight.Board.Has_I2C2 then
-         Start_I2C (Adaflight.STM32.I2C.I2C2, Adaflight.Board.I2C2_SCL_Pin, Adaflight.Board.I2C2_SDA_Pin);
-      end if;
-      if Adaflight.Board.Has_I2C3 then
-         Start_I2C (Adaflight.STM32.I2C.I2C3, Adaflight.Board.I2C3_SCL_Pin, Adaflight.Board.I2C3_SDA_Pin);
-      end if;
-      if Adaflight.Board.Has_I2C4 then
-         Start_I2C (Adaflight.STM32.I2C.I2C4, Adaflight.Board.I2C4_SCL_Pin, Adaflight.Board.I2C4_SDA_Pin);
-      end if;
+      for B in Adaflight.STM32.I2C.Bus loop
+         Start_I2C (B);
+      end loop;
       if Adaflight.Board.Has_SPI1 then
          Adaflight.STM32.SPI.Init (Adaflight.STM32.SPI.SPI1, Adaflight.Board.SPI1_SCK_Pin, Adaflight.Board.SPI1_SDI_Pin,
                                    Adaflight.Board.SPI1_SDO_Pin);

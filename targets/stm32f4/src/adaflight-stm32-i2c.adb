@@ -7,6 +7,7 @@
 with Ada.Interrupts.Names;
 with System.Machine_Code;
 with Interfaces;
+with Adaflight.I2C_Pins;
 with Adaflight.STM32.GPIO;
 with Adaflight.STM32.I2C.Lines;
 with Adaflight.STM32.Memory;
@@ -86,16 +87,20 @@ package body Adaflight.STM32.I2C is
    type Bus_Pins is record
       SCL, SDA : Adaflight.Pins.Pin := (Adaflight.Pins.Port_A, 0);
       Speed    : Speed_KHz := Speed_KHz'Last;
+      SCL_Function, SDA_Function : GPIO.Alternate_Function := 4;
    end record;
    Pins    : array (Real_Bus) of Bus_Pins;
    Running : array (Bus) of Boolean := (others => False);
    Failed  : Interfaces.Unsigned_16 := 0;
 
-   --  AF4, and AF9 for an STM32F411's second data pins of I2C2 and I2C3.
-   function Data_Function (B : Real_Bus; P : Adaflight.Pins.Pin) return GPIO.Alternate_Function is
-     (if P.Port = Adaflight.Pins.Port_B
-        and then ((B = I2C2 and then P.Number in 3 | 9) or else (B = I2C3 and then P.Number in 4 | 8))
-      then 9 else 4);
+   function Pin_Function (B : Bus; L : I2C_Pins.Line; Tag : Interfaces.Unsigned_8) return I2C_Pins.Pin_Function is
+     (I2C_Pins.Function_Of (Adaflight.STM32.Memory.I2C_Chip, Bus'Pos (B) + 1, L, Tag))
+   with No_Inline;
+   function Pin_Function (B : Bus; L : I2C_Pins.Line; P : Adaflight.Pins.Pin) return GPIO.Alternate_Function is
+     (GPIO.Alternate_Function (Pin_Function (B, L, Interfaces.Unsigned_8 (Adaflight.Pins.Tag_Of (P)))));
+
+   function On_Bus (B : Bus; SCL, SDA : Interfaces.Unsigned_8) return Boolean is
+     (Pin_Function (B, I2C_Pins.SCL, SCL) /= 0 and then Pin_Function (B, I2C_Pins.SDA, SDA) /= 0);
 
    --  Whether a pin is on a function. Another peripheral that starts later
    --  can take a pin, and a bus without both of its pins gets no transfer.
@@ -108,8 +113,8 @@ package body Adaflight.STM32.I2C is
         and then (Interfaces.Shift_Right (Regs (8 + Number / 8), 4 * (Number mod 8)) and 15) = Unsigned_32 (Func);
    end On_Function;
    function Usable (B : Bus) return Boolean is
-     (B in Real_Bus and then Running (B) and then On_Function (Pins (B).SCL, 4)
-      and then On_Function (Pins (B).SDA, Data_Function (B, Pins (B).SDA)));
+     (B in Real_Bus and then Running (B) and then On_Function (Pins (B).SCL, Pins (B).SCL_Function)
+      and then On_Function (Pins (B).SDA, Pins (B).SDA_Function));
 
    procedure Start_Bus (B : Real_Bus) is
       Regs : Registers with Import, Address => Base (B);
@@ -118,9 +123,9 @@ package body Adaflight.STM32.I2C is
    begin
       Lines.Free_Bus (P.SCL, P.SDA);
       Mask := Lines.Mask_Interrupts;
-      GPIO.Set_Alternate (P.SCL, 4, GPIO.Up);
+      GPIO.Set_Alternate (P.SCL, P.SCL_Function, GPIO.Up);
       GPIO.Set_Open_Drain (P.SCL);
-      GPIO.Set_Alternate (P.SDA, Data_Function (B, P.SDA), GPIO.Up);
+      GPIO.Set_Alternate (P.SDA, P.SDA_Function, GPIO.Up);
       GPIO.Set_Open_Drain (P.SDA);
       Lines.Restore_Interrupts (Mask);
       RCC_APB1RSTR := RCC_APB1RSTR or Clock_Bit (B);
@@ -147,7 +152,7 @@ package body Adaflight.STM32.I2C is
       RCC_APB1ENR := RCC_APB1ENR or Clock_Bit (B);
       GPIO.Enable_Port (SCL.Port);
       GPIO.Enable_Port (SDA.Port);
-      Pins (B) := (SCL, SDA, Speed);
+      Pins (B) := (SCL, SDA, Speed, Pin_Function (B, I2C_Pins.SCL, SCL), Pin_Function (B, I2C_Pins.SDA, SDA));
       Start_Bus (B);
       Running (B) := True;
    end Init;

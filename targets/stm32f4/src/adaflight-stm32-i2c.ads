@@ -13,6 +13,8 @@ package Adaflight.STM32.I2C is
    subtype Speed_KHz is Positive range 100 .. 400;
    --  The register that a transfer leaves out, for a device without registers.
    No_Register : constant Byte := 16#FF#;
+   --  Whether the microcontroller has the bus on a pair of pin tags.
+   function On_Bus (B : Bus; SCL, SDA : Interfaces.Unsigned_8) return Boolean;
    procedure Init (B : Bus; SCL, SDA : Adaflight.Pins.Pin; Speed : Speed_KHz := Speed_KHz'Last);
    function Started (B : Bus) return Boolean;
    --  Data'Length bytes from the device's register, OK when every byte was

@@ -33920,7 +33920,7 @@ procedure Vector_Check is
       end if;
    end Check_Ack_Receiver_Line;
 
-   --  A line of an I2C bus of one microcontroller, with each pin tag on it and that pin's alternate function. Every
+   --  One microcontroller's I2C line, with each pin tag on it and that pin's alternate function. Every
    --  other tag must have none. The STM32F405 has no function 9 for I2C (D1116).
    procedure Check_I2C_Pins_Line is
       package Table renames Adaflight.I2C_Pins;
@@ -34525,6 +34525,37 @@ procedure Vector_Check is
       end if;
    end Check_Config_Round_Trip;
 
+   --  A stored image whose bytes all differ from the defaults, with one group's version changed: a superseded version
+   --  leaves that group alone at its defaults, and any other version fails the load.
+   procedure Check_Superseded_Group (Number : Interfaces.Unsigned_16; Version : Interfaces.Unsigned_8; Listed : Boolean)
+   is
+      package Codec renames Adaflight.Config_Codec;
+      package Store renames Adaflight.Config_Store;
+      use type Interfaces.Unsigned_8;
+      use type Interfaces.Unsigned_16;
+      Initial, Loaded : Codec.Data;
+      Image           : Codec.Image_Bytes := (others => 0);
+      Hashes          : Store.Hash_List (Codec.Registry'Range) := (others => 0);
+      Success         : Boolean;
+      Kept            : Boolean := True;
+   begin
+      Codec.Encode (Adaflight.Config_Groups.Defaults, Initial);
+      for I in Initial'Range loop
+         Image (Codec.Image_Data'First + I) := Initial (I) xor 1;
+      end loop;
+      Store.Build (Codec.Registry, Image);
+      Image (Store.Find (Image, Number, Store.System_Class) + 4) := Version;
+      Loaded := Initial;
+      Store.Load (Image, Codec.Registry, Loaded, Hashes, Success, Codec.Superseded);
+      Record_Int ("confcodec.superseded_loaded", Boolean'Pos (Listed), Boolean'Pos (Success));
+      for G of Codec.Registry loop
+         for I in G.Offset .. G.Offset + G.Size - 1 loop
+            Kept := Kept and then Loaded (I) = (if G.Number = Number then Initial (I) else Initial (I) xor 1);
+         end loop;
+      end loop;
+      Record_Int ("confcodec.superseded_others", 1, Boolean'Pos (Kept));
+   end Check_Superseded_Group;
+
    Codec_Config : Adaflight.Config_Groups.Configuration := Adaflight.Config_Groups.Defaults;
 
    --  The configuration's bytes in adaflight's layout against the reference's
@@ -34538,6 +34569,9 @@ procedure Vector_Check is
       D : Codec.Data;
    begin
       if Str (1) = "codecstart" then
+         Check_Superseded_Group (518, 1, Listed => True);
+         Check_Superseded_Group (518, 3, Listed => False);
+         Check_Superseded_Group (5, 1, Listed => False);
          Codec_Config := Oracle_Defaults;
          Codec.Encode (Codec_Config, D);
          declare
@@ -44635,6 +44669,7 @@ procedure Vector_Check is
       H.Voltage_Divider := 11;
       H.Voltage_Multiplier := 2;
       H.Current_Offset := -20;
+      H.I2C_Pins := ((16#28#, 16#29#), (16#2A#, 16#2B#), (16#18#, 16#39#));
       H.SPI_Pins := ((16#15#, 16#16#, 16#17#, 1, 0), (16#2D#, 16#2E#, 16#2F#, -1, -1), (16#3A#, 16#3B#, 16#3C#, 0, 1));
       H.ESC_Serial_Tag := 16#1A#;
       H.LED0_Tag := 16#25#;

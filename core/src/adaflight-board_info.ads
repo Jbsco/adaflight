@@ -63,6 +63,8 @@ package Adaflight.Board_Info with SPARK_Mode is
    type PINIO_Bytes is array (0 .. 3) of Interfaces.Unsigned_8;
    type Motor_Bytes is array (0 .. 7) of Interfaces.Unsigned_8;
    type PWM_Input_Bytes is array (0 .. 3) of Interfaces.Unsigned_8;
+   type I2C_Pin_Pair is array (1 .. 2) of Interfaces.Unsigned_8;
+   type I2C_Pin_List is array (0 .. 2) of I2C_Pin_Pair;
 
    --  A serial port identifier as the MSP slots take one, -1 for none.
    subtype Serial_Port is Integer range -1 .. 79;
@@ -133,6 +135,8 @@ package Adaflight.Board_Info with SPARK_Mode is
       Voltage_Divider    : Interfaces.Unsigned_8 := 10;
       Voltage_Multiplier : Interfaces.Unsigned_8 := 1;
       Current_Offset     : Interfaces.Integer_16 := 0;
+      --  The first three I2C buses' pins, clock line first.
+      I2C_Pins           : I2C_Pin_List := (others => (others => 0));
       --  The first three SPI buses' pins and DMA options.
       SPI_Pins           : Adaflight.Config_Groups.Spi_Pin_Config_Record_List_3 :=
         Adaflight.Config_Groups.Defaults.Spi_Pin_Config;
