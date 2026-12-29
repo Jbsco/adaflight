@@ -20997,6 +20997,7 @@ procedure Vector_Check is
       Read_Registers  => QP_Read,
       Write_Register  => QP_Write,
       Start_Read      => QP_Start_Read,
+      Start_Write     => QP_Write,
       Check_Busy      => QP_Check_Busy,
       Fetch           => QP_Fetch,
       Register_Device => QP_Register,

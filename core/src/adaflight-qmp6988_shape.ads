@@ -15,6 +15,7 @@ package Adaflight.QMP6988_Shape is new Adaflight.QMP6988
    Read_Registers  => Adaflight.Sensor_Bus_Steps.Step_Read_Registers,
    Write_Register  => Adaflight.Sensor_Bus_Steps.Step_Write_Register,
    Start_Read      => Adaflight.Sensor_Bus_Steps.Step_Start_Read,
+   Start_Write     => Adaflight.Sensor_Bus_Steps.Step_Start_Write,
    Check_Busy      => Adaflight.Sensor_Bus_Steps.Step_Check_Busy,
    Fetch           => Adaflight.Sensor_Bus_Steps.Step_Fetch,
    Register_Device => Adaflight.Sensor_Bus_Steps.Step_Register_Device,
