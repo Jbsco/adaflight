@@ -43,6 +43,14 @@ package Adaflight.Config_Store with SPARK_Mode is
    type Registry is array (Positive range <>) of Group;
    type Hash_List is array (Positive range <>) of Unsigned_32;
 
+   --  Older group versions. A stored group of such a version starts from
+   --  defaults, and the other groups keep their values.
+   type Superseded_Group is record
+      Number  : Group_Number := 0;
+      Version : Group_Version := 0;
+   end record;
+   type Superseded_List is array (Positive range <>) of Superseded_Group;
+
    --  Every group's bytes lie inside the data.
    function Within (Reg : Registry; Data : Byte_Array) return Boolean is
      (Reg'Length <= Max_Groups and then Data'Length <= Max_Image
@@ -82,9 +90,10 @@ package Adaflight.Config_Store with SPARK_Mode is
    --  over them when a record of the system class has the group's version, as
    --  many as the group holds; each hash is then taken over the group's
    --  bytes. Success is false when a group has no record or a record of
-   --  another version.
+   --  another version that Superseded does not list.
    procedure Load
-     (Image : Byte_Array; Reg : Registry; Data : in out Byte_Array; Hashes : out Hash_List; Success : out Boolean)
+     (Image : Byte_Array; Reg : Registry; Data : in out Byte_Array; Hashes : out Hash_List; Success : out Boolean;
+      Superseded : Superseded_List := (1 .. 0 => (0, 0)))
      with Pre => Image'Length in Header_Size .. Max_Image and then Within (Reg, Data)
                  and then Hashes'Length = Reg'Length;
 
