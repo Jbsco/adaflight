@@ -6573,8 +6573,8 @@ tampered paths each fail the vectors.
 rate: the period less two 1 ms rechecks and a twentieth of the period, or the 40 Hz task period for a device
 without a rate. The rate's subtype holds the drivers' rates, from 16 Hz, where the reference's 16-bit period
 still fits, to 400 Hz, where the interval stays positive. A call without a read clears the beep and save
-requests. Every call ignores the task's execution rate, which the caller applies to the scheduler. The
-settings take the rate from the detected device.
+requests. A call without a completed read ignores the task's execution rate, which the caller applies to the
+scheduler (D1122). The settings take the rate from the detected device.
 
 The compass oracle gains read cycle runs over the drivers' rates and no rate, with a busy bus in one call in
 six and no new data in one in four. Every period, read interval and step replays exactly, and the earlier
@@ -22592,3 +22592,26 @@ wraps, and a later listing divides by the time beyond that wrap.
 
 Betaflight has the same signed differences. Its conversion of a negative load gives zero on a Cortex-M4 (F423). The
 recorded command sessions come from its code with both differences unsigned.
+
+## D1122. Completed reads as compass task rate (2026-12-29)
+
+`tasks` gives each task's runs per second. A compass such as an HMC5883 takes two runs or more per read: one starts it,
+and a later one takes its result. Runs that find the bus busy or no new data add to that. adaflight counted each run.
+
+A run without a completed read no longer counts toward that rate. An HMC5883 model was shown as 181, where two runs per
+11.7 ms make 171 per second. Its completed reads are shown as 86 per second now. That chip measures 75 times per second,
+so some reads repeat a measurement.
+
+Run time adds up until a read completes, so loads in that line are for a whole read. When a compass stops answering,
+`tasks` goes on showing its last rate, and run time of that gap goes to the next completed read. That is from reading
+the scheduler's code: no run has shown it.
+
+The host I2C bus has an HMC5883 model at address 0x1E when `ADAFLIGHT_MAG_CHIP` is HMC5883. It gives its identity and
+a fixed field.
+
+Builds without a compass leave this task's code out. JHEF722HD is one, and its image still grows by 225 bytes, to
+488,240 of 491,520. Its task body `Run_Body` grows by 336 bytes, and four small subprograms, `Reschedule_Self` among
+them, are no longer out of line. We did not find what else grows. OMNIBUSF4 has a compass, and its image grows by 32
+bytes.
+
+Betaflight leaves every compass run out of that rate. Its `tasks` gives COMPASS a rate of 0 and a load of 0.0% (F424).

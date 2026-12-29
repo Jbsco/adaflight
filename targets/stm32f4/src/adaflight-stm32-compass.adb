@@ -231,6 +231,7 @@ package body Adaflight.STM32.Compass is
    State        : Adaflight.Compass.State;
    Gyro_Rates   : Adaflight.Vectors.Vector3 := (0.0, 0.0, 0.0);
    Pending_Beep : Adaflight.Compass.Beep := Adaflight.Compass.Silence;
+   Completed    : Boolean := False;
    Save_Pending : Boolean := False;
    Saved_Zero   : Adaflight.Compass.Zero_Offsets := (others => 0);
 
@@ -402,6 +403,7 @@ package body Adaflight.STM32.Compass is
       Busy   : Boolean := False;
    begin
       Next_Period_Us := 0;
+      Completed := False;
       if not Live then
          return;
       end if;
@@ -494,6 +496,7 @@ package body Adaflight.STM32.Compass is
             Got := False;
       end case;
       Got := Got and then not Dev.Missed;
+      Completed := Got;
       Sample := (Adaflight.Vectors.X => Integer (A (0)), Adaflight.Vectors.Y => Integer (A (1)),
                  Adaflight.Vectors.Z => Integer (A (2)));
       Adaflight.Compass.Read_Cycle
@@ -518,6 +521,8 @@ package body Adaflight.STM32.Compass is
          Saved_Zero := State.Zero;
       end if;
    end Update;
+
+   function Read_Completed return Boolean is (Completed);
 
    procedure Set_Gyro (Rates : Adaflight.Vectors.Vector3) is
       function Held (V : Float) return Float is (Float'Max (-1.0e6, Float'Min (1.0e6, V)));

@@ -6776,6 +6776,43 @@ def baro_chip_checks(image, work):
               values[1:3] == [hectopascal, centidegrees], repr(values))
 
 
+def compass_rate_checks(image, work):
+    """The compass task over the host's model of an HMC5883 on the first I2C bus. The driver starts a read in one run
+    and takes it in the next, and the task list counts a cycle once. Each cycle takes 11.7 ms, so 86 per second."""
+    if not built("Compass"):
+        return
+    store = os.path.join(work, "compass-rate-eeprom.bin")
+    proc, sock = start(image, store)
+    try:
+        time.sleep(2.0)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        reply = cli(sock, "set mag_i2c_device = 1")
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("compass checks have a compass bus", "mag_i2c_device set to 1" in reply, repr(reply[-80:]))
+    proc, sock = start(image, store, {"ADAFLIGHT_MAG_CHIP": "HMC5883"})
+    try:
+        time.sleep(4.0)
+        imu = msp(sock, 102)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        status = cli(sock, "status")
+        tasks = cli(sock, "tasks", wait=1.5)
+    finally:
+        stop(proc)
+        sock.close()
+    field = struct.unpack("<9h", imu[:18])[6:] if imu and len(imu) >= 18 else ()
+    check("the compass code finds the model's HMC5883", "HMC5883" in status, repr(status[:400]))
+    check("the HMC5883 model's field reaches the IMU reply", sorted(map(abs, field)) == [95, 210, 430], repr(field))
+    rate = re.search(r"COMPASS\)\s+(\d+)", tasks)
+    check("the task list counts one run for each compass read",
+          rate is not None and 60 <= int(rate.group(1)) <= 95, repr(rate and rate.group(0)))
+
+
 def bus_pin_checks(image, work):
     """An I2C bus that shares its clock pin B06 with other functions. The status names a barometer on that bus when the
     bus gets the pin, and none when another function gets it. Over a configuration store of its own."""
@@ -13627,7 +13664,7 @@ PARTS = {"1": (Checks.first_store, Checks.first_store_storage),
          "5": (nand_flash_checks, failure_mode_checks, hott_checks, hott_menu_checks, menu_live_config_checks,
                menu_storage_checks, menu_transmitter_checks, menu_device_page_checks, gyro_chip_checks,
                board_gyro_checks, acc_zero_restart_checks, ppm_checks, pwm_checks, gyro_clock_checks,
-               baro_chip_checks, bus_pin_checks, pin_setting_checks)}
+               baro_chip_checks, compass_rate_checks, bus_pin_checks, pin_setting_checks)}
 
 
 def main():

@@ -140,8 +140,8 @@ package Adaflight.Compass with SPARK_Mode is
 
    --  One call of the compass task: with the bus busy it comes back in 500 us
    --  and without new data in 1 ms, making no read; with new data it reads
-   --  the sample and comes back after the read interval. Every call ignores
-   --  the task's execution rate.
+   --  the sample and comes back after the read interval. The caller leaves a
+   --  call without new data out of the task's execution rate.
    procedure Read_Cycle
      (S              : in out State;
       C              : Settings;

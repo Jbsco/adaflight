@@ -27,7 +27,9 @@ with Interfaces;
 --  calibration of its datasheet's worked example, and the temperature or
 --  pressure reading that a control write asked for last, the example's at
 --  the driver's oversampling, which compensate to 1500 hundredths of a
---  degree and 69963 pascal. Every other address and bus answers nothing.
+--  degree and 69963 pascal. With ADAFLIGHT_MAG_CHIP set to HMC5883 the
+--  address 16#1E# has an HMC5883 compass: its identity and one field.
+--  Every other address and bus answers nothing.
 with Ada.Environment_Variables;
 with Adaflight.Board;
 with Adaflight.Host_OLED;
@@ -126,6 +128,13 @@ package body Adaflight.STM32.I2C is
    B085_Pressure    : constant Byte_Array (0 .. 2) := (16#5D#, 16#23#, 16#00#);
    B085_Result      : Byte_Array (0 .. 2) := (others => 0);
 
+   --  The HMC5883 model: a field of 210, 95 and -430 on X, Y and Z, in the
+   --  chip's register order X, Z, Y with the high byte first.
+   HMC_Model        : constant Boolean := Ada.Environment_Variables.Value ("ADAFLIGHT_MAG_CHIP", "") = "HMC5883";
+   HMC_Address      : constant Byte := 16#1E#;
+   HMC_Id           : constant Byte_Array (0 .. 2) := (16#48#, 16#34#, 16#33#);
+   HMC_Field        : constant Byte_Array (0 .. 5) := (16#00#, 16#D2#, 16#FE#, 16#52#, 16#00#, 16#5F#);
+
    function On_Bus (B : Bus; SCL, SDA : Interfaces.Unsigned_8) return Boolean is
      (Adaflight.I2C_Pins.Function_Of
         (Adaflight.Host_Chip.Board_Chip, Bus'Pos (B) + 1, Adaflight.I2C_Pins.SCL, SCL) /= 0
@@ -153,6 +162,7 @@ package body Adaflight.STM32.I2C is
                 or else (Address = MS_Address and then B085_Model and then Adaflight.Board.Baro_BMP085)
                 or else (Address = LPS_Address and then LPS_Model and then Adaflight.Board.Baro_LPS22DF)
                 or else (Address = QMP_Address and then QMP_Model and then Adaflight.Board.Baro_QMP6988)
+                or else (Address = HMC_Address and then HMC_Model)
                 or else Address = Pitot_Address
                 or else (Address = Adaflight.Host_OLED.Address and then Adaflight.Host_OLED.On)));
 
@@ -180,6 +190,19 @@ package body Adaflight.STM32.I2C is
             Data (I) :=
               (if Pitot_Step > 0 and then Pitot_Reads > Pitot_Step then Pitot_Moving ((I - Data'First) mod 4)
                else Pitot_Frame ((I - Data'First) mod 4));
+         end loop;
+         return;
+      end if;
+      if Address = HMC_Address then
+         for I in Data'Range loop
+            declare
+               R : constant Natural := Natural (Register) + (I - Data'First);
+            begin
+               Data (I) :=
+                 (if R in 3 .. 8 then HMC_Field (R - 3)
+                  elsif R in 16#0A# .. 16#0C# then HMC_Id (R - 16#0A#)
+                  else 0);
+            end;
          end loop;
          return;
       end if;
@@ -292,6 +315,8 @@ package body Adaflight.STM32.I2C is
       Call (B, Address, OK);
       if OK and then Address = Adaflight.Host_OLED.Address then
          Adaflight.Host_OLED.Write (Register, Value);
+      elsif OK and then Address = HMC_Address then
+         null;
       elsif OK and then Address = MS_Address and then B085_Model then
          if Register = 16#F4# then
             B085_Result := (if Value = 16#2E# then B085_Temperature else B085_Pressure);

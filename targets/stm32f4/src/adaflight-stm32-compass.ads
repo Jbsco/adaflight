@@ -17,6 +17,8 @@ package Adaflight.STM32.Compass is
    --  One compass task call: a read when the chip has data, into the core's
    --  read cycle, which sets the time to the next call.
    procedure Update (Now_Us : Adaflight.Scheduler.Time_Us; Next_Period_Us : out Adaflight.Scheduler.Time_Delta);
+   --  Whether the last call completed a read.
+   function Read_Completed return Boolean;
    --  The gyro rates the calibration watches for movement, degrees per second.
    procedure Set_Gyro (Rates : Adaflight.Vectors.Vector3);
    procedure Start_Calibration;
