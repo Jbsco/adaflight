@@ -17582,8 +17582,7 @@ and channel DMA elsewhere, so an AT32 DMA unit comes later.
 
 The bring-up image sends a banner on UART1 at 115200 baud, echoes what it receives, and blinks its LED through
 the shared GPIO unit. Under Renode's STM32F4 platform, UART1 sent "adaflight AT32F435" and three bytes written to
-it came back. UART pins that F4 lacks, such as USART1's RX on PB3, still take F4's pin tables until AT32 tables
-exist.
+it came back. D1117 has the AT32 table for UART pins that F4 lacks, such as USART1's RX on PB3.
 
 ## D948. H730 flash write delay (2026-11-29)
 
@@ -22412,3 +22411,41 @@ Image code sizes in bytes, as `target.do` prints them:
 
 LUXF4OSD's board file has one I2C bus. The compiler reduced its driver to that bus, and now keeps code for all three,
 since a pilot can set pins for any of them.
+
+## D1117. UART pin functions from a table (2026-12-29)
+
+Images for STM32H743 set the pins of USART6 to alternate function 8. That microcontroller has USART6 on function 7,
+so neither line reached the UART. Both UART drivers used one function per UART, 7 for the first three and 8 for the
+others. That is right for STM32F4 and STM32F7. On STM32H743, some pins of UART5 and USART1 need another function too,
+and so do some pins of USART2 on AT32F435.
+
+`Adaflight.UART_Pins` is a table of each microcontroller's UART pins with their alternate functions. A port that opens
+now takes each pin's function from it. This is a SPARK unit without run-time errors for any tag.
+
+UARTs of STM32F7, STM32H7 and AT32F435 can exchange their two lines. When a board file sets a UART's two pins the
+other way round, the driver sets the swap bit while the UART is off. An STM32F4 has no such bit. A pin that is not in
+the table is left alone.
+
+Board files whose pins get another setting:
+
+| Microcontroller | UART | Change | Board files |
+|---|---|---|---|
+| STM32H743 | USART6 | function 7 in place of 8 | 64, each one that has USART6 on PC6 and PC7 |
+| STM32H743 | UART5 | function 14 in place of 8 on PB5, PB6, PB12 or PB13 | 19 |
+| STM32H743 | USART1 | function 4 in place of 7 on PB15 | WDIYH743 |
+| STM32H743 | UART4 | swapped lines | DAKEFPVH743PRO |
+| STM32F722 | UART4 | swapped lines | NBD_CRICKETF7 |
+| AT32F435 | USART2 | function 6 on PB0, 8 on PA8, PA14 or PA15, in place of 7 | BAYCK_DOLPHIN_MINI, CCRCF435AIO, DARWINF435, HGLRCF435AIO, JHEF435, NEUTRONRCF435MINI, OXBOT_FLOW_AIO45 |
+| AT32F435 | USART3 | swapped lines | CCRCF435AIO, DARWINF435, JHEF435, NEUTRONRCF435MINI, TBS_LUCID_FC, TBS_LUCID_PRO_FC, TUNERCF435 |
+
+Two board files set pins that are not in the table. UAVPNG030MINI has the lines of USART6 exchanged on an STM32F405, so that
+port does not work. RMNOVAH7 sets UART5's transmit line to PD3, and that port receives only.
+
+Alternate functions were compared with ST's pin data and Artery's datasheet and GPIO note, apart from
+STM32H730's. One pin differed from the reference's table: UART6 of an AT32F435 sends on PG14, not on PG4. `resource`
+refuses both, since no AT32F435 image offers port G (D1110). Those documents list more UART pins for some
+microcontrollers than this table has.
+
+Oracle `gen_uartpins` compiles the reference's tables and pin setup for each microcontroller, and looks up every pin
+tag. Family `uartpins` compares all 256 tags of each UART and line, with the function and the swap, and expects PG14
+for UART6 of an AT32F435. No board has run this.
