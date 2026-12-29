@@ -141,6 +141,7 @@ package body Adaflight.STM32.I2C is
    function Started (B : Bus) return Boolean is (Running (B));
 
    function Errors return Interfaces.Unsigned_16 is (Failed);
+   function Restarts return Interfaces.Unsigned_16 is (0);
 
    function Answers (B : Bus; Address : Byte) return Boolean is
      (B = I2C1 and then Running (B)

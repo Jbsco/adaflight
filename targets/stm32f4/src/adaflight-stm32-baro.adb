@@ -37,6 +37,7 @@ package body Adaflight.STM32.Baro is
    subtype Integer_32 is Interfaces.Integer_32;
    use type Adaflight.Baro_Detect.Driver;
    use type Interfaces.Unsigned_8;
+   use type Interfaces.Unsigned_16;
    use type Interfaces.Unsigned_32;
    use type Interfaces.Integer_32;
    package GPIO renames Adaflight.STM32.GPIO;
@@ -519,6 +520,7 @@ package body Adaflight.STM32.Baro is
       Temperature : Adaflight.Barometer.Temperature_Centi := Baro_State.Temperature;
       Bus_Busy    : Boolean := False;
       Ignore      : Boolean;
+      Restarts    : constant Unsigned_16 := I2C.Restarts;
    begin
       Report := (Sleep_Us => 0, others => <>);
       Next_State_Us := -1;
@@ -596,7 +598,10 @@ package body Adaflight.STM32.Baro is
          Pressure => Pressure, Temperature => Temperature, R => Report);
       Adaflight.Sensor_Debug.Record_Baro (Adaflight.STM32.Debug_Values.State, Task_State, Baro_State);
       if not Bus_Busy then
-         Adaflight.Barometer_Task.Finish (Task_State, Report.Ran, Adaflight.STM32.Time.Micros - Now_Us, Next_State_Us);
+         --  A run that restarted a bus does not count toward its phase's longest one.
+         Adaflight.Barometer_Task.Finish
+           (Task_State, Report.Ran, (if I2C.Restarts = Restarts then Adaflight.STM32.Time.Micros - Now_Us else 0),
+            Next_State_Us);
       end if;
    end Update;
 
