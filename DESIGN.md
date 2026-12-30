@@ -12333,9 +12333,9 @@ four byte frame in single precision order: two status bits, stale or faulted voi
 10 to 90 percent of range to -1 to +1 psi in pascals, an 11 bit temperature count to kelvin; oracle gen_ms4525 records
 detection and decodes over random frames. `STM32.Pitot` follows `STM32.Baro`: when configuration names MS4525 or
 default on an I2C bus that started, one frame read at its address (0x28 when zero) detects it, and its task reads a frame
-each pass at 20 Hz into core `Pitot` with arming state, no DroneCAN frame. Flight init runs it after rangefinder as
-upstream orders; sensor flag and status entry follow samples after init and each task run; OSD airspeed element and
-blackbox airspeed fields take its readings. Host I2C answers an MS4525 frame at 0x28 for its smoke.
+each pass at 20 Hz (until D1128) into core `Pitot` with arming state, no DroneCAN frame. Flight init runs it after
+rangefinder as upstream orders; sensor flag and status entry follow samples after init and each task run; OSD airspeed
+element and blackbox airspeed fields take its readings. Host I2C answers an MS4525 frame at 0x28 for its smoke.
 
 ## D568. MT rangefinder and optical flow over MSP (2026-11-01)
 
@@ -22158,10 +22158,10 @@ A bus's event and error interrupts run each transfer. `Start_Read` and `Start_Wr
 start and return. `Check` reports whether that transfer still runs and whether it failed. The barometer and compass
 units start their transfers this way and take each result on a later run of their task.
 
-`Read` and `Write` wait for their transfer's end. The pitot sensor and the OLED dashboard still use them. So do the
-AK9916, MMC560X and BMM350 compass drivers for each field read (until D1126), and the QMP6988 barometer driver for the
-write of its measurement setting (until D1127). A nine-byte field read takes (9 + 3) x 22.5 = 270 microseconds at 400
-kHz, by calculation.
+`Read` and `Write` wait for their transfer's end. The OLED dashboard still uses them. The pitot sensor did until
+D1128. The AK9916, MMC560X and BMM350 compass drivers did for each field read until D1126. The QMP6988 barometer
+driver did for the write of its measurement setting until D1127. A nine-byte field read takes (9 + 3) x 22.5 = 270
+microseconds at 400 kHz, by calculation.
 
 A bus runs one transfer at a time. It refuses a start while one runs, and that caller tries again on its next run. A
 result is kept for the unit that started its transfer, since another unit's transfer can end before that unit asks.
@@ -22250,8 +22250,8 @@ has 125.
 
 A bus's event and error interrupts run each transfer, behind the subprograms that D1113 describes for STM32F4. The
 barometer and compass units are the same on all families. They start a transfer and take its result on a later run,
-except in the drivers that D1113 lists. Those still waited, as the pitot sensor and the OLED dashboard do. D1126 starts
-the field reads of its three compass drivers. The QMP6988 driver starts its write too (D1127).
+except in the drivers that D1113 lists. Those still waited, as the OLED dashboard does and the pitot sensor did until
+D1128. D1126 starts the field reads of its three compass drivers. The QMP6988 driver starts its write too (D1127).
 
 This peripheral takes an address, a direction and a byte count in one control word, and it sends acknowledge bits and
 a stop by itself. So a read of any length takes one path, and no step of a transfer masks interrupts. For a read, the
@@ -22759,3 +22759,33 @@ An AOCODAF405V2MPU6000 image with this driver grows by 8 bytes. An AXISFLYINGF7 
 by default, grows by 212 bytes, from 498,517 to 498,729.
 
 Betaflight waits for this write. No board has run this.
+
+## D1128. Pitot sensor reads by interrupt (2026-12-30)
+
+An MS4525 pitot sensor gives its sample in one read of four bytes. The pitot task is set to 20 samples per second, and
+it waited for each read's end. A read takes 5 x 22.5 = 113 microseconds at 400 kHz, by calculation. The task also
+waited for any transfer that another sensor had on that bus.
+
+One run of this task now starts the read (D1113) and ends. A run 1 ms later takes the four bytes and gives them to the
+airspeed filter. On a busy bus, the task tries again after 1 ms. Each sample begins 50 ms after the one before it
+began, or later. A failed read gives no sample, as before.
+
+The bus keeps this task's result apart from those of the barometer and compass. The read that looks for a sensor at
+start still waits. A run that leaves a read under way does not count toward the rate in `tasks`, as for a compass
+(D1122), so that rate is 20.
+
+Under Renode, an AOCODAF405V2MPU6000 image ran with an MS4525 and a BMP280 on I2C1, on D1113's bus model. Each count is
+from an image without this change and from one with it:
+
+- Task run: the driver waited 10,902 instructions for a read, 109 microseconds of emulated time. In a trace of 0.25
+  seconds, the driver's longest run is now 1,078 instructions, or 11 microseconds, including time in interrupts.
+- Samples: 19 in two seconds before, 40 after. The scheduler defers a task whose expected time does not fit before the
+  next gyro sample (D38), which likely caused the lower rate.
+- Airspeed: 60.77 m/s in both, from a pressure of 2,262 Pa.
+- BMP280: 38 sample reads per second in both.
+- Bus jammed for two seconds: both kept their last airspeed at 0.9 seconds and gave zero at 1.2, after the airspeed
+  filter's limit of one second. Both gave 60.77 m/s again after the jam.
+
+The AOCODAF405V2MPU6000 image grows by 80 bytes and a KAKUTEF7 image by 240.
+
+Betaflight waits for this read. No board has run this.

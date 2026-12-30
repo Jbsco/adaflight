@@ -12,6 +12,8 @@ package body Adaflight.STM32.Pitot is
       Next_Period_Us := 50_000;
    end Update;
 
+   function Read_Ended return Boolean is (True);
+
    procedure Start_Calibration is null;
 
    function Calibrated return Boolean is (False);

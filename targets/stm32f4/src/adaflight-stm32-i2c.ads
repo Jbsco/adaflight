@@ -24,7 +24,7 @@ package Adaflight.STM32.I2C is
    procedure Write (B : Bus; Address : Byte; Register : Byte; Value : Byte; OK : out Boolean);
    --  Who started a transfer, so that each one gets the result of its own.
    --  Read and Write start theirs as Other.
-   type User is (Barometer, Compass, Other);
+   type User is (Barometer, Compass, Pitot, Other);
    --  A transfer whose caller does not wait for its end. Started is false only while
    --  the bus runs another transfer. The Length bytes at Into stay in place
    --  until the bus is no longer busy.
