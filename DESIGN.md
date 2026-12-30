@@ -8113,8 +8113,8 @@ calibration bytes into a buffer that starts at zeros, sets the power mode and th
 the writes and the read answer, and sets up the barometer task for a combined read with a 23 ms
 pressure delay. The two 20-bit and the ten 16-bit coefficients are signed and each is scaled in
 single precision around its nominal value. The reference takes the ten 16-bit ones unsigned, where
-the vendor's driver reads them signed (finding F271, D6). A pressure start writes the forced
-measurement again and reports the write's answer, a pressure read starts the six data bytes while
+the vendor's driver reads them signed (finding F271, D6). For a pressure start, the driver begins to write
+the power mode and sampling again and reports whether its bus took that write. A pressure read starts the six data bytes while
 the bus is free, a pressure sample takes the bytes the last read brought while the bus is free, and
 the other calls do nothing. The calculation compensates the temperature and the pressure in single
 precision in the reference's operation order, gives the pressure in pascal cut toward zero and the
@@ -22160,8 +22160,8 @@ units start their transfers this way and take each result on a later run of thei
 
 `Read` and `Write` wait for their transfer's end. The pitot sensor and the OLED dashboard still use them. So do the
 AK9916, MMC560X and BMM350 compass drivers for each field read (until D1126), and the QMP6988 barometer driver for the
-write that starts a measurement. A nine-byte field read takes (9 + 3) x 22.5 = 270 microseconds at 400 kHz, by
-calculation.
+write of its measurement setting (until D1127). A nine-byte field read takes (9 + 3) x 22.5 = 270 microseconds at 400
+kHz, by calculation.
 
 A bus runs one transfer at a time. It refuses a start while one runs, and that caller tries again on its next run. A
 result is kept for the unit that started its transfer, since another unit's transfer can end before that unit asks.
@@ -22251,7 +22251,7 @@ has 125.
 A bus's event and error interrupts run each transfer, behind the subprograms that D1113 describes for STM32F4. The
 barometer and compass units are the same on all families. They start a transfer and take its result on a later run,
 except in the drivers that D1113 lists. Those still waited, as the pitot sensor and the OLED dashboard do. D1126 starts
-the field reads of its three compass drivers.
+the field reads of its three compass drivers. The QMP6988 driver starts its write too (D1127).
 
 This peripheral takes an address, a direction and a byte count in one control word, and it sends acknowledge bits and
 a stop by itself. So a read of any length takes one path, and no step of a transfer masks interrupts. For a read, the
@@ -22740,3 +22740,22 @@ OMNIBUSF4 and KAKUTEF7 images grow by 328 bytes, MATEKH743's by 324 and BETAFPVF
 stay as they are.
 
 Betaflight waits for these reads. No board has run this.
+
+## D1127. QMP6988 measurement setting by interrupt (2026-12-29)
+
+The QMP6988 driver writes its measurement setting before each sample. On I2C, it waited for that write's end inside
+the barometer task. A write of one register takes 3 x 22.5 = 68 microseconds at 400 kHz, by calculation.
+
+The driver now starts that write (D1113), as the BMP280 and BMP388 drivers do. The task goes on, and its next run
+comes after the 23 ms pressure delay. While another transfer has the bus, the task calls no driver, so a start is not
+refused. If the write failed, the sample after it is dropped (D1107). An SPI write still ends within its call.
+
+Under Renode, an AOCODAF405V2MPU6000 image with a QMP6988 model on I2C1 read 1013 hPa and 25.46 degrees with and
+without this change. The longest run that writes this setting took 22 to 23 microseconds, from 44. That bus model counts
+time for only one of the write's three bytes, so its wait is shorter than the calculated one. Samples came at 38 per
+second, from 37 to 38. Both images read the barometer again after one second with a jammed bus.
+
+An AOCODAF405V2MPU6000 image with this driver grows by 8 bytes. An AXISFLYINGF7 image, which includes this driver
+by default, grows by 212 bytes, from 498,517 to 498,729.
+
+Betaflight waits for this write. No board has run this.

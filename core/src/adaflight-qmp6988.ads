@@ -6,12 +6,13 @@
 --  calibration bytes into a buffer that starts at zeros, and sets the power
 --  mode and the sampling, whatever the writes and the read answer. The two
 --  20-bit and the ten 16-bit coefficients are signed, each scaled in single
---  precision. The chip measures the temperature with the
---  pressure: a pressure start sets the forced measurement again, a pressure
---  read starts the six data bytes while the bus is free, a pressure sample
---  takes the bytes the last read brought while the bus is free, and the other
---  calls do nothing. The calculation compensates in single precision and
---  keeps the last pressure or temperature when the new one is exactly zero.
+--  precision. The chip measures the temperature with the pressure. On a
+--  pressure start, the driver begins to write that same power mode and
+--  sampling again. A pressure read starts the six data bytes while the bus is
+--  free, a pressure sample takes the bytes the last read brought while the bus
+--  is free, and the other calls do nothing. The calculation compensates in
+--  single precision and keeps the last pressure or temperature when the new one
+--  is exactly zero.
 with Interfaces;
 with Adaflight.Bytes; use Adaflight.Bytes;
 with Adaflight.Barometer_Task;
@@ -29,6 +30,7 @@ generic
    with procedure Read_Registers (D : in out Bus_Device; Register : Byte; Data : in out Byte_Array; OK : out Boolean);
    with procedure Write_Register (D : in out Bus_Device; Register : Byte; Value : Byte; OK : out Boolean);
    with procedure Start_Read (D : in out Bus_Device; Register : Byte; Length : Positive; Started : out Boolean);
+   with procedure Start_Write (D : in out Bus_Device; Register : Byte; Value : Byte; Started : out Boolean);
    with procedure Check_Busy (D : in out Bus_Device; Busy : out Boolean; Error : out Boolean);
    with procedure Fetch (D : in out Bus_Device; Data : out Byte_Array);
    with procedure Register_Device (D : in out Bus_Device);

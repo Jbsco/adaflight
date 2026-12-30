@@ -309,7 +309,8 @@ package body Adaflight.STM32.Baro is
      (Bus_Device => Device, Is_I2C => Is_I2C, Is_SPI => Is_SPI, I2C_Address => I2C_Address,
       Set_I2C_Address => Set_I2C_Address, Prepare_SPI => Prepare_SPI, Return_CS => Release_SPI,
       Read_Registers => Read_Registers, Write_Register => Write_Register, Start_Read => Start_Read,
-      Check_Busy => Check_Busy, Fetch => Fetch, Register_Device => Register_Device, Delay_Ms => Delay_Ms);
+      Start_Write => Start_Write, Check_Busy => Check_Busy, Fetch => Fetch, Register_Device => Register_Device,
+      Delay_Ms => Delay_Ms);
 
    --  The BMP085's pins: the clear pin as an output, and no end of
    --  conversion pin, which reads low and has no interrupt.

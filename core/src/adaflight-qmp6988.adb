@@ -117,7 +117,7 @@ package body Adaflight.QMP6988 with SPARK_Mode is
             | Barometer_Task.Get_Temperature =>
             Done := True;
          when Barometer_Task.Start_Pressure =>
-            Write_Register (D, Measure_Register, Power_Sampling, Done);
+            Start_Write (D, Measure_Register, Power_Sampling, Done);
          when Barometer_Task.Read_Pressure =>
             Check_Busy (D, Busy, Unused_Error);
             if Busy then
