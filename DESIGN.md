@@ -22935,3 +22935,57 @@ An image grows by 288 bytes on MATEKH743, 272 on BETAFPVF435, 8 on OMNIBUSF4 and
 bytes on GEPRCF411 and 31 on HOBBYWING_XROTORF7CONV.
 
 No board has run this.
+
+## D1132. MSP OSD reads without context refresh (2026-12-31)
+
+Before an OSD configuration read or an OSD warnings read, a board refreshed its whole request context (D1131). Those
+two reads need OSD state alone: device kind and readiness, listed elements, a warning line, and whether a request
+came in on an MSP display port's serial port. Their replies come from that state and stored settings.
+
+`MSP_Processor.OSD_Reply` writes such a read's reply and gives its result, which is an error with no bytes for a
+build without an OSD. `Process` calls it for these two commands. A board now refreshes OSD state in `Refresh_OSD`,
+calls `OSD_Reply` directly, and clears its effects record as it does for a state command (D1130). Its context
+refresh for other commands calls `Refresh_OSD` too.
+
+Vector checks run `OSD_Reply` on each recorded OSD configuration read of `mspviews`. Its reply and result must
+equal the recorded ones, and `Process` must set no effect but its handled flag. Two more calls with other OSD
+state, one for each read, must give the reply that `MSP_OSD_Out.Reply` gives for that state. A third call must do
+so for an OSD configuration read from a link other than a display port, in a build that lists no optional element.
+A call for a build without an OSD must give an error and no bytes. `mspviews` records no OSD warnings read.
+
+`tools/boardreads.py` treats arguments of `OSD_Reply` as read only, as it does for `Tuning_Reply` (D1131).
+
+A trace ran on this change and on its base: an STM32F405 at an 8 kHz PID loop for 0.64 seconds, with one read on a
+UART every 20 ms. Requests ask in turn for OSD configuration, PID gains, rates, filter settings, advanced PID
+settings, a craft name, a firmware version and status. Four of 32 requests are OSD configuration reads. One gyro
+period is 12,500 instructions.
+
+| Count | Before | After |
+| --- | --- | --- |
+| Instructions to handle one command, mean | 5,259 | 4,286 |
+| Task instructions of an OSD configuration read's serial run | 17,937 to 18,914 | 11,223 to 12,224 |
+| Interrupt instructions within that run | 11,435 to 11,879 | 11,052 to 11,196 |
+| Longest gyro task interval, instructions | 49,999 | 37,502 |
+| Gyro task intervals over 13,750 instructions | 21 of 5,109 | 21 of 5,111 |
+| Gyro task intervals over 25,000 instructions | 4 | 4 |
+
+Row one includes gyro read code that an interrupt starts, as row one of D1130 does. Row two counts task code alone.
+Row three is mostly UART transmit interrupts, which Renode runs back to back within a serial run (D1131). Before
+this change, two gyro interrupts fell within that run. After this change, one does.
+
+A gyro task interval of three periods still ends after each OSD configuration read: 37,498 to 37,502 instructions.
+Before this change, two of those intervals lasted four periods (49,942 and 49,999 instructions). The other two
+lasted three periods.
+
+After this change, the largest parts of an OSD configuration read's 12,224 instruction serial run are `OSD_Reply`
+with 2,737 task instructions, `Stream_Buffers.Write_U8` with 2,187, `MSP_Serial` with 1,455, a buffer move with
+1,303 and the frame checksum with 1,239.
+
+Every command other than a state command, a tuning read, an OSD read and runtime data still refreshes its context.
+A craft name read's serial run takes 12,012 to 12,019 task instructions, and 12,004 to 12,011 before this change.
+A firmware version read's serial run takes 9,412 to 9,451, and 9,351 to 9,445 before this change.
+
+`code.bin` grows by 233 bytes on HOBBYWING_XROTORF7CONV, 168 on MATEKH743 and on BETAFPVF435, 120 on OMNIBUSF4 and
+on KAKUTEF7, and 40 on GEPRCF411. `sector0.bin` has the same size before and after on each board.
+
+No board has run this.
