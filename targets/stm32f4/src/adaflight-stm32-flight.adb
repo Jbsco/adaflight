@@ -80,6 +80,7 @@ with Adaflight.Mixer_Init;
 with Adaflight.MSP_Common_Out;
 with Adaflight.MSP_Control_In;
 with Adaflight.MSP_Runtime_In;
+with Adaflight.MSP_Text_Out;
 with Adaflight.MSP_Tuning_Out;
 with Adaflight.MSP_Views;
 with Adaflight.MSP_Box;
@@ -537,8 +538,9 @@ package body Adaflight.STM32.Flight is
    Stream   : Adaflight.Stream_Buffers.Stream;
    Result   : MSP.Result;
    Effects  : MSP.Effects;
-   --  Whether a command other than a state command, a tuning read or an OSD
-   --  read ran since the effects were last cleared.
+   --  Whether a command other than a state command, a tuning read, an OSD
+   --  read, a common read or a craft name read ran since the effects were last
+   --  cleared.
    Effects_Set : Boolean := True;
    VTX_Table_Stale : Boolean := False;
    MSP_Reboot_Required : Boolean := False;
@@ -1931,10 +1933,34 @@ package body Adaflight.STM32.Flight is
       Ctx.Out_Views.OSD.VTX_Port := From_Display_Port;
    end Refresh_OSD;
 
+   --  The board values that a common read reports, for a request from the MSP
+   --  display port's serial port or another link. A meter read takes fresh
+   --  battery readings.
+   procedure Refresh_Common (Command : Unsigned_16; From_Display_Port : Boolean) is
+   begin
+      if Command in Adaflight.MSP_Common_Out.Voltage_Meters_Command | Adaflight.MSP_Common_Out.Current_Meters_Command
+      then
+         Refresh_State (Adaflight.MSP_Out.Battery_Part);
+      end if;
+      Ctx.Out_Views.Common.VTX_Port := From_Display_Port;
+      Ctx.Out_Views.Common.Board.Acc_Needs_Calibration := not Acc_Has_Been_Calibrated;
+      Ctx.Out_Views.Common.Board.Configuration_State := Config.System_Config.Configuration_State;
+      for K in Ctx.Out_Views.Common.Board.Identifier'Range loop
+         Ctx.Out_Views.Common.Board.Identifier (K) := Character'Val (Config.System_Config.Board_Identifier (K - 1));
+      end loop;
+      Ctx.Out_Views.Common.Board.Motor_Protocol_Disabled := not Adaflight.STM32.Motors.Uses_Pins (Config);
+      Ctx.Out_Views.Common.Board.RX_Bind :=
+        Adaflight.RX_Bind.Bind_For
+          (Adaflight.STM32.Radio.Source, Adaflight.STM32.Radio.Serial_Protocol,
+           Natural (Config.Rx_Spi_Config.Rx_Spi_Protocol)) not in Adaflight.RX_Bind.No_Bind;
+   end Refresh_Common;
+
    --  Refreshes the views, then reads recorder, OSD, motor and video
    --  transmitter state and the request's link. A command that only brings
-   --  runtime data needs none of it, and neither does a tuning read. A state
-   --  command needs one state part. An OSD read needs OSD state alone.
+   --  runtime data needs none of it, and neither does a tuning read or a
+   --  craft name read. A state command needs one state part. An OSD read
+   --  needs OSD state alone. A common read needs the values that
+   --  Refresh_Common sets.
    procedure Take_Context
      (Command : Unsigned_16; Request : Adaflight.Bytes.Byte_Array; Source : Adaflight.MSP_Control_In.Link;
       From_Display_Port : Boolean; From_Telemetry : Boolean) with No_Inline
@@ -1972,17 +1998,7 @@ package body Adaflight.STM32.Flight is
       Adaflight.STM32.VTX.Peripheral
         (Ctx.Out_Views.Peripheral.VTX_Device, Ctx.Out_Views.Peripheral.VTX_Pit_Mode,
          Ctx.Out_Views.Peripheral.VTX_Ready, Ctx.Out_Views.Peripheral.VTX_Type);
-      Ctx.Out_Views.Common.VTX_Port := From_Display_Port;
-      Ctx.Out_Views.Common.Board.Acc_Needs_Calibration := not Acc_Has_Been_Calibrated;
-      Ctx.Out_Views.Common.Board.Configuration_State := Config.System_Config.Configuration_State;
-      for K in Ctx.Out_Views.Common.Board.Identifier'Range loop
-         Ctx.Out_Views.Common.Board.Identifier (K) := Character'Val (Config.System_Config.Board_Identifier (K - 1));
-      end loop;
-      Ctx.Out_Views.Common.Board.Motor_Protocol_Disabled := not Adaflight.STM32.Motors.Uses_Pins (Config);
-      Ctx.Out_Views.Common.Board.RX_Bind :=
-        Adaflight.RX_Bind.Bind_For
-          (Adaflight.STM32.Radio.Source, Adaflight.STM32.Radio.Serial_Protocol,
-           Natural (Config.Rx_Spi_Config.Rx_Spi_Protocol)) not in Adaflight.RX_Bind.No_Bind;
+      Refresh_Common (Command, From_Display_Port);
       Ctx.Control.From_Telemetry := From_Telemetry;
       Ctx.Control.RX_SPI_Active := (Runtime_Features and Adaflight.Config_Fix.Feature_RX_SPI) /= 0;
       Ctx.Control.Source := Source;
@@ -2003,7 +2019,9 @@ package body Adaflight.STM32.Flight is
    begin
       Adaflight.Stream_Buffers.Init (Stream, 0, Room);
       if Adaflight.MSP_Out.Handles (Command) or else Adaflight.MSP_Tuning_Out.Handles (Command)
+        or else Adaflight.MSP_Common_Out.Handles (Command)
         or else Command in Adaflight.MSP_OSD_Out.OSD_Config_Command | Adaflight.MSP_OSD_Out.OSD_Warnings_Command
+                         | Adaflight.MSP_Text_Out.Name_Command
       then
          if Effects_Set then
             MSP.Clear (Effects);
@@ -2015,6 +2033,12 @@ package body Adaflight.STM32.Flight is
          elsif Command in Adaflight.MSP_OSD_Out.OSD_Config_Command | Adaflight.MSP_OSD_Out.OSD_Warnings_Command then
             Refresh_OSD (Command, From_Display_Port);
             MSP.OSD_Reply (Config, Ctx.Out_Views.OSD, Command, Reply, Stream, Result);
+         elsif Adaflight.MSP_Common_Out.Handles (Command) then
+            Refresh_Common (Command, From_Display_Port);
+            MSP.Common_Reply (Config, Ctx.Out_Views.Common, Command, Reply, Stream, Result);
+         elsif Command = Adaflight.MSP_Text_Out.Name_Command then
+            MSP.Name_Reply (Config, Reply, Stream);
+            Result := MSP.Ack;
          else
             MSP.Tuning_Reply
               (Config, Ctx.Out_Views.Build, Ctx.Out_Views.Detected_Flags, Ctx.Out_Views.Enabled_Gyros, Ctx.Gyros,

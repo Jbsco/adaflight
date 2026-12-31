@@ -2259,6 +2259,53 @@ def boot_beep_checks(image, work):
           repr((connected, beeps)))
 
 
+def meter_read_checks(image, work):
+    """Meter reads over MSP, over a configuration store of its own: an ESC sensor on UART6 sends 16.10 V as the
+    battery's voltage, and a virtual current meter with a 10 A offset reports current on a disarmed board. A voltage
+    meters read is the first request after the restart and must list the battery meter, id 10. Current meters reads
+    are the only requests after it. One must report the virtual meter's current once the battery is found. A read two
+    seconds later must report more consumption."""
+    store = os.path.join(work, "meter-reads.bin")
+    lines = ("esc_sensor_uart = UART6", "battery_meter = ESC", "current_meter = VIRTUAL", "ibatv_offset = 1000")
+    proc, sock = start(image, store)
+    try:
+        time.sleep(2.5)
+        sock.sendall(b"#")
+        read_all(sock, 0.8)
+        replies = [cli(sock, "feature ESC_SENSOR")] + [cli(sock, f"set {line}") for line in lines]
+        cli(sock, "save", wait=2.0)
+        proc.wait(timeout=10)
+    finally:
+        stop(proc)
+        sock.close()
+    check("meter read checks have an ESC sensor's voltage and a virtual current meter with an offset",
+          all(line.replace(" = ", " set to ") in reply for line, reply in zip(lines, replies[1:])), repr(replies))
+    proc, sock = start(image, store)
+    esc = ESC()
+    esc.start()
+
+    def virtual():
+        """Consumption in mAh and current in mA of the virtual meter, id 80, in the current meters reply."""
+        reply = msp(sock, 129) or b""
+        found = [struct.unpack("<HH", reply[k + 1:k + 5]) for k in range(0, len(reply) - 4, 5) if reply[k] == 80]
+        return found[0] if found else None
+    try:
+        time.sleep(2.5)
+        voltages = msp(sock, 128)
+        drawing, first = until(virtual, lambda v: v is not None and v[1] == 10000, wait=25.0)
+        time.sleep(2.0)
+        second = virtual()
+    finally:
+        esc.stop.set()
+        stop(proc)
+        sock.close()
+    check("a voltage meters read as the first request lists the battery meter", voltages == bytes([10, 0]),
+          repr(voltages))
+    check("a current meters read reports the virtual meter's 10 A with a battery found", drawing, repr(first))
+    check("a later current meters read reports more consumption with no other request between",
+          first is not None and second is not None and second[0] >= first[0] + 3, repr((first, second)))
+
+
 def small_angle_save_checks(image, work):
     """Attitude settings at configuration activation, over a configuration store of its own: the simulator link holds
     the craft rolled 40 degrees, past the default 25 degree small angle, so the angle reason blocks arming. An MSP
@@ -13666,7 +13713,7 @@ class Checks:
 PARTS = {"1": (Checks.first_store, Checks.first_store_storage),
          "2": (Checks.sensors_and_plans,),
          "3": (Checks.telemetry, rtc6705_checks, joystick_checks, attitude_rate_checks, status_led_checks,
-               boot_beep_checks, board_problem_checks, small_angle_save_checks, pid_disarm_checks,
+               boot_beep_checks, board_problem_checks, small_angle_save_checks, meter_read_checks, pid_disarm_checks,
                camera_angle_checks, beep_request_checks, crsf_sensor_checks),
          "4": (Checks.displays,),
          "5": (nand_flash_checks, failure_mode_checks, hott_checks, hott_menu_checks, menu_live_config_checks,

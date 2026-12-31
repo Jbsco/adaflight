@@ -22989,3 +22989,124 @@ A firmware version read's serial run takes 9,412 to 9,451, and 9,351 to 9,445 be
 on KAKUTEF7, and 40 on GEPRCF411. `sector0.bin` has the same size before and after on each board.
 
 No board has run this.
+
+## D1133. MSP common and craft name reads without context refresh (2026-12-31)
+
+Before a common read or a craft name read, a board refreshed its whole request context (D1132). A common read is
+one of `MSP_Common_Out`'s commands: API version, firmware variant, firmware version, board information, build
+information, MCU information, unique identifier, OSD canvas, voltage meters, current meters, and battery, feature,
+voltage meter, current meter, transponder and beeper configuration.
+
+A common reply comes from stored settings, from values that a board sets at its start, and from board values that
+change later. Those later values are a request's link, a need for accelerometer calibration, configuration state,
+board identifier, motor pin use and receiver bind support. A meter read also needs fresh battery readings. A craft
+name reply comes from stored settings alone.
+
+`MSP_Processor.Common_Reply` writes a common read's reply and gives its result. That result is an error with no
+bytes for a beeper configuration read on a build without a beeper. `MSP_Processor.Name_Reply` writes a craft name
+reply, which `Process` always acknowledges. `Process` calls both procedures for these commands. Its reply
+dispatcher no longer takes a request, since no reply that this dispatcher writes depends on one.
+
+A board now sets those later board values in `Refresh_Common`, which takes fresh battery readings for a voltage
+meters or current meters read. A board then calls `Common_Reply` or `Name_Reply` directly and clears its effects
+record as it does for a state command (D1130). Its context refresh for other commands calls `Refresh_Common` too.
+
+Vector checks run `Common_Reply` on each recorded common read of `mspviews`. Its reply and result must equal the
+recorded ones, and `Process` must set no effect but its handled flag. For each such record, one more call for each
+common command runs with other values: request link, beeper, board identifier, calibration need, motor pin use,
+bind support, configuration state, bus device counts and gyro rate. Each call must give the reply and result that
+`MSP_Common_Out` gives for those values. No meter is listed in these calls, so both meter replies are empty
+there.
+
+`mspviews` records battery, feature, current meter, voltage meter, transponder and beeper configuration reads and
+OSD canvas reads. It records no read of another common command.
+
+Vector checks run `Name_Reply` on each recorded craft name read. Its reply must equal the recorded one, and
+`Process` must set no effect but its handled flag. Every recorded craft name is empty. With a stored name of one
+letter, `Name_Reply` must write that letter. `Process` must then give the same bytes, an acknowledgement and no
+effect but its handled flag.
+
+A host check stores a virtual current meter with a 10 A offset and takes battery voltage from an ESC sensor. After
+a restart, its first request is a voltage meters read, which must list the battery meter. Current meters reads are
+its only requests after that. One read must report 10 A for the virtual meter once a battery is found. A read two
+seconds later must report at least 3 mAh more consumption.
+
+`tools/boardreads.py` treats arguments of `Common_Reply` as read only, as it does for `OSD_Reply` (D1132).
+
+Two traces ran on this change and on its base: an STM32F405 at an 8 kHz PID loop for 0.64 seconds, with one read on
+a UART every 19.97 ms. One gyro period is 12,500 instructions. Requests of trace A ask in turn for API version,
+firmware variant, firmware version, board information, build information, a craft name, feature configuration and
+voltage meters. Requests of trace B are those of D1132: OSD configuration, PID gains, rates, filter settings,
+advanced PID settings, a craft name, a firmware version and status.
+
+| Count | Before | After |
+| --- | --- | --- |
+| Trace A: instructions to handle one command, mean | 8,406 | 1,819 |
+| Trace A: longest gyro task interval, instructions | 37,501 | 18,110 |
+| Trace A: gyro task intervals over 13,750 instructions | 32 of 5,117 | 7 of 5,119 |
+| Trace A: gyro task intervals over 18,750 instructions | 14 | 0 |
+| Trace B: instructions to handle one command, mean | 4,286 | 2,519 |
+| Trace B: longest gyro task interval, instructions | 37,502 | 37,503 |
+| Trace B: gyro task intervals over 13,750 instructions | 21 of 5,111 | 13 of 5,111 |
+| Trace B: gyro task intervals over 18,750 instructions | 8 | 4 |
+| Trace B: gyro task intervals over 25,000 instructions | 4 | 4 |
+
+Rows one and five include gyro read code that an interrupt starts, as row one of D1130 does. In trace B, a gyro
+task interval of three periods still ends after each OSD configuration read (D1132).
+
+This table has task instructions of one read's serial run, without interrupt code:
+
+| Read | Trace | Before | After |
+| --- | --- | --- | --- |
+| API version | A | 9,184 to 9,207 | 2,694 to 2,717 |
+| Firmware variant | A | 9,247 to 9,270 | 2,758 to 2,781 |
+| Firmware version | A | 9,412 to 9,451 | 2,923 to 2,962 |
+| Board information | A | 11,339 to 11,660 | 5,160 to 5,170 |
+| Build information | A | 11,903 to 12,294 | 5,450 to 5,841 |
+| Craft name | A | 12,012 to 12,019 | 5,517 to 5,524 |
+| Feature configuration | A | 9,221 to 9,244 | 2,735 to 2,758 |
+| Voltage meters | A | 9,180 to 9,525 | 2,833 to 2,859 |
+| Craft name | B | 12,012 to 12,019 | 5,517 to 5,524 |
+| Firmware version | B | 9,412 to 9,451 | 2,923 to 2,962 |
+| Status | B | 4,613 to 4,732 | 3,827 to 3,946 |
+| OSD configuration | B | 11,247 to 12,224 | 11,263 to 12,240 |
+| PID gains | B | 3,043 to 3,098 | 3,062 to 3,117 |
+| Rates | B | 3,260 to 3,347 | 3,279 to 3,366 |
+| Filter settings | B | 3,892 to 4,319 | 4,097 to 4,338 |
+| Advanced PID settings | B | 4,197 to 4,444 | 4,216 to 4,463 |
+
+Before this change, one run of trace A answered an API version read and a firmware variant read together, with
+17,525 task instructions. That run is in no row of this table. Every other run answered one request. Trace A's
+37,501 interval before contains that run. Its next longest gyro task interval before is 24,301, after a build
+information read.
+
+D1132 gives 11,223 as an OSD configuration read's lowest count on this change's base, with 11,196 interrupt
+instructions in that run. Its trace tool counted 24 task instructions of that run as interrupt code. Figures of
+this entry are from a corrected tool, which gives 11,247 and 11,172.
+
+A status read of trace B follows a firmware version read. Before this change, that firmware version read marked the
+board's effects record as set, so the status read cleared that record. After this change, no request of trace B
+marks that record as set. A status read's run takes 786 instructions fewer. Before this change that run had 443
+instructions of fill code and 405 of copy code, and neither is among its ten largest parts after this change.
+
+Each OSD configuration read takes 16 instructions more and each tuning read 19 more, except trace B's first filter
+settings read. That read takes 205 more. `MSP_Serial` takes 617 instructions in that run before this change and 707
+after, and the UART receiver's `Take` 110 before and 202 after.
+
+After this change, one board information read's serial run takes 5,170 task instructions. Its largest parts are
+`MSP_Serial` with 783, `Stream_Buffers.Write_U8` with 675, `Stream_Buffers.Write_String` with 534, record copies
+with 503, a buffer move with 463 and the frame checksum with 399. Before this change, one such run took 11,660.
+Record copies took 3,221 there and the state refresh 1,904, and those other five parts took the same counts.
+
+A craft name read's 5,524 instruction run has 1,361 in `MSP_Views.Text_View`, 1,323 in record copies and 616 in
+`To_Text`: `Name_Reply` builds every text value for one name. Before this change, such a run had 1,359 in
+`Text_View`, 3,927 in record copies, 616 in `To_Text` and 1,904 in the state refresh.
+
+Every command other than a state command, a tuning read, an OSD read, a common read, a craft name read and runtime
+data still refreshes its context.
+
+`code.bin` grows by 176 bytes on MATEKH743 and on BETAFPVF435, 136 on KAKUTEF7, 120 on OMNIBUSF4 and 74 on
+HOBBYWING_XROTORF7CONV. It shrinks by 30 bytes on GEPRCF411. `sector0.bin` has the same size before and after on
+each board.
+
+No board has run this.
