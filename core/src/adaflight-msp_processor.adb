@@ -103,14 +103,12 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
    end OSD_Reply;
 
    procedure Common_Reply
-     (C : Configuration; V : MSP_Common_Out.Snapshot; Command : Interfaces.Unsigned_16; B : in out Byte_Array;
-      S : in out Stream; R : out Result)
-   is
-      CV : MSP_Common_Out.Snapshot := V;
+     (C : Configuration; V : in out MSP_Common_Out.Snapshot; Command : Interfaces.Unsigned_16;
+      B : in out Byte_Array; S : in out Stream; R : out Result) is
    begin
-      MSP_Views.Common_View (C, CV);
-      if MSP_Common_Out.Supported (Command, CV) then
-         MSP_Common_Out.Reply (B, S, Command, CV);
+      MSP_Views.Common_View (C, V);
+      if MSP_Common_Out.Supported (Command, V) then
+         MSP_Common_Out.Reply (B, S, Command, V);
          R := Ack;
       else
          R := Error;
@@ -147,9 +145,10 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
       Acked := False;
       if MSP_Common_Out.Handles (Command) then
          declare
-            R : Result;
+            Unused_View : MSP_Common_Out.Snapshot := V.Common;
+            R           : Result;
          begin
-            Common_Reply (C, V.Common, Command, B, S, R);
+            Common_Reply (C, Unused_View, Command, B, S, R);
             Acked := R = Ack;
          end;
       elsif Command in MSP_OSD_Out.OSD_Config_Command | MSP_OSD_Out.OSD_Warnings_Command then

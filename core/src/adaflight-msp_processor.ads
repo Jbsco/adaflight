@@ -217,17 +217,18 @@ package Adaflight.MSP_Processor with SPARK_Mode is
 
    --  A common read's reply alone, from stored settings and board values.
    --  Process gives this reply and result for such a command, and no effect
-   --  but Handled.
+   --  but Handled. Common_View fills the settings fields of V.
    procedure Common_Reply
-     (C : Configuration; V : MSP_Common_Out.Snapshot; Command : Interfaces.Unsigned_16; B : in out Byte_Array;
-      S : in out Stream; R : out Result)
+     (C : Configuration; V : in out MSP_Common_Out.Snapshot; Command : Interfaces.Unsigned_16;
+      B : in out Byte_Array; S : in out Stream; R : out Result)
      with Pre  => MSP_Common_Out.Handles (Command) and then Profiles_Valid (C)
                   and then MSP_Common_Out.Consistent (V)
                   and then Adaflight.Stream_Buffers.Fits (S, B)
                   and then Adaflight.Stream_Buffers.Remaining (S) >= MSP_Common_Out.Max_Reply_Length,
           Post => Adaflight.Stream_Buffers.Fits (S, B) and then S.Last = S.Last'Old
                   and then S.Next - S.Next'Old in 0 .. MSP_Common_Out.Max_Reply_Length
-                  and then (if R = Error then S.Next = S.Next'Old);
+                  and then (if R = Error then S.Next = S.Next'Old)
+                  and then MSP_Common_Out.Consistent (V);
 
    --  A craft name read's reply alone, from the stored craft name. Process
    --  gives this reply for that command with an acknowledgement, and no
