@@ -36630,6 +36630,101 @@ procedure Vector_Check is
                      end;
                   end;
                end if;
+               if Adaflight.MSP_Common_Out.Handles (MV_Command) then
+                  --  Common_Reply gives a common read's recorded reply and result.
+                  --  Process leaves no effect but Handled.
+                  declare
+                     use type Adaflight.MSP_Processor.Effects;
+                     use type Interfaces.Unsigned_8;
+                     Codes  : constant array (1 .. 16) of Interfaces.Unsigned_16 :=
+                       (Adaflight.MSP_Common_Out.API_Version_Command, Adaflight.MSP_Common_Out.FC_Variant_Command,
+                        Adaflight.MSP_Common_Out.FC_Version_Command, Adaflight.MSP_Common_Out.Board_Info_Command,
+                        Adaflight.MSP_Common_Out.Build_Info_Command, Adaflight.MSP_Common_Out.Battery_Config_Command,
+                        Adaflight.MSP_Common_Out.Feature_Config_Command,
+                        Adaflight.MSP_Common_Out.Current_Meter_Config_Command,
+                        Adaflight.MSP_Common_Out.Voltage_Meter_Config_Command,
+                        Adaflight.MSP_Common_Out.Transponder_Config_Command,
+                        Adaflight.MSP_Common_Out.Voltage_Meters_Command,
+                        Adaflight.MSP_Common_Out.Current_Meters_Command, Adaflight.MSP_Common_Out.UID_Command,
+                        Adaflight.MSP_Common_Out.Beeper_Config_Command, Adaflight.MSP_Common_Out.OSD_Canvas_Command,
+                        Adaflight.MSP_Common_Out.MCU_Info_Command);
+                     Alone  : Byte_Array (0 .. 511) := (others => 0);
+                     Viewed : Byte_Array (0 .. 511) := (others => 0);
+                     St_A   : Adaflight.Stream_Buffers.Stream;
+                     St_V   : Adaflight.Stream_Buffers.Stream;
+                     R_A    : Adaflight.MSP_Processor.Result;
+                     Shown  : Adaflight.MSP_Common_Out.Snapshot := Vw.Common;
+                     Seen   : Adaflight.MSP_Common_Out.Snapshot;
+                  begin
+                     Adaflight.Stream_Buffers.Init (St_A, 0, Alone'Length);
+                     Adaflight.MSP_Processor.Common_Reply (CLI_Config, Vw.Common, MV_Command, Alone, St_A, R_A);
+                     Record_Bytes ("mspviews.common_alone", Hex_Bytes (4), Alone (0 .. St_A.Next - 1));
+                     Record_Int
+                       ("mspviews.common_result", Int (3), (if R_A = Adaflight.MSP_Processor.Ack then 1 else -1));
+                     Record_Int
+                       ("mspviews.common_effects", 1, (if E = (Handled => True, others => <>) then 1 else 0));
+                     --  That reply depends on board values, for every common read.
+                     Shown.VTX_Port := not Shown.VTX_Port;
+                     Shown.Beeper := not Shown.Beeper;
+                     Shown.Board.Identifier := "QXYZ";
+                     Shown.Board.Acc_Needs_Calibration := not Shown.Board.Acc_Needs_Calibration;
+                     Shown.Board.Motor_Protocol_Disabled := not Shown.Board.Motor_Protocol_Disabled;
+                     Shown.Board.RX_Bind := not Shown.Board.RX_Bind;
+                     Shown.Board.Configuration_State := Shown.Board.Configuration_State xor 1;
+                     Shown.Board.SPI_Devices := Shown.Board.SPI_Devices xor 3;
+                     Shown.Board.I2C_Devices := Shown.Board.I2C_Devices xor 5;
+                     Shown.Board.Gyro_Rate_Hz := Shown.Board.Gyro_Rate_Hz xor 16#0102#;
+                     for Code of Codes loop
+                        Adaflight.Stream_Buffers.Init (St_A, 0, Alone'Length);
+                        Adaflight.MSP_Processor.Common_Reply (CLI_Config, Shown, Code, Alone, St_A, R_A);
+                        Seen := Shown;
+                        Adaflight.MSP_Views.Common_View (CLI_Config, Seen);
+                        Adaflight.Stream_Buffers.Init (St_V, 0, Viewed'Length);
+                        Adaflight.MSP_Common_Out.Reply (Viewed, St_V, Code, Seen);
+                        Record_Bytes
+                          ("mspviews.common_state", Viewed (0 .. St_V.Next - 1), Alone (0 .. St_A.Next - 1));
+                        Record_Int
+                          ("mspviews.common_state_result",
+                           (if Adaflight.MSP_Common_Out.Supported (Code, Seen) then 1 else -1),
+                           (if R_A = Adaflight.MSP_Processor.Ack then 1 else -1));
+                     end loop;
+                  end;
+               end if;
+               if MV_Command in Adaflight.MSP_Text_Out.Name_Command then
+                  --  Name_Reply gives a craft name read's recorded reply. Process leaves
+                  --  no effect but Handled.
+                  declare
+                     use type Adaflight.MSP_Processor.Effects;
+                     Alone  : Byte_Array (0 .. 511) := (others => 0);
+                     Viewed : Byte_Array (0 .. 511) := (others => 0);
+                     St_A   : Adaflight.Stream_Buffers.Stream;
+                     St_V   : Adaflight.Stream_Buffers.Stream;
+                     R_W    : Adaflight.MSP_Processor.Result;
+                     E_W    : Adaflight.MSP_Processor.Effects;
+                     Named  : Adaflight.Config_Groups.Configuration := CLI_Config;
+                  begin
+                     Adaflight.Stream_Buffers.Init (St_A, 0, Alone'Length);
+                     Adaflight.MSP_Processor.Name_Reply (CLI_Config, Alone, St_A);
+                     Record_Bytes ("mspviews.name_alone", Hex_Bytes (4), Alone (0 .. St_A.Next - 1));
+                     Record_Int ("mspviews.name_effects", 1, (if E = (Handled => True, others => <>) then 1 else 0));
+                     --  With another stored craft name, the whole processor gives
+                     --  Name_Reply's bytes and an acknowledgement.
+                     Named.Pilot_Config.Craft_Name (Named.Pilot_Config.Craft_Name'First) := 81;
+                     Named.Pilot_Config.Craft_Name (Named.Pilot_Config.Craft_Name'First + 1) := 0;
+                     Adaflight.Stream_Buffers.Init (St_A, 0, Alone'Length);
+                     Adaflight.MSP_Processor.Name_Reply (Named, Alone, St_A);
+                     Record_Bytes ("mspviews.name_other", (0 => 81), Alone (0 .. St_A.Next - 1));
+                     Adaflight.Stream_Buffers.Init (St_V, 0, Viewed'Length);
+                     Adaflight.MSP_Processor.Process
+                       (Ctx, Named, CLI_Board, MSP_Links, MV_Command, MV_Request (0 .. MV_Request_Len - 1), Ports,
+                        Viewed, St_V, R_W, E_W);
+                     Record_Bytes ("mspviews.name_whole", Viewed (0 .. St_V.Next - 1), Alone (0 .. St_A.Next - 1));
+                     Record_Int
+                       ("mspviews.name_whole_result", 1, (if R_W = Adaflight.MSP_Processor.Ack then 1 else -1));
+                     Record_Int
+                       ("mspviews.name_whole_effects", 1, (if E_W = (Handled => True, others => <>) then 1 else 0));
+                  end;
+               end if;
                if MV_Command in Adaflight.MSP_OSD_Out.OSD_Config_Command then
                   --  OSD_Reply gives an OSD configuration read's recorded reply and
                   --  result. Process leaves no effect but Handled.

@@ -16,7 +16,6 @@ with Adaflight.Transponder_Build;
 with Adaflight.LED_Build;
 with Adaflight.MSP_Simplified_Tuning;
 with Adaflight.Servo_Build;
-with Adaflight.MSP_Text_Out;
 
 package body Adaflight.MSP_Processor with SPARK_Mode is
    use Adaflight.Stream_Buffers;
@@ -64,9 +63,9 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
    --  stages a request for several replies in one runs again. Acked says a
    --  unit answered; a reply the build or the state leaves out is not acked.
    procedure Out_Reply
-     (Ctx : Context; C : Configuration; Command : Interfaces.Unsigned_16; Request : Byte_Array;
-      B : in out Byte_Array; S : in out Stream; Acked : out Boolean; E : in out Effects)
-     with Pre  => Request'Length <= Max_Request and then Profiles_Valid (C)
+     (Ctx : Context; C : Configuration; Command : Interfaces.Unsigned_16; B : in out Byte_Array;
+      S : in out Stream; Acked : out Boolean; E : in out Effects)
+     with Pre  => Profiles_Valid (C)
                   and then Fits (S, B) and then Remaining (S) >= Stage_Reply_Length
                   and then MSP_Common_Out.Consistent (Ctx.Out_Views.Common),
           Post => Fits (S, B) and then S.Last = S.Last'Old and then S.Next - S.Next'Old in 0 .. Stage_Reply_Length
@@ -103,6 +102,29 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
       end if;
    end OSD_Reply;
 
+   procedure Common_Reply
+     (C : Configuration; V : MSP_Common_Out.Snapshot; Command : Interfaces.Unsigned_16; B : in out Byte_Array;
+      S : in out Stream; R : out Result)
+   is
+      CV : MSP_Common_Out.Snapshot := V;
+   begin
+      MSP_Views.Common_View (C, CV);
+      if MSP_Common_Out.Supported (Command, CV) then
+         MSP_Common_Out.Reply (B, S, Command, CV);
+         R := Ack;
+      else
+         R := Error;
+      end if;
+   end Common_Reply;
+
+   procedure Name_Reply (C : Configuration; B : in out Byte_Array; S : in out Stream) is
+      None      : constant Byte_Array (1 .. 0) := (others => 0);
+      Unused_OK : Boolean;
+   begin
+      MSP_Text_Out.Reply
+        (B, S, MSP_Text_Out.Name_Command, None, MSP_Views.Text_View (C, (others => <>)), Unused_OK);
+   end Name_Reply;
+
    procedure Tuning_Reply
      (C : Configuration; Build : MSP_Tuning_Out.Build_Options; Detected_Flags : Interfaces.Unsigned_8;
       Enabled_Gyros : Interfaces.Unsigned_8; Gyros : Positive; Command : Interfaces.Unsigned_16;
@@ -117,21 +139,18 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
    end Tuning_Reply;
 
    procedure Out_Reply
-     (Ctx : Context; C : Configuration; Command : Interfaces.Unsigned_16; Request : Byte_Array;
-      B : in out Byte_Array; S : in out Stream; Acked : out Boolean; E : in out Effects)
+     (Ctx : Context; C : Configuration; Command : Interfaces.Unsigned_16; B : in out Byte_Array;
+      S : in out Stream; Acked : out Boolean; E : in out Effects)
    is
       V : Views renames Ctx.Out_Views;
    begin
       Acked := False;
       if MSP_Common_Out.Handles (Command) then
          declare
-            CV : MSP_Common_Out.Snapshot := V.Common;
+            R : Result;
          begin
-            MSP_Views.Common_View (C, CV);
-            if MSP_Common_Out.Supported (Command, CV) then
-               MSP_Common_Out.Reply (B, S, Command, CV);
-               Acked := True;
-            end if;
+            Common_Reply (C, V.Common, Command, B, S, R);
+            Acked := R = Ack;
          end;
       elsif Command in MSP_OSD_Out.OSD_Config_Command | MSP_OSD_Out.OSD_Warnings_Command then
          declare
@@ -181,7 +200,8 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
          MSP_VTX_Status_Out.Reply (B, S, Command, V.VTX_Status);
          Acked := True;
       elsif Command = MSP_Text_Out.Name_Command then
-         MSP_Text_Out.Reply (B, S, Command, Request, MSP_Views.Text_View (C, V.Text), Acked);
+         Name_Reply (C, B, S);
+         Acked := True;
       end if;
    end Out_Reply;
 
@@ -225,8 +245,7 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
                pragma Loop_Invariant (Count <= K - Request'First);
                exit when Room <= 0;
                Init (SS, 0, Scratch'Length);
-               Out_Reply (Ctx, C, Interfaces.Unsigned_16 (Request (K)), Request (K + 1 .. K), Scratch, SS,
-                          Acked, E);
+               Out_Reply (Ctx, C, Interfaces.Unsigned_16 (Request (K)), Scratch, SS, Acked, E);
                if not Acked or else SS.Next > 255 then
                   Failed := True;
                   exit;
@@ -242,8 +261,7 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
                   pragma Loop_Invariant (S.Last = S.Last'Loop_Entry);
                   pragma Loop_Invariant (S.Next >= S.Next'Loop_Entry);
                   Init (SS, 0, Scratch'Length);
-                  Out_Reply (Ctx, C, Interfaces.Unsigned_16 (Request (K)), Request (K + 1 .. K), Scratch, SS,
-                             Acked, E);
+                  Out_Reply (Ctx, C, Interfaces.Unsigned_16 (Request (K)), Scratch, SS, Acked, E);
                   exit when not Acked or else SS.Next > 255 or else Remaining (S) < SS.Next + 1;
                   Write_U8 (B, S, Byte (SS.Next));
                   Write_Data (B, S, Scratch (0 .. SS.Next - 1));
@@ -612,7 +630,7 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
    begin
       Clear (E);
       R := Error;
-      Out_Reply (Ctx, C, Command, Request, B, S, Acked, E);
+      Out_Reply (Ctx, C, Command, B, S, Acked, E);
       if Acked then
          R := Ack;
          E.Handled := True;
