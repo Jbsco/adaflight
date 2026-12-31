@@ -263,6 +263,28 @@ package Adaflight.MSP_Out with SPARK_Mode is
       and then (Command not in Raw_GPS_Command | Comp_GPS_Command | GPS_SV_Info_Command
                 or else Adaflight.GPS_Build.Enabled));
 
+   --  Snapshot part that a reply reads. Clock_Part includes the RSSI source,
+   --  since the transmitter information reply needs both.
+   type Part is
+     (Status_Part, IMU_Part, Motors_Part, RC_Part, Attitude_Part, Altitude_Part, Battery_Part, Debug_Part, GPS_Part,
+      ESC_Part, Pitot_Part, Clock_Part);
+
+   function Part_Of (Command : Unsigned_16) return Part is
+     (case Command is
+         when Status_Command | Status_Ex_Command                       => Status_Part,
+         when Raw_IMU_Command                                          => IMU_Part,
+         when Motor_Command                                            => Motors_Part,
+         when RC_Command                                               => RC_Part,
+         when Attitude_Command | Attitude_Quaternion_Command           => Attitude_Part,
+         when Altitude_Command | Sonar_Altitude_Command                => Altitude_Part,
+         when Analog_Command | Battery_State_Command                   => Battery_Part,
+         when Debug_Command                                            => Debug_Part,
+         when Raw_GPS_Command | Comp_GPS_Command | GPS_SV_Info_Command => GPS_Part,
+         when ESC_Sensor_Data_Command | Motor_Telemetry_Command        => ESC_Part,
+         when Pitot_Command                                            => Pitot_Part,
+         when others                                                   => Clock_Part)
+     with Pre => Handles (Command);
+
    --  The reply to one of these out messages; any other command, or one not
    --  supported, writes nothing.
    procedure Reply (B : in out Byte_Array; S : in out Stream; Command : Unsigned_16; V : Snapshot)
