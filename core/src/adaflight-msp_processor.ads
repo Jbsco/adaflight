@@ -185,6 +185,21 @@ package Adaflight.MSP_Processor with SPARK_Mode is
       and then Natural (C.System_Config.Active_Rate_Profile) < C.Control_Rate_Profiles'Length
       and then Natural (C.System_Config.Active_Battery_Profile) < C.Battery_Profiles'Length);
 
+   --  Clears every effect.
+   procedure Clear (E : out Effects) with No_Inline;
+
+   --  A state command's reply alone. Process gives this reply and result for
+   --  such a command, and no effect but Handled.
+   procedure State_Reply
+     (V : MSP_Out.Snapshot; Command : Interfaces.Unsigned_16; B : in out Byte_Array; S : in out Stream;
+      R : out Result)
+     with Pre  => MSP_Out.Handles (Command) and then Adaflight.Stream_Buffers.Fits (S, B)
+                  and then Adaflight.Stream_Buffers.Remaining (S) >= MSP_Out.Max_Reply_Length,
+          Post => Adaflight.Stream_Buffers.Fits (S, B) and then S.Last = S.Last'Old
+                  and then S.Next - S.Next'Old in 0 .. MSP_Out.Max_Reply_Length
+                  and then (R = Ack) = MSP_Out.Supported (Command, V)
+                  and then (if R = Error then S.Next = S.Next'Old);
+
    --  One command frame: its reply to the stream, its result and effects.
    procedure Process
      (Ctx     : Context;

@@ -73,6 +73,23 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
           Post => Fits (S, B) and then S.Last = S.Last'Old and then S.Next - S.Next'Old in 0 .. Stage_Reply_Length
                   and then (if not Acked then S.Next = S.Next'Old);
 
+   procedure Clear (E : out Effects) is
+   begin
+      E := (others => <>);
+   end Clear;
+
+   procedure State_Reply
+     (V : MSP_Out.Snapshot; Command : Interfaces.Unsigned_16; B : in out Byte_Array; S : in out Stream;
+      R : out Result) is
+   begin
+      if MSP_Out.Supported (Command, V) then
+         MSP_Out.Reply (B, S, Command, V);
+         R := Ack;
+      else
+         R := Error;
+      end if;
+   end State_Reply;
+
    procedure Out_Reply
      (Ctx : Context; C : Configuration; Command : Interfaces.Unsigned_16; Request : Byte_Array;
       B : in out Byte_Array; S : in out Stream; Acked : out Boolean; E : in out Effects)
@@ -100,10 +117,12 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
             end if;
          end;
       elsif MSP_Out.Handles (Command) then
-         if MSP_Out.Supported (Command, V.State) then
-            MSP_Out.Reply (B, S, Command, V.State);
-            Acked := True;
-         end if;
+         declare
+            R : Result;
+         begin
+            State_Reply (V.State, Command, B, S, R);
+            Acked := R = Ack;
+         end;
       elsif MSP_Hardware_Out.Handles (Command) then
          declare
             HV : constant MSP_Hardware_Out.Snapshot := MSP_Views.Hardware_View (C, V.Hardware);
@@ -572,7 +591,7 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
    is
       Acked : Boolean;
    begin
-      E := (others => <>);
+      Clear (E);
       R := Error;
       Out_Reply (Ctx, C, Command, Request, B, S, Acked, E);
       if Acked then
