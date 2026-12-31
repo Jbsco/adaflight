@@ -533,8 +533,11 @@ package body Adaflight.STM32.Flight is
    --  A reply's room: a flash read's whole reply on builds with long MSP replies, as on the USB port.
    Reply_Room : constant := (if Adaflight.Build_Features.Long_MSP_Replies then Adaflight.MSP_Port.Max_Reply_Payload
                              else MSP.Max_Reply_Length);
-   Reply    : Adaflight.Bytes.Byte_Array
+   --  A reply's frame, and its payload area past the room for a header.
+   Frame    : Adaflight.Bytes.Byte_Array
      (0 .. Adaflight.MSP_Port.Max_Header + Reply_Room + Adaflight.MSP_Port.Max_Trailer - 1) := (others => 0);
+   Reply    : Adaflight.Bytes.Byte_Array (0 .. Reply_Room + Adaflight.MSP_Port.Max_Trailer - 1)
+     with Import, Address => Frame (Adaflight.MSP_Port.Max_Header)'Address;
    Stream   : Adaflight.Stream_Buffers.Stream;
    Result   : MSP.Result;
    Effects  : MSP.Effects;
@@ -545,6 +548,7 @@ package body Adaflight.STM32.Flight is
    VTX_Table_Stale : Boolean := False;
    MSP_Reboot_Required : Boolean := False;
    Frame_Length : Positive := 1;
+   Frame_First  : Natural := 0;
    --  The first enabled gyro's report, and that gyro's position.
    Gyro_Report  : Adaflight.STM32.Gyro.Report;
    Active_Gyro  : Natural range 0 .. Gyro_Count - 1 := 0;
@@ -2234,9 +2238,9 @@ package body Adaflight.STM32.Flight is
       then
          Adaflight.STM32.VTX.MSP_Link_Ready;
       end if;
-      Adaflight.MSP_Port.Encode_In_Place (Port.Version, Port.Command_Id, Port.Flags, Result = MSP.Error,
-                                          Reply, Stream.Next, Frame_Length);
-      Adaflight.STM32.Serial.Put (Replies (L), Reply (0 .. Frame_Length - 1));
+      Adaflight.MSP_Port.Encode_Around (Port.Version, Port.Command_Id, Port.Flags, Result = MSP.Error,
+                                        Frame, Stream.Next, Frame_First, Frame_Length);
+      Adaflight.STM32.Serial.Put (Replies (L), Frame (Frame_First .. Frame_First + Frame_Length - 1));
       if Effects.Passthrough = MSP.Serial_Forward then
          Adaflight.STM32.Passthrough.Port_Forward
            (Left  => Interfaces.Integer_32 (Effects.Passthrough_Argument),

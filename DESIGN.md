@@ -23219,3 +23219,102 @@ depending on when a pass starts relative to its target.
 and 113 on HOBBYWING_XROTORF7CONV. `sector0.bin` has the same size before and after on each board.
 
 No board has run this.
+
+## D1135. MSP reply frames built around their payload (2026-12-31)
+
+`MSP_Port.Encode_In_Place` (D971) framed a serial reply where its payload lay, at the start of a reply buffer. It
+moved that payload up past a header, one byte at a time. In the traced STM32F405 image this move is part of the
+board's serial routine and costs 4 instructions for each payload byte.
+
+New `MSP_Port.Encode_Around` frames a payload that lies `Max_Header` bytes into its buffer. It writes a header that
+ends just before that payload, writes checksums after it and returns where its frame starts. No payload byte moves.
+Its postcondition gives that start and the frame's length. `Encode_In_Place` had no other caller and is removed.
+
+A board keeps one frame buffer. Reply code writes through a second view of that buffer at its payload's address, so
+it indexes a payload from zero as before. One serial write sends a frame from its start. A packed STM32F7 image that
+runs its command line's `serial` and `dma` commands from RAM places its frame buffer in core coupled memory, where
+its reply buffer was.
+
+GNATprove proves every check of `MSP_Port` with no assumption. Vector checks run `Encode_Around` beside `Encode` on
+every recorded MSP serial frame, and its frame bytes, start and length match. Wrong versions of it each fail those
+checks. These fail by frame bytes: a checksum over one byte less, a checksum over bytes one place early, a rotated
+header, a checksum one place late and a checksum with one changed bit. A header one place early fails a range check.
+A start one place late, a start of zero and a length one short fail the postcondition of `Encode_Around`.
+
+Traces A and B of D1133 ran on this change and on its base: an STM32F405 at an 8 kHz PID loop for 0.64 seconds, with
+one read on a UART every 19.97 ms. One gyro period is 12,500 instructions.
+
+In these runs, the program that sends a trace's requests also reads each reply. It counts replies by code with a
+payload length and a payload hash, replies with a wrong checksum and bytes outside a reply. A hash covers a code's
+last reply of a run. Before and after, both traces have equal counts, lengths and hashes for every code but one, no
+wrong checksum and no byte outside a reply. Build information differs in its hash, since it contains the build's
+revision. Status payloads vary within a run, so their equal hash compares one reply.
+
+| Count | Before | After |
+| --- | --- | --- |
+| Trace A: instructions to handle one command, mean | 1,651 | 1,640 |
+| Trace A: longest gyro task interval, instructions | 17,097 | 17,052 |
+| Trace A: gyro task intervals over 13,750 instructions | 7 of 5,119 | 7 of 5,119 |
+| Trace B: instructions to handle one command, mean | 2,297 | 2,281 |
+| Trace B: longest gyro task interval, instructions | 50,000 | 37,501 |
+| Trace B: gyro task intervals over 13,750 instructions | 12 of 5,110 | 10 of 5,111 |
+| Trace B: gyro task intervals over 18,750 instructions | 4 | 4 |
+| Trace B: gyro task intervals over 25,000 instructions | 4 | 4 |
+
+Rows one and four include gyro read code that an interrupt starts, as row one of D1130 does. Handling a command does
+not include framing its reply, which is part of a serial run. Row one drops by 11 instructions, 10 of them on a
+`Common_Reply` call. Row four drops by 16, with 20 fewer on a `Tuning_Reply` call. This change does not alter the
+source of either call. The cause of both drops was not measured.
+
+In trace B, each of four intervals after an OSD configuration read lasts three periods after this change. Before,
+one of them lasted four (D1134).
+
+This table has task instructions of one read's serial run, without interrupt code:
+
+| Read | Trace | Payload bytes | Before | After |
+| --- | --- | --- | --- | --- |
+| API version | A | 3 | 2,694 to 2,717 | 2,716 |
+| Firmware variant | A | 4 | 2,729 to 2,752 | 2,749 |
+| Firmware version | A | 9 | 2,887 to 2,926 | 2,901 |
+| Board information | A | 75 | 4,694 to 4,704 | 4,405 to 4,413 |
+| Build information | A | 100 | 4,782 to 5,173 | 4,786 to 4,796 |
+| Craft name | A | 0 | 5,514 to 5,521 | 5,535 |
+| Feature | A | 4 | 2,708 to 2,731 | 2,728 |
+| Voltage meters | A | 2 | 2,833 to 2,859 | 2,860 |
+| OSD configuration | B | 243 | 9,975 to 10,952 | 9,035 to 9,989 |
+| PID gains | B | 15 | 3,062 to 3,117 | 3,068 to 3,076 |
+| Rates | B | 24 | 3,227 to 3,314 | 3,231 to 3,241 |
+| Filter settings | B | 56 | 3,853 to 4,078 | 3,857 to 3,867 |
+| Advanced PID settings | B | 61 | 4,060 to 4,307 | 4,074 |
+| Status | B | 27 | 3,695 to 3,814 | 3,717 |
+| Craft name | B | 0 | 5,514 to 5,521 | 5,535 |
+| Firmware version | B | 9 | 2,887 to 2,926 | 2,901 |
+
+This change affects two parts of a serial run. One is the serial routine's own part, which contained the payload
+move. Before this change it takes 482 instructions for an empty payload, 783 for board information and 1,455 for an
+OSD configuration. After this change it takes 493 for every read.
+
+The other part is `memmove`, which copies a frame into a UART's transmit ring. The run-time library's `memmove`
+copies by words where source and destination both start on a word boundary, and by bytes otherwise. A frame copied
+by words takes a lower count than one copied by bytes. An OSD configuration frame takes 326 or 349 instructions
+against 1,303, and a build information frame 187 against 585 or 588. Counts of one frame copied by bytes differ by
+up to 3 instructions.
+
+Before this change, 15 of 63 listed runs have a copy with a lower count: one of four runs of each read, and none of
+board information's three. After this change, 1 of 63 does, an OSD configuration run. Lowest counts of filter
+settings and advanced PID settings rise for this reason, by 4 and 14 instructions. The lowest build information
+count before this change, 4,782, comes from the run whose copy took 187 instructions.
+
+This follows from that rule. Before this change a frame starts where its buffer starts, and the traced image's
+buffer starts on a word boundary. After this change a version 1 frame with a 5-byte header starts 7 bytes into its
+buffer. A copy that wraps at the ring's end is two calls, and its second call can start on word boundaries.
+
+A read with a payload under 10 bytes changes by -25 to +27 instructions. Its serial routine's part changes by -26 to
++11, and its copy goes by bytes.
+
+`code.bin` grows by 32 bytes on BETAFPVF435, 16 on OMNIBUSF4 and 8 on MATEKH743. It shrinks by 112 bytes on
+GEPRCF411, 24 on KAKUTEF7 and 14 on HOBBYWING_XROTORF7CONV. `sector0.bin` has the same size before and after on each
+board.
+
+No board has run this. Both traces send replies on a UART, and no check sends a reply frame over USB from a board
+image.

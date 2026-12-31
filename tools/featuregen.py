@@ -251,7 +251,7 @@ CLI_PARTS = [
     (["adaflight__stm32__flight__adj_state", "adaflight__stm32__flight__pos_state",
       "adaflight__stm32__flight__plan_nav", "adaflight__stm32__receiver_storage__shared"],
      ["process_line", "print_config"]),
-    (["adaflight__stm32__flight__reply"],
+    (["adaflight__stm32__flight__frame"],
      ["serial_command", "dma_command"]),
 ]
 
