@@ -19347,6 +19347,45 @@ procedure Vector_Check is
       end loop;
    end Check_Reply_Part;
 
+   --  A state command through the whole processor and through its state
+   --  reply alone: each gives the recorded reply and result, and the whole
+   --  processor leaves no effect but Handled.
+   procedure Check_State_Reply
+     (Name : String; Command : Interfaces.Unsigned_16; V : Adaflight.MSP_Out.Snapshot; Recorded : Byte_Array;
+      Acked : Boolean)
+   is
+      use type Adaflight.MSP_Processor.Result;
+      use type Adaflight.MSP_Processor.Effects;
+      Request : constant Byte_Array (1 .. 0) := (others => 0);
+      Ports   : constant Adaflight.Serial_Feature_Map.Port_List := (20, 51, 52, 53, 54, 55, 56, 30, 31);
+      Ctx     : Adaflight.MSP_Processor.Context;
+      Config  : Adaflight.Config_Groups.Configuration := Adaflight.Config_Groups.Defaults;
+      Board   : Adaflight.Board_Info.State;
+      Links   : Adaflight.MSP_Control_In.Link_State;
+      E       : Adaflight.MSP_Processor.Effects;
+      R       : Adaflight.MSP_Processor.Result;
+      R_Alone : Adaflight.MSP_Processor.Result;
+      Reply   : Byte_Array (0 .. 4095) := (others => 0);
+      Alone   : Byte_Array (0 .. 255) := (others => 0);
+      St      : Adaflight.Stream_Buffers.Stream;
+      St_A    : Adaflight.Stream_Buffers.Stream;
+   begin
+      if not Adaflight.MSP_Out.Handles (Command) then
+         return;
+      end if;
+      Ctx.Out_Views.State := V;
+      Adaflight.Stream_Buffers.Init (St, 0, Reply'Length);
+      Adaflight.MSP_Processor.Process (Ctx, Config, Board, Links, Command, Request, Ports, Reply, St, R, E);
+      Adaflight.Stream_Buffers.Init (St_A, 0, Alone'Length);
+      Adaflight.MSP_Processor.State_Reply (V, Command, Alone, St_A, R_Alone);
+      Record_Bytes (Name & ".state_whole", Recorded, Reply (0 .. St.Next - 1));
+      Record_Bytes (Name & ".state_alone", Recorded, Alone (0 .. St_A.Next - 1));
+      Record_Int (Name & ".state_whole_result", Boolean'Pos (Acked), Boolean'Pos (R = Adaflight.MSP_Processor.Ack));
+      Record_Int
+        (Name & ".state_alone_result", Boolean'Pos (Acked), Boolean'Pos (R_Alone = Adaflight.MSP_Processor.Ack));
+      Record_Int (Name & ".state_effects", 1, (if E = (Handled => True, others => <>) then 1 else 0));
+   end Check_State_Reply;
+
    MO_Seq : Integer_64 := -1;
 
    procedure Check_MSP_Out_Line is
@@ -19431,6 +19470,8 @@ procedure Vector_Check is
             Record_Bytes (Name & ".reply", (if NF >= 92 then Hex_Bytes (92) else Buffer (1 .. 0)),
                           Buffer (0 .. St.Next - 1));
             Check_Reply_Part (Name, Command, V, Buffer (0 .. St.Next - 1));
+            Check_State_Reply
+              (Name, Command, V, (if NF >= 92 then Hex_Bytes (92) else Buffer (1 .. 0)), Acked => Int (89) = 1);
          end;
       end if;
    end Check_MSP_Out_Line;
@@ -19518,6 +19559,8 @@ procedure Vector_Check is
             Record_Bytes (Name & ".reply", (if NF >= 142 then Hex_Bytes (142) else Buffer (1 .. 0)),
                           Buffer (0 .. St.Next - 1));
             Check_Reply_Part (Name, Command, V, Buffer (0 .. St.Next - 1));
+            Check_State_Reply
+              (Name, Command, V, (if NF >= 142 then Hex_Bytes (142) else Buffer (1 .. 0)), Acked => Int (139) = 1);
          end;
       end if;
    end Check_MSP_GPS_ESC_Line;

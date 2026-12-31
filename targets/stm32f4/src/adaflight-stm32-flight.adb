@@ -536,6 +536,9 @@ package body Adaflight.STM32.Flight is
    Stream   : Adaflight.Stream_Buffers.Stream;
    Result   : MSP.Result;
    Effects  : MSP.Effects;
+   --  Whether a command other than a state command ran since the effects
+   --  were last cleared.
+   Effects_Set : Boolean := True;
    VTX_Table_Stale : Boolean := False;
    MSP_Reboot_Required : Boolean := False;
    Frame_Length : Positive := 1;
@@ -1900,7 +1903,7 @@ package body Adaflight.STM32.Flight is
       FR.Finish (S, Reply, Length);
       Adaflight.Stream_Buffers.Advance (Stream, Length);
       Result := MSP.Ack;
-      Effects := (others => <>);
+      MSP.Clear (Effects);
    end Answer_Flash_Read;
 
    procedure Refresh_Views;
@@ -1992,15 +1995,25 @@ package body Adaflight.STM32.Flight is
       Adaflight.Stream_Buffers.Init (Stream, 0, Room);
       if Adaflight.MSP_Out.Handles (Command) then
          Refresh_State (Adaflight.MSP_Out.Part_Of (Command));
-      elsif not Adaflight.MSP_Runtime_In.Handles (Command) then
-         Take_Context (Command, Request, Source, From_Display_Port, From_Telemetry);
-      end if;
-      if Command = MSP.Dataflash_Read_Command and then Adaflight.STM32.Flash_Chip.Summary.Built then
-         Answer_Flash_Read (Request, Room);
-      else
-         MSP.Process (Ctx, Config, Board, Links, Command, Request, Ports, Reply, Stream, Result, Effects);
+         if Effects_Set then
+            MSP.Clear (Effects);
+            Effects_Set := False;
+         end if;
+         MSP.State_Reply (Ctx.Out_Views.State, Command, Reply, Stream, Result);
          Adj_Config_Checked := False;
          Hold_Settings_Taken := False;
+      else
+         Effects_Set := True;
+         if not Adaflight.MSP_Runtime_In.Handles (Command) then
+            Take_Context (Command, Request, Source, From_Display_Port, From_Telemetry);
+         end if;
+         if Command = MSP.Dataflash_Read_Command and then Adaflight.STM32.Flash_Chip.Summary.Built then
+            Answer_Flash_Read (Request, Room);
+         else
+            MSP.Process (Ctx, Config, Board, Links, Command, Request, Ports, Reply, Stream, Result, Effects);
+            Adj_Config_Checked := False;
+            Hold_Settings_Taken := False;
+         end if;
       end if;
       if Effects.Runtime.Clock then
          Adaflight.STM32.RTC.Set_Ms (Effects.Runtime.Clock_Ms);

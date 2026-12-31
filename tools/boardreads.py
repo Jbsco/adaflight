@@ -12,7 +12,7 @@ decision that reads a default, or a write that does nothing.
 A field counts as named when its path under Out_Views, Effects, Ctx, Inputs, Env or Changes appears in a target source
 outside a comment, directly or through a renaming of a record on that path in that source. It also counts when
 such a record is assigned or passed whole, or when the aggregate that Env starts with gives it a value other than
-a box or its declared default.
+a box or its declared default. A record given to a call in READERS does not count: that call only reads it.
 
 A record that is the one argument of a procedure in the same source counts as the fields that this procedure names.
 An array of records counts as its elements' fields.
@@ -35,6 +35,8 @@ COMMAND_LINE = CORE / "adaflight-command_line.ads"
 INDEX = r"\s*\([^()]*(?:\([^()]*\)[^()]*)*\)"
 COMPONENTS = re.compile(rf"(?:(?:{INDEX})?\.\w+)*")
 WHOLE = re.compile(rf"(?:{INDEX})?\s*(?::=|\)|,|;)")
+#: Calls that read a record given as their first argument and fill none of it.
+READERS = re.compile(r"\b(?:State_Reply)\s*\(\s*(?:Ctx\.)?$")
 
 ALWAYS = "every board build contains it, as the default says"
 FOLDED = "the processor folds it into an effect the boards read"
@@ -202,7 +204,8 @@ def read(targets, roots):
     named, whole, renamed = set(), set(), {}
     for start, path, end in uses(targets, roots):
         named.update(path[:k] for k in range(2, len(path) + 1))
-        if WHOLE.match(targets, end) and not targets.endswith(("renames ", "renames Ctx."), 0, start):
+        if (WHOLE.match(targets, end) and not targets.endswith(("renames ", "renames Ctx."), 0, start)
+                and not READERS.search(targets, max(0, start - 200), start)):
             parameter = parameter_paths(targets, start) if targets[end] == ")" else None
             if parameter:
                 named.update(path + names[:k] for names in parameter for k in range(1, len(names) + 1))
