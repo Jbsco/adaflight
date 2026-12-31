@@ -90,6 +90,19 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
       end if;
    end State_Reply;
 
+   procedure Tuning_Reply
+     (C : Configuration; Build : MSP_Tuning_Out.Build_Options; Detected_Flags : Interfaces.Unsigned_8;
+      Enabled_Gyros : Interfaces.Unsigned_8; Gyros : Positive; Command : Interfaces.Unsigned_16;
+      B : in out Byte_Array; S : in out Stream) is
+   begin
+      MSP_Tuning_Out.Reply
+        (B, S, Command,
+         MSP_Views.Tuning_View
+           (C, Build, Detected_Flags,
+            Gyro_Selection.First_Enabled
+              (Enabled_Gyros, Positive'Min (Gyros, Gyro_Device_Config_Record_List_2'Length))));
+   end Tuning_Reply;
+
    procedure Out_Reply
      (Ctx : Context; C : Configuration; Command : Interfaces.Unsigned_16; Request : Byte_Array;
       B : in out Byte_Array; S : in out Stream; Acked : out Boolean; E : in out Effects)
@@ -133,12 +146,7 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
             end if;
          end;
       elsif MSP_Tuning_Out.Handles (Command) then
-         MSP_Tuning_Out.Reply
-           (B, S, Command,
-            MSP_Views.Tuning_View
-              (C, V.Build, V.Detected_Flags,
-               Gyro_Selection.First_Enabled
-                 (V.Enabled_Gyros, Positive'Min (Ctx.Gyros, Gyro_Device_Config_Record_List_2'Length))));
+         Tuning_Reply (C, V.Build, V.Detected_Flags, V.Enabled_Gyros, Ctx.Gyros, Command, B, S);
          Acked := True;
       elsif MSP_Receiver_Out.Handles (Command) then
          MSP_Receiver_Out.Reply (B, S, Command, MSP_Views.Receiver_View (C, V.Receiver));

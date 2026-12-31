@@ -80,6 +80,7 @@ with Adaflight.Mixer_Init;
 with Adaflight.MSP_Common_Out;
 with Adaflight.MSP_Control_In;
 with Adaflight.MSP_Runtime_In;
+with Adaflight.MSP_Tuning_Out;
 with Adaflight.MSP_Views;
 with Adaflight.MSP_Box;
 with Adaflight.MSP_Hardware_Out;
@@ -536,8 +537,8 @@ package body Adaflight.STM32.Flight is
    Stream   : Adaflight.Stream_Buffers.Stream;
    Result   : MSP.Result;
    Effects  : MSP.Effects;
-   --  Whether a command other than a state command ran since the effects
-   --  were last cleared.
+   --  Whether a command other than a state command or a tuning read ran
+   --  since the effects were last cleared.
    Effects_Set : Boolean := True;
    VTX_Table_Stale : Boolean := False;
    MSP_Reboot_Required : Boolean := False;
@@ -1913,7 +1914,8 @@ package body Adaflight.STM32.Flight is
 
    --  Refreshes the views, then reads recorder, OSD, motor and video
    --  transmitter state and the request's link. A command that only brings
-   --  runtime data needs none of it. A state command needs one state part.
+   --  runtime data needs none of it, and neither does a tuning read. A state
+   --  command needs one state part.
    procedure Take_Context
      (Command : Unsigned_16; Request : Adaflight.Bytes.Byte_Array; Source : Adaflight.MSP_Control_In.Link;
       From_Display_Port : Boolean; From_Telemetry : Boolean) with No_Inline
@@ -1993,13 +1995,20 @@ package body Adaflight.STM32.Flight is
       Asked          : Adaflight.Arming.Outputs;
    begin
       Adaflight.Stream_Buffers.Init (Stream, 0, Room);
-      if Adaflight.MSP_Out.Handles (Command) then
-         Refresh_State (Adaflight.MSP_Out.Part_Of (Command));
+      if Adaflight.MSP_Out.Handles (Command) or else Adaflight.MSP_Tuning_Out.Handles (Command) then
          if Effects_Set then
             MSP.Clear (Effects);
             Effects_Set := False;
          end if;
-         MSP.State_Reply (Ctx.Out_Views.State, Command, Reply, Stream, Result);
+         if Adaflight.MSP_Out.Handles (Command) then
+            Refresh_State (Adaflight.MSP_Out.Part_Of (Command));
+            MSP.State_Reply (Ctx.Out_Views.State, Command, Reply, Stream, Result);
+         else
+            MSP.Tuning_Reply
+              (Config, Ctx.Out_Views.Build, Ctx.Out_Views.Detected_Flags, Ctx.Out_Views.Enabled_Gyros, Ctx.Gyros,
+               Command, Reply, Stream);
+            Result := MSP.Ack;
+         end if;
          Adj_Config_Checked := False;
          Hold_Settings_Taken := False;
       else

@@ -200,6 +200,19 @@ package Adaflight.MSP_Processor with SPARK_Mode is
                   and then (R = Ack) = MSP_Out.Supported (Command, V)
                   and then (if R = Error then S.Next = S.Next'Old);
 
+   --  A tuning command's reply alone, from stored settings, build options and
+   --  gyros found at start. Process gives this reply for such a command with
+   --  an acknowledgement, and no effect but Handled.
+   procedure Tuning_Reply
+     (C : Configuration; Build : MSP_Tuning_Out.Build_Options; Detected_Flags : Interfaces.Unsigned_8;
+      Enabled_Gyros : Interfaces.Unsigned_8; Gyros : Positive; Command : Interfaces.Unsigned_16;
+      B : in out Byte_Array; S : in out Stream)
+     with Pre  => MSP_Tuning_Out.Handles (Command) and then Profiles_Valid (C)
+                  and then Adaflight.Stream_Buffers.Fits (S, B)
+                  and then Adaflight.Stream_Buffers.Remaining (S) >= MSP_Tuning_Out.Max_Reply_Length,
+          Post => Adaflight.Stream_Buffers.Fits (S, B) and then S.Last = S.Last'Old
+                  and then S.Next - S.Next'Old in 0 .. MSP_Tuning_Out.Max_Reply_Length;
+
    --  One command frame: its reply to the stream, its result and effects.
    procedure Process
      (Ctx     : Context;
