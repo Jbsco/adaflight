@@ -36640,6 +36640,7 @@ procedure Vector_Check is
                   --  Process leaves no effect but Handled.
                   declare
                      use type Adaflight.MSP_Processor.Effects;
+                     use type Adaflight.MSP_Common_Out.Snapshot;
                      use type Interfaces.Unsigned_8;
                      Codes  : constant array (1 .. 16) of Interfaces.Unsigned_16 :=
                        (Adaflight.MSP_Common_Out.API_Version_Command, Adaflight.MSP_Common_Out.FC_Variant_Command,
@@ -36660,6 +36661,7 @@ procedure Vector_Check is
                      R_A    : Adaflight.MSP_Processor.Result;
                      Shown  : Adaflight.MSP_Common_Out.Snapshot := Vw.Common;
                      Seen   : Adaflight.MSP_Common_Out.Snapshot;
+                     Left   : Adaflight.MSP_Common_Out.Snapshot;
                   begin
                      Adaflight.Stream_Buffers.Init (St_A, 0, Alone'Length);
                      Adaflight.MSP_Processor.Common_Reply (CLI_Config, Vw.Common, MV_Command, Alone, St_A, R_A);
@@ -36679,9 +36681,13 @@ procedure Vector_Check is
                      Shown.Board.SPI_Devices := Shown.Board.SPI_Devices xor 3;
                      Shown.Board.I2C_Devices := Shown.Board.I2C_Devices xor 5;
                      Shown.Board.Gyro_Rate_Hz := Shown.Board.Gyro_Rate_Hz xor 16#0102#;
+                     --  After Common_Reply the snapshot equals one that Common_View filled.
+                     --  Its feature flags start different from the stored ones.
+                     Shown.Features := not CLI_Config.Feature_Config.Enabled_Features;
                      for Code of Codes loop
                         Adaflight.Stream_Buffers.Init (St_A, 0, Alone'Length);
-                        Adaflight.MSP_Processor.Common_Reply (CLI_Config, Shown, Code, Alone, St_A, R_A);
+                        Left := Shown;
+                        Adaflight.MSP_Processor.Common_Reply (CLI_Config, Left, Code, Alone, St_A, R_A);
                         Seen := Shown;
                         Adaflight.MSP_Views.Common_View (CLI_Config, Seen);
                         Adaflight.Stream_Buffers.Init (St_V, 0, Viewed'Length);
@@ -36692,6 +36698,7 @@ procedure Vector_Check is
                           ("mspviews.common_state_result",
                            (if Adaflight.MSP_Common_Out.Supported (Code, Seen) then 1 else -1),
                            (if R_A = Adaflight.MSP_Processor.Ack then 1 else -1));
+                        Record_Int ("mspviews.common_left", 1, (if Left = Seen then 1 else 0));
                      end loop;
                   end;
                end if;
