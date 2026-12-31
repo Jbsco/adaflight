@@ -23512,3 +23512,56 @@ checksum.
 
 `code.bin` and `sector0.bin` together change by -328 bytes on OMNIBUSF4 and KAKUTEF7, -334 on GEPRCF411, -426 on
 HOBBYWING_XROTORF7CONV, and -432 on MATEKH743 and BETAFPVF435. No board has run this image.
+
+## D1139. Text replies from stored settings (2026-12-31)
+
+`MSP_Views.Text_View` built a snapshot for every text reply: pilot, craft and profile names, three battery profiles,
+LED strip values and the VTX table. `MSP_Text_Out.Reply` then wrote one name, one table row or one profile from it.
+In trace A (D1133), on this change's base, `MSP_Processor.Name_Reply` took 3,730 instructions for a craft name read,
+and its source line with `Text_View` and `MSP_Text_Out.Reply` took 3,702 of them. That call's cost after this change
+was not listed.
+
+`MSP_Text_Out.Reply` now reads stored settings where they are, as `MSP_OSD_Out.Reply` does (D1138).
+`MSP_Text_Out.Snapshot` keeps only what a build reports: build key, release name, and whether it has the LED strip
+and the VTX table. It replaces `MSP_Views.Text_Runtime`, and `Text_View` is removed. D151 and D381 describe the
+earlier snapshot. A new `MSP_Text_Out.Name_Reply` writes the craft name alone.
+
+Rules for stored values stay as they were. A name ends before its first zero byte, and a name with no zero byte is
+sent in full. A stored channel count over eight is sent as eight.
+
+Recorded `msptext` vectors now set stored settings in place of a snapshot, with the second PID profile and the third
+rate profile selected. New checks cover a stored count of nine channels and a craft name with no zero byte. Nine
+wrong versions each fail these checks or recorded vectors. Four of them read another profile, and the others change
+a name's end, a name's source, the channel count, a factory flag or a power level's place.
+
+Trace A ran on this change and on its base: an STM32F405 at an 8 kHz PID loop for 0.64 seconds, with one read on a
+UART every 19.97 ms. Its stored craft name is empty.
+
+| Count | Before | After |
+| --- | --- | --- |
+| Serial run of a craft name read, task instructions | 5,483 | 2,009 |
+| Longest gyro task interval, instructions | 16,107 | 15,815 |
+| Gyro task intervals over 13,750 instructions | 7 of 5,119 | 8 of 5,119 |
+| Longest control task interval, instructions | 16,309 | 16,738 |
+
+Causes of the changes in this table's last three rows were not measured. Serial runs of the other reads take 2,201
+to 3,832 instructions before and after.
+
+In trace A, only craft name reads run changed code, and their payload is empty. Recorded `msptext` vectors compare
+the bytes of each kind of text reply.
+
+In trace A, payload lengths are equal before and after for every code. Payload hashes are equal too, except for
+build information, which contains the build's revision. A hash covers a code's last reply of a run. The base run has
+14 board information replies, and the run of this change has 15. Reply counts of the other codes are equal. The
+cause of the extra reply was not measured. No reply has a wrong checksum.
+
+| Board | Change of `code.bin` and `sector0.bin`, bytes | Start path stack before, bytes | After |
+| --- | --- | --- | --- |
+| OMNIBUSF4 | -536 | 13,572 | 12,716 |
+| GEPRCF411 | -528 | 10,512 | 10,512 |
+| KAKUTEF7 | -536 | 13,724 | 12,952 |
+| HOBBYWING_XROTORF7CONV | -538 | 10,488 | 10,488 |
+| MATEKH743 | -512 | 13,836 | 13,072 |
+| BETAFPVF435 | -512 | 13,868 | 13,104 |
+
+`tools/stackdepth.py` computes the start path's stack from an image's call graph. No board has run this image.
