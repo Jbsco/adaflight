@@ -352,8 +352,9 @@ package body Adaflight.MSP_Port with SPARK_Mode is
       Length := H + N + TL;
    end Encode;
 
-   procedure Encode_In_Place (Version : Framing; Command : Command_Code; Flags : Byte; Error : Boolean;
-                              Buffer : in out Byte_Array; Payload_Length : Reply_Payload_Size; Length : out Positive) is
+   procedure Encode_Around (Version : Framing; Command : Command_Code; Flags : Byte; Error : Boolean;
+                            Buffer : in out Byte_Array; Payload_Length : Reply_Payload_Size;
+                            First : out Natural; Length : out Positive) is
       N    : constant Reply_Payload_Size := Payload_Length;
       H    : constant Positive := Header_Length (Version, N);
       TL   : constant Positive := Trailer_Length (Version);
@@ -361,13 +362,11 @@ package body Adaflight.MSP_Port with SPARK_Mode is
       T    : Trailer_Buffer;
    begin
       Put_Header (Version, Command, Flags, Error, N, Head);
-      T := Trailer (Version, Head, H, Buffer (0 .. N - 1));
-      for I in reverse 0 .. N - 1 loop
-         Buffer (H + I) := Buffer (I);
-      end loop;
-      Buffer (0 .. H - 1) := Head (0 .. H - 1);
-      Buffer (H + N .. H + N + TL - 1) := T (0 .. TL - 1);
+      T := Trailer (Version, Head, H, Buffer (Max_Header .. Max_Header + N - 1));
+      Buffer (Max_Header - H .. Max_Header - 1) := Head (0 .. H - 1);
+      Buffer (Max_Header + N .. Max_Header + N + TL - 1) := T (0 .. TL - 1);
+      First := Max_Header - H;
       Length := H + N + TL;
-   end Encode_In_Place;
+   end Encode_Around;
 
 end Adaflight.MSP_Port;
