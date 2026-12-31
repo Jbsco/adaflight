@@ -19252,6 +19252,101 @@ procedure Vector_Check is
       end if;
    end Check_Baro_Task_Line;
 
+   --  Values for parts that a reply must not read. Both sets differ from each
+   --  other in every value, and neither has a default number.
+   subtype Other_Set is Positive range 1 .. 2;
+   function Other_Parts (N : Other_Set) return Adaflight.MSP_Out.Snapshot is
+      use type Interfaces.Unsigned_8;
+      use type Interfaces.Unsigned_16;
+      subtype U8 is Interfaces.Unsigned_8;
+      subtype U16 is Interfaces.Unsigned_16;
+      subtype I16 is Interfaces.Integer_16;
+      subtype I32 is Interfaces.Integer_32;
+      Flag : constant Boolean := N = 1;
+      F    : constant Float := Float (N);
+   begin
+      return
+        (Status      =>
+           (PID_Delta_Us => 100 + I32 (N), I2C_Errors => 20 + U16 (N), Sensors => (others => Flag),
+            Mode_Flags => (others => 16#A5# + Interfaces.Unsigned_32 (N)), Mode_Flag_Count => 40 + N,
+            PID_Profile => N, Load_Percent => 30 + U16 (N), Rate_Profile => N, Arming_Disabled => (others => Flag),
+            Reboot_Required => Flag, Core_Temperature => 50 + I16 (N), Battery_Profile => N),
+         IMU         =>
+           (Acc => (others => 10.0 * F), Gyro_Dps => (others => 60 + I16 (N)), Mag => (others => 20.0 * F)),
+         Motors      =>
+           (Enabled => Flag, Motor_Enabled => (others => Flag), External => (others => 1_100 + U16 (N))),
+         RC          => (Count => 8 + N, Channels => (others => 1_200.0 + F)),
+         Attitude    =>
+           (Roll => 70 + I16 (N), Pitch => 80 + I16 (N), Yaw => 90 + I16 (N), W => 0.25 * F, X => 0.125 * F,
+            Y => -0.125 * F, Z => -0.25 * F),
+         Altitude    => (Estimate_Cm => 500 + I32 (N), Vario => 10 + I16 (N), Rangefinder_Cm => 300 + I32 (N)),
+         Battery     =>
+           (Legacy_Voltage => 110 + U16 (N), MAh_Drawn => 400 + I32 (N), RSSI => 600 + U16 (N),
+            Amperage => 700 + I32 (N), Voltage => 1_500 + U16 (N), Cell_Count => 2 + U8 (N),
+            Capacity_MAh => 1_300 + U16 (N),
+            State => (if Flag then Adaflight.Battery.Warning else Adaflight.Battery.Critical)),
+         Debug       => (others => 40 + I16 (N)),
+         GPS         =>
+           (Fix => Flag, Satellite_Count => 8 + U8 (N), Latitude => 400 + I32 (N), Longitude => -1_050 - I32 (N),
+            Altitude_Cm => 1_700 + I32 (N), Ground_Speed => 12 + U16 (N), Ground_Course => 34 + U16 (N),
+            PDOP => 5 + U16 (N), HDOP => 8 + U16 (N), VDOP => 11 + U16 (N), In_View => 14 + U8 (N),
+            Distance_To_Home => 90 + U16 (N), Direction_To_Home => 120 + I16 (N), Update => U8 (N), Channels => N,
+            Satellites => (others => (U8 (N), 2 + U8 (N), 4 + U8 (N), 6 + U8 (N)))),
+         ESC         =>
+           (ESC_Sensor => Flag, DShot_Telemetry => Flag, Count => 2 + N,
+            Motors => (others =>
+                         (DShot_Rpm => 1_200.0 * F, DShot_Active => Flag, Invalid_Percent => 3 + I16 (N),
+                          Kinds => 14 + U8 (N), Temperature => 41 + U16 (N), Voltage => 62 + U16 (N),
+                          Current => 7 + U16 (N), ESC_Temperature => 39 + U8 (N), ESC_Voltage => 1_580 + U16 (N),
+                          ESC_Current => 250 + I32 (N), ESC_Consumption => 77 + I32 (N), ESC_Erpm => 30 + I16 (N),
+                          ESC_Rpm => 900.0 * F))),
+         Pitot       => (Airspeed => 1_500.0 * F, Diff_Pressure => 140.0 * F),
+         RSSI_Source => (if Flag then Adaflight.Receiver.ADC else Adaflight.Receiver.MSP),
+         Clock       =>
+           (Valid => Flag, Year => 2_025 + U16 (N), Month => 10 + U8 (N), Day => 20 + U8 (N), Hours => 15 + U8 (N),
+            Minutes => 5 + U8 (N), Seconds => 8 + U8 (N), Millis => 11 + U16 (N)));
+   end Other_Parts;
+
+   --  A reply reads one part of the snapshot. From a snapshot with this part
+   --  and other values in every other part, the reply equals the recorded one.
+   procedure Check_Reply_Part
+     (Name : String; Command : Interfaces.Unsigned_16; V : Adaflight.MSP_Out.Snapshot; Whole : Byte_Array)
+   is
+      use Adaflight.MSP_Out;
+   begin
+      if not Handles (Command) then
+         return;
+      end if;
+      for N in Other_Set loop
+         declare
+            Alone  : Snapshot := Other_Parts (N);
+            Buffer : Byte_Array (0 .. 255) := (others => 0);
+            St     : Adaflight.Stream_Buffers.Stream;
+         begin
+            case Part_Of (Command) is
+               when Status_Part   => Alone.Status := V.Status;
+               when IMU_Part      => Alone.IMU := V.IMU;
+               when Motors_Part   => Alone.Motors := V.Motors;
+               when RC_Part       => Alone.RC := V.RC;
+               when Attitude_Part => Alone.Attitude := V.Attitude;
+               when Altitude_Part => Alone.Altitude := V.Altitude;
+               when Battery_Part  => Alone.Battery := V.Battery;
+               when Debug_Part    => Alone.Debug := V.Debug;
+               when GPS_Part      => Alone.GPS := V.GPS;
+               when ESC_Part      => Alone.ESC := V.ESC;
+               when Pitot_Part    => Alone.Pitot := V.Pitot;
+               when Clock_Part    =>
+                  Alone.Clock := V.Clock;
+                  Alone.RSSI_Source := V.RSSI_Source;
+            end case;
+            Adaflight.Stream_Buffers.Init (St, 0, Buffer'Length);
+            Reply (Buffer, St, Command, Alone);
+            Record_Bytes
+              (Name & (if N = 1 then ".part_alone" else ".part_alone_2"), Whole, Buffer (0 .. St.Next - 1));
+         end;
+      end loop;
+   end Check_Reply_Part;
+
    MO_Seq : Integer_64 := -1;
 
    procedure Check_MSP_Out_Line is
@@ -19335,6 +19430,7 @@ procedure Vector_Check is
             Record_Int (Name & ".length", Int (91), Integer_64 (St.Next));
             Record_Bytes (Name & ".reply", (if NF >= 92 then Hex_Bytes (92) else Buffer (1 .. 0)),
                           Buffer (0 .. St.Next - 1));
+            Check_Reply_Part (Name, Command, V, Buffer (0 .. St.Next - 1));
          end;
       end if;
    end Check_MSP_Out_Line;
@@ -19421,6 +19517,7 @@ procedure Vector_Check is
             Record_Int (Name & ".length", Int (141), Integer_64 (St.Next));
             Record_Bytes (Name & ".reply", (if NF >= 142 then Hex_Bytes (142) else Buffer (1 .. 0)),
                           Buffer (0 .. St.Next - 1));
+            Check_Reply_Part (Name, Command, V, Buffer (0 .. St.Next - 1));
          end;
       end if;
    end Check_MSP_GPS_ESC_Line;

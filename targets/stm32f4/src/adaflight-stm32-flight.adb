@@ -1904,12 +1904,13 @@ package body Adaflight.STM32.Flight is
    end Answer_Flash_Read;
 
    procedure Refresh_Views;
+   procedure Refresh_State (Part : Adaflight.MSP_Out.Part) with No_Inline;
    --  The confirmation of a PID profile change: as many beeps as its number.
    procedure Confirm_PID_Profile;
 
    --  Refreshes the views, then reads recorder, OSD, motor and video
    --  transmitter state and the request's link. A command that only brings
-   --  runtime data needs none of it.
+   --  runtime data needs none of it. A state command needs one state part.
    procedure Take_Context
      (Command : Unsigned_16; Request : Adaflight.Bytes.Byte_Array; Source : Adaflight.MSP_Control_In.Link;
       From_Display_Port : Boolean; From_Telemetry : Boolean) with No_Inline
@@ -1989,7 +1990,9 @@ package body Adaflight.STM32.Flight is
       Asked          : Adaflight.Arming.Outputs;
    begin
       Adaflight.Stream_Buffers.Init (Stream, 0, Room);
-      if not Adaflight.MSP_Runtime_In.Handles (Command) then
+      if Adaflight.MSP_Out.Handles (Command) then
+         Refresh_State (Adaflight.MSP_Out.Part_Of (Command));
+      elsif not Adaflight.MSP_Runtime_In.Handles (Command) then
          Take_Context (Command, Request, Source, From_Display_Port, From_Telemetry);
       end if;
       if Command = MSP.Dataflash_Read_Command and then Adaflight.STM32.Flash_Chip.Summary.Built then
@@ -2362,63 +2365,86 @@ package body Adaflight.STM32.Flight is
       return Integer_16 (Adaflight.Maths.Round_Half_Even (Float'Max (-32_768.0, Float'Min (32_767.0, Scaled))));
    end Counts;
 
-   --  What the MSP replies read, taken fresh: the loop timing and load, the
-   --  ESC readings, the altitude estimate, the storage, the real-time
-   --  clock, the battery, the motors, the gyro, the pilot and the channels.
-   --  The command line reads clock, battery and arming reasons.
+   --  One part of what the state replies read, taken fresh. The attitude,
+   --  GPS and pitot tasks update their own parts. The accelerometer and
+   --  compass tasks update their readings.
+   procedure Refresh_State (Part : Adaflight.MSP_Out.Part) is
+   begin
+      case Part is
+         when Adaflight.MSP_Out.Status_Part =>
+            Ctx.Out_Views.State.Status.PID_Delta_Us := Scheduler.Task_Delta_Time (Sched, Scheduler.PID);
+            Ctx.Out_Views.State.Status.Load_Percent := Unsigned_16 (Sched.Average_Load_Percent);
+            Ctx.Out_Views.State.Status.I2C_Errors := Adaflight.STM32.I2C.Errors;
+            Report_Pilot;
+         when Adaflight.MSP_Out.IMU_Part =>
+            for I in Adaflight.MSP_Out.Axis loop
+               Ctx.Out_Views.State.IMU.Gyro_Dps (I) := Counts (Gyro_State.Filtered (Adaflight.Axes.Axis'Val (I)));
+            end loop;
+         when Adaflight.MSP_Out.Motors_Part =>
+            Ctx.Out_Views.State.Motors.Enabled := Adaflight.STM32.Motors.Enabled;
+            for M in Adaflight.MSP_Out.Motor_Index loop
+               Ctx.Out_Views.State.Motors.Motor_Enabled (M) := Adaflight.STM32.Motors.Motor_Enabled (M);
+               Ctx.Out_Views.State.Motors.External (M) :=
+                 (if Adaflight.MSP_Motor_In."=" (Adaflight.STM32.Motors.Device, Adaflight.MSP_Motor_In.DShot)
+                  then Unsigned_16 (Adaflight.DShot.To_External
+                                      (Adaflight.STM32.Control.Motors (M),
+                                       (Runtime_Features and Adaflight.Config_Fix.Feature_3D) /= 0))
+                  else Unsigned_16
+                         (Float'Truncation
+                            (Float'Max (0.0, Float'Min (65_535.0, Adaflight.STM32.Control.Motors (M))))));
+            end loop;
+         when Adaflight.MSP_Out.RC_Part =>
+            Report_Channels;
+         when Adaflight.MSP_Out.Altitude_Part =>
+            Ctx.Out_Views.State.Altitude :=
+              (Estimate_Cm    => Estimated_Altitude_Cm, Vario => Estimated_Vario,
+               Rangefinder_Cm => Adaflight.STM32.Rangefinder.Altitude_Cm);
+         when Adaflight.MSP_Out.Battery_Part =>
+            Report_Battery;
+         when Adaflight.MSP_Out.Debug_Part =>
+            Ctx.Out_Views.State.Debug := Adaflight.MSP_Out.Debug_Values (Adaflight.STM32.Debug_Values.State.Data);
+         when Adaflight.MSP_Out.ESC_Part =>
+            Ctx.Out_Views.State.ESC := Adaflight.STM32.ESC_Sensor.Values (Adaflight.STM32.Control.Motor_Count);
+            declare
+               T : constant Adaflight.DShot.Telemetry := Adaflight.STM32.DShot_Output.Telemetry;
+               Q : constant Adaflight.DShot.Qualities := Adaflight.STM32.DShot_Output.Qualities;
+               V : Adaflight.MSP_Out.ESC_Values renames Ctx.Out_Views.State.ESC;
+            begin
+               V.DShot_Telemetry := Adaflight.STM32.Motors.Telemetry_On;
+               for M in 0 .. V.Count - 1 loop
+                  V.Motors (M).DShot_Rpm := T.Rpm (M);
+                  V.Motors (M).DShot_Active := Adaflight.DShot.Motor_Active (T, M);
+                  V.Motors (M).Invalid_Percent := Adaflight.DShot.Invalid_Percent (Q (M), True);
+                  V.Motors (M).Kinds := T.Motors (M).Received;
+                  V.Motors (M).Temperature := T.Motors (M).Values (Adaflight.DShot.Temperature);
+                  V.Motors (M).Voltage := T.Motors (M).Values (Adaflight.DShot.Voltage);
+                  V.Motors (M).Current := T.Motors (M).Values (Adaflight.DShot.Current);
+               end loop;
+            end;
+         when Adaflight.MSP_Out.Clock_Part =>
+            Ctx.Out_Views.State.RSSI_Source := Adaflight.STM32.Radio.RSSI_Source;
+            Adaflight.STM32.RTC.Set_Zone (Config.Time_Config.Tz_Offset_Minutes);
+            Ctx.Out_Views.State.Clock := Adaflight.STM32.RTC.Clock_Values;
+         when Adaflight.MSP_Out.Attitude_Part | Adaflight.MSP_Out.GPS_Part | Adaflight.MSP_Out.Pitot_Part =>
+            null;
+      end case;
+   end Refresh_State;
+
+   --  What the MSP replies read, taken fresh: every state part, storage,
+   --  motor count and receiver channel count. The command line reads clock,
+   --  battery and arming reasons.
    procedure Refresh_Views is
    begin
       Now_Ms := Adaflight.STM32.Time.Millis;
-      Ctx.Out_Views.State.Status.PID_Delta_Us := Scheduler.Task_Delta_Time (Sched, Scheduler.PID);
-      Ctx.Out_Views.State.Status.Load_Percent := Unsigned_16 (Sched.Average_Load_Percent);
-      Ctx.Out_Views.State.Status.I2C_Errors := Adaflight.STM32.I2C.Errors;
-      Ctx.Out_Views.State.Debug := Adaflight.MSP_Out.Debug_Values (Adaflight.STM32.Debug_Values.State.Data);
+      for Part in Adaflight.MSP_Out.Part loop
+         Refresh_State (Part);
+      end loop;
       Ctx.Out_Views.Hardware.Use_DShot_Telemetry := Adaflight.STM32.Motors.Telemetry_On;
       Ctx.Out_Views.Receiver.Channel_Count :=
         Natural'Min (Adaflight.STM32.Radio.Channel_Count, Adaflight.Receiver.Channel_Count);
-      Ctx.Out_Views.State.RSSI_Source := Adaflight.STM32.Radio.RSSI_Source;
-      Ctx.Out_Views.State.ESC := Adaflight.STM32.ESC_Sensor.Values (Adaflight.STM32.Control.Motor_Count);
-      declare
-         T : constant Adaflight.DShot.Telemetry := Adaflight.STM32.DShot_Output.Telemetry;
-         Q : constant Adaflight.DShot.Qualities := Adaflight.STM32.DShot_Output.Qualities;
-         V : Adaflight.MSP_Out.ESC_Values renames Ctx.Out_Views.State.ESC;
-      begin
-         V.DShot_Telemetry := Adaflight.STM32.Motors.Telemetry_On;
-         for M in 0 .. V.Count - 1 loop
-            V.Motors (M).DShot_Rpm := T.Rpm (M);
-            V.Motors (M).DShot_Active := Adaflight.DShot.Motor_Active (T, M);
-            V.Motors (M).Invalid_Percent := Adaflight.DShot.Invalid_Percent (Q (M), True);
-            V.Motors (M).Kinds := T.Motors (M).Received;
-            V.Motors (M).Temperature := T.Motors (M).Values (Adaflight.DShot.Temperature);
-            V.Motors (M).Voltage := T.Motors (M).Values (Adaflight.DShot.Voltage);
-            V.Motors (M).Current := T.Motors (M).Values (Adaflight.DShot.Current);
-         end loop;
-      end;
-      Ctx.Out_Views.State.Altitude :=
-        (Estimate_Cm    => Estimated_Altitude_Cm, Vario => Estimated_Vario,
-         Rangefinder_Cm => Adaflight.STM32.Rangefinder.Altitude_Cm);
       Ctx.Out_Views.Hardware.SD_Card := Adaflight.STM32.SD.Summary;
       Ctx.Out_Views.Hardware.Flash := Adaflight.STM32.Flash_Chip.Summary;
       Ctx.Out_Views.Hardware.Motor_Count := Unsigned_8 (Adaflight.STM32.Control.Motor_Count);
-      Adaflight.STM32.RTC.Set_Zone (Config.Time_Config.Tz_Offset_Minutes);
-      Ctx.Out_Views.State.Clock := Adaflight.STM32.RTC.Clock_Values;
-      Report_Battery;
-      Ctx.Out_Views.State.Motors.Enabled := Adaflight.STM32.Motors.Enabled;
-      for M in Adaflight.MSP_Out.Motor_Index loop
-         Ctx.Out_Views.State.Motors.Motor_Enabled (M) := Adaflight.STM32.Motors.Motor_Enabled (M);
-         Ctx.Out_Views.State.Motors.External (M) :=
-           (if Adaflight.MSP_Motor_In."=" (Adaflight.STM32.Motors.Device, Adaflight.MSP_Motor_In.DShot)
-            then Unsigned_16 (Adaflight.DShot.To_External
-                                (Adaflight.STM32.Control.Motors (M),
-                                 (Runtime_Features and Adaflight.Config_Fix.Feature_3D) /= 0))
-            else Unsigned_16
-                   (Float'Truncation (Float'Max (0.0, Float'Min (65_535.0, Adaflight.STM32.Control.Motors (M))))));
-      end loop;
-      for I in Adaflight.MSP_Out.Axis loop
-         Ctx.Out_Views.State.IMU.Gyro_Dps (I) := Counts (Gyro_State.Filtered (Adaflight.Axes.Axis'Val (I)));
-      end loop;
-      Report_Pilot;
-      Report_Channels;
    end Refresh_Views;
 
    --  The MSP transmitter's configuration frame, pushed as an MSP version 2
