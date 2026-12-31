@@ -23318,3 +23318,96 @@ board.
 
 No board has run this. Both traces send replies on a UART, and no check sends a reply frame over USB from a board
 image.
+
+## D1136. UART send copy with memcpy (2026-12-31)
+
+`USART.Queue` copied a caller's bytes into a port's transmit ring with two slice assignments. Each one called the
+run-time library's `memmove`, which copies by words only where source and destination both start on a word boundary
+(D1135). Since D1135 a version 1 MSP frame with a 5-byte header starts 7 bytes into its buffer, and its copy went by
+bytes. After a wrap at the ring's end, a second call could start on word boundaries.
+
+New board unit `Adaflight.STM32.Byte_Copy` has one procedure, `Copy`, for two arrays that do not overlap. It calls
+the image's `memcpy` (D968). Built for a core with unaligned word access, that routine copies 8 bytes or more by
+words from any pair of start addresses. This toolchain defines `__ARM_FEATURE_UNALIGNED` for Cortex-M4 and
+Cortex-M7. No unit under `targets/` sets a core's unaligned access trap. Writes to that trap's register in the
+STM32F4 and STM32F7 run-time libraries set other bits.
+
+Both `Queue` bodies, for the STM32F4 register set and for the STM32F7 one, call `Copy` once for bytes that go before
+the ring's end and once for bytes that go after a wrap. Each ring is an object of a `USART` body, so a caller's
+bytes do not lie in it.
+
+In trace B an OSD configuration read's serial run had a `memmove` part of 1,303 instructions in three listed runs
+and 349 in one. D1135's `memmove` counts are that part too. `memcpy` took 258 instructions in each of those runs.
+With this change it takes 439 to 451, since it also copies the frame. The difference, 181 to 193, is the frame copy
+inside `memcpy`.
+
+Over a trace's serial runs, `memmove` averages 200 instructions per run before and 24 after in trace A, and 328
+before and 24 after in trace B. `memcpy` averages 609 before and 659 after in trace A, and 369 before and 440 after
+in trace B.
+
+With a word loop in Ada over a word type of alignment 1 in place of `memcpy`, an OSD configuration read's serial run
+took 9,082 to 9,104 task instructions, against 8,874 to 8,886 with `memcpy`.
+
+No vector check covers this board code. Traces A and B of D1133 ran on this change and on its base: an STM32F405 at
+an 8 kHz PID loop for 0.64 seconds, with one read on a UART every 19.97 ms. One gyro period is 12,500 instructions.
+The program that sends a trace's requests reads each reply, as in D1135. Before and after, both traces have equal
+reply counts, payload lengths and payload hashes for every code but build information, which contains the build's
+revision. No reply has a wrong checksum.
+
+Wrong versions of this change each give replies with a wrong checksum in trace B: a copy one byte short, a copy that
+stops at its last whole word, and a wrapped part taken from its source's start.
+
+| Count | Before | After |
+| --- | --- | --- |
+| Trace A: instructions to handle one command, mean | 1,640 | 1,611 |
+| Trace A: longest gyro task interval, instructions | 17,052 | 17,266 |
+| Trace A: gyro task intervals over 13,750 instructions | 7 of 5,119 | 8 of 5,119 |
+| Trace B: instructions to handle one command, mean | 2,281 | 2,295 |
+| Trace B: longest gyro task interval, instructions | 37,501 | 37,501 |
+| Trace B: gyro task intervals over 13,750 instructions | 10 of 5,111 | 6 of 5,111 |
+| Trace B: gyro task intervals over 18,750 instructions | 4 | 4 |
+| Trace B: gyro task intervals over 25,000 instructions | 4 | 4 |
+| Trace A: longest control task interval, instructions | 16,552 | 17,970 |
+| Trace B: longest control task interval, instructions | 38,427 | 38,424 |
+
+Rows one and four include gyro read code that an interrupt starts, as row one of D1130 does. Handling a command does
+not include queueing its reply. The source lines that handle a command, and those that run a gyro or control task,
+are unchanged. Each task in a trace's interval report has an equal interval count before and after.
+
+Trace A's longest gyro task interval contains a build information read's serial run before and after. That run
+starts 7,268 instructions into its interval before and 7,728 after. It has 4,786 task instructions and 4,663
+interrupt instructions before, and 4,300 and 4,903 after. After this change four UART1 interrupts fall in it, and
+none before. Its interrupt code is 240 instructions longer, and a craft name run with two UART1 interrupts has 120
+more than one with none.
+
+Causes of this table's other changes were not measured.
+
+This table has task instructions of one read's serial run, without interrupt code:
+
+| Read | Trace | Payload bytes | Before | After |
+| --- | --- | --- | --- | --- |
+| API version | A | 3 | 2,716 | 2,652 to 2,660 |
+| Firmware variant | A | 4 | 2,749 | 2,684 to 2,690 |
+| Firmware version | A | 9 | 2,901 | 2,815 to 2,823 |
+| Board information | A | 75 | 4,405 to 4,413 | 4,019 to 4,066 |
+| Build information | A | 100 | 4,786 to 4,796 | 4,298 to 4,320 |
+| Craft name | A | 0 | 5,535 | 5,483 |
+| Feature | A | 4 | 2,728 | 2,663 to 2,669 |
+| Voltage meters | A | 2 | 2,860 | 2,798 to 2,811 |
+| OSD configuration | B | 243 | 9,035 to 9,989 | 8,874 to 8,886 |
+| PID gains | B | 15 | 3,068 to 3,076 | 2,952 to 2,974 |
+| Rates | B | 24 | 3,231 to 3,241 | 3,083 to 3,106 |
+| Filter settings | B | 56 | 3,857 to 3,867 | 3,569 to 3,601 |
+| Advanced PID settings | B | 61 | 4,074 | 3,750 to 3,758 |
+| Status | B | 27 | 3,717 | 3,545 to 3,559 |
+| Craft name | B | 0 | 5,535 | 5,483 |
+| Firmware version | B | 9 | 2,901 | 2,815 to 2,823 |
+
+`code.bin` shrinks by 194 bytes on GEPRCF411, 24 on OMNIBUSF4, 14 on HOBBYWING_XROTORF7CONV and 8 on KAKUTEF7. It
+grows by 100 bytes on BETAFPVF435 and 32 on MATEKH743. `sector0.bin` grows by 184 bytes on GEPRCF411, shrinks by 68
+on MATEKH743 and has the same size on each other board. Both files together change by -24 bytes on OMNIBUSF4, -10 on
+GEPRCF411, -8 on KAKUTEF7, -14 on HOBBYWING_XROTORF7CONV, -36 on MATEKH743 and +100 on BETAFPVF435.
+
+No board has run this. Both traces run an STM32F405 image, so no trace runs the STM32F7 `Queue` body. The target
+job's UART1 echo check runs that body in an STM32H7 bring-up image under Renode, and the STM32F4 body in an AT32F435
+one.

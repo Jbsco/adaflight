@@ -1,6 +1,7 @@
 with Ada.Interrupts.Names;
 with System;
 with Adaflight.Board;
+with Adaflight.STM32.Byte_Copy;
 with Adaflight.Pins; use Adaflight.Pins;
 with Adaflight.STM32.GPIO;
 with Adaflight.STM32.Time;
@@ -249,8 +250,10 @@ package body Adaflight.STM32.USART is
             Taken := Natural'Min (Data'Length, Ring_Size - Q.Fill);
             Next := Q.Head + Ring_Index'Mod (Unsigned_32 (Q.Fill));
             Before_End := Natural'Min (Taken, Ring_Size - Natural (Next));
-            Ring (Natural (Next) .. Natural (Next) + Before_End - 1) := Data (Data'First .. Data'First + Before_End - 1);
-            Ring (0 .. Taken - Before_End - 1) := Data (Data'First + Before_End .. Data'First + Taken - 1);
+            Adaflight.STM32.Byte_Copy.Copy (Ring (Natural (Next) .. Natural (Next) + Before_End - 1),
+                                            Data (Data'First .. Data'First + Before_End - 1));
+            Adaflight.STM32.Byte_Copy.Copy (Ring (0 .. Taken - Before_End - 1),
+                                            Data (Data'First + Before_End .. Data'First + Taken - 1));
             Q.Fill := Q.Fill + Taken;
             if Q.Fill > 0 then
                Regs.CR1 := Regs.CR1 or Transmit_Interrupt;
