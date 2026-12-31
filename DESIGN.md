@@ -23411,3 +23411,63 @@ GEPRCF411, -8 on KAKUTEF7, -14 on HOBBYWING_XROTORF7CONV, -36 on MATEKH743 and +
 No board has run this. Both traces run an STM32F405 image, so no trace runs the STM32F7 `Queue` body. The target
 job's UART1 echo check runs that body in an STM32H7 bring-up image under Renode, and the STM32F4 body in an AT32F435
 one.
+
+## D1137. Common MSP reply without a snapshot copy (2026-12-31)
+
+`MSP_Processor.Common_Reply` (D1133) copied its caller's snapshot of 788 bytes into a local one, filled that copy's
+settings fields and wrote the reply from it. On this change's base, in trace A (D1133), a `Common_Reply` call took
+966 instructions on average, and 443 of them were that copy.
+
+`Common_Reply` now has its snapshot as an `in out` parameter and fills the settings fields there. A board passes its
+own context's snapshot. Its settings fields keep values from the last common read, and `Common_View` writes them
+again before each use. No board source reads them. The postcondition of `Common_Reply` states that meter counts are
+still consistent after the call. `tools/boardreads.py` still does not count an argument of `Common_Reply` as filled
+by a board (D1133), since that call reads board values from it.
+
+`Process` has its context as an `in` parameter. For a common read it fills a local copy, as before.
+
+At each common read that `mspviews` records, a vector check runs `Common_Reply` for every common read, with a
+snapshot whose feature flags all differ from the stored ones. The snapshot that comes back must equal one that
+`Common_View` filled from the same start. Two wrong versions each fail that family's checks: one that skips
+`Common_View`, and one that returns the snapshot unchanged.
+
+Traces A and B ran on this change and on its base, as in D1136: an STM32F405 at an 8 kHz PID loop for 0.64 seconds,
+with one read on a UART every 19.97 ms. This table has task instructions of the serial run that answers each common
+read.
+
+| Read | Before | After |
+| --- | --- | --- |
+| API version | 2,652 to 2,660 | 2,201 to 2,209 |
+| Firmware variant | 2,684 to 2,690 | 2,233 to 2,239 |
+| Firmware version | 2,815 to 2,823 | 2,364 to 2,372 |
+| Board information | 4,019 to 4,066 | 3,568 to 3,615 |
+| Build information | 4,298 to 4,320 | 3,810 to 3,832 |
+| Feature flags | 2,663 to 2,669 | 2,213 to 2,219 |
+| Voltage meters | 2,798 to 2,811 | 2,347 to 2,360 |
+
+A build information read takes 488 fewer instructions, and each other read of this table 450 or 451 fewer. In both
+kinds the `memcpy` part falls by 436. `Common_Reply`'s own part falls by 52 for build information and by 15 for an
+API version read.
+
+A craft name read in trace A takes 5,483 before and after. In trace B the firmware version read is the one common
+read, with the values above. Before and after, both traces have equal payload lengths and payload hashes for every
+code but build information, which contains the build's revision. A hash covers a code's last reply of a run. Status
+payloads vary within a run, so their equal hash compares one reply. No reply has a wrong checksum.
+
+Trace B counts 15 replies to a filter settings read before and 14 after, and equal counts for its other codes. The
+cause was not measured. Trace A has equal counts for every code.
+
+| Count | Before | After |
+| --- | --- | --- |
+| Trace A: longest gyro task interval, instructions | 17,266 | 16,160 |
+| Trace A: gyro task intervals over 13,750 instructions | 8 of 5,119 | 8 of 5,119 |
+| Trace B: longest gyro task interval, instructions | 37,501 | 37,577 |
+| Trace B: gyro task intervals over 13,750 instructions | 6 of 5,111 | 8 of 5,111 |
+| Trace A: longest control task interval, instructions | 17,970 | 16,438 |
+| Trace B: longest control task interval, instructions | 38,424 | 38,483 |
+
+One gyro period is 12,500 instructions. The gyro, filter and control tasks have equal interval counts before and
+after. Causes of the changes in this second table were not measured.
+
+`code.bin` and `sector0.bin` together change by -32 bytes on OMNIBUSF4, -30 on GEPRCF411, -24 on KAKUTEF7, -22 on
+HOBBYWING_XROTORF7CONV, 0 on MATEKH743 and +8 on BETAFPVF435. No board has run this image.
