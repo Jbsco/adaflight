@@ -114,11 +114,8 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
    end Common_Reply;
 
    procedure Name_Reply (C : Configuration; B : in out Byte_Array; S : in out Stream) is
-      None      : constant Byte_Array (1 .. 0) := (others => 0);
-      Unused_OK : Boolean;
    begin
-      MSP_Text_Out.Reply
-        (B, S, MSP_Text_Out.Name_Command, None, MSP_Views.Text_View (C, (others => <>)), Unused_OK);
+      MSP_Text_Out.Name_Reply (B, S, C);
    end Name_Reply;
 
    procedure Tuning_Reply
@@ -335,7 +332,7 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
       elsif Command = Multiple_Command then
          Multiple_Reply (Ctx, C, Request, B, S, R, E);
       elsif MSP_Text_Out.Handles (Command, Ctx.Out_Views.Text.Table, Ctx.Out_Views.Text.LED_Strip) then
-         MSP_Text_Out.Reply (B, S, Command, Request, MSP_Views.Text_View (C, Ctx.Out_Views.Text), Acked);
+         MSP_Text_Out.Reply (B, S, Command, Request, C, Ctx.Out_Views.Text, Acked);
          R := (if Acked then Ack else Error);
          if Command in MSP_Text_Out.VTX_Table_Band_Command | MSP_Text_Out.VTX_Table_Power_Command then
             E.Peripheral.VTX_Ready := True;

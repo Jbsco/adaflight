@@ -7,8 +7,8 @@
 --  runtime type (a mode past the boxes, a function past the adjustments, a
 --  channel past the eighteen, a step past the range) leaves that entry empty.
 --
---  The OSD unit's snapshot has no stored part: that unit reads stored
---  settings itself.
+--  Snapshots of the OSD and text units have no stored part: those units read
+--  stored settings themselves.
 with Interfaces;
 with Adaflight.Adjustments;
 with Adaflight.Config_Groups; use Adaflight.Config_Groups;
@@ -19,7 +19,6 @@ with Adaflight.MSP_Hardware_Out;
 with Adaflight.MSP_Peripheral_Out;
 with Adaflight.MSP_Receiver_Out;
 with Adaflight.MSP_Serial_Out;
-with Adaflight.MSP_Text_Out;
 with Adaflight.MSP_Tuning_Out;
 with Adaflight.Receiver;
 
@@ -112,17 +111,6 @@ package Adaflight.MSP_Views with SPARK_Mode is
    function Serial_View
      (C : Configuration; Ports : MSP_Serial_Out.Port_Entries; Count : Natural) return MSP_Serial_Out.Snapshot
      with Pre => Count <= MSP_Serial_Out.Max_Ports;
-
-   --  The build's key and release name, and the LED strip and VTX table built in.
-   type Text_Runtime is record
-      Build_Key    : MSP_Text_Out.Optional_Text;
-      Release_Name : MSP_Text_Out.Optional_Text;
-      LED_Strip    : Boolean := True;
-      Table        : Boolean := True;
-   end record;
-
-   function Text_View (C : Configuration; R : Text_Runtime) return MSP_Text_Out.Snapshot
-     with Pre => Profiles_Valid (C);
 
    --  The stored part of the common replies: the features, the beeper flags,
    --  the battery settings with the meter sources, the voltage sensor and

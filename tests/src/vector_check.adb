@@ -41931,52 +41931,72 @@ procedure Vector_Check is
             Command : constant Interfaces.Unsigned_16 := Interfaces.Unsigned_16 (Int (4));
             Request : constant Byte_Array (0 .. 0) := (0 => Interfaces.Unsigned_8 (Int (6)));
             V       : Snapshot;
+            C       : Adaflight.Config_Groups.Configuration := Adaflight.Config_Groups.Defaults;
             Buffer  : Byte_Array (0 .. 255) := (others => 0);
             St      : Adaflight.Stream_Buffers.Stream;
             Ok      : Boolean;
-         begin
-            V.Pilot_Name := Next_Text;
-            V.Craft_Name := Next_Text;
-            V.PID_Profile_Name := Next_Text;
-            V.Rate_Profile_Name := Next_Text;
-            V.Active_Battery := Natural (Next);
-            for P of V.Batteries loop
-               P.Min_Cell := U16;
-               P.Max_Cell := U16;
-               P.Warning_Cell := U16;
-               P.Full_Cell := U16;
-               P.Capacity := U16;
-               P.Force_Cell_Count := U8;
-               P.Consumption_Warning := U8;
-               P.Name := Next_Text;
-            end loop;
-            V.Brightness := U8;
-            V.Rainbow_Delta := U16;
-            V.Rainbow_Freq := U16;
-            V.Table.Channels := Natural (Next);
-            for Band in 1 .. Band_Count loop
-               V.Table.Letters (Band) := U8;
-               V.Table.Factory (Band) := U8;
-               V.Table.Names (Band) := Hex_Bytes (K);
+
+            --  A name as it is stored: its characters, then zero bytes.
+            procedure Store (Name : out Adaflight.Config_Groups.Bytes) is
+               T : constant Text := Next_Text;
+            begin
+               Name := (others => 0);
+               for I in 1 .. T.Length loop
+                  Name (Name'First + I - 1) := Character'Pos (T.Data (I));
+               end loop;
+            end Store;
+
+            procedure Store_Bytes (Data : in out Adaflight.Config_Groups.Bytes) is
+               Bytes : constant Byte_Array := Hex_Bytes (K);
+            begin
+               for I in Bytes'Range loop
+                  Data (Data'First + I - Bytes'First) := Bytes (I);
+               end loop;
                K := K + 1;
-               for Channel in 1 .. Channel_Count loop
-                  V.Table.Frequencies (Band) (Channel) := U16;
+            end Store_Bytes;
+         begin
+            Store (C.Pilot_Config.Pilot_Name);
+            Store (C.Pilot_Config.Craft_Name);
+            C.System_Config.Pid_Profile_Index := 1;
+            C.System_Config.Active_Rate_Profile := 2;
+            Store (C.Pid_Profiles (1).Profile_Name);
+            Store (C.Control_Rate_Profiles (2).Profile_Name);
+            C.System_Config.Active_Battery_Profile := U8;
+            for P of C.Battery_Profiles loop
+               P.Vbatmincellvoltage := U16;
+               P.Vbatmaxcellvoltage := U16;
+               P.Vbatwarningcellvoltage := U16;
+               P.Vbatfullcellvoltage := U16;
+               P.Battery_Capacity := U16;
+               P.Force_Battery_Cell_Count := U8;
+               P.Consumption_Warning_Percentage := U8;
+               Store (P.Profile_Name);
+            end loop;
+            C.Led_Strip_Config.Ledstrip_Brightness := U8;
+            C.Led_Strip_Config.Ledstrip_Rainbow_Delta := U16;
+            C.Led_Strip_Config.Ledstrip_Rainbow_Freq := U16;
+            C.Vtx_Table_Config.Channels := U8;
+            for Band in 0 .. Band_Count - 1 loop
+               C.Vtx_Table_Config.Band_Letters (Band) := U8;
+               C.Vtx_Table_Config.Is_Factory_Band (Band) := Next /= 0;
+               Store_Bytes (C.Vtx_Table_Config.Band_Names (Band));
+               for Channel in 0 .. Channel_Count - 1 loop
+                  C.Vtx_Table_Config.Frequency (Band) (Channel) := U16;
                end loop;
             end loop;
-            for Level in 1 .. Power_Count loop
-               V.Table.Powers (Level) := U16;
-               V.Table.Labels (Level) := Hex_Bytes (K);
-               K := K + 1;
+            for Level in 0 .. Power_Count - 1 loop
+               C.Vtx_Table_Config.Power_Values (Level) := U16;
+               Store_Bytes (C.Vtx_Table_Config.Power_Labels (Level));
             end loop;
-            V.Table.Built := MX_Table;
+            V.Table := MX_Table;
             V.LED_Strip := MX_Strip;
             V.Build_Key := MX_Build_Key;
             V.Release_Name := MX_Release;
             Adaflight.Stream_Buffers.Init (St, 0, Buffer'Last + 1);
             if Int (5) > 0 then
-               Reply (Buffer, St, Command, Request, V, Ok);
+               Reply (Buffer, St, Command, Request, C, V, Ok);
             else
-               Reply (Buffer, St, Command, Request (1 .. 0), V, Ok);
+               Reply (Buffer, St, Command, Request (1 .. 0), C, V, Ok);
             end if;
             Record_Int (Name & ".result", Int (K), (if Handles (Command, V) and then Ok then 1 else -1));
             Record_Int (Name & ".length", Int (K + 1), Integer_64 (St.Next));
@@ -41985,6 +42005,19 @@ procedure Vector_Check is
                Put_Line ("mxtstep: consumed" & Integer'Image (K + 2) & " of" & Integer'Image (NF) & " fields");
                Failures := Failures + 1;
             end if;
+            --  A stored channel count past a band's channels is sent as eight, and
+            --  a stored name with no zero byte is sent in full.
+            if MX_Table then
+               C.Vtx_Table_Config.Channels := 9;
+               Adaflight.Stream_Buffers.Init (St, 0, Buffer'Last + 1);
+               Reply (Buffer, St, VTX_Table_Band_Command, (0 => 1), C, V, Ok);
+               Record_Int (Name & ".channels", 8, Integer_64 (Buffer (12)));
+               Record_Int (Name & ".channels_length", 29, Integer_64 (St.Next));
+            end if;
+            C.Pilot_Config.Craft_Name := (others => 65);
+            Adaflight.Stream_Buffers.Init (St, 0, Buffer'Last + 1);
+            Reply (Buffer, St, Get_Text_Command, (0 => Craft_Name_Text), C, V, Ok);
+            Record_Bytes (Name & ".full_name", (0 => 2, 1 => 17, 2 .. 18 => 65), Buffer (0 .. St.Next - 1));
          end;
       else
          Put_Line ("unknown MSP text case " & Name);

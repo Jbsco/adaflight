@@ -106,7 +106,7 @@ package Adaflight.MSP_Processor with SPARK_Mode is
       Peripheral     : MSP_Views.Peripheral_Runtime;
       Serial_Ports   : MSP_Serial_Out.Port_Entries;
       Serial_Count   : Natural range 0 .. MSP_Serial_Out.Max_Ports := 0;
-      Text           : MSP_Views.Text_Runtime;
+      Text           : MSP_Text_Out.Snapshot;
       OSD            : MSP_OSD_Out.Snapshot;
    end record;
 
@@ -234,8 +234,7 @@ package Adaflight.MSP_Processor with SPARK_Mode is
    --  gives this reply for that command with an acknowledgement, and no
    --  effect but Handled.
    procedure Name_Reply (C : Configuration; B : in out Byte_Array; S : in out Stream)
-     with Pre  => Profiles_Valid (C)
-                  and then Adaflight.Stream_Buffers.Fits (S, B)
+     with Pre  => Adaflight.Stream_Buffers.Fits (S, B)
                   and then Adaflight.Stream_Buffers.Remaining (S) >= MSP_Text_Out.Max_Reply_Length,
           Post => Adaflight.Stream_Buffers.Fits (S, B) and then S.Last = S.Last'Old
                   and then S.Next - S.Next'Old in 0 .. MSP_Text_Out.Max_Reply_Length;

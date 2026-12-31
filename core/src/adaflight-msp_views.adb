@@ -6,19 +6,6 @@ package body Adaflight.MSP_Views with SPARK_Mode is
    use type Interfaces.Unsigned_16;
    use type Interfaces.Unsigned_32;
 
-   --  The characters of a stored name up to its first zero byte.
-   function To_Text (B : Bytes) return MSP_Text_Out.Text is
-      T : MSP_Text_Out.Text;
-   begin
-      for K in B'Range loop
-         pragma Loop_Invariant (T.Length = K - B'First);
-         exit when B (K) = 0 or else T.Length = MSP_Text_Out.Max_Text;
-         T.Length := T.Length + 1;
-         T.Data (T.Length) := Character'Val (B (K));
-      end loop;
-      return T;
-   end To_Text;
-
    function Box_Names (C : Configuration) return MSP_Box.User_Names is
       N : MSP_Box.User_Names;
    begin
@@ -449,53 +436,6 @@ package body Adaflight.MSP_Views with SPARK_Mode is
               Port_Count  => Count,
               Ports       => Ports);
    end Serial_View;
-
-   function Text_View (C : Configuration; R : Text_Runtime) return MSP_Text_Out.Snapshot is
-      T : Vtx_Table_Config_Record renames C.Vtx_Table_Config;
-      V : MSP_Text_Out.Snapshot;
-   begin
-      V.Pilot_Name := To_Text (C.Pilot_Config.Pilot_Name);
-      V.Craft_Name := To_Text (C.Pilot_Config.Craft_Name);
-      V.PID_Profile_Name := To_Text (C.Pid_Profiles (Natural (C.System_Config.Pid_Profile_Index)).Profile_Name);
-      V.Rate_Profile_Name :=
-        To_Text (C.Control_Rate_Profiles (Natural (C.System_Config.Active_Rate_Profile)).Profile_Name);
-      V.Build_Key := R.Build_Key;
-      V.Release_Name := R.Release_Name;
-      for I in V.Batteries'Range loop
-         V.Batteries (I) := (Min_Cell            => C.Battery_Profiles (I).Vbatmincellvoltage,
-                             Max_Cell            => C.Battery_Profiles (I).Vbatmaxcellvoltage,
-                             Warning_Cell        => C.Battery_Profiles (I).Vbatwarningcellvoltage,
-                             Full_Cell           => C.Battery_Profiles (I).Vbatfullcellvoltage,
-                             Capacity            => C.Battery_Profiles (I).Battery_Capacity,
-                             Force_Cell_Count    => C.Battery_Profiles (I).Force_Battery_Cell_Count,
-                             Consumption_Warning => C.Battery_Profiles (I).Consumption_Warning_Percentage,
-                             Name                => To_Text (C.Battery_Profiles (I).Profile_Name));
-      end loop;
-      V.Active_Battery := Natural (C.System_Config.Active_Battery_Profile);
-      V.LED_Strip := R.LED_Strip;
-      V.Brightness := C.Led_Strip_Config.Ledstrip_Brightness;
-      V.Rainbow_Delta := C.Led_Strip_Config.Ledstrip_Rainbow_Delta;
-      V.Rainbow_Freq := C.Led_Strip_Config.Ledstrip_Rainbow_Freq;
-      V.Table.Built := R.Table;
-      V.Table.Channels := Natural'Min (Natural (T.Channels), MSP_Text_Out.Channel_Count);
-      for B in V.Table.Names'Range loop
-         for K in V.Table.Names (B)'Range loop
-            V.Table.Names (B) (K) := T.Band_Names (B - 1) (K - 1);
-         end loop;
-         V.Table.Letters (B) := T.Band_Letters (B - 1);
-         V.Table.Factory (B) := (if T.Is_Factory_Band (B - 1) then 1 else 0);
-         for Ch in V.Table.Frequencies (B)'Range loop
-            V.Table.Frequencies (B) (Ch) := T.Frequency (B - 1) (Ch - 1);
-         end loop;
-      end loop;
-      for L in V.Table.Powers'Range loop
-         V.Table.Powers (L) := T.Power_Values (L - 1);
-         for K in V.Table.Labels (L)'Range loop
-            V.Table.Labels (L) (K) := T.Power_Labels (L - 1) (K - 1);
-         end loop;
-      end loop;
-      return V;
-   end Text_View;
 
    procedure Common_View (C : Configuration; V : in out MSP_Common_Out.Snapshot) is
       B : Battery_Profile_Record renames C.Battery_Profiles (Natural (C.System_Config.Active_Battery_Profile));
