@@ -7946,7 +7946,13 @@ class Checks:
         gps.start()
         try:
             time.sleep(2.5)
+            combined = msp(sock, 230, bytes([84]))
             osd = msp(sock, 84)
+            check("MSP request for several replies finds the MAX7456 before any single OSD read",
+                  combined is not None and len(combined) > 1 and combined[1] & 0x31 == 0x31,
+                  repr(combined[:2] if combined else combined))
+            check("MSP request for several replies has the single OSD reply after its length",
+                  osd is not None and combined == bytes([len(osd)]) + osd, repr((combined, osd)))
             check("MSP OSD flags name the MAX7456 found", osd is not None and len(osd) > 0 and osd[0] & 0x31 == 0x31,
                   repr(osd[:1] if osd else osd))
             check("MSP OSD configuration lists every element in a build with the flight plan",
