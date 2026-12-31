@@ -107,7 +107,7 @@ package Adaflight.MSP_Processor with SPARK_Mode is
       Serial_Ports   : MSP_Serial_Out.Port_Entries;
       Serial_Count   : Natural range 0 .. MSP_Serial_Out.Max_Ports := 0;
       Text           : MSP_Views.Text_Runtime;
-      OSD            : MSP_Views.OSD_Runtime;
+      OSD            : MSP_OSD_Out.Snapshot;
    end record;
 
    --  What the board reports to the messages: the control state (armed, the
@@ -206,7 +206,7 @@ package Adaflight.MSP_Processor with SPARK_Mode is
    --  settings and OSD state. Process gives this reply and result for such a
    --  command, and no effect but Handled.
    procedure OSD_Reply
-     (C : Configuration; V : MSP_Views.OSD_Runtime; Command : Interfaces.Unsigned_16; B : in out Byte_Array;
+     (C : Configuration; V : MSP_OSD_Out.Snapshot; Command : Interfaces.Unsigned_16; B : in out Byte_Array;
       S : in out Stream; R : out Result)
      with Pre  => Command in MSP_OSD_Out.OSD_Config_Command | MSP_OSD_Out.OSD_Warnings_Command
                   and then Adaflight.Stream_Buffers.Fits (S, B)

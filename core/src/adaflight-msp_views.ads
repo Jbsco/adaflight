@@ -6,6 +6,9 @@
 --  read, so a target loads them from here as well. A stored value past its
 --  runtime type (a mode past the boxes, a function past the adjustments, a
 --  channel past the eighteen, a step past the range) leaves that entry empty.
+--
+--  The OSD unit's snapshot has no stored part: that unit reads stored
+--  settings itself.
 with Interfaces;
 with Adaflight.Adjustments;
 with Adaflight.Config_Groups; use Adaflight.Config_Groups;
@@ -13,15 +16,11 @@ with Adaflight.Modes;
 with Adaflight.MSP_Box;
 with Adaflight.MSP_Common_Out;
 with Adaflight.MSP_Hardware_Out;
-with Adaflight.MSP_OSD_Out;
 with Adaflight.MSP_Peripheral_Out;
 with Adaflight.MSP_Receiver_Out;
 with Adaflight.MSP_Serial_Out;
 with Adaflight.MSP_Text_Out;
 with Adaflight.MSP_Tuning_Out;
-with Adaflight.OSD_Element_List;
-with Adaflight.OSD_Task;
-with Adaflight.OSD_Warnings;
 with Adaflight.Receiver;
 
 package Adaflight.MSP_Views with SPARK_Mode is
@@ -124,28 +123,6 @@ package Adaflight.MSP_Views with SPARK_Mode is
 
    function Text_View (C : Configuration; R : Text_Runtime) return MSP_Text_Out.Snapshot
      with Pre => Profiles_Valid (C);
-
-   --  What the board reports to the OSD replies: the OSD options built in,
-   --  the request's port, the display device and its readiness, and the
-   --  warning line shown.
-   type OSD_Runtime is record
-      OSD                 : Boolean := True;
-      Video_System_Option : Boolean := True;
-      Profiles            : Boolean := True;
-      Stick_Overlay       : Boolean := True;
-      Display_Port_Font   : Boolean := True;
-      Frame_Buffer_OSD    : Boolean := True;
-      VTX_Port            : Boolean := False;
-      Device              : OSD_Task.Device_Kind := OSD_Task.None;
-      Device_Ready        : Boolean := False;
-      Warning_Line        : OSD_Warnings.Text;
-      Warning_Blinking    : Boolean := False;
-      Warning_Severity    : OSD_Warnings.Severity := OSD_Warnings.Normal;
-      --  The elements the build lists.
-      Elements            : OSD_Element_List.List;
-   end record;
-
-   function OSD_View (C : Configuration; R : OSD_Runtime) return MSP_OSD_Out.Snapshot;
 
    --  The stored part of the common replies: the features, the beeper flags,
    --  the battery settings with the meter sources, the voltage sensor and
