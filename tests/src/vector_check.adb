@@ -189,6 +189,7 @@ with Adaflight.MSP_Box;
 with Adaflight.MSP_Common_Out;
 with Adaflight.MSP_Processor;
 with Adaflight.MSP_Tuning_Out;
+with Adaflight.MSP_Views;
 with Adaflight.MSP_Tuning_In;
 with Adaflight.MSP_Receiver_In;
 with Adaflight.MSP_Servo_In;
@@ -36582,6 +36583,53 @@ procedure Vector_Check is
                   Reply, St, R, E);
                Record_Int ("mspviews.result", Int (3), (if R = Adaflight.MSP_Processor.Ack then 1 else -1));
                Record_Bytes ("mspviews.reply", Hex_Bytes (4), Reply (0 .. St.Next - 1));
+               if Adaflight.MSP_Tuning_Out.Handles (MV_Command) then
+                  --  A tuning command through its reply alone gives the recorded
+                  --  reply. Process leaves no effect but Handled. That reply depends on
+                  --  build options and on which gyro is enabled.
+                  declare
+                     use type Adaflight.MSP_Processor.Effects;
+                     Bare   : constant Adaflight.MSP_Tuning_Out.Build_Options := (others => False);
+                     Alone  : Byte_Array (0 .. 511) := (others => 0);
+                     Viewed : Byte_Array (0 .. 511) := (others => 0);
+                     St_A   : Adaflight.Stream_Buffers.Stream;
+                     St_V   : Adaflight.Stream_Buffers.Stream;
+                  begin
+                     Adaflight.Stream_Buffers.Init (St_A, 0, Alone'Length);
+                     Adaflight.MSP_Processor.Tuning_Reply
+                       (CLI_Config, Vw.Build, Vw.Detected_Flags, Vw.Enabled_Gyros, CLI_Gyros, MV_Command, Alone, St_A);
+                     Record_Bytes ("mspviews.tuning_alone", Hex_Bytes (4), Alone (0 .. St_A.Next - 1));
+                     Record_Int ("mspviews.tuning_result", Int (3), 1);
+                     Record_Int ("mspviews.tuning_effects", 1, (if E = (Handled => True, others => <>) then 1 else 0));
+                     Adaflight.Stream_Buffers.Init (St_A, 0, Alone'Length);
+                     Adaflight.MSP_Processor.Tuning_Reply
+                       (CLI_Config, Bare, Vw.Detected_Flags, Vw.Enabled_Gyros, CLI_Gyros, MV_Command, Alone, St_A);
+                     Adaflight.Stream_Buffers.Init (St_V, 0, Viewed'Length);
+                     Adaflight.MSP_Tuning_Out.Reply
+                       (Viewed, St_V, MV_Command,
+                        Adaflight.MSP_Views.Tuning_View
+                          (CLI_Config, Bare, Vw.Detected_Flags,
+                           Adaflight.Gyro_Selection.First_Enabled
+                             (Vw.Enabled_Gyros,
+                              Positive'Min
+                                (CLI_Gyros, Adaflight.Config_Groups.Gyro_Device_Config_Record_List_2'Length))));
+                     Record_Bytes ("mspviews.tuning_bare", Viewed (0 .. St_V.Next - 1), Alone (0 .. St_A.Next - 1));
+                     --  With the second gyro alone enabled, the reply has that gyro's alignment.
+                     declare
+                        use type Interfaces.Unsigned_8;
+                        Second : Adaflight.Config_Groups.Configuration := CLI_Config;
+                     begin
+                        Second.Gyro_Device_Config (1).Alignment := Second.Gyro_Device_Config (0).Alignment xor 1;
+                        Adaflight.Stream_Buffers.Init (St_A, 0, Alone'Length);
+                        Adaflight.MSP_Processor.Tuning_Reply (Second, Vw.Build, 1, 2, 2, MV_Command, Alone, St_A);
+                        Adaflight.Stream_Buffers.Init (St_V, 0, Viewed'Length);
+                        Adaflight.MSP_Tuning_Out.Reply
+                          (Viewed, St_V, MV_Command, Adaflight.MSP_Views.Tuning_View (Second, Vw.Build, 1, Gyro => 1));
+                        Record_Bytes
+                          ("mspviews.tuning_gyro", Viewed (0 .. St_V.Next - 1), Alone (0 .. St_A.Next - 1));
+                     end;
+                  end;
+               end if;
                MV_Pending := False;
             end if;
          end;
