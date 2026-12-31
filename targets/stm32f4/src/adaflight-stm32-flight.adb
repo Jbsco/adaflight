@@ -1918,16 +1918,24 @@ package body Adaflight.STM32.Flight is
    --  The confirmation of a PID profile change: as many beeps as its number.
    procedure Confirm_PID_Profile;
 
+   --  Whether a request reads the OSD configuration, alone or as one of
+   --  several replies.
+   function Reads_OSD_Config (Command : Unsigned_16; Request : Adaflight.Bytes.Byte_Array) return Boolean is
+     (Command = Adaflight.MSP_OSD_Out.OSD_Config_Command
+      or else (Command = MSP.Multiple_Command
+               and then (for some Code of Request => Unsigned_16 (Code) = Adaflight.MSP_OSD_Out.OSD_Config_Command)));
+
    --  The OSD state that an OSD configuration or warnings read reports, for a
    --  request from the MSP display port's serial port or another link.
-   procedure Refresh_OSD (Command : Unsigned_16; From_Display_Port : Boolean) is
+   procedure Refresh_OSD
+     (Command : Unsigned_16; Request : Adaflight.Bytes.Byte_Array; From_Display_Port : Boolean) is
    begin
       Ctx.Out_Views.OSD.Device := Adaflight.STM32.OSD.Device;
       Ctx.Out_Views.OSD.Elements := Adaflight.OSD_Element_List.Of_Build
         (GPS => Adaflight.Build_Features.GPS, Flight_Plan => Adaflight.Plan_Build.Enabled,
          Wing => Adaflight.Build_Features.Wing, Position_Hold => Adaflight.Build_Features.GPS,
          Pitot => Adaflight.Build_Features.Pitot);
-      if Command = Adaflight.MSP_OSD_Out.OSD_Config_Command then
+      if Reads_OSD_Config (Command, Request) then
          Adaflight.STM32.OSD.Check_Ready (Config, Adaflight.STM32.Pilot.Armed, Ctx.Out_Views.OSD.Device_Ready);
       end if;
       if Command = Adaflight.MSP_OSD_Out.OSD_Warnings_Command then
@@ -1977,7 +1985,7 @@ package body Adaflight.STM32.Flight is
       Ctx.Out_Views.Hardware.Rate_Denom := Adaflight.Blackbox.Rate_Denominator (Ctx.Log);
       Ctx.Out_Views.Hardware.P_Ratio := Adaflight.Blackbox.P_Ratio (Ctx.Log);
       Ctx.Loop_Time := Loop_Time_Us;
-      Refresh_OSD (Command, From_Display_Port);
+      Refresh_OSD (Command, Request, From_Display_Port);
       Ctx.Motors := Adaflight.STM32.Control.Motor_Count;
       Ctx.Motor_Outputs := Adaflight.STM32.Four_Way.ESC_Count;
       Ctx.Passthrough_Open := False;
@@ -2035,7 +2043,7 @@ package body Adaflight.STM32.Flight is
             Refresh_State (Adaflight.MSP_Out.Part_Of (Command));
             MSP.State_Reply (Ctx.Out_Views.State, Command, Reply, Stream, Result);
          elsif Command in Adaflight.MSP_OSD_Out.OSD_Config_Command | Adaflight.MSP_OSD_Out.OSD_Warnings_Command then
-            Refresh_OSD (Command, From_Display_Port);
+            Refresh_OSD (Command, Request, From_Display_Port);
             MSP.OSD_Reply (Config, Ctx.Out_Views.OSD, Command, Reply, Stream, Result);
          elsif Adaflight.MSP_Common_Out.Handles (Command) then
             Refresh_Common (Command, From_Display_Port);
