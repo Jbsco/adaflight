@@ -22861,10 +22861,77 @@ that follows another kind of command clears it once.
 Row three leaves out interrupt entry code only, as its row in D1129 does. All three first rows include gyro read code
 that an interrupt starts. Before this change that is at least 70 of row one's 1,854 instructions.
 
+Row three also includes UART interrupt code that sends a reply: 40 instructions for each reply byte. It leaves out
+2 more of entry code. Renode's UART sends a byte at once, so every transmit interrupt of a reply runs within its
+serial run. At 115,200 baud a board sends one byte in 87 microseconds, and those interrupts spread over later gyro
+periods (D1131).
+
 After this change, one gyro task interval is over 13,750 instructions. It ends 5,660 instructions after a serial run
 with a request starts, and this run takes 5,237 instructions.
 
 An image grows by 209 bytes on GEPRCF411, 196 on KAKUTEF7, 156 on MATEKH743 and 138 on HOBBYWING_XROTORF7CONV. It
 shrinks by 4 bytes on OMNIBUSF4 and 108 on BETAFPVF435.
+
+No board has run this.
+
+## D1131. MSP tuning reads without context refresh (2026-12-30)
+
+Before a command that is neither a state command (D1129) nor runtime data (D1089), a board refreshes its request
+context: every state part, flight recorder state, video transmitter state and table, OSD device state and motor
+counts. A tuning read needs none of that context. Its reply comes from stored settings, build options and gyros
+found at start. Under Renode, an OMNIBUSF4 image spent 5,924 instructions on that refresh for one tuning read.
+
+Twelve commands are tuning reads: board and sensor alignment, PID controller, arming, advanced and filter settings,
+advanced PID settings, rates, PID gains, PID names, 3D motor settings and stick deadbands.
+
+`MSP_Processor.Tuning_Reply` writes a tuning read's reply from a configuration, build options, both gyro flag sets
+and a gyro count. `Process` calls it for such a command. A board now calls `Tuning_Reply` directly and skips its
+context refresh. It acknowledges such a read, as `Process` does, and clears its effects record as it does for a
+state command (D1130).
+
+Vector checks run `Tuning_Reply` on each recorded tuning read of `mspviews`. Its reply must equal the recorded one,
+that read's recorded result must be an acknowledgement, and `Process` must set no effect but its handled flag. A
+second call with every build option off must give the reply that `MSP_Tuning_Out.Reply` gives for that view. A
+third call with a second gyro alone enabled must give the reply for that gyro's alignment.
+
+`tools/boardreads.py` does not count a record or a field that a board gives to `Tuning_Reply` or `State_Reply`,
+since those calls only read. It fails when a board stops assigning build options, either gyro flag set or its gyro
+count.
+
+A trace ran on this change and on its base: an STM32F405 at an 8 kHz PID loop for 0.64 seconds, with one tuning read
+on a UART every 20 ms. Requests ask in turn for PID gains, rates, filter, advanced PID, arming, advanced, 3D and
+deadband settings. One gyro period is 12,500 instructions.
+
+| Count | Before | After |
+| --- | --- | --- |
+| Instructions to handle one command, mean | 8,128 | 1,280 |
+| Task instructions of one MSP serial run with a request, mean | 10,255 | 3,338 |
+| Task instructions of such a run, range | 9,394 to 21,170 | 2,745 to 4,446 |
+| Interrupt instructions within such a run, mean | 1,632 | 1,492 |
+| Gyro task intervals over 13,750 instructions | 32 of 5,117 | 8 of 5,119 |
+| Gyro task intervals over 18,750 instructions | 10 | 0 |
+| Longest gyro task interval, instructions | 37,568 | 15,211 |
+
+Row one includes gyro read code that an interrupt starts, as row one of D1130 does. Rows two and three count task
+code alone. Row four is code that runs from an interrupt entry until control returns to that task, mostly UART
+transmit interrupts. Renode runs a reply's transmit interrupts back to back within its serial run. At 115,200 baud
+a board sends one byte in 87 microseconds, so a gyro interval with a request in it includes interrupt code here
+that a board would likely run in later intervals.
+
+One serial run of the trace before this change handled two requests, with 21,170 task instructions and 6,015 in
+interrupts. The 37,568 interval contains that run and ends 30,445 instructions after that run starts. Without that
+run, the range before is 9,394 to 11,108. The next longest gyro interval before is 20,913.
+
+Reads other than state and tuning reads still refresh their context. In a trace of mixed reads, an OSD
+configuration read's serial run has 18,754 task instructions before this change and 18,914 after it, with at
+least 11,435 interrupt instructions in each. A gyro interval of 49,999 instructions ends after that run in both
+traces.
+
+That run takes 160 more task instructions after this change, and 146 of them are in `Out_Reply`. The linker inlines
+the OSD configuration reply there in this image. `Out_Reply` then runs 2,914 instructions. In the base image, those
+two functions run 978 and 1,790.
+
+An image grows by 288 bytes on MATEKH743, 272 on BETAFPVF435, 8 on OMNIBUSF4 and 8 on KAKUTEF7. It shrinks by 8
+bytes on GEPRCF411 and 31 on HOBBYWING_XROTORF7CONV.
 
 No board has run this.
