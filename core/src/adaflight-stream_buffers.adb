@@ -25,8 +25,9 @@ package body Adaflight.Stream_Buffers with SPARK_Mode is
 
    procedure Write_U16 (B : in out Byte_Array; S : in out Stream; V : Unsigned_16) is
    begin
-      Write_U8 (B, S, Byte (V and 16#FF#));
-      Write_U8 (B, S, Byte (Interfaces.Shift_Right (V, 8)));
+      B (S.Next) := Byte (V and 16#FF#);
+      B (S.Next + 1) := Byte (Interfaces.Shift_Right (V, 8));
+      S.Next := S.Next + 2;
    end Write_U16;
 
    ---------------
@@ -35,10 +36,11 @@ package body Adaflight.Stream_Buffers with SPARK_Mode is
 
    procedure Write_U32 (B : in out Byte_Array; S : in out Stream; V : Unsigned_32) is
    begin
-      Write_U8 (B, S, Byte (V and 16#FF#));
-      Write_U8 (B, S, Byte (Interfaces.Shift_Right (V, 8) and 16#FF#));
-      Write_U8 (B, S, Byte (Interfaces.Shift_Right (V, 16) and 16#FF#));
-      Write_U8 (B, S, Byte (Interfaces.Shift_Right (V, 24)));
+      B (S.Next) := Byte (V and 16#FF#);
+      B (S.Next + 1) := Byte (Interfaces.Shift_Right (V, 8) and 16#FF#);
+      B (S.Next + 2) := Byte (Interfaces.Shift_Right (V, 16) and 16#FF#);
+      B (S.Next + 3) := Byte (Interfaces.Shift_Right (V, 24));
+      S.Next := S.Next + 4;
    end Write_U32;
 
    --------------------------
@@ -47,8 +49,9 @@ package body Adaflight.Stream_Buffers with SPARK_Mode is
 
    procedure Write_U16_Big_Endian (B : in out Byte_Array; S : in out Stream; V : Unsigned_16) is
    begin
-      Write_U8 (B, S, Byte (Interfaces.Shift_Right (V, 8)));
-      Write_U8 (B, S, Byte (V and 16#FF#));
+      B (S.Next) := Byte (Interfaces.Shift_Right (V, 8));
+      B (S.Next + 1) := Byte (V and 16#FF#);
+      S.Next := S.Next + 2;
    end Write_U16_Big_Endian;
 
    --------------------------
@@ -57,10 +60,11 @@ package body Adaflight.Stream_Buffers with SPARK_Mode is
 
    procedure Write_U32_Big_Endian (B : in out Byte_Array; S : in out Stream; V : Unsigned_32) is
    begin
-      Write_U8 (B, S, Byte (Interfaces.Shift_Right (V, 24)));
-      Write_U8 (B, S, Byte (Interfaces.Shift_Right (V, 16) and 16#FF#));
-      Write_U8 (B, S, Byte (Interfaces.Shift_Right (V, 8) and 16#FF#));
-      Write_U8 (B, S, Byte (V and 16#FF#));
+      B (S.Next) := Byte (Interfaces.Shift_Right (V, 24));
+      B (S.Next + 1) := Byte (Interfaces.Shift_Right (V, 16) and 16#FF#);
+      B (S.Next + 2) := Byte (Interfaces.Shift_Right (V, 8) and 16#FF#);
+      B (S.Next + 3) := Byte (V and 16#FF#);
+      S.Next := S.Next + 4;
    end Write_U32_Big_Endian;
 
    ----------
@@ -72,7 +76,8 @@ package body Adaflight.Stream_Buffers with SPARK_Mode is
       for I in 1 .. Count loop
          pragma Loop_Invariant (S.Next = S.Next'Loop_Entry + (I - 1)
                                 and then S.Last = S.Last'Loop_Entry);
-         Write_U8 (B, S, Value);
+         B (S.Next) := Value;
+         S.Next := S.Next + 1;
       end loop;
    end Fill;
 
@@ -85,7 +90,8 @@ package body Adaflight.Stream_Buffers with SPARK_Mode is
       for I in Data'Range loop
          pragma Loop_Invariant (S.Next = S.Next'Loop_Entry + (I - Data'First)
                                 and then S.Last = S.Last'Loop_Entry);
-         Write_U8 (B, S, Data (I));
+         B (S.Next) := Data (I);
+         S.Next := S.Next + 1;
       end loop;
    end Write_Data;
 
@@ -98,7 +104,8 @@ package body Adaflight.Stream_Buffers with SPARK_Mode is
       for I in Text'Range loop
          pragma Loop_Invariant (S.Next = S.Next'Loop_Entry + (I - Text'First)
                                 and then S.Last = S.Last'Loop_Entry);
-         Write_U8 (B, S, Character'Pos (Text (I)));
+         B (S.Next) := Character'Pos (Text (I));
+         S.Next := S.Next + 1;
       end loop;
    end Write_String;
 

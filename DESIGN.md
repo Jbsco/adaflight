@@ -23110,3 +23110,112 @@ HOBBYWING_XROTORF7CONV. It shrinks by 30 bytes on GEPRCF411. `sector0.bin` has t
 each board.
 
 No board has run this.
+
+## D1134. Stream buffer writers with direct byte stores (2026-12-31)
+
+`Stream_Buffers.Write_U16`, `Write_U32`, both big-endian word writers, `Fill`, `Write_Data` and `Write_String`
+called `Write_U8` once for each byte. The traced STM32F405 image keeps `Write_U8` out of line, so each byte of a
+reply cost one call there.
+
+Each of these writers now stores its bytes in the buffer itself. A word writer stores two or four bytes and then
+advances its stream by that count. Contracts of all seven writers are unchanged. `Write_Prefixed_String` and
+`Write_String_With_Terminator` still call `Write_U8` for a length byte or a terminator.
+
+Two other forms were measured first, on trace A of D1133. An `Inline` aspect on `Write_U8` changed no listed serial
+run of that trace. It changed `code.bin` by at most 34 bytes. `Inline_Always` on `Write_U8` cut a board information
+read's serial run from 5,170 task instructions to 4,720, and `code.bin` grew by 1,512 to 3,008 bytes on six boards.
+This change cuts that run to 4,704, and `code.bin` grows by 113 to 336 bytes on those boards.
+
+GNATprove proves every check of `Stream_Buffers` with no assumption. Vector checks pass with no change to a vector
+or to a check. Wrong versions of these writers each fail them: a low byte written twice by `Write_U16`, two bytes
+swapped in each word writer, a changed value in `Fill`, and a first byte repeated by `Write_Data` and by
+`Write_String`.
+
+Traces A and B of D1133 ran on this change and on its base: an STM32F405 at an 8 kHz PID loop for 0.64 seconds, with
+one read on a UART every 19.97 ms. One gyro period is 12,500 instructions.
+
+| Count | Before | After |
+| --- | --- | --- |
+| Trace A: instructions to handle one command, mean | 1,819 | 1,651 |
+| Trace A: longest gyro task interval, instructions | 18,110 | 17,097 |
+| Trace A: gyro task intervals over 13,750 instructions | 7 of 5,119 | 7 of 5,119 |
+| Trace B: instructions to handle one command, mean | 2,519 | 2,297 |
+| Trace B: longest gyro task interval, instructions | 37,503 | 50,000 |
+| Trace B: gyro task intervals over 13,750 instructions | 13 of 5,111 | 12 of 5,110 |
+| Trace B: gyro task intervals over 18,750 instructions | 4 | 4 |
+| Trace B: gyro task intervals over 25,000 instructions | 4 | 4 |
+
+Rows one and four include gyro read code that an interrupt starts, as row one of D1130 does. Trace B has 33 commands
+before this change and 32 after: its first request is a filter settings read before and an advanced PID settings
+read after.
+
+This table has task instructions of one read's serial run, without interrupt code:
+
+| Read | Trace | Before | After |
+| --- | --- | --- | --- |
+| API version | A | 2,694 to 2,717 | 2,694 to 2,717 |
+| Firmware variant | A | 2,758 to 2,781 | 2,729 to 2,752 |
+| Firmware version | A | 2,923 to 2,962 | 2,887 to 2,926 |
+| Board information | A | 5,160 to 5,170 | 4,694 to 4,704 |
+| Build information | A | 5,450 to 5,841 | 4,782 to 5,173 |
+| Craft name | A | 5,517 to 5,524 | 5,514 to 5,521 |
+| Feature configuration | A | 2,735 to 2,758 | 2,708 to 2,731 |
+| Voltage meters | A | 2,833 to 2,859 | 2,833 to 2,859 |
+| OSD configuration | B | 11,263 to 12,240 | 9,975 to 10,952 |
+| PID gains | B | 3,062 to 3,117 | 3,062 to 3,117 |
+| Rates | B | 3,279 to 3,366 | 3,227 to 3,314 |
+| Filter settings | B | 4,097 to 4,338 | 3,853 to 4,078 |
+| Advanced PID settings | B | 4,216 to 4,463 | 4,060 to 4,307 |
+| Craft name | B | 5,517 to 5,524 | 5,514 to 5,521 |
+| Firmware version | B | 2,923 to 2,962 | 2,887 to 2,926 |
+| Status | B | 3,827 to 3,946 | 3,695 to 3,814 |
+
+An API version reply, a voltage meters reply and a PID gains reply are written one byte at a time, so those runs
+keep their counts.
+
+One OSD configuration read's serial run takes 12,240 task instructions before this change, with 2,187 in `Write_U8`
+and 873 in `Write_U16`. After this change that run takes 10,952, with 405 in `Write_U8` and 1,358 in `Write_U16`.
+Its three largest other parts take 2,737, 1,455 and 1,303 both before and after: `MSP_Processor.OSD_Reply`,
+`MSP_Serial` and `memmove`.
+
+One board information read's serial run takes 5,170 task instructions before this change, with 675 in `Write_U8` and
+534 in `Write_String`. After this change that run takes 4,704, with 645 in `Write_String`. The smallest of its nine
+largest parts takes 140 instructions, and `Write_U8` is not among them.
+
+In trace B, a gyro task interval of three periods ends after each OSD configuration read before this change. After
+this change, three of those four intervals last three periods and one lasts four. Trace B then has 5,110 gyro task
+intervals in place of 5,111. Before D1132's change, two of those four intervals lasted four periods.
+
+`Scheduler.Begin_Pass` computes a pass's gyro target from the last target that a gyro run served. A pass that starts
+no more than one period after its target polls and runs its gyro task at once.
+
+Once a run has passed more than one target, each pass moves its target on by whole periods to the first one still
+ahead. It then polls only when it starts inside a poll window before that target. A pass that polls can change that
+window's length, between 1 and 12 microseconds, which is 100 to 1,200 instructions in these traces. If a pass starts
+after the target that an earlier pass computed, it moves that target one more period on.
+
+A trace listing of that four-period interval has each read of the microsecond clock and each time `Begin_Pass` moved
+a target on. A pass reads that clock when it starts and when it ends. Its start is the second of two reads, 33
+instructions apart, at each pass boundary. This OSD configuration read's serial task run ends 28,348 instructions
+after the last gyro task run started, transmit interrupts included. Two targets have passed by then. Three passes
+follow, and each runs a task.
+
+A fourth pass starts 1,002 instructions before the third period ends, and it does not poll. A fifth starts 108
+instructions before the third period ends and computes its target 56 instructions before that end. It does not poll,
+and it runs a task. A gyro task run starts when the fourth period ends. The pass that runs it starts 739
+instructions earlier and polls. In the base's longest interval, the pass that runs the gyro task at its end starts
+534 instructions earlier and polls.
+
+The listing has no target time. A gyro task run starts 77 instructions after the clock read that follows its poll,
+in this listing and in the base's, so a period of the listing ends at least 77 instructions after its target.
+`Begin_Pass` implies two more statements, which were not measured. At the fourth pass, the poll window was shorter
+than the time left. The fifth pass took its cycle count after its target, since a pass with under 1 microsecond left
+always polls.
+
+This rule of `Begin_Pass` is the same before and after this change. That interval lasts three or four periods,
+depending on when a pass starts relative to its target.
+
+`code.bin` grows by 336 bytes on KAKUTEF7, 320 on OMNIBUSF4, 315 on GEPRCF411, 208 on MATEKH743, 200 on BETAFPVF435
+and 113 on HOBBYWING_XROTORF7CONV. `sector0.bin` has the same size before and after on each board.
+
+No board has run this.
