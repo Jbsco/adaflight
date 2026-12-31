@@ -537,8 +537,8 @@ package body Adaflight.STM32.Flight is
    Stream   : Adaflight.Stream_Buffers.Stream;
    Result   : MSP.Result;
    Effects  : MSP.Effects;
-   --  Whether a command other than a state command or a tuning read ran
-   --  since the effects were last cleared.
+   --  Whether a command other than a state command, a tuning read or an OSD
+   --  read ran since the effects were last cleared.
    Effects_Set : Boolean := True;
    VTX_Table_Stale : Boolean := False;
    MSP_Reboot_Required : Boolean := False;
@@ -1912,10 +1912,29 @@ package body Adaflight.STM32.Flight is
    --  The confirmation of a PID profile change: as many beeps as its number.
    procedure Confirm_PID_Profile;
 
+   --  The OSD state that an OSD configuration or warnings read reports, for a
+   --  request from the MSP display port's serial port or another link.
+   procedure Refresh_OSD (Command : Unsigned_16; From_Display_Port : Boolean) is
+   begin
+      Ctx.Out_Views.OSD.Device := Adaflight.STM32.OSD.Device;
+      Ctx.Out_Views.OSD.Elements := Adaflight.OSD_Element_List.Of_Build
+        (GPS => Adaflight.Build_Features.GPS, Flight_Plan => Adaflight.Plan_Build.Enabled,
+         Wing => Adaflight.Build_Features.Wing, Position_Hold => Adaflight.Build_Features.GPS,
+         Pitot => Adaflight.Build_Features.Pitot);
+      if Command = Adaflight.MSP_OSD_Out.OSD_Config_Command then
+         Adaflight.STM32.OSD.Check_Ready (Config, Adaflight.STM32.Pilot.Armed, Ctx.Out_Views.OSD.Device_Ready);
+      end if;
+      if Command = Adaflight.MSP_OSD_Out.OSD_Warnings_Command then
+         OSD_Frames.Warning
+           (Ctx.Out_Views.OSD.Warning_Line, Ctx.Out_Views.OSD.Warning_Blinking, Ctx.Out_Views.OSD.Warning_Severity);
+      end if;
+      Ctx.Out_Views.OSD.VTX_Port := From_Display_Port;
+   end Refresh_OSD;
+
    --  Refreshes the views, then reads recorder, OSD, motor and video
    --  transmitter state and the request's link. A command that only brings
    --  runtime data needs none of it, and neither does a tuning read. A state
-   --  command needs one state part.
+   --  command needs one state part. An OSD read needs OSD state alone.
    procedure Take_Context
      (Command : Unsigned_16; Request : Adaflight.Bytes.Byte_Array; Source : Adaflight.MSP_Control_In.Link;
       From_Display_Port : Boolean; From_Telemetry : Boolean) with No_Inline
@@ -1928,11 +1947,7 @@ package body Adaflight.STM32.Flight is
       Ctx.Out_Views.Hardware.Rate_Denom := Adaflight.Blackbox.Rate_Denominator (Ctx.Log);
       Ctx.Out_Views.Hardware.P_Ratio := Adaflight.Blackbox.P_Ratio (Ctx.Log);
       Ctx.Loop_Time := Loop_Time_Us;
-      Ctx.Out_Views.OSD.Device := Adaflight.STM32.OSD.Device;
-      Ctx.Out_Views.OSD.Elements := Adaflight.OSD_Element_List.Of_Build
-        (GPS => Adaflight.Build_Features.GPS, Flight_Plan => Adaflight.Plan_Build.Enabled,
-         Wing => Adaflight.Build_Features.Wing, Position_Hold => Adaflight.Build_Features.GPS,
-         Pitot => Adaflight.Build_Features.Pitot);
+      Refresh_OSD (Command, From_Display_Port);
       Ctx.Motors := Adaflight.STM32.Control.Motor_Count;
       Ctx.Motor_Outputs := Adaflight.STM32.Four_Way.ESC_Count;
       Ctx.Passthrough_Open := False;
@@ -1957,13 +1972,6 @@ package body Adaflight.STM32.Flight is
       Adaflight.STM32.VTX.Peripheral
         (Ctx.Out_Views.Peripheral.VTX_Device, Ctx.Out_Views.Peripheral.VTX_Pit_Mode,
          Ctx.Out_Views.Peripheral.VTX_Ready, Ctx.Out_Views.Peripheral.VTX_Type);
-      if Command = Adaflight.MSP_OSD_Out.OSD_Config_Command then
-         Adaflight.STM32.OSD.Check_Ready (Config, Adaflight.STM32.Pilot.Armed, Ctx.Out_Views.OSD.Device_Ready);
-      end if;
-      if Command = Adaflight.MSP_OSD_Out.OSD_Warnings_Command then
-         OSD_Frames.Warning
-           (Ctx.Out_Views.OSD.Warning_Line, Ctx.Out_Views.OSD.Warning_Blinking, Ctx.Out_Views.OSD.Warning_Severity);
-      end if;
       Ctx.Out_Views.Common.VTX_Port := From_Display_Port;
       Ctx.Out_Views.Common.Board.Acc_Needs_Calibration := not Acc_Has_Been_Calibrated;
       Ctx.Out_Views.Common.Board.Configuration_State := Config.System_Config.Configuration_State;
@@ -1975,7 +1983,6 @@ package body Adaflight.STM32.Flight is
         Adaflight.RX_Bind.Bind_For
           (Adaflight.STM32.Radio.Source, Adaflight.STM32.Radio.Serial_Protocol,
            Natural (Config.Rx_Spi_Config.Rx_Spi_Protocol)) not in Adaflight.RX_Bind.No_Bind;
-      Ctx.Out_Views.OSD.VTX_Port := From_Display_Port;
       Ctx.Control.From_Telemetry := From_Telemetry;
       Ctx.Control.RX_SPI_Active := (Runtime_Features and Adaflight.Config_Fix.Feature_RX_SPI) /= 0;
       Ctx.Control.Source := Source;
@@ -1995,7 +2002,9 @@ package body Adaflight.STM32.Flight is
       Asked          : Adaflight.Arming.Outputs;
    begin
       Adaflight.Stream_Buffers.Init (Stream, 0, Room);
-      if Adaflight.MSP_Out.Handles (Command) or else Adaflight.MSP_Tuning_Out.Handles (Command) then
+      if Adaflight.MSP_Out.Handles (Command) or else Adaflight.MSP_Tuning_Out.Handles (Command)
+        or else Command in Adaflight.MSP_OSD_Out.OSD_Config_Command | Adaflight.MSP_OSD_Out.OSD_Warnings_Command
+      then
          if Effects_Set then
             MSP.Clear (Effects);
             Effects_Set := False;
@@ -2003,6 +2012,9 @@ package body Adaflight.STM32.Flight is
          if Adaflight.MSP_Out.Handles (Command) then
             Refresh_State (Adaflight.MSP_Out.Part_Of (Command));
             MSP.State_Reply (Ctx.Out_Views.State, Command, Reply, Stream, Result);
+         elsif Command in Adaflight.MSP_OSD_Out.OSD_Config_Command | Adaflight.MSP_OSD_Out.OSD_Warnings_Command then
+            Refresh_OSD (Command, From_Display_Port);
+            MSP.OSD_Reply (Config, Ctx.Out_Views.OSD, Command, Reply, Stream, Result);
          else
             MSP.Tuning_Reply
               (Config, Ctx.Out_Views.Build, Ctx.Out_Views.Detected_Flags, Ctx.Out_Views.Enabled_Gyros, Ctx.Gyros,

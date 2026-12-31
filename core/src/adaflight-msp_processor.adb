@@ -5,7 +5,6 @@ with Adaflight.MSP_CLI_Setting;
 with Adaflight.MSP_Feature_In;
 with Adaflight.MSP_Hardware_In;
 with Adaflight.MSP_Hardware_Out;
-with Adaflight.MSP_OSD_Out;
 with Adaflight.MSP_Peripheral_Out;
 with Adaflight.Gyro_Selection;
 with Adaflight.MSP_Receiver_Out;
@@ -90,6 +89,20 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
       end if;
    end State_Reply;
 
+   procedure OSD_Reply
+     (C : Configuration; V : MSP_Views.OSD_Runtime; Command : Interfaces.Unsigned_16; B : in out Byte_Array;
+      S : in out Stream; R : out Result)
+   is
+      OV : constant MSP_OSD_Out.Snapshot := MSP_Views.OSD_View (C, V);
+   begin
+      if MSP_OSD_Out.Handles (Command, OV) then
+         MSP_OSD_Out.Reply (B, S, Command, OV);
+         R := Ack;
+      else
+         R := Error;
+      end if;
+   end OSD_Reply;
+
    procedure Tuning_Reply
      (C : Configuration; Build : MSP_Tuning_Out.Build_Options; Detected_Flags : Interfaces.Unsigned_8;
       Enabled_Gyros : Interfaces.Unsigned_8; Gyros : Positive; Command : Interfaces.Unsigned_16;
@@ -122,12 +135,10 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
          end;
       elsif Command in MSP_OSD_Out.OSD_Config_Command | MSP_OSD_Out.OSD_Warnings_Command then
          declare
-            OV : constant MSP_OSD_Out.Snapshot := MSP_Views.OSD_View (C, V.OSD);
+            R : Result;
          begin
-            if MSP_OSD_Out.Handles (Command, OV) then
-               MSP_OSD_Out.Reply (B, S, Command, OV);
-               Acked := True;
-            end if;
+            OSD_Reply (C, V.OSD, Command, B, S, R);
+            Acked := R = Ack;
          end;
       elsif MSP_Out.Handles (Command) then
          declare

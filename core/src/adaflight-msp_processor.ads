@@ -36,6 +36,7 @@ with Adaflight.MSP_Font_In;
 with Adaflight.MSP_LED_In;
 with Adaflight.MSP_Motor_In;
 with Adaflight.MSP_OSD_In;
+with Adaflight.MSP_OSD_Out;
 with Adaflight.MSP_Out;
 with Adaflight.MSP_Peripheral_In;
 with Adaflight.MSP_Profile_In;
@@ -198,6 +199,19 @@ package Adaflight.MSP_Processor with SPARK_Mode is
           Post => Adaflight.Stream_Buffers.Fits (S, B) and then S.Last = S.Last'Old
                   and then S.Next - S.Next'Old in 0 .. MSP_Out.Max_Reply_Length
                   and then (R = Ack) = MSP_Out.Supported (Command, V)
+                  and then (if R = Error then S.Next = S.Next'Old);
+
+   --  An OSD configuration or warnings read's reply alone, from stored
+   --  settings and OSD state. Process gives this reply and result for such a
+   --  command, and no effect but Handled.
+   procedure OSD_Reply
+     (C : Configuration; V : MSP_Views.OSD_Runtime; Command : Interfaces.Unsigned_16; B : in out Byte_Array;
+      S : in out Stream; R : out Result)
+     with Pre  => Command in MSP_OSD_Out.OSD_Config_Command | MSP_OSD_Out.OSD_Warnings_Command
+                  and then Adaflight.Stream_Buffers.Fits (S, B)
+                  and then Adaflight.Stream_Buffers.Remaining (S) >= MSP_OSD_Out.Max_Reply_Length,
+          Post => Adaflight.Stream_Buffers.Fits (S, B) and then S.Last = S.Last'Old
+                  and then S.Next - S.Next'Old in 0 .. MSP_OSD_Out.Max_Reply_Length
                   and then (if R = Error then S.Next = S.Next'Old);
 
    --  A tuning command's reply alone, from stored settings, build options and

@@ -36630,6 +36630,68 @@ procedure Vector_Check is
                      end;
                   end;
                end if;
+               if MV_Command in Adaflight.MSP_OSD_Out.OSD_Config_Command then
+                  --  OSD_Reply gives an OSD configuration read's recorded reply and
+                  --  result. Process leaves no effect but Handled.
+                  declare
+                     use type Adaflight.MSP_Processor.Effects;
+                     Alone  : Byte_Array (0 .. 511) := (others => 0);
+                     Viewed : Byte_Array (0 .. 511) := (others => 0);
+                     St_A   : Adaflight.Stream_Buffers.Stream;
+                     St_V   : Adaflight.Stream_Buffers.Stream;
+                     R_A    : Adaflight.MSP_Processor.Result;
+                     Shown  : Adaflight.MSP_Views.OSD_Runtime := Vw.OSD;
+                  begin
+                     Adaflight.Stream_Buffers.Init (St_A, 0, Alone'Length);
+                     Adaflight.MSP_Processor.OSD_Reply (CLI_Config, Vw.OSD, MV_Command, Alone, St_A, R_A);
+                     Record_Bytes ("mspviews.osd_alone", Hex_Bytes (4), Alone (0 .. St_A.Next - 1));
+                     Record_Int ("mspviews.osd_result", Int (3), (if R_A = Adaflight.MSP_Processor.Ack then 1 else -1));
+                     Record_Int ("mspviews.osd_effects", 1, (if E = (Handled => True, others => <>) then 1 else 0));
+                     --  That reply depends on OSD state, for both OSD reads.
+                     Shown.Device := Adaflight.OSD_Task.MAX7456;
+                     Shown.Device_Ready := True;
+                     Shown.VTX_Port := True;
+                     Shown.Elements := (others => True);
+                     Shown.Warning_Line.Length := 3;
+                     Shown.Warning_Line.Data (1 .. 3) := "LOW";
+                     Shown.Warning_Blinking := True;
+                     Shown.Warning_Severity := Adaflight.OSD_Warnings.Severity'Last;
+                     for Read in 1 .. 2 loop
+                        declare
+                           Code : constant Interfaces.Unsigned_16 :=
+                             (if Read = 1 then Adaflight.MSP_OSD_Out.OSD_Config_Command
+                              else Adaflight.MSP_OSD_Out.OSD_Warnings_Command);
+                        begin
+                           Adaflight.Stream_Buffers.Init (St_A, 0, Alone'Length);
+                           Adaflight.MSP_Processor.OSD_Reply (CLI_Config, Shown, Code, Alone, St_A, R_A);
+                           Adaflight.Stream_Buffers.Init (St_V, 0, Viewed'Length);
+                           Adaflight.MSP_OSD_Out.Reply
+                             (Viewed, St_V, Code, Adaflight.MSP_Views.OSD_View (CLI_Config, Shown));
+                           Record_Bytes
+                             ((if Read = 1 then "mspviews.osd_state" else "mspviews.osd_warning"),
+                              Viewed (0 .. St_V.Next - 1), Alone (0 .. St_A.Next - 1));
+                           Record_Int
+                             ("mspviews.osd_state_result", 1, (if R_A = Adaflight.MSP_Processor.Ack then 1 else -1));
+                        end;
+                     end loop;
+                     --  On another link the reply has one item for each listed element.
+                     Shown.VTX_Port := False;
+                     Shown.Elements := (others => False);
+                     Adaflight.Stream_Buffers.Init (St_A, 0, Alone'Length);
+                     Adaflight.MSP_Processor.OSD_Reply (CLI_Config, Shown, MV_Command, Alone, St_A, R_A);
+                     Adaflight.Stream_Buffers.Init (St_V, 0, Viewed'Length);
+                     Adaflight.MSP_OSD_Out.Reply
+                       (Viewed, St_V, MV_Command, Adaflight.MSP_Views.OSD_View (CLI_Config, Shown));
+                     Record_Bytes ("mspviews.osd_elements", Viewed (0 .. St_V.Next - 1), Alone (0 .. St_A.Next - 1));
+                     --  A build without an OSD answers with an error and no bytes.
+                     Shown.OSD := False;
+                     Adaflight.Stream_Buffers.Init (St_A, 0, Alone'Length);
+                     Adaflight.MSP_Processor.OSD_Reply (CLI_Config, Shown, MV_Command, Alone, St_A, R_A);
+                     Record_Int
+                       ("mspviews.osd_off", 1,
+                        (if R_A = Adaflight.MSP_Processor.Error and then St_A.Next = 0 then 1 else 0));
+                  end;
+               end if;
                MV_Pending := False;
             end if;
          end;
