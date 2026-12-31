@@ -37,7 +37,7 @@ INDEX = r"\s*\([^()]*(?:\([^()]*\)[^()]*)*\)"
 COMPONENTS = re.compile(rf"(?:(?:{INDEX})?\.\w+)*")
 WHOLE = re.compile(rf"(?:{INDEX})?\s*(?::=|\)|,|;)")
 #: Calls that only read their arguments, up to the start of one argument.
-READERS = re.compile(r"\b(?:State_Reply|Tuning_Reply)\s*\((?:[^();]*,)?\s*(?:Ctx\.)?$")
+READERS = re.compile(r"\b(?:State_Reply|Tuning_Reply|OSD_Reply)\s*\((?:[^();]*,)?\s*(?:Ctx\.)?$")
 
 ALWAYS = "every board build contains it, as the default says"
 FOLDED = "the processor folds it into an effect the boards read"
