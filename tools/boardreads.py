@@ -12,8 +12,8 @@ decision that reads a default, or a write that does nothing.
 A field counts as named when its path under Out_Views, Effects, Ctx, Inputs, Env or Changes appears in a target source
 outside a comment, directly or through a renaming of a record on that path in that source. It also counts when
 such a record is assigned or passed whole, or when the aggregate that Env starts with gives it a value other than
-a box or its declared default. A record or a field given to a call in READERS does not count: that call only reads
-it.
+a box or its declared default. A record or a field given to a call in READERS does not count: that call reads
+board values from it.
 
 A record that is the one argument of a procedure in the same source counts as the fields that this procedure names.
 An array of records counts as its elements' fields.
@@ -36,7 +36,7 @@ COMMAND_LINE = CORE / "adaflight-command_line.ads"
 INDEX = r"\s*\([^()]*(?:\([^()]*\)[^()]*)*\)"
 COMPONENTS = re.compile(rf"(?:(?:{INDEX})?\.\w+)*")
 WHOLE = re.compile(rf"(?:{INDEX})?\s*(?::=|\)|,|;)")
-#: Calls that only read their arguments, up to the start of one argument.
+#: Calls that read board values from their arguments, up to the start of one argument.
 READERS = re.compile(r"\b(?:State_Reply|Tuning_Reply|OSD_Reply|Common_Reply)\s*\((?:[^();]*,)?\s*(?:Ctx\.)?$")
 
 ALWAYS = "every board build contains it, as the default says"
