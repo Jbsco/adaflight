@@ -22825,3 +22825,46 @@ An image grows by 248 bytes on OMNIBUSF4 and KAKUTEF7, 208 on GEPRCF411, 246 on 
 MATEKH743 and 440 on BETAFPVF435.
 
 No board has run this.
+
+## D1130. MSP state reply without cleared effects (2026-12-30)
+
+`MSP_Processor.Process` starts every command by clearing its effects record. This record tells a board what a
+command asked for besides its reply, such as a save, a reboot or a tuning change, and it is 600 bytes. A state
+command (D1129) sets no effect. Under Renode, an OMNIBUSF4 image spent 1,377 instructions in `Process` for one state
+command.
+
+`MSP_Processor.State_Reply` writes a state command's reply and returns its result, and `Process` calls it for such a
+command. A board now calls `State_Reply` directly for a state command. Before that call it clears its effects record
+only when another command ran after the last clearing, so every effect is still clear when a state command ends.
+`MSP_Processor.Clear` is that clearing, shared by `Process` and boards.
+
+`tools/boardreads.py` counts a record that a board assigns or passes whole as filled. A board passes its state
+snapshot whole to `State_Reply`, which only reads it, so the tool does not count that call.
+
+Vector checks run `Process` and `State_Reply` on each recorded state reply's snapshot. Both replies and both results
+must equal the recorded ones, and `Process` must set no effect but its handled flag.
+
+The trace of D1129 ran again on this change and on its base, with 31 and 33 requests in 0.64 seconds. One gyro period
+is 12,500 instructions.
+
+| Count | Before | After |
+| --- | --- | --- |
+| Instructions to handle one command, mean | 1,854 | 908 |
+| Of those, instructions for processing and reply | 1,377 | 426 |
+| Instructions of one MSP serial run with a request, without interrupt entry code | 3,564 to 6,353 | 2,500 to 5,461 |
+| Gyro task intervals over 13,750 instructions, of 5,119 | 6 | 1 |
+| Longest gyro task interval, instructions | 14,311 | 14,211 |
+
+Every request in this trace is a state command, so no command after this change clears the record. A state command
+that follows another kind of command clears it once.
+
+Row three leaves out interrupt entry code only, as its row in D1129 does. All three first rows include gyro read code
+that an interrupt starts. Before this change that is at least 70 of row one's 1,854 instructions.
+
+After this change, one gyro task interval is over 13,750 instructions. It ends 5,660 instructions after a serial run
+with a request starts, and this run takes 5,237 instructions.
+
+An image grows by 209 bytes on GEPRCF411, 196 on KAKUTEF7, 156 on MATEKH743 and 138 on HOBBYWING_XROTORF7CONV. It
+shrinks by 4 bytes on OMNIBUSF4 and 108 on BETAFPVF435.
+
+No board has run this.
