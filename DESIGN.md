@@ -23471,3 +23471,44 @@ after. Causes of the changes in this second table were not measured.
 
 `code.bin` and `sector0.bin` together change by -32 bytes on OMNIBUSF4, -30 on GEPRCF411, -24 on KAKUTEF7, -22 on
 HOBBYWING_XROTORF7CONV, 0 on MATEKH743 and +8 on BETAFPVF435. No board has run this image.
+
+## D1138. OSD configuration reply from stored settings (2026-12-31)
+
+`MSP_Processor.OSD_Reply` built a snapshot of the OSD settings that a configuration reply reports, for each OSD
+read: element positions, statistics and warnings as arrays of flags, alarms and timers. `MSP_OSD_Out.Reply` then
+wrote its bytes from that snapshot. In trace B (D1133), on this change's base, an `OSD_Reply` call for an OSD
+configuration read took 5,737 instructions, and 1,471 of them built the snapshot.
+
+`MSP_OSD_Out.Reply` now reads stored OSD settings, element positions and the video system where they are, as `in`
+parameters. `MSP_OSD_Out.Snapshot` keeps only what a board reports: OSD options built in, display device and its
+readiness, request port, element list and warning line. It replaces `MSP_Views.OSD_Runtime`, and
+`MSP_Views.OSD_View` is removed. D154 and D381 describe the earlier snapshot.
+
+Rules for stored values stay as they were. A unit system out of range is sent as metric, a profile out of range as
+the first profile, and warning bits past the last warning as zero. Each statistic is sent as one byte: 1 where its
+stored bit is set, otherwise 0.
+
+Recorded `msposd` vectors now set stored settings in place of a snapshot. In `mspviews`, new checks set units,
+profile and warning bits out of range and compare the reply's bytes with fixed values. Six wrong versions each fail
+these checks or recorded vectors. Three of them send another default or send warning bits past the last warning. One
+shifts statistics, one ignores the build's element list, and one sends another setting as the video system.
+
+Trace B ran on this change and on its base: an STM32F405 at an 8 kHz PID loop for 0.64 seconds, with one read on a
+UART every 19.97 ms. It has four OSD configuration reads in its traced part.
+
+| Count | Before | After |
+| --- | --- | --- |
+| `OSD_Reply`, instructions per call | 5,737 | 4,186 |
+| Serial run of an OSD configuration read, task instructions | 8,874 to 8,886 | 7,323 to 7,335 |
+| Four longest gyro task intervals, instructions | 37,501, 37,502, 37,503, 37,577 | 25,004, 25,009, 37,496, 37,497 |
+| Longest control task interval, instructions | 38,483 | 37,277 |
+
+One gyro period is 12,500 instructions. Each of these four gyro intervals contains one OSD configuration read. Two
+of them became one period shorter. The cause was not measured.
+
+Both runs count equal replies for each code, with equal payload lengths and payload hashes. A hash covers a code's
+last reply of a run. Status payloads vary within a run, so their equal hash compares one reply. No reply has a wrong
+checksum.
+
+`code.bin` and `sector0.bin` together change by -328 bytes on OMNIBUSF4 and KAKUTEF7, -334 on GEPRCF411, -426 on
+HOBBYWING_XROTORF7CONV, and -432 on MATEKH743 and BETAFPVF435. No board has run this image.
