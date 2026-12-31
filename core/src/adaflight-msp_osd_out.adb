@@ -1,3 +1,5 @@
+with Adaflight.OSD_Format;
+
 package body Adaflight.MSP_OSD_Out with SPARK_Mode is
    use Adaflight.Stream_Buffers;
    use type Interfaces.Unsigned_8;
@@ -29,68 +31,74 @@ package body Adaflight.MSP_OSD_Out with SPARK_Mode is
       end case;
    end Flags;
 
-   --  The enabled warnings as bits in the warnings' order.
-   function Warning_Bits (W : Adaflight.OSD_Warnings.Warning_Set) return Interfaces.Unsigned_32 is
-      use Adaflight.OSD_Warnings;
-      Bits : Interfaces.Unsigned_32 := 0;
-   begin
-      for K in Warning_Kind loop
-         if W (K) then
-            Bits := Bits or Interfaces.Shift_Left (1, Warning_Kind'Pos (K));
-         end if;
-      end loop;
-      return Bits;
-   end Warning_Bits;
+   --  The enabled warnings, without bits past the last one.
+   function Warning_Bits (Enabled : Interfaces.Unsigned_32) return Interfaces.Unsigned_32 is
+     (Enabled and Interfaces.Shift_Left (1, Warning_Count) - 1);
+
+   --  A stored unit system out of range is sent as metric.
+   function Units_Code (Units : Unsigned_8) return Unsigned_8 is
+     (if Units <= Adaflight.OSD_Format.Unit_System'Pos (Adaflight.OSD_Format.Unit_System'Last)
+      then Units else Adaflight.OSD_Format.Unit_System'Pos (Adaflight.OSD_Format.Metric));
+
+   --  A stored profile out of range is sent as the first.
+   function Profile_Code (Index : Unsigned_8) return Unsigned_8 is
+     (if Index in 1 .. Adaflight.OSD_Elements.Profile_Count then Index else 1);
 
    function Wrapped (V : Integer_16) return Unsigned_16 is
      (if V < 0 then Unsigned_16 (Integer (V) + 65_536) else Unsigned_16 (V));
 
-   procedure Config (B : in out Byte_Array; S : in out Stream; V : Snapshot)
+   procedure Config
+     (B      : in out Byte_Array; S : in out Stream; V : Snapshot;
+      O      : Adaflight.Config_Groups.Osd_Config_Record;
+      Places : Adaflight.Config_Groups.Osd_Element_Config_Record; Video_System : Unsigned_8)
      with Pre  => Fits (S, B) and then Remaining (S) >= Max_Reply_Length,
           Post => S.Next - S.Next'Old in 0 .. Max_Reply_Length and then S.Last = S.Last'Old
    is
       Count : constant Natural :=
         (if V.VTX_Port then Legacy_Item_Count else Adaflight.OSD_Element_List.Count (V.Elements));
       Start : constant Position := S.Next with Ghost;
-      Bits  : constant Interfaces.Unsigned_32 := Warning_Bits (V.Warnings);
+      Bits  : constant Interfaces.Unsigned_32 := Warning_Bits (O.Enabled_Warnings);
    begin
       Write_U8 (B, S, Flags (V));
-      Write_U8 (B, S, (if V.Video_System_Option then V.Video_System else 3));
-      Write_U8 (B, S, Adaflight.OSD_Format.Unit_System'Pos (V.Units));
-      Write_U8 (B, S, V.RSSI_Alarm);
-      Write_U16 (B, S, V.Cap_Alarm);
+      Write_U8 (B, S, (if V.Video_System_Option then Video_System else 3));
+      Write_U8 (B, S, Units_Code (O.Units));
+      Write_U8 (B, S, O.Rssi_Alarm);
+      Write_U16 (B, S, O.Cap_Alarm);
       Write_U8 (B, S, 0);
       Write_U8 (B, S, Unsigned_8 (Count));
-      Write_U16 (B, S, V.Alt_Alarm);
+      Write_U16 (B, S, O.Alt_Alarm);
       for I in 0 .. Count - 1 loop
          pragma Loop_Invariant (S.Next = Start + 10 + 2 * I and then S.Last = S.Last'Loop_Entry);
-         Write_U16 (B, S, V.Positions (Adaflight.OSD_Element_List.Element (V.Elements, I)));
+         Write_U16
+           (B, S,
+            Places.Item_Pos
+              (Adaflight.OSD_Elements.Item'Pos (Adaflight.OSD_Element_List.Element (V.Elements, I))));
       end loop;
       Write_U8 (B, S, Stat_Count);
-      for St in Adaflight.OSD_Stats.Stat loop
+      for St in 0 .. Stat_Count - 1 loop
          pragma Loop_Invariant
-           (S.Next = Start + 11 + 2 * Count + Adaflight.OSD_Stats.Stat'Pos (St) and then S.Last = S.Last'Loop_Entry);
-         Write_U8 (B, S, Boolean'Pos (V.Stats (St)));
+           (S.Next = Start + 11 + 2 * Count + St and then S.Last = S.Last'Loop_Entry);
+         Write_U8 (B, S, Unsigned_8 (Interfaces.Shift_Right (O.Enabled_Stats, St) and 1));
       end loop;
       Write_U8 (B, S, Timer_Count);
-      Write_U16 (B, S, V.Timers (0));
-      Write_U16 (B, S, V.Timers (1));
+      Write_U16 (B, S, O.Timers (0));
+      Write_U16 (B, S, O.Timers (1));
       Write_U16 (B, S, Unsigned_16 (Bits and 16#FFFF#));
       Write_U8 (B, S, Warning_Count);
       Write_U32 (B, S, Bits);
       if V.Profiles then
          Write_U8 (B, S, Adaflight.OSD_Elements.Profile_Count);
-         Write_U8 (B, S, Unsigned_8 (V.Profile_Index));
+         Write_U8 (B, S, Profile_Code (O.Osd_Profile_Index));
       else
          Write_U8 (B, S, 1);
          Write_U8 (B, S, 1);
       end if;
-      Write_U8 (B, S, (if V.Stick_Overlay then V.Overlay_Radio_Mode else 0));
-      Write_U8 (B, S, V.Camera_Frame_Width);
-      Write_U8 (B, S, V.Camera_Frame_Height);
-      Write_U16 (B, S, V.Link_Quality_Alarm);
+      Write_U8 (B, S, (if V.Stick_Overlay then O.Overlay_Radio_Mode else 0));
+      Write_U8 (B, S, O.Camera_Frame_Width);
+      Write_U8 (B, S, O.Camera_Frame_Height);
+      Write_U16 (B, S, O.Link_Quality_Alarm);
       if not V.VTX_Port then
-         Write_U16 (B, S, Wrapped (V.RSSI_Dbm_Alarm));
+         Write_U16 (B, S, Wrapped (O.Rssi_Dbm_Alarm));
       end if;
    end Config;
 
@@ -98,14 +106,17 @@ package body Adaflight.MSP_OSD_Out with SPARK_Mode is
    -- Reply --
    -----------
 
-   procedure Reply (B : in out Byte_Array; S : in out Stream; Command : Unsigned_16; V : Snapshot) is
+   procedure Reply
+     (B      : in out Byte_Array; S : in out Stream; Command : Unsigned_16; V : Snapshot;
+      O      : Adaflight.Config_Groups.Osd_Config_Record;
+      Places : Adaflight.Config_Groups.Osd_Element_Config_Record; Video_System : Unsigned_8) is
    begin
       if not Handles (Command, V) then
          return;
       end if;
       case Command is
          when OSD_Config_Command =>
-            Config (B, S, V);
+            Config (B, S, V, O, Places, Video_System);
          when OSD_Warnings_Command =>
             Write_U8
               (B, S,

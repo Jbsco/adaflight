@@ -36747,7 +36747,7 @@ procedure Vector_Check is
                      St_A   : Adaflight.Stream_Buffers.Stream;
                      St_V   : Adaflight.Stream_Buffers.Stream;
                      R_A    : Adaflight.MSP_Processor.Result;
-                     Shown  : Adaflight.MSP_Views.OSD_Runtime := Vw.OSD;
+                     Shown  : Adaflight.MSP_OSD_Out.Snapshot := Vw.OSD;
                   begin
                      Adaflight.Stream_Buffers.Init (St_A, 0, Alone'Length);
                      Adaflight.MSP_Processor.OSD_Reply (CLI_Config, Vw.OSD, MV_Command, Alone, St_A, R_A);
@@ -36773,7 +36773,8 @@ procedure Vector_Check is
                            Adaflight.MSP_Processor.OSD_Reply (CLI_Config, Shown, Code, Alone, St_A, R_A);
                            Adaflight.Stream_Buffers.Init (St_V, 0, Viewed'Length);
                            Adaflight.MSP_OSD_Out.Reply
-                             (Viewed, St_V, Code, Adaflight.MSP_Views.OSD_View (CLI_Config, Shown));
+                             (Viewed, St_V, Code, Shown, CLI_Config.Osd_Config, CLI_Config.Osd_Element_Config,
+                              CLI_Config.Vcd_Profile.Video_System);
                            Record_Bytes
                              ((if Read = 1 then "mspviews.osd_state" else "mspviews.osd_warning"),
                               Viewed (0 .. St_V.Next - 1), Alone (0 .. St_A.Next - 1));
@@ -36788,8 +36789,41 @@ procedure Vector_Check is
                      Adaflight.MSP_Processor.OSD_Reply (CLI_Config, Shown, MV_Command, Alone, St_A, R_A);
                      Adaflight.Stream_Buffers.Init (St_V, 0, Viewed'Length);
                      Adaflight.MSP_OSD_Out.Reply
-                       (Viewed, St_V, MV_Command, Adaflight.MSP_Views.OSD_View (CLI_Config, Shown));
+                       (Viewed, St_V, MV_Command, Shown, CLI_Config.Osd_Config, CLI_Config.Osd_Element_Config,
+                        CLI_Config.Vcd_Profile.Video_System);
                      Record_Bytes ("mspviews.osd_elements", Viewed (0 .. St_V.Next - 1), Alone (0 .. St_A.Next - 1));
+                     --  Stored values out of range: units are sent as metric, a profile as
+                     --  the first one, and warning bits past the last warning as zero.
+                     declare
+                        O     : Adaflight.Config_Groups.Osd_Config_Record := CLI_Config.Osd_Config;
+                        Items : Natural;
+                        Place : Natural;
+                        Bits  : Interfaces.Unsigned_32 := 0;
+                     begin
+                        O.Units := 3;
+                        O.Osd_Profile_Index := 4;
+                        O.Enabled_Warnings := Interfaces.Unsigned_32'Last;
+                        Adaflight.Stream_Buffers.Init (St_V, 0, Viewed'Length);
+                        Adaflight.MSP_OSD_Out.Reply
+                          (Viewed, St_V, Adaflight.MSP_OSD_Out.OSD_Config_Command, Shown, O,
+                           CLI_Config.Osd_Element_Config, CLI_Config.Vcd_Profile.Video_System);
+                        Items := Natural (Viewed (7));
+                        --  The enabled warnings follow the items, statistics and timers.
+                        Place := 19 + 2 * Items + Adaflight.MSP_OSD_Out.Stat_Count;
+                        for K in reverse 0 .. 3 loop
+                           Bits := Bits * 256 + Interfaces.Unsigned_32 (Viewed (Place + K));
+                        end loop;
+                        Record_Int ("mspviews.osd_units_range", 1, Integer_64 (Viewed (2)));
+                        Record_Int
+                          ("mspviews.osd_warning_bits", 16#F_FFFF#, Integer_64 (Bits));
+                        Record_Int ("mspviews.osd_profile_range", 1, Integer_64 (Viewed (Place + 5)));
+                        O.Osd_Profile_Index := 0;
+                        Adaflight.Stream_Buffers.Init (St_V, 0, Viewed'Length);
+                        Adaflight.MSP_OSD_Out.Reply
+                          (Viewed, St_V, Adaflight.MSP_OSD_Out.OSD_Config_Command, Shown, O,
+                           CLI_Config.Osd_Element_Config, CLI_Config.Vcd_Profile.Video_System);
+                        Record_Int ("mspviews.osd_profile_zero", 1, Integer_64 (Viewed (Place + 5)));
+                     end;
                      --  A build without an OSD answers with an error and no bytes.
                      Shown.OSD := False;
                      Adaflight.Stream_Buffers.Init (St_A, 0, Alone'Length);
@@ -42196,42 +42230,33 @@ procedure Vector_Check is
          declare
             Command : constant Interfaces.Unsigned_16 := Interfaces.Unsigned_16 (Int (4));
             V       : Snapshot := MO_Options;
+            O       : Adaflight.Config_Groups.Osd_Config_Record := Adaflight.Config_Groups.Defaults.Osd_Config;
+            Places  : Adaflight.Config_Groups.Osd_Element_Config_Record;
+            Video   : Interfaces.Unsigned_8;
             Buffer  : Byte_Array (0 .. 511) := (others => 0);
             St      : Adaflight.Stream_Buffers.Stream;
          begin
             V.VTX_Port := Next /= 0;
             V.Device := Adaflight.OSD_Task.Device_Kind'Val (Next);
             V.Device_Ready := Next /= 0;
-            V.Video_System := Interfaces.Unsigned_8 (Next);
-            V.Units := Adaflight.OSD_Format.Unit_System'Val (Next);
-            V.RSSI_Alarm := Interfaces.Unsigned_8 (Next);
-            V.Cap_Alarm := Interfaces.Unsigned_16 (Next);
-            V.Alt_Alarm := Interfaces.Unsigned_16 (Next);
-            for I in Adaflight.OSD_Elements.Item loop
-               V.Positions (I) := Interfaces.Unsigned_16 (Next);
+            Video := Interfaces.Unsigned_8 (Next);
+            O.Units := Interfaces.Unsigned_8 (Next);
+            O.Rssi_Alarm := Interfaces.Unsigned_8 (Next);
+            O.Cap_Alarm := Interfaces.Unsigned_16 (Next);
+            O.Alt_Alarm := Interfaces.Unsigned_16 (Next);
+            for I in Places.Item_Pos'Range loop
+               Places.Item_Pos (I) := Interfaces.Unsigned_16 (Next);
             end loop;
-            declare
-               Bits : constant Integer_64 := Next;
-            begin
-               for St_Kind in Adaflight.OSD_Stats.Stat loop
-                  V.Stats (St_Kind) := (Bits / 2 ** Adaflight.OSD_Stats.Stat'Pos (St_Kind)) mod 2 = 1;
-               end loop;
-            end;
-            V.Timers (0) := Interfaces.Unsigned_16 (Next);
-            V.Timers (1) := Interfaces.Unsigned_16 (Next);
-            declare
-               Bits : constant Integer_64 := Next;
-            begin
-               for W in Adaflight.OSD_Warnings.Warning_Kind loop
-                  V.Warnings (W) := (Bits / 2 ** Adaflight.OSD_Warnings.Warning_Kind'Pos (W)) mod 2 = 1;
-               end loop;
-            end;
-            V.Profile_Index := Positive (Next);
-            V.Overlay_Radio_Mode := Interfaces.Unsigned_8 (Next);
-            V.Camera_Frame_Width := Interfaces.Unsigned_8 (Next);
-            V.Camera_Frame_Height := Interfaces.Unsigned_8 (Next);
-            V.Link_Quality_Alarm := Interfaces.Unsigned_16 (Next);
-            V.RSSI_Dbm_Alarm := Interfaces.Integer_16 (Next);
+            O.Enabled_Stats := Interfaces.Unsigned_32 (Next);
+            O.Timers (0) := Interfaces.Unsigned_16 (Next);
+            O.Timers (1) := Interfaces.Unsigned_16 (Next);
+            O.Enabled_Warnings := Interfaces.Unsigned_32 (Next);
+            O.Osd_Profile_Index := Interfaces.Unsigned_8 (Next);
+            O.Overlay_Radio_Mode := Interfaces.Unsigned_8 (Next);
+            O.Camera_Frame_Width := Interfaces.Unsigned_8 (Next);
+            O.Camera_Frame_Height := Interfaces.Unsigned_8 (Next);
+            O.Link_Quality_Alarm := Interfaces.Unsigned_16 (Next);
+            O.Rssi_Dbm_Alarm := Interfaces.Integer_16 (Next);
             V.Warning_Line.Length := Natural (Next);
             declare
                Bytes : constant Byte_Array := Hex_Bytes (K);
@@ -42244,7 +42269,7 @@ procedure Vector_Check is
             V.Warning_Blinking := Next /= 0;
             V.Warning_Severity := Adaflight.OSD_Warnings.Severity'Val (Next);
             Adaflight.Stream_Buffers.Init (St, 0, Buffer'Last + 1);
-            Reply (Buffer, St, Command, V);
+            Reply (Buffer, St, Command, V, O, Places, Video);
             Record_Int (Name & ".result", Int (K), (if Handles (Command, V) then 1 else -1));
             Record_Int (Name & ".length", Int (K + 1), Integer_64 (St.Next));
             Record_Bytes (Name & ".reply", Hex_Bytes (K + 2), Buffer (0 .. St.Next - 1));
@@ -42292,6 +42317,7 @@ procedure Vector_Check is
             Place : constant Natural := Natural (Int (3));
             Item  : constant Natural := Natural (Int (4));
             V     : Adaflight.MSP_OSD_Out.Snapshot;
+            Spots : Adaflight.Config_Groups.Osd_Element_Config_Record;
             Reply : Byte_Array (0 .. 511) := (others => 0);
             St    : Adaflight.Stream_Buffers.Stream;
             Value : constant Natural := 2000 + Place;
@@ -42305,11 +42331,13 @@ procedure Vector_Check is
                         Adaflight.OSD_Elements.Item'Pos (Element (OSD_Items_List, Place)));
             V.OSD := True;
             V.Elements := OSD_Items_List;
-            for I in Adaflight.OSD_Elements.Item loop
-               V.Positions (I) := Interfaces.Unsigned_16 (1000 + Adaflight.OSD_Elements.Item'Pos (I));
+            for I in Spots.Item_Pos'Range loop
+               Spots.Item_Pos (I) := Interfaces.Unsigned_16 (1000 + I);
             end loop;
             Adaflight.Stream_Buffers.Init (St, 0, Reply'Last + 1);
-            Adaflight.MSP_OSD_Out.Reply (Reply, St, Adaflight.MSP_OSD_Out.OSD_Config_Command, V);
+            Adaflight.MSP_OSD_Out.Reply
+              (Reply, St, Adaflight.MSP_OSD_Out.OSD_Config_Command, V, OSD_Items_Config.Osd_Config, Spots,
+               OSD_Items_Config.Vcd_Profile.Video_System);
             Record_Int ("osditems.reply_count", Integer_64 (Listed), Integer_64 (Reply (7)));
             Record_Int ("osditems.reply_position", Integer_64 (1000 + Item),
                         Integer_64 (Reply (10 + 2 * Place)) + 256 * Integer_64 (Reply (11 + 2 * Place)));

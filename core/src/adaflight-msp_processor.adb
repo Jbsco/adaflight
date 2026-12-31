@@ -89,13 +89,11 @@ package body Adaflight.MSP_Processor with SPARK_Mode is
    end State_Reply;
 
    procedure OSD_Reply
-     (C : Configuration; V : MSP_Views.OSD_Runtime; Command : Interfaces.Unsigned_16; B : in out Byte_Array;
-      S : in out Stream; R : out Result)
-   is
-      OV : constant MSP_OSD_Out.Snapshot := MSP_Views.OSD_View (C, V);
+     (C : Configuration; V : MSP_OSD_Out.Snapshot; Command : Interfaces.Unsigned_16; B : in out Byte_Array;
+      S : in out Stream; R : out Result) is
    begin
-      if MSP_OSD_Out.Handles (Command, OV) then
-         MSP_OSD_Out.Reply (B, S, Command, OV);
+      if MSP_OSD_Out.Handles (Command, V) then
+         MSP_OSD_Out.Reply (B, S, Command, V, C.Osd_Config, C.Osd_Element_Config, C.Vcd_Profile.Video_System);
          R := Ack;
       else
          R := Error;

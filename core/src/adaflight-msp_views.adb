@@ -1,7 +1,4 @@
 with Adaflight.Config_Fix;
-with Adaflight.OSD_Elements;
-with Adaflight.OSD_Format;
-with Adaflight.OSD_Stats;
 with Adaflight.Settings_Table;
 
 package body Adaflight.MSP_Views with SPARK_Mode is
@@ -499,51 +496,6 @@ package body Adaflight.MSP_Views with SPARK_Mode is
       end loop;
       return V;
    end Text_View;
-
-   function OSD_View (C : Configuration; R : OSD_Runtime) return MSP_OSD_Out.Snapshot is
-      O : Osd_Config_Record renames C.Osd_Config;
-      V : MSP_OSD_Out.Snapshot;
-   begin
-      V.OSD := R.OSD;
-      V.Video_System_Option := R.Video_System_Option;
-      V.Profiles := R.Profiles;
-      V.Stick_Overlay := R.Stick_Overlay;
-      V.Display_Port_Font := R.Display_Port_Font;
-      V.Frame_Buffer_OSD := R.Frame_Buffer_OSD;
-      V.Elements := R.Elements;
-      V.VTX_Port := R.VTX_Port;
-      V.Device := R.Device;
-      V.Device_Ready := R.Device_Ready;
-      V.Video_System := C.Vcd_Profile.Video_System;
-      V.Units := (if O.Units <= OSD_Format.Unit_System'Pos (OSD_Format.Unit_System'Last)
-                  then OSD_Format.Unit_System'Val (O.Units) else OSD_Format.Metric);
-      V.RSSI_Alarm := O.Rssi_Alarm;
-      V.Cap_Alarm := O.Cap_Alarm;
-      V.Alt_Alarm := O.Alt_Alarm;
-      for I in V.Positions'Range loop
-         V.Positions (I) := C.Osd_Element_Config.Item_Pos (OSD_Elements.Item'Pos (I));
-      end loop;
-      for St in V.Stats'Range loop
-         V.Stats (St) := (O.Enabled_Stats and Interfaces.Shift_Left (1, OSD_Stats.Stat'Pos (St))) /= 0;
-      end loop;
-      for I in V.Timers'Range loop
-         V.Timers (I) := O.Timers (I);
-      end loop;
-      for W in V.Warnings'Range loop
-         V.Warnings (W) := (O.Enabled_Warnings and Interfaces.Shift_Left (1, OSD_Warnings.Warning_Kind'Pos (W))) /= 0;
-      end loop;
-      V.Profile_Index := (if O.Osd_Profile_Index in 1 .. OSD_Elements.Profile_Count
-                          then Natural (O.Osd_Profile_Index) else 1);
-      V.Overlay_Radio_Mode := O.Overlay_Radio_Mode;
-      V.Camera_Frame_Width := O.Camera_Frame_Width;
-      V.Camera_Frame_Height := O.Camera_Frame_Height;
-      V.Link_Quality_Alarm := O.Link_Quality_Alarm;
-      V.RSSI_Dbm_Alarm := O.Rssi_Dbm_Alarm;
-      V.Warning_Line := R.Warning_Line;
-      V.Warning_Blinking := R.Warning_Blinking;
-      V.Warning_Severity := R.Warning_Severity;
-      return V;
-   end OSD_View;
 
    procedure Common_View (C : Configuration; V : in out MSP_Common_Out.Snapshot) is
       B : Battery_Profile_Record renames C.Battery_Profiles (Natural (C.System_Config.Active_Battery_Profile));
