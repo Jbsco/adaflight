@@ -22789,3 +22789,39 @@ from an image without this change and from one with it:
 The AOCODAF405V2MPU6000 image grows by 80 bytes and a KAKUTEF7 image by 240.
 
 Betaflight waits for this read. No board has run this.
+
+## D1129. One refreshed part for each MSP state reply (2026-12-30)
+
+Before each MSP command that is not runtime data (D1089), a board refreshed every value that MSP replies read: loop
+timing, ESC readings, motor outputs, receiver channels, battery, clock, storage and video transmitter state. Under
+Renode, an OMNIBUSF4 image spent 7,202 instructions on one state command: 5,738 on this refresh and 1,312 on
+processing and reply.
+
+`MSP_Out` writes these state replies: status, raw sensor readings, motors, receiver channels, attitude, altitude,
+battery, debug values, GPS, ESC readings, airspeed, transmitter information and clock. Each reads one part of that
+unit's snapshot, and `MSP_Out.Part_Of` returns this part for a command. Before a state command, a board now refreshes
+that part alone. Attitude, GPS and airspeed tasks write their parts at each run, so a board refreshes nothing for
+those. A board still refreshes all values before every other command that is not runtime data, and before a request
+for several replies in one.
+
+Vector checks write each recorded state reply again from two snapshots. Each has its command's part and other values
+in every other part, and those two sets differ in every value. Each reply must equal its recorded one.
+
+An OMNIBUSF4 image ran under Renode at an 8 kHz PID loop with a CRSF receiver on UART1. A device on UART6 sent one MSP
+request without data every 20 ms: commands 101, 105, 110, 130, 150, 106, 108 and 109 in turn. Each trace covers 0.64
+seconds, with 32 requests before this change and 33 after. One gyro period is 12,500 instructions.
+
+| Count | Before | After |
+| --- | --- | --- |
+| Instructions to handle one command, mean | 7,202 | 1,854 |
+| Of those, instructions that refresh values | 5,738 | 312 |
+| Instructions of one MSP serial run with a request, without interrupts | 9,197 to 11,339 | 3,564 to 6,353 |
+| Gyro task intervals over 13,750 instructions, of 5,119 | 32 | 6 |
+| Longest gyro task interval, instructions | 20,259 | 14,311 |
+
+Without requests, the image before this change has no interval over 13,750 instructions, and its longest is 12,574.
+
+An image grows by 248 bytes on OMNIBUSF4 and KAKUTEF7, 208 on GEPRCF411, 246 on HOBBYWING_XROTORF7CONV, 224 on
+MATEKH743 and 440 on BETAFPVF435.
+
+No board has run this.
